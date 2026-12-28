@@ -19,7 +19,7 @@ Interface : [../interface/edition.md](../interface/edition.md), [../interface/ti
 ## Chevauchement
 
 - **M-EDI-09** Deux objets d'une même ligne ne se recouvrent pas, sauf dans un crossfade. Celui qu'on pose gagne : l'autre est rogné, coupé en deux ou supprimé. Un bus infini n'écrase rien et n'est jamais écrasé.
-- **M-EDI-10** Un morceau de moins d'une microseconde n'existe pas : il est ignoré, jamais gardé. Quand un objet en recouvre un autre, un reste de moins de 10 ms est supprimé. **[écart E-EDI-01]**
+- **M-EDI-10** Un morceau de moins d'une microseconde n'existe pas : il est ignoré, jamais gardé. Quand un objet en recouvre un autre, un reste de moins de 10 ms est supprimé.
 
 ## Coupe
 
@@ -33,7 +33,7 @@ Interface : [../interface/edition.md](../interface/edition.md), [../interface/ti
 
 - **M-EDI-16** Refermer, insérer ou dupliquer du temps agit dans un seul conteneur : le plus haut que la sélection touche. Rien ne bouge en dehors.
 - **M-EDI-17** Seules les lignes sélectionnées bougent. Le conteneur ne change de durée que si toutes ses lignes sont prises.
-- **M-EDI-18** Depuis la règle, c'est le temps lui-même : marqueurs, régions et commentaires suivent. La boucle de lecture suit aussi ; si tout ce qu'elle entoure est supprimé, elle s'éteint. **[écart E-EDI-02]**
+- **M-EDI-18** Depuis la règle, c'est le temps lui-même : marqueurs, régions et commentaires suivent. La boucle de lecture suit aussi ; si tout ce qu'elle entoure est supprimé, elle s'éteint.
 - **M-EDI-19** Un commentaire suit son début : avant le trou il reste, dedans il disparaît, après il glisse.
 - **M-EDI-20** Un groupe en boucle ou un consolidé ouvert refuse qu'on insère ou retire du temps dedans.
 
@@ -50,8 +50,8 @@ Interface : [../interface/edition.md](../interface/edition.md), [../interface/ti
 
 ## Annulation
 
-- **M-EDI-26** Un geste = un pas. Un geste qui ne change rien n'en crée pas et ne vide pas « refaire ». **[écart E-EDI-03]**
+- **M-EDI-26** Un geste = un pas. Un geste qui ne change rien n'en crée pas et ne vide pas « refaire ».
 - **M-EDI-27** Tout ce qui change le son s'annule, bypass compris. Exceptions : solo, boucle de lecture, écoute.
 - **M-EDI-28** 50 pas sont gardés par onglet. Ils ne sont pas enregistrés avec le projet.
 - **M-EDI-29** Annuler est refusé pendant un enregistrement.
-- **M-EDI-30** Un réglage fait dans la fenêtre d'un plugin est un pas à part. **[écart E-EDI-04]**
+- **M-EDI-30** Un réglage fait dans la fenêtre d'un plugin est un pas à part.

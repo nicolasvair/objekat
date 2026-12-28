@@ -5,33 +5,70 @@ extension EditViewModel {
     // MARK: - Undo / Redo
 
     func undo() {
+        guard !directExportIsRunning else { return }      // the project is locked (M-EXP-04)
+        settlePluginHands()                               // a knob turned an instant ago is the first thing taken back
+        // The snapshot of the LIVE state serves twice: it goes onto the redo stack, and it serves
+        // as the reference `applySnapshot` compares against (rebuild only what differs).
+        var live = currentSnapshot()
+        dropIdleUndoPoints(live)
         guard let snapshot = undoStack.popLast() else {
             Diag.log(.undo, "undo ignoré (pile vide)")
             return
         }
         Diag.log(.undo, "undo (pile \(undoStack.count + 1) → \(undoStack.count), redo \(redoStack.count + 1))")
-        // The snapshot of the LIVE state serves twice: it goes onto the redo stack, and it serves
-        // as the reference `applySnapshot` compares against (rebuild only what differs).
-        var live = currentSnapshot()
         // What the cut after this point did to the mappings travels with the pair of states (@see EditSnapshot.mappingCuts):
         // the redo step will find it on the snapshot the live state leaves behind.
         live.mappingCuts = snapshot.mappingCuts
+        if snapshot.loop != nil { live.loop = loopState }
         redoStack.append(live)
         applySnapshot(snapshot, live: live)
         if !snapshot.mappingCuts.isEmpty { applyMappingCutEffects(snapshot.mappingCuts, reverse: true) }
+        isDirty = true      // the file saved since holds the state just left
     }
 
     func redo() {
+        guard !directExportIsRunning else { return }
+        settlePluginHands()
+        var live = currentSnapshot()
+        dropIdleUndoPoints(live)                          // a gesture that changed nothing did not cost the redo
         guard let snapshot = redoStack.popLast() else {
             Diag.log(.undo, "redo ignoré (pile vide)")
             return
         }
         Diag.log(.undo, "redo (pile \(undoStack.count) → \(undoStack.count + 1), redo \(redoStack.count))")
-        var live = currentSnapshot()
         live.mappingCuts = snapshot.mappingCuts
+        if snapshot.loop != nil { live.loop = loopState }
         undoStack.append(live)
         applySnapshot(snapshot, live: live)
         if !snapshot.mappingCuts.isEmpty { applyMappingCutEffects(snapshot.mappingCuts, reverse: false) }
+        isDirty = true
+    }
+
+    // A gesture that changed nothing leaves no step and does not empty the redo (M-EDI-26). Most gestures push their point
+    // before knowing (a click on a value, a drag that comes back): the point keeps the redo it set aside, and it is dropped
+    // as soon as the state is read again and found to be its own — by the next gesture, an undo or a redo.
+
+    /// The last point goes, its gesture having changed nothing.
+    func dropUndoPoint() {
+        guard let point = undoStack.popLast() else { return }
+        if redoStack.isEmpty { redoStack = point.heldRedo }
+    }
+
+    private var loopState: LoopState { LoopState(region: loopRegion, enabled: loopModeEnabled) }
+
+    /// Before the gesture under way moves the loop: ⌘Z will give it back.
+    func noteLoopInUndo() {
+        guard let last = undoStack.indices.last, undoStack[last].loop == nil else { return }
+        undoStack[last].loop = loopState
+    }
+
+    /// For a door that asks `canUndo` / `canRedo` before it acts.
+    func settleIdleUndoPoints() { settlePluginHands(); if !undoStack.isEmpty { dropIdleUndoPoints(currentSnapshot()) } }
+
+    /// `live`: the state as it is now. Not inside a run that counts the points it pushed, nor while a recording remembers the depth of the stack.
+    private func dropIdleUndoPoints(_ live: EditSnapshot) {
+        guard undoTransactionDepth == 0, !isRecording else { return }
+        while let last = undoStack.last, last.isSameState(as: live) { dropUndoPoint() }
     }
 
     /// Gives the last undo point back as if the gesture it covered had never happened: the state goes back
@@ -39,9 +76,10 @@ extension EditViewModel {
     /// withdrew itself is a ghost). For a gesture that is replaced by another before the hand has let go —
     /// the first click of a double click.
     func takeBackLastUndoPoint() {
-        guard !undoStack.isEmpty else { return }
+        guard let held = undoStack.last?.heldRedo else { return }
         undo()
         _ = redoStack.popLast()
+        if redoStack.isEmpty { redoStack = held }
     }
 
     func edit(_ action: () -> Void, from function: StaticString = #function,
@@ -54,13 +92,13 @@ extension EditViewModel {
         // A mute button clicked in mapping mode designated a function and changed nothing: no undo point either.
         if controlLearn.swallowed, items == itemsBefore {
             controlLearn.swallowed = false
-            _ = undoStack.popLast()
+            dropUndoPoint()
             isDirty = dirtyBefore
             return
         }
         // A gesture the rule of an instrument group turned down changed nothing: it leaves no undo point behind.
         if groupInstrumentRefusal != nil, items == itemsBefore {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             isDirty = dirtyBefore
         }
     }
@@ -77,17 +115,28 @@ extension EditViewModel {
         if undoTransactionDepth == 0 { clearPendingFXSources() }
         // ...and a speed gesture whose end never arrived must not lay its origin back (@see beginSpeedGesture).
         endSpeedGesture()
-        undoPushCount &+= 1
+        // A setting made in a plugin's window an instant ago is a step of its own, before this one (@see EditViewModel+PluginHand).
+        settlePluginHands()
         // The model's Melodyne archives catch up with the engine's BEFORE the point is taken and
         // before the gesture reads any object from the model (@see EditViewModel+ARA).
         refreshARAModelArchives()
-        undoStack.append(currentSnapshot())
+        pushUndoPoint(currentSnapshot())
+        pluginHandsAreStale()
+    }
+
+    /// The point itself, whoever read it: the state before a gesture.
+    func pushUndoPoint(_ taken: EditSnapshot) {
+        undoPushCount &+= 1
+        var point = taken
+        dropIdleUndoPoints(point)
+        if undoTransactionDepth == 0, let last = undoStack.indices.last { undoStack[last].heldRedo = [] }   // its gesture did change something
+        point.heldRedo = redoStack
+        undoStack.append(point)
         redoStack = []
         // The cap waits for the end of a `singleUndoStep`: trimming the bottom of the stack while
         // the run measures its depth from the top would put that depth off by one.
         if undoStack.count > 50, undoTransactionDepth == 0 {
             undoStack.removeFirst()
-            shiftSessionUndoDepths()   // an open consolidated session's depth follows (@see closeSessionUndo)
         }
         isDirty = true
     }
@@ -154,7 +203,9 @@ extension EditViewModel {
                                     markerLanes: markerLanes,
                                     comments: comments,
                                     fxLinks: fxLinks,
-                                    inputChains: inputChainsWithCapturedPluginStates())
+                                    inputChains: inputChainsWithCapturedPluginStates(),
+                                    extensionData: extensionData,
+                                    sessions: consolidateEditStack)
         let ms = (CFAbsoluteTimeGetCurrent() - t0) * 1000
         if ms >= 1 {
             NSLog("[PERF] snapshot: %d plugin state(s), %d re-read, in %.0f ms",
@@ -201,6 +252,7 @@ extension EditViewModel {
         if let n = snapshot.timeSigNumerator { timeSigNumerator = n }
         if let d = snapshot.timeSigDenominator { timeSigDenominator = d }
         isRestoringTransport = false
+        if let loop = snapshot.loop { loopRegion = loop.region; loopModeEnabled = loop.enabled }
 
         // A tempo change remaps the positions on the engine side without going through the model:
         // nothing is "untouched" there any more, so everything is pushed again.
@@ -222,6 +274,11 @@ extension EditViewModel {
         // The FX links' registry BEFORE anything is compiled: a block's output section and its
         // definition are read from it, so a rebuilt object must find the restored bin.
         if let snapLinks = snapshot.fxLinks { fxLinks = snapLinks }
+
+        // What is open goes with the items, and nothing lays a mirror until both are there.
+        let sessionsBefore = consolidateEditStack
+        if !sessionsBefore.isEmpty || !snapshot.sessions.isEmpty { teardownLiveMirroring() }
+        consolidateEditStack = snapshot.sessions
 
         for item in live.items where !kept.contains(item.id) { removeFromEngine(item) }
         items = snapshot.items
@@ -265,8 +322,7 @@ extension EditViewModel {
                 }
                 compileRack(objectID: stem.id)
             }
-            syncStemGains()     // bus gains restored in the model → pushed back to the engine
-            syncStemRouting()   // the same for the buses detached from the Main
+            syncStemRouting()   // the buses detached from the Main: pushed back to the engine
             refreshAudibility() // bus mutes restored → recomposes the silence of every object
         }
 
@@ -279,6 +335,7 @@ extension EditViewModel {
         // than assigning them.
         if let lanes = snapshot.markerLanes { markerLanes = lanes }
         if let cs = snapshot.comments { comments = cs }
+        if let kept = snapshot.extensionData, kept != extensionData { extensionData = kept }
         pruneAnnotationSelection()
         pruneExtensionOverlays()
         // The automation points selected: dropped WHOLESALE rather than pruned. They are named by
@@ -302,8 +359,11 @@ extension EditViewModel {
         syncGroupMonitors()
         if let snapChains = snapshot.inputChains { restoreInputChains(snapChains) }   // the inputs' chains (E9)
         refreshPassiveChains()    // a host may have come or gone with the undo: the FX below it follow (plan 2.5)
+        resumeSessionsAfterHistoryStep(from: sessionsBefore)
 
         let rebuilt = items.count - kept.count
+        pluginHandsAreStale()
+        for id in builtInEditorWindows.keys { pluginStateRevision[id, default: 0] += 1 }     // an open window shows what came back
         NSLog("[UNDO] restored in %.0f ms — top-level: %d rebuilt, %d patched, %d untouched",
               (CFAbsoluteTimeGetCurrent() - t0) * 1000, rebuilt, patched.count, intact.count)
     }
@@ -349,6 +409,7 @@ extension EditViewModel {
             var sends = old.sends
             for i in sends.indices where sends[i].auxID == new.sends[i].auxID {
                 sends[i].tap = new.sends[i].tap
+                sends[i].followsMix = new.sends[i].followsMix
                 if let adopted = adoptingPluginStates(sends[i].plugins, new.sends[i].plugins) {
                     sends[i].plugins = adopted
                 }

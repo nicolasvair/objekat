@@ -13,6 +13,25 @@ import Perception
 // the end of the bar creates a new stem. The popover also allows renaming the stem (⌘R while it
 // is open — a click on the title no longer does) and detaching it from the Main (the 'route to main' checkbox).
 
+/// What a strip says of its bus, from the roomiest to the narrowest (@see ToolbarDensity). The number
+/// NEVER goes: it is the key that reaches the stem. The name shortens to its first letters, then goes (I-MIX-08).
+enum StemStripLabel {
+    case numberAndName, fourLetters, threeLetters, number
+
+    func text(_ name: String) -> String {
+        switch self {
+        case .numberAndName: name
+        case .fourLetters: Self.start(of: name, 4)
+        case .threeLetters: Self.start(of: name, 3)
+        case .number: ""
+        }
+    }
+
+    private static func start(of name: String, _ count: Int) -> String {
+        String(name.trimmingCharacters(in: .whitespaces).prefix(count)).trimmingCharacters(in: .whitespaces)
+    }
+}
+
 struct StemStripsToolbarView: View {
     @Perception.Bindable var viewModel: EditViewModel
     /// The toolbar's LAST degradation step on a narrow window (@see TransportView): each strip
@@ -20,7 +39,8 @@ struct StemStripsToolbarView: View {
     /// horizontal scroll view that can be squeezed below its natural width. The stem's name is
     /// then read in the strip's tooltip, which already carries it. `false` is the bar exactly as
     /// it always was: no scroll view, no measurement, nothing added.
-    var compact: Bool = false
+    private var compact: Bool { label == .number }
+    var label: StemStripLabel = .numberAndName
 
     @State private var levels: [UUID: Float] = [:]
     // The open popover's stem lives in the model (`openStemPopoverID`): ⌘R needs to know that a popover is open.
@@ -138,7 +158,7 @@ struct StemStripsToolbarView: View {
                     blinkOn: blinkOn,
                     isDropTarget: dropTargetStemID == stem.id,
                     isBeingDragged: dragStemID == stem.id,
-                    compact: compact,
+                    label: label,
                     onClearClip: { clippedStems.remove(stem.id) }
                 ) {
                     viewModel.openStemPopoverID = (viewModel.openStemPopoverID == stem.id) ? nil : stem.id
@@ -383,7 +403,8 @@ private struct StemStripButton: View {
     /// no name. Everything laid AROUND the row — tint, border, clip LED — is unchanged,
     /// and the clip LED still lands on the dot: it is aligned on the trailing edge and `hPadding`,
     /// neither of which the compact row moves.
-    var compact: Bool = false
+    private var compact: Bool { label == .number }
+    var label: StemStripLabel = .numberAndName
     var onClearClip: () -> Void = {}
     let action: () -> Void
 
@@ -419,7 +440,7 @@ private struct StemStripButton: View {
                         .font(.system(size: 9, weight: .bold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                Text(isMain ? L("stem.main.name") : stem.name)
+                Text(label.text(isMain ? L("stem.main.name") : stem.name))
                     .font(.system(size: 11, weight: isMain ? .semibold : .medium))
                     .strikethrough(stem.muted, color: .secondary)
                     .lineLimit(1)
@@ -596,7 +617,7 @@ struct StemVuDot: View {
 }
 
 // MARK: - Right-click on a stem strip: a dedicated palette (`ObjekatPalette.stems`,
-// 16 hues), distinct from the clips' palette. It changes the bus's own IDENTITY colour
+// nine hues and a free one), distinct from the clips' palette. It changes the bus's own IDENTITY colour
 // (its dot plus the clips' stem band); the clips keep their mode (the stem's colour OR a
 // custom one) and update themselves through `stemColor(for:)`. A transparent NSView overlay
 // laid over the SwiftUI button: it only catches the right click (hitTest returns nil
@@ -652,12 +673,16 @@ private struct StemColorMenuOverlay: NSViewRepresentable {
                 menu.addItem(deleteItem)
                 menu.addItem(.separator())
             }
-            let current = viewModel.stems.first(where: { $0.id == stemID })?.colorIndex
+            // The nine of the palette, the stem's own free colour if it wears one, then the "+" of the objects.
+            let stem = viewModel.stems.first(where: { $0.id == stemID })
+            let current = stem.map { $0.colorHex ?? ObjekatPalette.stemHex($0.colorIndex) }
+            let recolor = { (hex: Int) in _ = Task { @MainActor in viewModel.recolorStem(id: stemID, hex: hex) } }
             let swatchItem = NSMenuItem()
-            swatchItem.view = ColorSwatchGridView(currentColorIndex: current,
-                                                  palette: ObjekatPalette.stems, columns: 5) { picked in
-                Task { @MainActor in viewModel.recolorStem(id: stemID, colorIndex: picked) }
-            }
+            swatchItem.view = ColorSwatchGridView(
+                objectColor: current.map { .hex($0) },
+                palette: ObjekatPalette.stemsHex + (stem?.colorHex.map { [$0] } ?? []), columns: 5,
+                onPick: recolor, onRemove: nil,
+                onPlus: { HueGridView.popUpLater(at: NSEvent.mouseLocation, onPick: recolor) })
             menu.addItem(swatchItem)
             return menu
         }

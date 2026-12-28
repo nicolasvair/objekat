@@ -22,6 +22,7 @@
 #pragma once
 
 #include <tracktion_engine/tracktion_engine.h>
+#include "OBJListeningHold.h"
 
 namespace tracktion { inline namespace engine {
 
@@ -218,9 +219,10 @@ public:
         // is already gated on the playhead). It reads the window's edge, or a live input played through a
         // group (engine patch 0059) would be silent over that stretch.
         auto editTime = fc.editTime;
+        const double from = shape().start;
 
-        if (! fc.isPlaying && ! fc.isRendering && editTime.getStart().inSeconds() < windowStart)
-            editTime = TimeRange (TimePosition::fromSeconds (windowStart.get()), editTime.getLength());
+        if (! fc.isPlaying && ! fc.isRendering && editTime.getStart().inSeconds() < from)
+            editTime = TimeRange (TimePosition::fromSeconds (from), editTime.getLength());
 
         applyEnvelope (*fc.destBuffer, fc.bufferStartSample, fc.bufferNumSamples, editTime);
         applyDryGate  (*fc.destBuffer, fc.bufferStartSample, fc.bufferNumSamples);
@@ -240,7 +242,8 @@ public:
         if (n <= 0)
             return;
 
-        const double ws = windowStart, we = windowEnd;
+        const Shape s = shape();
+        const double ws = s.start, we = s.end;
 
         // Fenêtre non définie / dégénérée → pass-through (jamais de silence accidentel
         // avant que updateGroupWindow: n'ait posé les vraies bornes).
@@ -275,8 +278,8 @@ public:
 
         // Les deux exposants UNE fois par bloc : `std::pow` par échantillon pour une valeur qui ne
         // change pas d'un échantillon à l'autre serait payer la forme au prix du fondu.
-        const float pIn  = bendExponent (fadeInAmount);
-        const float pOut = bendExponent (fadeOutAmount);
+        const float pIn  = bendExponent (s.amountIn);
+        const float pOut = bendExponent (s.amountOut);
 
         for (int i = 0; i < n; ++i)
         {
@@ -288,7 +291,7 @@ public:
                 // fraction of a sample outside [ws, we) in continuous time, and must not be zeroed
                 // there (that is the hole this exists to close) — it reads the fade's edge value.
                 const double t = juce::jlimit (ws, we, blockStart + i * dt);
-                g = envelopeGain (t, ws, we, pIn, pOut);
+                g = envelopeGain (t, s, pIn, pOut);
             }
             if (g == 1.0f) continue;
             for (int c = 0; c < numChans; ++c)
@@ -308,7 +311,28 @@ public:
     juce::CachedValue<float>  fadeInAmount, fadeOutAmount;
     juce::CachedValue<bool>   dryGate;
 
+    /// What the plugin plays: the tree's values, or, while the listening is held, those it had when the hold began.
+    struct Shape
+    {
+        double start = 0, end = 0, in = 0, out = 0;
+        int    curveIn = 0, curveOut = 0;
+        float  amountIn = 0, amountOut = 0;
+        bool   dryGated = false;
+    };
+
+    /// Main thread, BEFORE `objListeningIsHeld` goes up: the shape to go on playing. @see OBJListeningHold.h
+    void rememberShape()                                    { remembered = treeShape(); }
+
 private:
+    Shape remembered;
+
+    Shape treeShape() const
+    {
+        return { windowStart, windowEnd, fadeIn, fadeOut, fadeInCurve, fadeOutCurve, fadeInAmount, fadeOutAmount, dryGate };
+    }
+
+    Shape shape() const                                     { return objListeningIsHeld.load (std::memory_order_acquire) ? remembered : treeShape(); }
+
     std::atomic<bool> inputWasMono { false };   // relevé par getNumOutputChannelsGivenInputs (graphe)
     std::atomic<double> renderSampleRate { 44100.0 };
     juce::SmoothedValue<float> dryLevel { 1.0f };   // audio thread only (initialise / applyToBuffer)
@@ -319,7 +343,7 @@ private:
         if (n <= 0)
             return;
 
-        dryLevel.setTargetValue (dryGate.get() ? 0.0f : 1.0f);
+        dryLevel.setTargetValue (shape().dryGated ? 0.0f : 1.0f);
 
         if (! dryLevel.isSmoothing())
         {
@@ -337,15 +361,15 @@ private:
         }
     }
 
-    float envelopeGain (double t, double ws, double we, float pIn, float pOut) const
+    float envelopeGain (double t, const Shape& s, float pIn, float pOut) const
     {
         float g = 1.0f;
-        const double fi = fadeIn, fo = fadeOut;
+        const double ws = s.start, we = s.end, fi = s.in, fo = s.out;
         // `a` est la PROGRESSION du fondu, 0 = silence et 1 = plein niveau, des deux côtés : le
         // fondu sortant lit le temps qui lui RESTE. Une seule famille de formules pour les deux
         // bords, et « bombé » veut dire la même chose sur l'un comme sur l'autre.
-        if (fi > 0.0 && t < ws + fi)   g *= curveGain (fadeInCurve,  pIn,  (float) ((t - ws) / fi));
-        if (fo > 0.0 && t > we - fo)   g *= curveGain (fadeOutCurve, pOut, (float) ((we - t) / fo));
+        if (fi > 0.0 && t < ws + fi)   g *= curveGain (s.curveIn,  pIn,  (float) ((t - ws) / fi));
+        if (fo > 0.0 && t > we - fo)   g *= curveGain (s.curveOut, pOut, (float) ((we - t) / fo));
         return juce::jlimit (0.0f, 1.0f, g);
     }
 

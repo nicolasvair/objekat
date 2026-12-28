@@ -99,24 +99,8 @@ final class KeyboardClaim {
             return false
 
         case .valueField:
-            // `heldModifiers` lives on `TimelineView` (the type `TimelineKeyHandler.swift`
-            // extends — there is no standalone `TimelineKeyHandler` type).
-            let flags = event.modifierFlags.intersection(TimelineView.heldModifiers)
-            if event.keyCode == 125 || event.keyCode == 126 {   // ↓ / ↑
-                // JAMAIS `flags.isEmpty` : une flèche porte toujours .function + .numericPad.
-                return flags.isEmpty
-            }
-            if event.keyCode == 51 || event.keyCode == 117 {    // ⌫ / Suppr avant
-                return flags.isEmpty
-            }
-            // Le CARACTÈRE, pas le keyCode — exactement ce que teste DragValueBox.onKeyPress,
-            // ce qui rend le clavier AZERTY cohérent : ⇧2 = "2" (va à la case), 2 nu = "é" (reste
-            // à l'outil d'affectation de stem). ⇧ est donc AUTORISÉ ; ⌘ ⌃ ⌥ ne le sont pas.
-            guard !event.modifierFlags.contains(.command),
-                  !event.modifierFlags.contains(.control),
-                  !event.modifierFlags.contains(.option),
-                  let ch = event.characters?.first else { return false }
-            return ch.isNumber || ch == "-" || ch == "." || ch == ","
+            return ValueBoxKeys.takes(keyCode: event.keyCode, flags: event.modifierFlags,
+                                      characters: event.characters)
 
         case nil:
             return false

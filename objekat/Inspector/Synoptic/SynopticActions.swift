@@ -142,6 +142,8 @@ struct SynopticActions {
     // The 'sends' zone (the foot): the level / on-off of a departure towards an aux (`id` = the target aux).
     var onSetSendLevel: ((UUID, Float) -> Void)? = nil
     var onToggleSend: ((UUID) -> Void)? = nil
+    /// The switch « follows the volume and the pan » of a send.
+    var onToggleSendFollow: ((UUID) -> Void)? = nil
     // An aux's HEAD lists the sends it RECEIVES: `id` = the SENDING object. Apart from the departures above
     // because an aux sends too (format 42): the same host carries both directions, and the host's own kind no
     // longer says which one a row is.
@@ -153,6 +155,7 @@ struct SynopticActions {
     var mappingTarget: ((ParamRef) -> ControlTarget?)? = nil
     var mappingReceivedSend: ((UUID) -> ControlTarget?)? = nil
     var mappingMute: ControlTarget? = nil
+    var mappingSolo: ControlTarget? = nil
     var onBeginSendEdit: (() -> Void)? = nil
     /// A send card's ✕ / menu "Delete": removes the send of that aux (its marker goes with it).
     var onRemoveSend: ((UUID) -> Void)? = nil
@@ -318,6 +321,8 @@ struct SynopticAudioFile: Equatable {
     /// Non-nil ⇒ the object carries an ARA source: its card hangs under the zone, and the time
     /// controls (speed, reverse, loop) are locked — an ARA source needs speed 1, forward, no loop.
     var ara: SynopticARA? = nil
+    /// The matter is a picture: the same settings, under its own name.
+    var isPicture: Bool = false
 }
 
 /// A setting of the 'audio file' zone that the FOLDED zone hides and that is not neutral: the folded row
@@ -454,6 +459,8 @@ struct SynopticContentPill: Equatable {
 /// `AudioFileZoneView` (@see [[loop-item-plan]]).
 struct SynopticLoop: Equatable {
     let isOn: Bool
+    /// A Melodyne clip inside: the loop cannot be turned on.
+    var heldByARA = false
 }
 
 /// The output of a group's CHILD: routed to its parent group (no direct stem assignment —
@@ -466,6 +473,14 @@ struct SynopticGroupRouting: Equatable {
 }
 
 extension View {
+    /// Greys out a time setting that Melodyne holds, and says why.
+    func heldByMelodyne(_ held: Bool) -> some View {
+        // The layer over it, and not the disabled control, answers the pointer: it is what carries the tooltip.
+        self.disabled(held)
+            .opacity(held ? 0.5 : 1)
+            .overlay { if held { Color.clear.contentShape(Rectangle()).help(L("synoptic.ara.timeLocked")) } }
+    }
+
     /// Greys out and neutralises a STATIC setting an automation curve has taken over.
     ///
     /// A decision from the automation work: no offset, no composition — as soon as a parameter

@@ -66,14 +66,16 @@ extension EditViewModel {
 
     // MARK: - Row labels
 
-    /// The readable name of an automation row, on this object. `ParamRef.shortLabel` cannot
-    /// name what lives elsewhere in the project: a send carries the name of its aux, a
-    /// plugin parameter that of its plugin. The resolution therefore happens here, where the whole
-    /// project is readable.
+    /// The readable name of an automation row, on this object, in the language of the interface. Resolved here,
+    /// where the whole project is readable: a send carries the name of its aux, a plugin parameter that of its
+    /// plugin.
     func automationLabel(_ ref: ParamRef, on object: SoundObject) -> String {
         switch ref {
-        case .volume, .pan, .chainInGain, .chainOutGain, .speed:
-            return ref.shortLabel
+        case .volume:       return L("automation.label.volume")
+        case .pan:          return L("automation.label.pan")
+        case .chainInGain:  return L("automation.label.chainInGain")
+        case .chainOutGain: return L("automation.label.chainOutGain")
+        case .speed:        return L("automation.label.speed")
         case .send(let auxID):
             let name = find(id: auxID)?.displayName ?? L("automation.label.unknownAux")
             return L("automation.label.send", name)
@@ -151,6 +153,7 @@ extension EditViewModel {
     func addAutomationPoint(objectID: UUID, param: ParamRef,
                             t: Double, v: Float, c: Float = 0) -> Int? {
         var index: Int? = nil
+        if param == .speed, let why = araRefusalForSpeedCurve(id: objectID) { refuse(why.localizedInfo); return nil }
         pushUndo()
         let speedBefore = find(id: objectID)
         // The point selection goes: it is addressed by STORAGE INDEX, and appending shifts nothing

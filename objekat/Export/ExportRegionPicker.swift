@@ -11,7 +11,7 @@ import Perception
 //   • each lane's header carries ONE button that ticks all of that lane's regions, or unticks
 //     them when they all are already;
 //   • warnings sit on the row they concern: an empty name (the file takes "Region n"), a name
-//     another ticked region already has (the file takes " (2)"), a file that will be replaced.
+//     another ticked region already has (the export is refused), a file that will be replaced.
 //
 // Rows are grouped by ROW of the marker band — the lane's colour dot and name, a slashed eye for a
 // hidden one (its regions still count: hiding a row is a display choice). Everything is read live

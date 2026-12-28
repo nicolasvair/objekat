@@ -25,25 +25,25 @@ enum VideoAudioRuleTest {
     typealias R = VideoAudioRule
 
     // MARK: First choice per codec
-    check("AAC starting at 0 is kept", R.choice(for: .aac, startsAtZero: true) == .keepStream)
-    check("AAC NOT starting at 0 becomes a 16-bit WAV (a stream cannot be padded)",
-          R.choice(for: .aac, startsAtZero: false) == .wav(.int16))
+    check("AAC is kept, wherever it starts", R.choice(for: .aac) == .keepStream)
     for (name, c) in [("AC-3", R.Codec.ac3), ("E-AC-3", .eac3), ("MP3", .mp3), ("Opus", .opus)] {
-        check("\(name) starting at 0 is kept (to be verified)", R.choice(for: c, startsAtZero: true) == .keepStream)
-        check("\(name) not at 0 -> WAV16", R.choice(for: c, startsAtZero: false) == .wav(.int16))
+        check("\(name) is kept (to be verified)", R.choice(for: c) == .keepStream)
     }
-    check("other codec -> WAV16", R.choice(for: .other("ALAC"), startsAtZero: true) == .wav(.int16))
+    check("other codec -> WAV16", R.choice(for: .other("Vorbis")) == .wav(.int16))
+    for name in ["ALAC", "FLAC"] {
+        for (bits, depth) in [(16, R.WavDepth.int16), (20, .int24), (24, .int24), (32, .int32), (0, .int24)] {
+            check("\(name) \(bits) -> its own depth", R.choice(for: .lossless(name, bits: bits)) == .wav(depth))
+        }
+    }
 
     // MARK: PCM depths
-    check("PCM 16 -> WAV16", R.choice(for: .pcm(bits: 16, isFloat: false), startsAtZero: true) == .wav(.int16))
-    check("PCM 24 -> WAV24", R.choice(for: .pcm(bits: 24, isFloat: false), startsAtZero: true) == .wav(.int24))
-    check("PCM 32 float -> WAV32f", R.choice(for: .pcm(bits: 32, isFloat: true), startsAtZero: true) == .wav(.float32))
-    check("PCM 64 float -> WAV32f", R.choice(for: .pcm(bits: 64, isFloat: true), startsAtZero: true) == .wav(.float32))
+    check("PCM 16 -> WAV16", R.choice(for: .pcm(bits: 16, isFloat: false)) == .wav(.int16))
+    check("PCM 24 -> WAV24", R.choice(for: .pcm(bits: 24, isFloat: false)) == .wav(.int24))
+    check("PCM 32 float -> WAV32f", R.choice(for: .pcm(bits: 32, isFloat: true)) == .wav(.float32))
+    check("PCM 64 float -> WAV32f", R.choice(for: .pcm(bits: 64, isFloat: true)) == .wav(.float32))
     check("PCM 8 -> WAV16 (widened)", R.pcmDepth(bits: 8, isFloat: false) == .int16)
-    check("PCM 32 integer -> WAV24 (narrowed)", R.pcmDepth(bits: 32, isFloat: false) == .int24)
+    check("PCM 32 integer -> WAV32 (nothing lost)", R.pcmDepth(bits: 32, isFloat: false) == .int32)
     check("PCM 20 -> WAV24", R.pcmDepth(bits: 20, isFloat: false) == .int24)
-    check("PCM start offset is irrelevant (a WAV is padded)",
-          R.choice(for: .pcm(bits: 24, isFloat: false), startsAtZero: false) == .wav(.int24))
     check("fallback is WAV16", R.fallback == .wav(.int16))
 
     // MARK: Keepability and names

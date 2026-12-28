@@ -14,16 +14,16 @@ Interface : [../interface/groupes.md](../interface/groupes.md) · Son : [../mote
 ## Boucle
 
 - **M-GRP-07** Un clip, un clip MIDI ou un groupe peut boucler. Sa fenêtre est un hublot sur un motif répété, sans bord propre.
-- **M-GRP-08** Couper donne deux hublots sur le même motif. Le contenu garde son ordre : dans un groupe, ce qui précède le nouveau bord reste là, caché. **[écart E-GRP-07]**
+- **M-GRP-08** Couper donne deux hublots sur le même motif. Le contenu garde son ordre : dans un groupe, ce qui précède le nouveau bord reste là, caché.
 - **M-GRP-09** Rogner la tête laisse les tours à leur place.
-- **M-GRP-10** Un clip peut à la fois boucler, être inversé et porter une courbe de vitesse. **[écart E-GRP-06]**
+- **M-GRP-10** Un clip peut à la fois boucler, être inversé et porter une courbe de vitesse.
 - **M-GRP-11** Changer la vitesse d'un objet en boucle garde le nombre de répétitions.
 
 ## Infini
 
 - **M-GRP-12** Seuls un aux et un groupe de premier niveau peuvent être infinis. Un infini n'a ni début ni fin, donc pas de boucle : le devenir éteint la boucle, qui ne revient pas toute seule ensuite.
 - **M-GRP-13** La fenêtre qu'il avait est gardée, cachée, et ne sert à rien tant qu'il est infini : ni passage, ni chevauchement.
-- **M-GRP-14** Sa ligne n'accueille rien d'autre : y poser un objet est refusé. **[écart E-GRP-09]**
+- **M-GRP-14** Sa ligne n'accueille rien d'autre : y poser un objet est refusé.
 - **M-GRP-15** Copier une zone ne copie jamais un infini.
 
 ## Consolidé
@@ -37,10 +37,10 @@ Interface : [../interface/groupes.md](../interface/groupes.md) · Son : [../mote
 - **M-GRP-22** Abandonner rend exactement l'état d'avant l'ouverture.
 - **M-GRP-23** Consolider demande un projet enregistré : le son va dans `samples/consolidate/`.
 - **M-GRP-24** Modifier ou supprimer le contenu pendant le rendu arrête ce rendu.
-- **M-GRP-25** Dé-consolider un exemplaire dont la vitesse a changé rend le contenu à vitesse normale, donc à une autre hauteur : l'application prévient et demande avant. **[écart E-GRP-02]**
-- **M-GRP-26** Consolider garde la matière située avant zéro. **[écart E-GRP-01]**
+- **M-GRP-25** Dé-consolider un exemplaire dont la vitesse a changé rend le contenu à vitesse normale, donc à une autre hauteur : l'application prévient et demande avant.
+- **M-GRP-26** Consolider garde la matière située avant zéro.
 
 ## Vitesse
 
-- **M-GRP-27** Seul un clip audio, ou un exemplaire consolidé, a une vitesse : de 1/16 à 16 fois, soit ±48 demi-tons. Fondus, courbes et marqueurs suivent la matière. **[écart E-GRP-11]**
-- **M-GRP-28** Ralentir n'écrase pas l'objet suivant : la durée bute dessus. Revenir à la vitesse d'avant rend la longueur. **[écart E-GRP-12]**
+- **M-GRP-27** Seul un clip audio, ou un exemplaire consolidé, a une vitesse : de 1/16 à 16 fois, soit ±48 demi-tons. Fondus, courbes et marqueurs suivent la matière.
+- **M-GRP-28** Ralentir n'écrase pas l'objet suivant : la durée bute dessus. Revenir à la vitesse d'avant rend la longueur.

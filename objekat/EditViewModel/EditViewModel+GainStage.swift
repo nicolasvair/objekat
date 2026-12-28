@@ -106,10 +106,10 @@ extension EditViewModel {
         updateChainPlugins(host) { p in
             p = Self.inserting(stage, into: series, at: index ?? Self.seriesLength(series, in: p), plugins: p)
         }
-        if compileRack(objectID: host).contains(stage.id) {
-            // The engine had no room: `compileRack` already took the entry back out of the model.
+        if takeBackUnresolved(stage.id, host: host, failed: compileRack(objectID: host)) {
+            // The engine had no room: the entry is out of the model again.
             // Nothing happened, so the point goes too.
-            if undoStack.count == depth { _ = undoStack.popLast() }
+            if undoStack.count == depth { dropUndoPoint() }
             return .failure(.chainFull)
         }
         isDirty = true

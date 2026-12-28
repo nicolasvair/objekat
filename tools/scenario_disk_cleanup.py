@@ -331,7 +331,7 @@ def main(cmd):
     refused(lambda: cmd("project.clean_unused", dry_run=False), "D2 refused during a consolidated edit",
             needle="busy")
     refused(lambda: cmd("project.clean_unused"), "D2 even as a dry run", needle="busy")
-    cmd("consolidate.edit_cancel"); idle()
+    cmd("consolidate.edit_cancel", discard=True); idle()
     # D3: an unreadable version: folder scope refuses, session scope answers.
     broken = os.path.join(Q, "broken.objekat")
     with open(broken, "w") as f:

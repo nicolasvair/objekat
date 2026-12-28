@@ -70,7 +70,7 @@ extension CommandRegistry {
                     cutHover = .object(["id": .string(id.uuidString),
                                         "local_x": .number(probe.cutHoverLocalX ?? 0)])
                 }
-            case .toolAux:
+            case .toolAux, .toolExtension:
                 toolHovered = nil; hovered = nil
             case .toolFX:
                 toolHovered = probe.fxStripID; hovered = toolHovered

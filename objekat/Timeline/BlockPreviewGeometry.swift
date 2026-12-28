@@ -32,6 +32,8 @@ nonisolated struct BlockPreviewGeometry {
     var isReversed: Bool = false
     /// The speed CURVE, nil under the static speed (@see SoundObject.speedCurveWarp).
     var speedWarp: SpeedWarp? = nil
+    /// The file's length, 0 = unknown (@see ClipReading.fileDuration).
+    var fileDuration: Double = 0
     var fadeIn: Double
     var fadeOut: Double
     var fadeInCurve: FadeCurve
@@ -118,19 +120,23 @@ nonisolated struct BlockPreviewGeometry {
 
     // MARK: Loop
 
-    /// A LOOPING clip's window while its LEFT edge is being trimmed: the pattern stays anchored in
-    /// the file and on the timeline, so the offset AND the IN / OUT bounds follow the edge
-    /// (@see `LoopRetrim`, the very arithmetic `updateTrim` applies on release). The file bounds are
-    /// read UNCLAMPED here (`sourceOffset + bound × speed`): the geometry has no file length, and the
-    /// two only differ for a bound set beyond the file. nil = nothing to re-anchor.
-    private var loopTrimWindow: LoopRetrim.Window? {
-        guard kind == .clip, anchorsLoopOnTrim, !isReversed, trimDX != 0, pixelsPerSecond > 0,
-              let r = previewLoopRange else { return nil }
-        return LoopRetrim.anchored(startTime: startTime, sourceOffset: sourceOffset,
-                                   speedRatio: speedRatio,
-                                   fileLoopIn: sourceOffset + r.start * speedRatio,
-                                   fileLoopOut: sourceOffset + r.end * speedRatio,
-                                   newStart: startTime + trimDX / pixelsPerSecond)
+    /// A LOOPING clip's window while one of its edges is being pulled: the pattern stays anchored in the file and on
+    /// the timeline, so the offset AND the IN / OUT bounds follow the edge (@see ClipReading.window, the very
+    /// arithmetic applied on release). nil = nothing to re-anchor.
+    private var loopTrimWindow: ClipReading? {
+        guard kind == .clip, anchorsLoopOnTrim, trimDX != 0 || resizeDX != 0, pixelsPerSecond > 0,
+              let r = previewLoopRange, r.end > r.start else { return nil }
+        let whole = ClipReading(sourceOffset: sourceOffset, duration: duration, fileDuration: fileDuration,
+                                warp: speedWarp ?? SpeedWarp(staticRate: speedRatio), isReversed: isReversed,
+                                loopStart: r.start, loopEnd: r.end)
+        let delta = trimDX / pixelsPerSecond
+        return whole.window(movedBy: delta, duration: effectiveDuration, warp: whole.warp.shifted(by: delta))
+    }
+
+    /// The speed curve on screen: it stays on the timeline while the left edge moves (its points are told from the edge).
+    var effectiveSpeedWarp: SpeedWarp? {
+        guard trimDX != 0, pixelsPerSecond > 0 else { return speedWarp }
+        return speedWarp?.shifted(by: trimDX / pixelsPerSecond)
     }
 
     /// A looping GROUP's frame while its LEFT edge is being trimmed: what `updateTrim` will write on
@@ -152,14 +158,14 @@ nonisolated struct BlockPreviewGeometry {
     /// timeline (−trimDX), and a LOOPING clip's stay on its pattern, whose bounds follow the edge
     /// (@see EditViewModel.midiPiece, which writes the same on release).
     var midiContentDX: Double {
-        guard let w = loopTrimWindow, let r = previewLoopRange else { return -trimDX }
-        return (w.loopStart - r.start) * pixelsPerSecond
+        guard let start = loopTrimWindow?.loopStart, let r = previewLoopRange else { return -trimDX }
+        return (start - r.start) * pixelsPerSecond
     }
 
     /// The loop bounds on screen, seconds local to the block as it is NOW: the dragged / stored ones,
     /// re-anchored on the edge during a left trim.
     var effectiveLoopRange: (start: Double, end: Double)? {
-        if let w = loopTrimWindow { return (w.loopStart, w.loopEnd) }
+        if let w = loopTrimWindow, let a = w.loopStart, let b = w.loopEnd { return (a, b) }
         if let p = groupLoopTrim { return (p.loopStart, p.loopEnd) }
         return previewLoopRange
     }

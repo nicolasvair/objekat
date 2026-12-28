@@ -50,7 +50,7 @@ struct Holder: Codable {
 
 @main
 struct Main {
-    static func main() throws {
+    @MainActor static func main() throws {
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]
         let dec = JSONDecoder()
@@ -196,6 +196,16 @@ struct Main {
         check("RecordSource tells the two apart and hashes them apart",
               RecordSource.audio(InputRef(first: 0, count: 1)) != RecordSource.midi(mref)
               && Set([RecordSource.audio(InputRef(first: 0, count: 1)), .midi(mref), .midi(mref)]).count == 2)
+
+        // Two controllers with the same name (M-CTL-10).
+        let left = MidiInputInfo(id: "midiin_a", name: "Pad", isVirtual: false, enabled: true), right = MidiInputInfo(id: "midiin_b", name: "Pad", isVirtual: false, enabled: true)
+        let a = MidiInputRef(id: "midiin_a", name: "Pad"), b = MidiInputRef(id: "midiin_b", name: "Pad")
+        func id(_ r: MidiInputRef, _ d: [MidiInputInfo]) -> String? { MidiInputResolver.note(d); return MidiInputResolver.resolve(r, in: d)?.id }
+        check("the same controller under another id is found by its name", id(a, [right]) == b.id)
+        check("both there: each its own", id(a, [left, right]) == a.id && id(b, [left, right]) == b.id)
+        check("one unplugged: it does not act through its twin", id(a, [right]) == nil && id(b, [right]) == b.id)
+        check("plugged back: it has its links again", id(a, [right, left]) == a.id)
+        check("two that could be it: neither", id(MidiInputRef(id: "midiin_c", name: "Pad"), [left, right]) == nil)
 
         print(fails.isEmpty ? "ALL PASS (\(total))" : "\(fails.count) FAILED of \(total)")
         exit(fails.isEmpty ? 0 : 1)

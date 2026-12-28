@@ -169,8 +169,8 @@ with ObjekatClient(SOCK) as c:
     check("A: an unknown key is kept and listed", pv["unknown_keys"] == ["foo"] and pv["name"] == "{foo}" + PN, pv)
 
     plain = cmd("export.regions", format="wav", folder=OUT)
-    check("A: export.regions with no template names the files as it always did",
-          [r["file_name"] for r in plain["regions"]] == ["Verse.wav", "Verse (2).wav", "Region 3.wav"],
+    check("A: export.regions with no template names each file after its region (two alike: the export refuses them)",
+          [r["file_name"] for r in plain["regions"]] == ["Verse.wav", "Verse.wav", "Region 3.wav"],
           [r["file_name"] for r in plain["regions"]])
     t1 = cmd("export.regions", format="wav", folder=OUT, name_template="{projet} - {n:02} {région}")
     check("A: a template with a number and the region",
@@ -178,8 +178,8 @@ with ObjekatClient(SOCK) as c:
           ["%s - 01 Verse.wav" % PN, "%s - 02 Verse.wav" % PN, "%s - 03 Region 3.wav" % PN]
           and t1["name_template"] == "{project} - {n:02} {region}", [r["file_name"] for r in t1["regions"]])
     t2 = cmd("export.regions", format="wav", folder=OUT, name_template="{region}-{format}")
-    check("A: names that still collide take (2)",
-          [r["file_name"] for r in t2["regions"]] == ["Verse-WAV.wav", "Verse-WAV (2).wav", "Region 3-WAV.wav"],
+    check("A: names that still collide are shown as they are, no (2)",
+          [r["file_name"] for r in t2["regions"]] == ["Verse-WAV.wav", "Verse-WAV.wav", "Region 3-WAV.wav"],
           [r["file_name"] for r in t2["regions"]])
     check("A: the previews are read-only (project still clean)", dirty() is False)
 
@@ -444,7 +444,7 @@ with ObjekatClient(SOCK) as c:
     rk = cmd("export.regions", format="wav", folder=OUTK, name_template="{project} - {region}")
     check("K: export.regions: each region file carries the whole project name",
           [r["file_name"] for r in rk["regions"]] ==
-          [LONGNAME + " - Verse.wav", LONGNAME + " - Verse (2).wav", LONGNAME + " - Region 3.wav"],
+          [LONGNAME + " - Verse.wav", LONGNAME + " - Verse.wav", LONGNAME + " - Region 3.wav"],
           [r["file_name"] for r in rk["regions"]])
     run = cmd("export.run", format="wav", sample_rate=44100, bit_depth=24, name_template="{project}")
     expectK = os.path.join(os.path.dirname(PK), LONGNAME + ".wav")

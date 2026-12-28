@@ -3,7 +3,7 @@ import SwiftUI
 import Perception
 
 /// The bar at the bottom of a plugin's editor window, on every plugin, on ONE line: on the left the
-/// sidechain controls when the plugin has a sidechain input and sits in a chain (@see SidechainControls);
+/// sidechain controls when the plugin has a sidechain input, an instrument included (@see SidechainControls);
 /// on the right the TRIMS around the plugin — each a gain box like everywhere else, and ↔ between them
 /// moving both at once (+n in, −n out) — then the COMPENSATION after them, with the GAIN MATCH (=) on its
 /// left, which sets it from what was played (@see EditViewModel+Trims). The bar measures only while it is
@@ -162,7 +162,7 @@ struct PluginExpertBar: View {
 extension EditViewModel {
 
     /// What a native editor gets under its UI: the bar, sidechain controls included when the plugin
-    /// has a sidechain input and sits in an FX chain. One line, one height.
+    /// has a sidechain input. One line, one height.
     func editorBottomBandView(host: UUID, plugin: UUID) -> NSView {
         let view = NSHostingView(rootView: PluginExpertBar(viewModel: self, plugin: plugin, host: host)
             .environment(\.colorScheme, .dark))

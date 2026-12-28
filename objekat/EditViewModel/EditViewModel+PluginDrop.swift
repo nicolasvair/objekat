@@ -119,11 +119,11 @@ enum PluginDropOutcome: Equatable {
         }
     }
 
-    /// The band's context for this outcome (@see PluginDropHint.Context). nil for a refusal: nothing
-    /// is promised.
+    /// The band's context for this outcome (@see PluginDropHint.Context): what a release would do, or why
+    /// it would do nothing. nil when there is nothing to say (@see PluginDropRefusal).
     func hintContext() -> PluginDropHint.Context? {
         switch self {
-        case .refuse: return nil
+        case .refuse(let why): return PluginDropRefusal.titleKey(reason: why).map { .refusal($0) }
         case .sendTaken(let b), .sendRefused(let b): return .send(b)
         case .move, .copy: return .host
         case .adoptIntoBin, .copyIntoBin: return .intoBin
@@ -358,7 +358,10 @@ extension EditViewModel {
                            modifiers flags: NSEvent.ModifierFlags) -> Bool {
         let outcome = pluginDropOutcome(payload, toHost: targetID, at: site, flags: flags)
         switch outcome {
-        case .refuse, .sendTaken, .sendRefused:
+        case .refuse(let why):
+            if let key = PluginDropRefusal.titleKey(reason: why) { refuse(L(key)) }
+            return false
+        case .sendTaken, .sendRefused:
             // (a send card never comes through here: @see SendDrop)
             return false
 

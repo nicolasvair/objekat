@@ -47,7 +47,7 @@ if eng:   # un processus par moteur : les arguments passent par l'environnement
         for n,r in zip(names,ex.map(lambda n:side(n,eng),names)): json.dump(r,open(S+'/objs/%s-%s.json'%(n,eng),'w'))
     sys.exit()
 import subprocess
-ps=[] if os.environ.get('SEUL') else [subprocess.Popen([sys.executable,sys.argv[0],app,S]+names,env=dict(os.environ,ENG=e,OREF_ARGS=a)) for e,a in (('tk',''),('rs','--engine=rust'))]
+ps=[] if os.environ.get('SEUL') else [subprocess.Popen([sys.executable,sys.argv[0],app,S]+names,env=dict(os.environ,ENG=e,OREF_ARGS=a)) for e,a in (('tk','--engine=tracktion'),('rs','--engine=rust'))]
 [p.wait() for p in ps]
 for n in names:
     a,b=(json.load(open(S+'/objs/%s-%s.json'%(n,e))) for e in ('tk','rs'))

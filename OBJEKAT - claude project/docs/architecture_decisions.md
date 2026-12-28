@@ -269,6 +269,17 @@ Details that matter:
 - Each mirror aligns on its **snapshot** from before the session, never on its current state: once mirrored it is a group, it no longer has a `sourceOffset` or a `speedRatio` to question, and the alignment would drift on every pass.
 - The mirrors become baked clips again **before the closing's `pushUndo`**: otherwise, undoing a closing would resurrect N live copies of the content, orphans of any session.
 
+**The undo and an open object (December 2026).** ⌘Z takes back one step and leaves the object open (it used to abandon the whole
+edit, like Esc). What makes it sound: **an undo point carries what was open** (`EditSnapshot.sessions`, the session stack as it was),
+and `applySnapshot` restores it with the items. A point of the content therefore never comes back without its session, and
+crossing an opening or a closing, either way, is a step like another. The rest follows:
+
+- The points of a session are FOUND, not counted: those that carry its `token` (`sessionUndoDepth`). The cap of 50 can drop the
+  opening's own point; the session keeps it (`openingPoint`), so undoing the closing still gives the object as it was before.
+- A point taken right after a gesture carries mirrors one step late. They are laid again by the usual wait, on the signature.
+- Comparing two points (a gesture that changes nothing leaves no step) ignores what the mirrors hold: new ids at every laying.
+- While the closing is being rendered, ⌘Z stops the render: that is the step.
+
 The key files: `EditViewModel+Consolidate.swift`, `EditViewModel+Bake.swift` (the bake primitives: the render span, the copy with fresh ids, realigning a restored sub-tree), `SoundObject/ConsolidateDefinition.swift`, `Timeline/SoundBlockView.swift` / `GroupBlockView.swift`, `Timeline/TimelineView+TapHandler.swift`, `Timeline/TimelineKeyHandler.swift`, `Inspector/Synoptic/SynopticView.swift`.
 
 ### Decision: the render isolates through `allowedClips`, no longer by amputating the clone (August 2026)
@@ -311,7 +322,7 @@ The consequence: moving the clone's construction into a thread removes nothing, 
 ### Decision: editing on a double-click (right-clicking no longer modifies anything)
 
 - **Double-click** on a consolidated object = OPEN; **double-clicking again** on the open object = CLOSE (a new bake). It takes priority over unfolding a group and over the MIDI piano roll; resolved geometrically in `handleCanvasTap` (the block stays pure presentation). The children keep their double-click once the object is open.
-- **Cancelling with a rollback**: `Esc`, `⌘Z`, or the arrow button (`arrow.uturn.backward.circle.fill`) at the top right of the block being edited (the click detected geometrically, in the top-right zone).
+- **Cancelling with a rollback**: `Esc` or the arrow button (`arrow.uturn.backward.circle.fill`) at the top right of the block being edited (the click detected geometrically, in the top-right zone).
 - **Right-click**: keeps only "Consolidate" (an ordinary group/clip) and "Deconsolidate" (an instance). No "Open" / "Close" / "Cancel" entry.
 
 ### Decision: explicit states on the block
@@ -534,13 +545,25 @@ content was OUTSIDE its bounds, hence silent; cutting it emptied it. When the le
 local bounds rebase by `−delta` so as to leave the IN point at its **absolute** place: that is what
 keeps the phase, the engine reading `loopStart` in edit seconds.
 
-### Decision: reverse is EXCLUDED, not "not done yet"
+### Decision: an audio clip loops, plays backwards and carries a speed curve, in any combination (27 December 2026)
 
-`offsetSourceSecs` serves as the anchor both for the offset and for the loop, and is recomputed in
-reverse from `duration` — and it is precisely `duration` that becomes unlimited under a loop. Once
-the material is exhausted, the period computed equals the window itself: the "loop" never loops.
-Guarded at two levels (the model's `canLoop`, and the engine), and switching to reverse cuts an active
-loop. Repairable by giving the anchor a fixed point independent of `duration`; not done.
+Reverse was EXCLUDED at first, "repairable by giving the anchor a fixed point independent of
+`duration`". That fixed point is the clip's ENTRY: the place of the file read at its left edge
+(`sourceOffset` forwards, `sourceOffset + W(duration)` backwards). The pattern [IN, OUT] is folded in
+**source seconds consumed since the edge**, `x = W(t)`, never in clip time: a speed curve then runs over
+the laps without cutting them, and the laps of a reversed clip go from the pattern's end to its start.
+One unit says it all, `Shared/ClipReading.swift` (pure, `tools/test_clip_reading.swift`), read by the
+drawing, the trims, the cuts, the overwrites, the consolidation; the two engines have their own copy
+of the same arithmetic, held to it by `tools/scenario_loop_reverse_speed.py`.
+
+Three things follow:
+
+- **`sourceOffset` may be negative** on a looping reversed clip: the window is longer than what
+  precedes its entry. Only the pattern has to be inside the file.
+- **Turning a looping clip round turns each lap in its place**: edges, seams, curves and marks do
+  not move. (Without a loop, the whole window is mirrored, its curves and marks with it.)
+- **The curve belongs to the window, not to the pattern**: each lap has the speed of the moment it
+  is played at, and two laps may not last the same time.
 
 ### The engine patch that came out of it (`0030`)
 
@@ -745,12 +768,23 @@ inside a parallel block or a bin (the bins split around it; it is not FX-link el
 
 The position is decided in ONE place on each side (Swift `setSendPosition` / `SendPosition`; engine
 `applySendPositionsForKey:`); a plugin is moved only when it is not where it should be, so a re-sync is free.
-A send that taps before the fader must follow the sender's window and fades (Q-U5) but not its volume or pan: the
+A send that taps before the fader must follow the sender's window and fades (Q-U5; its volume and pan since E-MIX-18, below): the
 `ObjBridgeSendPlugin` gets an envelope source (`ObjWindowFadePlugin::applyEnvelope`, the same function, the same
 sample rounding) and applies it to the node's COPY of the signal before the level; the direct signal is never
 written. A rebuilt chain tail re-arms it. A sender silenced by mute, solo or a stem mute feeds no aux whatever its
 tap (Q-U12): the mute is a -96 dB push onto the fader, which sits downstream of a non-post-fader tap, so
 `sendIsGated` also fires for the sender itself.
+
+### Decision: a send follows the volume and the pan, its groups' included (E-MIX-18, E-MIX-19, December 2026)
+
+Replaces Q-U5 and Q-U1b (« neither its volume nor its pan », « the group's fader does not act »). Three tap points are left (input, a point of
+the chain, the end), and a switch, `AuxSend.followsMix`. The plain case (end, following, no plugin) is still taken after the
+fader, to the sample. Every other send does the work on its copy, from the MODEL's values (`OBJFollowMix.h`) and never from
+the objects' faders: a fader also carries the listening, and a solo of the aux pushes the groups to -96 dB while their
+children's sends must go on. One step per group on the way: its window, its fades, then its volume and pan; the group's time is
+the container's own (engine patch 0064), not the folded one its child reads. In the Rust engine the same way is a chain of
+`OP_SEND` nodes. An old session keeps its sound for the sends taken before the fader (they open cut); what does change
+(a group on the way with a mix, a fade or an edge; plugins on a send, now before the volume) is listed at opening.
 
 ### Decision: consolidating asks about the sends that tap inside the chain (Q-U6)
 
@@ -759,16 +793,10 @@ names the concerned sends; the hand gets an alert (Fold to post-fader / Delete /
 `mid_chain_sends` parameter (`refuse` by default). Fold and delete are an undo point of their own, taken before the
 first mutation. Post-fader sends are not concerned.
 
-**Exception, decided 10 October 2026 ("for the moment"): a PRE-FADER send forbids the bake.** The bake renders the
-object's fader into the wave, so the level of a pre-fader send's wet changes after consolidating (measured: -21 ->
--41 dB with the fader at -20 dB; cause not investigated). Until that is settled, consolidating or baking an object
-that carries one is refused outright: the hand gets an alert with a single OK that names the object, the aux and
-"before the fader"; the API gets `invalid_state` (message `pre_fader_send...`, details listing the sends) whatever
-`mid_chain_sends` is. It comes before the question about the other sends (an object with both is refused), and it
-covers the same paths as the question (clip, group, multiple selection, linked instances). Same scope as the
-question: the object itself, not the children of a group, and a placement that is already an instance never blocks.
-`SendBakePolicy.preFaderBlockers` names the sends; the refusal is in `EditViewModel+SendBake` and
-`Commands+Consolidate`.
+Since E-MIX-08 / E-MIX-17 (December 2026) a PRE-FADER send is concerned like the others (the bake renders the fader into
+the wave, the send would no longer hear the same level); it used to forbid the bake. For a GROUP the question also lists
+what its children send to an aux outside it: those sends are LOST with the children, whatever the choice, so going on is
+accepting it. An instance is not baked: nothing is concerned.
 
 ### Decision: every outgoing send is a card in the signal view, in a side column
 
@@ -847,7 +875,7 @@ tap node at the time the signal was made (the mini-chain's latency included).
 *One envelope on every path.* Pre-fader, input and in-chain copies are taken before the object's window-fade: the
 send lays the envelope. A post-fader send WITHOUT plugins stays at the end of the list, after the window-fade, and
 lays nothing (INC 2 to the sample: 517 reference exports, 0 difference). A post-fader send that CARRIES plugins is
-laid by `-applySendPositionsForKey:` between the fader and the window-fade and lays the envelope itself. "Carries"
+laid by `-applySendPositionsForKey:` before the fader (since E-MIX-18: its volume comes after them) and lays the envelope itself. "Carries"
 = the engine's list is not empty, enabled or not: bypassing the last plugin does not go through the positioning
 and must not leave a copy without envelope. `debug.send_marker_audit` knows the rule (`chain_plugins` in the layout).
 
@@ -1031,11 +1059,9 @@ load door (`setInputChains`), not left to the next project.
 ### Decision: a chain is COPIED by the drag-and-drop of an input, nowhere else
 
 Dropping an input on empty room makes a zone with an independent copy of the input's FX or instrument and the FX behind it
-(new ids, live state or the model's, no parameter link, a FX link bin flattened). Dropping it on an existing group copies
-only when the group is ENTIRELY empty (no child, no instrument, no FX, no send: `RecordDropInheritance`, pure); a group that
-holds anything keeps its chain and only its source changes. Choosing the source in the synoptic's menu copies nothing, and
-recording never does. One function (`giveInheritedChain`) serves both cases, worked out before the undo point.
-Changing one side afterwards leaves the other alone: the input is the model of a setup, the zone is a take of it.
+(new ids, live state or the model's, no parameter link, a FX link bin flattened). Dropping it on an existing group, even an
+empty one, only changes its source (M-MID-11, December 2026: before, an entirely empty group took the copy too). Choosing the source in the synoptic's menu copies nothing, and
+recording never does. Changing one side afterwards leaves the other alone: the input is the model of a setup, the zone is a take of it.
 
 ### Decision: a MIDI input's chain is [instrument, FX]; no engine patch
 
@@ -1237,6 +1263,24 @@ wire leaves the first one, exactly as for any object; with the last send removed
 (`SoundObject.showsSendButtons`). Session format **42**, no migration (a build before 42 keeps such sends written and
 silent).
 
+### Decision: what stays of an extension is still a process, and the project only names it
+
+An extension's tool is one launch per click, its permanent panel one process for as long as it is open: the socket, the
+declared panels and the menu's launcher serve them, nothing is run inside the app. What an extension keeps in a project goes
+through the app (`extension.data.set`), so that it is undone with the objects and written back untouched when the extension is
+not there. A project holds a folder's NAME, looked up among the installed extensions, never a path. A process shows a token to
+reach its data; when the document changes its token is void and its connections are cut, so that a late write cannot land in
+another project. The key `extensions` was added within format 57: a build before it ignores the key and loses it at its next save.
+
+### Decision: the Rust engine by default, Tracktion behind a switch (27 December 2026)
+
+Asked by the user, before the listening was done. The switch is the MACHINE's, never the project's: a session file says nothing of an engine, and
+both open it the same way. It is read once, when the session is built (`AudioEngineChoice`), because there is one engine per process and nothing moves a live
+document from one to the other: hence "at the next launch". Only a choice made by hand is written, so the default can change again
+without a migration. `--headless` follows the setting too (M-APP-12: an export without interface gives the window's file), which is why every
+test tool says `--engine=`: without it, a scenario would follow the user's setting. A build whose Rust engine would not start is still reached
+with `--engine=tracktion`.
+
 ## The phases to come — decisions to take
 
 *The three entries that stood here are settled and were removed on 2026-08-31: fades and automation
@@ -1246,8 +1290,6 @@ and the rendering of the timeline blocks moved to SwiftUI's `Canvas`.*
 - **Real-time MIDI recording** — a `ContainerClip` is not an input destination: it
   will take a buffer track then a move of the clip. It is the only step of the MIDI plan left
   open.
-- **A loop in reverse** — deliberately excluded (see "An object's loop"); to be reopened by giving the
-  anchor a fixed point independent of `duration`.
 - **Multi-threading the containers** — feasible, set aside. Three obstacles not to underestimate: a
   pool of real threads per container (unthinkable with "1000 groups"), nested pools,
   and propagating the sound card's `AudioWorkgroup`. Only to be reopened if a profile shows

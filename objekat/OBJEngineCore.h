@@ -37,6 +37,10 @@
 /// virtual card does is ever written to Settings.xml.
 + (void)setVirtualAudio:(BOOL)on spec:(NSString* _Nullable)spec;
 + (BOOL)isVirtualAudio;
+/// Blocks of sound cut since the launch because the computer could not keep up (@see Shared/OBJOverload.h).
++ (NSUInteger)overloadCutCount;
+/// Who chooses the card or the buffer about to be set: a script's choice is applied and never remembered (M-AUD-02).
++ (void)noteCardChosenByScript:(BOOL)byScript bufferOnly:(BOOL)bufferOnly;
 
 /// `--virtual-midi`: adds ONE in-process MIDI input, "OBJ Virtual MIDI", that `-sendVirtualMidiEvents:` feeds,
 /// so MIDI recording can be tested with no hardware. Same rule as above — set before the first construction.
@@ -152,13 +156,10 @@
        fromStemID:(NSString* _Nullable)oldStemID
          toStemID:(NSString* _Nullable)newStemID;
 
-// Mixer (increment 1) : VU + gain des stems et du master (sortie générale).
+// Mixer : VU des stems et du master (sortie générale). Un bus n'a pas de niveau à lui (M-MIX-11).
 // audioLevelForStem / audioLevelForMaster : niveau 0..1 (RMS -60..0 dB), à poller pour le VU.
-// setStemGain / setMasterGain : niveau de bus en dB (mastering = plugins sur le master).
 - (float)audioLevelForStem:(NSString*)stemID;
-- (void)setStemGain:(float)dB stemID:(NSString*)stemID;
 - (float)audioLevelForMaster;
-- (void)setMasterGain:(float)dB;
 
 // Routage du bus vers le Main (master). YES = sortie du FolderTrack vers le device par défaut
 // (sommé dans le Main, défaut) ; NO = sortie détachée (le bus ne contribue plus au Main ; son VU,
@@ -229,7 +230,7 @@
 // sender's plugin list is full (the model shows it as `chainFull`).
 //   setSendLevel     : hot (the plugin smooths the ramp), no rebuild.
 //   setSendGated     : the audibility gate of a send (a group's mute acts downstream of the tap), hot.
-// `position`: where the send sits in its sender's list — 0 post-fader (the end), 1 pre-fader, 2 input,
+// `position`: where the send sits in its sender's list — 0 the end of the chain, taken after the fader, 1 the end, taken before it, 2 input,
 // 3 in the chain (placed per the order of the last compile, @see OBJBridgeSendPlugin.h). The actual move
 // is made by the transaction's commit and by every compile of the sender's chain, so that a recompile and
 // a sync cannot fight over the order.
@@ -241,14 +242,23 @@
 // this transaction owns the ROUTE only. retargetBridgeSend re-keys a send onto another aux IN PLACE
 // (plugin, level curve and carried plugins kept, no instance re-created); call it BEFORE the sync that
 // follows the model change. NO = nothing to re-key, the sync removes and lays as before.
-- (NSInteger)ensureBridgeSendFrom:(NSString* _Nonnull)senderID toAux:(NSString* _Nonnull)auxID levelDb:(float)levelDb gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive;
+- (NSInteger)ensureBridgeSendFrom:(NSString* _Nonnull)senderID toAux:(NSString* _Nonnull)auxID levelDb:(float)levelDb gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive follows:(BOOL)follows groups:(NSArray<NSString*>* _Nonnull)groups;
+// `follows` / `groups` (M-MIX-14, S-MIX-16): the send follows the volume and the pan of its object, and of the groups between
+// the object and the aux (`groups`, nearest first), whose window and fades act on it in any case.
+// setFollowMix: the values of ONE object, as the MODEL holds them (never the listening's), for the sends that take them
+// from there. Hot. The points are those of setAutomationCurve (edit time), empty = the value rules. @see OBJFollowMix.h
+- (void)setFollowMixForID:(NSString* _Nonnull)uuid gainDb:(float)gainDb pan:(float)pan gainPoints:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)gainPoints panPoints:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)panPoints;
 - (BOOL)retargetBridgeSendFrom:(NSString* _Nonnull)senderID oldAux:(NSString* _Nonnull)oldAuxID newAux:(NSString* _Nonnull)newAuxID;
 - (void)setSendGated:(BOOL)gated from:(NSString* _Nonnull)senderID toAux:(NSString* _Nonnull)auxID;
 // The solo of an aux: the objects heard ONLY through their sends. Each one's DIRECT output is cut at the
 // tail of its chain (its window-fade's dry gate; the fader stays open, so its sends keep tapping it) and
 // its post-fader sends are laid before that gate. The whole set, every time (the engine diffs it); a
 // send that has to move costs one rebuild. @see EditViewModel+Audibility (`wetOnlySenders`)
+//
+// A key SOURCE left out by a solo is one of them too (S-MIX-25), and may be a STEM: the gate then sits behind its tap,
+// so that the key goes on. setShutKeySourceIDs: is the opposite — the key alone is cut (S-MIX-26: a muted group above).
 - (void)setWetOnlyObjectIDs:(NSArray<NSString*>* _Nonnull)ids;
+- (void)setShutKeySourceIDs:(NSArray<NSString*>* _Nonnull)ids;
 
 // MARK: - Bake — rendu offline
 // FORMAT DU FICHIER = EXTENSION de `filePath` : `.flac` → FLAC (entier 16 ou 24 bits, 24 par
@@ -376,6 +386,11 @@
                   onEditCopy:(BOOL)onEditCopy
                   completion:(void(^)(BOOL ok, NSString* _Nullable errorMessage))completion
                   NS_SWIFT_UI_ACTOR;
+
+// A FILE IGNORES THE SOLO (docs/spec, S-EXP-04), and the solo is written in the live tree: the engine asks the app to
+// lift it (YES) right before it reads that tree for an export, and to put it back (NO) right after — in the same stretch
+// of the main thread for a copy, at the end of the render for a direct one. Never called for a bake or an object alone.
+@property (nonatomic, copy, nullable) void (^onExportLiftsSolo)(BOOL lifted);
 
 // MARK: Export — copies figées (file d'exports)
 //
@@ -515,6 +530,9 @@
 // scanPlugins : scan async VST3+AU, appelle completion sur le main thread avec la liste
 // Sauvegarde automatiquement le résultat dans UserDefaults.
 - (void)scanPluginsWithCompletion:(void(^)(NSArray<NSDictionary*>*))completion;
+// The same, telling on the main thread the plugin being read and the count (I-SYS-27).
+- (void)scanPluginsWithProgress:(void(^_Nullable)(NSString* _Nonnull name, NSInteger done, NSInteger total))progress
+                     completion:(void(^_Nonnull)(NSArray<NSDictionary*>* _Nonnull))completion;
 
 // clearPluginCache : supprime le cache UserDefaults (force un nouveau scan au prochain lancement)
 - (void)clearPluginCache;
@@ -985,6 +1003,15 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
                                                                    NSString * _Nonnull paramID,
                                                                    float value01);
 - (void)beginPluginParamTouchWatch:(NSString*)pluginKey;
+
+// What a hand does in the window of an EXTERNAL plugin, as the plugin says it: 0 a gesture begins, 1 it ends, 2 a value moved,
+// 3 its state changed (a preset). `parameter` is the plugin's own index, -1 when there is none. Main thread, and `0` before the
+// value has moved. Same life as the watch above. @see OBJPluginHand.h, EditViewModel+PluginHand.
+@property (nonatomic, copy, nullable) void (^onPluginHand)(NSString * _Nonnull pluginKey, NSInteger event, NSInteger parameter);
+// Before its state is read: the plugin hears the values its window has just set, even if nothing plays it. @see objhand::hear
+- (BOOL)hearPluginValues:(NSString* _Nonnull)pluginKey;
+// DEBUG: does at the plugin what its window would: "begin", "set" (0…1), "end", "state".
+- (BOOL)debugPluginHand:(NSString* _Nonnull)action parameter:(NSInteger)parameter value:(float)value forPlugin:(NSString* _Nonnull)pluginKey;
 - (void)endPluginParamTouchWatch:(NSString*)pluginKey;
 
 // État de chargement d'un plugin externe :
@@ -1100,6 +1127,14 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // Device
 - (NSArray<NSString*>*)availableOutputDevices;
 - (void)setOutputDevice:(NSString*)name;
+/// The card the system takes by itself; nil when it has none.
+- (NSString* _Nullable)systemOutputDeviceName;
+/// The output card locked to the project in front (nil = none): if it goes away, it is closed and no other is taken.
+- (void)setLockedOutputCard:(NSString* _Nullable)name;
+/// No card open at all, while the locked one is waited for. `-setOutputDevice:` opens one again.
+- (void)closeOutputCard;
+/// The locked input card that is not there (its name; nil = none): the inputs do not open on another in its place.
+- (void)setAwaitedInputCard:(NSString* _Nullable)name;
 // Nom du device de sortie ACTUELLEMENT utilisé par le moteur (nil si aucun device ouvert).
 // Sert à initialiser le picker de la toolbar sur la vérité moteur (et non le 1er de la liste).
 // MENTIRA sous --no-audio (le device existe, non ouvert) : pour un AFFICHAGE, lire
@@ -1115,6 +1150,7 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (NSArray<NSNumber*>*)availableBufferSizes;       // frames
 - (NSInteger)currentBufferSize;                    // frames (0 si aucun device)
 - (void)setBufferSize:(NSInteger)frames;
+- (void)setOverloadLimit:(double)limit;            // a test's: the load above which the sound is cut (0.98)
 
 // Le device de sortie RÉELLEMENT en usage — jamais la config demandée, jamais le choix persisté.
 // @see OBJAudioDeviceSnapshot. Thread principal.
@@ -1153,6 +1189,10 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 @property (nonatomic, copy, nullable) void (^onInputCardLost)(NSInteger kind, NSString* _Nonnull name, BOOL tookInterrupted);
 /// TEST HOOK (`audio.virtual.set_present`): "unplugs" or "plugs back" the virtual second card.
 - (NSString* _Nullable)setVirtualInputCardPresent:(BOOL)present;
+/// TEST HOOK (`audio.virtual.capture`): keeps what the virtual card plays, then writes it.
+- (NSString* _Nullable)captureVirtualOutput:(BOOL)on seconds:(double)seconds to:(NSString* _Nullable)path;
+/// The same for the second OUTPUT card (`out2:N`).
+- (NSString* _Nullable)setVirtualOutputCardPresent:(BOOL)present;
 /// Why the last opening failed (the state machine gave up, the frequency rule refused, the system said no); nil otherwise.
 - (NSString* _Nullable)inputsFailureMessage;
 /// YES when the inputs listed under the output device's name belong to ANOTHER device (AirPods), which
@@ -1408,6 +1448,8 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // annotation wakes -Wnullability-completeness for every line of the file that follows it.
 /// The reason `-openAudioInputs` answers when the inputs are a separate device (compare, do not parse).
 FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsSeparateDeviceReason;
+/// The answer of `-openAudioInputs` while the input card locked to the project is not there.
+FOUNDATION_EXPORT NSString* _Nonnull const OBJInputCardAwaitedReason;
 
 // Declared down here with its annotations for the same reason as the constant above: a plain pointer
 // declaration earlier in the file would add a -Wnullability-completeness warning.

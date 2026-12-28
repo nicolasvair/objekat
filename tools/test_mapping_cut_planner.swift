@@ -4,54 +4,8 @@
 // replay of the effect forward and back — the part ⌘Z relies on, including a mapping the hand removed in between.
 // Same model dependencies as `test_control_mapping_codable.swift`, plus the planner; run from `tools/`:
 //
-//     cd tools && swiftc -parse-as-library \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         test_mapping_cut_planner.swift \
-//         -o /tmp/cutplan && /tmp/cutplan
+//     cd tools && swiftc -parse-as-library @sound_object.files \
+//         ../objekat/SoundObject/PluginIDUniqueness.swift test_mapping_cut_planner.swift -o /tmp/cutplan && /tmp/cutplan
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -229,6 +183,19 @@ enum MappingCutPlannerTest {
             let restored = rm.applied(to: after, reverse: true)
             check("replay: restoring removed mappings keeps the one added since", restored.contains { $0.id == mine.id } && restored.count == all.count + 1)
             check("replay: restored mappings are back at their indices", restored.prefix(all.count).map(\.id) == all.map(\.id))
+        }
+        do {
+            // What a hand does to one mapping: made, changed, removed.
+            let mine = ControlMapping(source: cc(9), target: .param(objectID: right, ref: .volume))
+            let made = MappingCutEffect(added: [.init(mapping: mine, after: nil)])
+            check("hand: a mapping made goes at the end, and back", made.applied(to: all, reverse: false) == all + [mine]
+                  && made.applied(to: all + [mine], reverse: true) == all)
+            var next = vol; next.invert = true
+            let change = MappingCutEffect(changed: [.init(before: vol, after: next)])
+            let out = change.applied(to: all, reverse: false)
+            check("hand: a change is laid in place, and taken back", out.first { $0.id == vol.id } == next
+                  && out.map(\.id) == all.map(\.id) && change.applied(to: out, reverse: true) == all)
+            check("hand: an effect names what it touched", change.touched == [vol.id] && made.touched == [mine.id] && !change.isEmpty)
         }
         do {
             // Two effects of one gesture (a multi-object cut) replay in order and back.

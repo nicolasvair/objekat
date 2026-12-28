@@ -52,7 +52,7 @@ struct SplitMix: RandomNumberGenerator {
 // MARK: - The model's stand-in and the old algorithm, verbatim
 
 let seamEpsilon: Double = 1e-4
-let crossfadeMinDuration: Double = 0.05
+let crossfadeMinDuration: Double = 0.01
 
 struct Obj {
     let id: UUID

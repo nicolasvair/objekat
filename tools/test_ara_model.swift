@@ -3,54 +3,9 @@
 // a NEW plugin id, and `PluginIDUniqueness` finding and repairing two sources with the same id.
 // From `tools/` (same dependencies as test_plugin_id_uniqueness.swift):
 //
-//     swiftc -parse-as-library \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/SoundObject/PluginIDReport.swift \
-//         ../objekat/Shared/ARAUndoPolicy.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         test_ara_model.swift -o /tmp/am && /tmp/am
+//     swiftc -parse-as-library @sound_object.files \
+//         ../objekat/SoundObject/PluginIDUniqueness.swift ../objekat/SoundObject/PluginIDReport.swift \
+//         ../objekat/Shared/ARAUndoPolicy.swift test_ara_model.swift -o /tmp/am && /tmp/am
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -109,7 +64,7 @@ enum ARAModelTest {
         let noKey = try JSONSerialization.data(withJSONObject: dict)
         check("format-19 style JSON decodes with araSource == nil",
               (try? JSONDecoder().decode(SoundObject.self, from: noKey))?.araSource == nil)
-        check("session format is 26", SessionSchema.formatVersion == 26)
+        check("the session format is 26 or later", SessionSchema.formatVersion >= 26)
 
         // 3. derivedCopy: the source follows, with a NEW plugin id, never linked.
         var linked = src

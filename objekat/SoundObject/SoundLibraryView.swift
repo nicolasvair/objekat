@@ -709,14 +709,45 @@ final class SoundLibraryViewModel {
         } catch { return 0 }
     }
 
-    private nonisolated static func computePeaks(path: String, count: Int) -> [Float] {
-        let url = URL(fileURLWithPath: path)
+    /// The first channel of the file, whole. A `.mov` is read through its asset (@see `ClipChannels.staysOpenOnceRead`).
+    private nonisolated static func firstChannel(of url: URL) -> [Float] {
+        if ClipChannels.staysOpenOnceRead(url.path) { return firstChannelOfMovie(url) }
         guard let f = try? AVAudioFile(forReading: url) else { return [] }
-        let fmt = f.processingFormat
         let fc = AVAudioFrameCount(f.length)
-        guard fc > 0, let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: fc) else { return [] }
-        guard (try? f.read(into: buf)) != nil, let ch = buf.floatChannelData?[0] else { return [] }
-        let total = Int(buf.frameLength)
+        guard fc > 0, let buf = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: fc),
+              (try? f.read(into: buf)) != nil, let ch = buf.floatChannelData?[0] else { return [] }
+        return Array(UnsafeBufferPointer(start: ch, count: Int(buf.frameLength)))
+    }
+
+    private nonisolated static func firstChannelOfMovie(_ url: URL) -> [Float] {
+        let asset = AVURLAsset(url: url)
+        guard let track = asset.tracks(withMediaType: .audio).first,
+              let reader = try? AVAssetReader(asset: asset) else { return [] }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+        guard reader.canAdd(output) else { return [] }
+        reader.add(output)
+        guard reader.startReading() else { return [] }
+        var out: [Float] = []
+        while let sample = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(sample),
+                  let format = CMSampleBufferGetFormatDescription(sample),
+                  let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format) else { continue }
+            var values = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / 4)
+            let read = values.withUnsafeMutableBytes {
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!)
+            }
+            guard read == kCMBlockBufferNoErr else { return [] }
+            let channels = max(1, Int(asbd.pointee.mChannelsPerFrame))
+            for i in stride(from: 0, to: values.count, by: channels) { out.append(values[i]) }
+        }
+        return out
+    }
+
+    private nonisolated static func computePeaks(path: String, count: Int) -> [Float] {
+        let ch = firstChannel(of: URL(fileURLWithPath: path))
+        let total = ch.count
         guard total > 0 else { return [] }
         var peaks = [Float](repeating: 0, count: count)
         let step = Double(total) / Double(count)
@@ -817,11 +848,16 @@ final class SoundLibraryViewModel {
     /// A click in the waveform gives it, and may give an instant OUTSIDE I–O.
     private func startPreview(node: SoundLibraryNode, byHand: Bool, from start: Double? = nil) {
         stopPreview(.automatic)   // one file giving way to the next: the mode is neither started nor ended by it
+        // The project's card is not there: no other is taken in its place, for a preview either (M-AUD-08).
+        if let absent = AudioLockKeeper.shared.awaitedOutput {
+            if byHand { RefusalBubble.shared.show(L("audio.lock.play.refused", absent)) }
+            return
+        }
         guard let p = try? AVAudioPlayer(contentsOf: node.url) else { return }
         autoPreviewMode.started(byHand: byHand)
         // Plays out of the SAME audio device as the engine (the toolbar choice) — without this,
         // AVAudioPlayer plays on the default system device. nil (not found) ⇒ the system default.
-        if let uid = AudioOutputDevice.shared.uid { p.currentDevice = uid }
+        if let uid = AudioLockKeeper.shared.previewCardUID { p.currentDevice = uid }
         p.volume = Float(ObjekatPreferences.shared.previewVolume)
         let from = start.map { min(max($0, 0), max(p.duration, 0)) } ?? pointI
         p.currentTime = from
@@ -1178,17 +1214,18 @@ private struct FinderSlotsBar: View {
                 Circle().strokeBorder(colour.opacity(0.6), lineWidth: 1).frame(width: 9, height: 9)
             }
         }
-        // ⌥ held over the slot: the trash takes the WHOLE dot (nothing moves, the click is the capsule's
+        // ⌥ held over the slot: the trash covers the WHOLE dot (nothing moves, the click is the capsule's
         // own ⌥ + click, which removes the slot).
         .overlay {
             if optionHeld, hoveredID == slot.id, draggingID == nil {
                 ZStack {
                     Circle().fill(Color.black.opacity(0.5))
                     Image(systemName: "trash")
-                        .font(.system(size: 7, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(Color.white)
                 }
-                .frame(width: 9, height: 9)
+                // Wider than the dot it stands for: an overlay, nothing moves.
+                .frame(width: 14, height: 14)
                 .allowsHitTesting(false)
             }
         }

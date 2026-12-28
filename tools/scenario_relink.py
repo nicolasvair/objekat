@@ -470,7 +470,7 @@ try:
         def render(tag):
             out = os.path.join(d7, "render-%s.wav" % tag)
             job = cmd("export.run", format="wav", sample_rate=48000, dithering=False,
-                      start=0.0, end=1.0, path=out)["job_id"]
+                      start=0.0, end=1.0, path=out, allow_missing=True, overwrite=True)["job_id"]
             done = cmd("job.wait", id=job, timeout_ms=60000)
             if not os.path.exists(out):
                 # A project of ghosts has no audio to render at all: the engine refuses outright.

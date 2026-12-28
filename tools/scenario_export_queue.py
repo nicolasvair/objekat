@@ -13,7 +13,7 @@ built-in plugins only: the `bext` chunk carries a date and the dither is random)
   B  No pollution between elements: a delay with feedback; element X = a span that cuts the delay's tail,
      element Y = the whole project; hash(Y) = the same project exported alone. A regions batch of three
      is ONE element and hash(region 2) = the export of that region alone.
-  C  Collisions: two adds aimed at Mix.wav and mix.wav → the second is renamed " (2)" and announced.
+  C  Collisions: two adds aimed at Mix.wav and mix.wav → the second is refused (M-EXP-13).
   D  Steering: remove, move (the real order of execution, by started_at), clear (snapshot_count back to 0),
      cancel_current on a running element (cancelled, no `.objekat-export-*`, the following ones done),
      `export.cancel` does the same, `clear {cancel_current: true}` empties everything.
@@ -197,7 +197,7 @@ with ObjekatClient(SOCK) as c:
     qa_path = os.path.join(DIR_A, "QA.wav")
     ra = add(qa_path)
     check("A: add answers an item, position 0, one frozen copy",
-          ra.get("position") == 0 and qlist()["snapshot_count"] == 1 and ra["files"] and ra["renamed"] == [], ra)
+          ra.get("position") == 0 and qlist()["snapshot_count"] == 1 and ra["files"], ra)
     st = item(ra["item_id"])
     check("A: the element waits", st["state"] == "pending" and st["started_at"] is None, st)
     idle = cmd("wait_idle", timeout_ms=3000)
@@ -299,13 +299,13 @@ with ObjekatClient(SOCK) as c:
     fresh_queue()
     cmd("export.queue.pause")
     c1 = add(os.path.join(DIR_A, "Mix.wav"))
-    c2 = add(os.path.join(DIR_A, "mix.wav"))
-    check("C: the first keeps its name, the second is renamed and announced",
-          c1["renamed"] == [] and len(c2["renamed"]) == 1 and "(2)" in c2["renamed"][0]["to"], (c1, c2))
+    try: c2 = add(os.path.join(DIR_A, "mix.wav"))
+    except ObjekatError as e: c2 = e
+    check("C: the second aimed at the same file is refused", isinstance(c2, ObjekatError) and len(qlist()["items"]) == 1, (c1, c2))
     cmd("export.queue.resume")
     qwait()
     names = os.listdir(DIR_A)
-    check("C: two files were written", sum(1 for n in names if n.lower().startswith("mix")) >= 2, names)
+    check("C: one file was written", sum(1 for n in names if n.lower().startswith("mix")) == 1, names)
 
     # ═════════════════════════════ D — steering ═════════════════════════════
     fresh_queue()

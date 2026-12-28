@@ -58,6 +58,9 @@ extension CommandRegistry {
                 let target = vm.computerKeyboardOctave + delta * ComputerKeyboardMap.octaveStep
                 let range = ComputerKeyboardMap.octaveRange
                 vm.setComputerKeyboardOctave(min(max(target, range.lowerBound), range.upperBound))
+                if !range.contains(target) {
+                    CommandQuestion.noteLimit("delta", asked: Double(delta), kept: Double(delta + (vm.computerKeyboardOctave - target) / ComputerKeyboardMap.octaveStep))
+                }
             }
             return Self.computerKeyboardPayload(vm)
         }

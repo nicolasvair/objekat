@@ -12,10 +12,15 @@ layer running alongside the model — every command calls the method the corresp
 button already calls. That is the condition for it never to lie: there are not two
 paths that could diverge.
 
-**Enabling it**: Settings ▸ "Enable the command API" (unchecked by default), or `--api` at
-launch (which does not touch the persisted setting — that is the form a harness uses).
+**Enabling it**: nothing to do in the windowed app, which always listens.
+A `--headless` launch asks for it with `--api`.
 
 **Socket**: `~/Library/Application Support/Objekat/objekat.sock`, or `--socket=<path>`.
+
+**Several apps open**: each has its own socket and never touches another's. The first one has the usual address; the
+next ones take `objekat-<pid>.sock` in the same folder. A script launched from an app receives that app's address
+(`OBJEKAT_SOCKET`). From outside, `tools/objekat_cli.py --list` lists the open apps with their project and socket. An
+explicit `--socket=` already in use is refused.
 
 > ⚠️ **Two limits that cost dear if ignored.**
 > 1. Arguments with a value are written **`--key=value`**, never `--key value`: `NSUserDefaults`
@@ -53,12 +58,16 @@ a human and may be rewritten).
 | code | meaning |
 |---|---|
 | `unknown_command` | the name does not exist in the registry |
-| `bad_params` | a parameter is missing, mistyped, or out of range |
+| `bad_params` | a parameter is missing, mistyped, or not one of the choices |
 | `not_found` | the object, stem, plugin or job named does not exist |
 | `invalid_state` | the app is not in a state that allows the operation |
 | `engine_error` | the audio engine refused or failed |
 | `timeout` | the wait expired (`wait_idle`, `job.wait`) |
 | `internal_error` | an untyped error reported by an adapter |
+
+**A value beyond its limits is brought back to them, not refused, and the answer says so**: its `result` then carries
+`limited`, `{parameter: the value kept}` (for a list of points, how many were brought back). No `limited` = everything was
+taken as given. A gain rounded to the tenth of a dB is not a limit.
 
 ---
 
@@ -144,6 +153,9 @@ work: `plugin.scan`, `consolidate.make`, `consolidate.edit_commit`.
 
 `job.status`, `job.list` complete the set.
 
+`plugin.scan`'s result: `plugin_count`, `scanned` (how many were read), `progress` (`told`: how many times the browser's bar was
+told where the scan is, `ordered`: never backwards, `last_name`).
+
 **How far a consolidated render has got.** While a bake runs, `consolidate.state` answers
 `renders`: one entry per render in flight, `{"kind": "bake", "object": …, "progress": …}` for a
 bake or a commit (the object wearing the veil), `{"kind": "rebake", "definition": …, "progress":
@@ -173,6 +185,10 @@ re-baked, no cascade). The setting belongs to the object (its definition), not t
   nothing on the timeline shows it), `linked` (the placements the violet link traits join together) and
   `variant_available` (`instance_count > 1`: a closing needs somebody else to answer to. The name is
   historical: it now drives the greying of the WHOLE 3-position selector, not the "Variant" position alone).
+- `consolidate.list` — `picture` `{file, width, height, fps}` of a definition whose content shows an image: the
+  ProRes movie written beside its wave (same name, `.mov`). null without an image.
+- `consolidate.video_format {format?}` — reads, or sets, the ProRes flavour of those movies: `lt`, `422`, `hq` (a
+  preference of the app). A content with holes or fades is written in 4444 whatever the choice.
 - `consolidate.state` — gains `close_mode`, `instance_count` and `variant_available` of the open object, and `linked_with`
   (what the open instance is joined to; EMPTY while the object closes in `variant`: that instance is on
   its way out of the group).
@@ -222,6 +238,10 @@ re-baked, no cascade). The setting belongs to the object (its definition), not t
   again (the instance gives the content back whole, no duplicate) and the sounds that entered back where they were
   (same parent, lane and start — the old build lost them); the **⌘Z of the commit** does the same. After a commit
   the sounds that left stay outside as ordinary objects, the content no longer holds them.
+- **`edit.undo` / `edit.redo` go through the door of ⌘Z / ⇧⌘Z**, an open object included: one step at a time, the object stays
+  open, the mirrors follow after the usual 0.6 s. Undoing the step of `edit_begin` closes it as it was, `edit.redo` opens it again.
+  During the render of an `edit_commit`, `edit.undo` stops that render and nothing else: the object is still open. After a commit
+  its steps are one. `edit_cancel` asks for `discard` only when something is left to lose. Each marks the project modified.
 - Session format 37 → 38: `objectDefinitions[].closeMode` (absent or unknown = `ask`).
 - Session format 38 → 39: `video` on a clip (the picture of an imported movie: `pixelSize`, `nominalFPS`); absent = an
   ordinary clip, which is every session written before 39. See "Video: the picture" below.
@@ -264,7 +284,7 @@ overlay existed.
 → {"path": "…", "name": "Project", "object_count": 42}
 ```
 
-`repair_plugin_ids: true` (default `false`) re-keys plugin ids that the file holds under several
+`repair_plugin_ids` (required for such a file: without it the opening is refused) `true` re-keys plugin ids that the file holds under several
 hosts — see "Duplicated plugin ids" below.
 
 Pass `"async": true` to get an immediate answer instead, and follow the load with
@@ -293,13 +313,12 @@ finalise) and are **never learned or remembered** from one load to the next. `ph
 was edited outside the app can carry the same `ObjectPlugin.id` under several hosts; the engine holds
 ONE instance per id, so only one of them gets the plugin and the others play dry. The load always
 DETECTS it and never repairs on its own: `project.open` and `tab.open` take `repair_plugin_ids`
-(bool, default `false`). `false` leaves the file's duplicates in the model (the engine copes: the first
+(bool). A file with such duplicates needs the answer: without it the opening is refused, nothing changed. `false` leaves the file's duplicates in the model (the engine copes: the first
 host to compile an id keeps the instance, the others play without it, and the operations addressed by
 (plugin, host) are refused for a foreign host); `true` gives a fresh id to every later occurrence
 (the first keeps its id, the host's automation follows) and the project opens **modified**
 (`app.info` `dirty: true`; nothing is written until a save). The API NEVER raises the alert the
-interface shows (Repair / Copy report / Don't repair), with or without a window, so `app.dialogs`
-stays empty. There is no command to repair after the load: reopen with `repair_plugin_ids: true`.
+interface shows (Repair / Copy report / Don't repair), with or without a window. There is no command to repair after the load: reopen with `repair_plugin_ids: true`.
 `last_load` carries:
 
 - `repaired_plugin_ids`: the ids re-keyed (`0` for a sound file, or when not asked to repair);
@@ -319,12 +338,9 @@ stays empty. There is no command to repair after the load: reopen with `repair_p
   "Some FX links in this project have members that do not sound alike" (Repair / Copy report / Don't
   repair, and a box "Align on the state most members share rather than on the definition"); the API
   never shows it, and repairs only through `fxlink.repair_divergences`.
-- `legacy_gain_migration`: `{trims, fx_outputs, automation_lanes, clamped}` — what the load turned into
-  GAIN STAGES (session format 25, see "Gain stages" below): the old chain trims (a stage at index 0 for
-  the in, at the end for the out, on objects, groups, stems, the Main and consolidate definitions), the
-  old FX link output sections (a `gain_pan_mute` stage at the end of the bin, or of a detached block),
-  the automation lanes re-aimed at a stage's gain, and the FX outputs CLAMPED to ±24 dB. All zero for a
-  format-25 file; a second save writes none of the old keys.
+- `newer_format`: the file's format number when it is NEWER than this app's, else `null`. Such a project opens
+  after a warning (`app.dialogs`), and `project.save` / `tab.save` refuse to write over it: `project.save_as`
+  elsewhere. A file of format 24 or older is refused (`invalid_state`, the message names the format).
 
 **While a project is loading, almost every other command answers `invalid_state` ("project
 loading")** — the model is being rewritten under it. The only exceptions: `app.info`,
@@ -400,12 +416,20 @@ caret, time selection, loop, viewport).
 
 `tab.select`/`tab.close` accept `id` (from `tab.list`) or a 1-based `index` in the SAME order
 `tab.list` shows. `tab.close` on the last remaining tab, or on a modified tab without
-`"discard": true`, answers `invalid_state`. A switch refused because a render, a DIRECT export (or
+`"discard": true`, answers `invalid_state`. A switch refused because a DIRECT export (or
 any export still `preparing` — a background render on its own copy does NOT block, @see "Tabs and
-exports" in the Export section) or a consolidated-object edit is under way (`tab.select`/`tab.new`/`tab.open` all check this BEFORE
+exports" in the Export section), a recording or a load is under way (`tab.select`/`tab.new`/`tab.open` all check this BEFORE
 touching anything, so a refusal never half-parks a tab) also answers `invalid_state`, naming the
-reason in English (`"tab switch refused: an export is running"`, …) — the same four conditions
-`Quiescence.inFlight()` already reports for `wait_idle`.
+reason in English.
+
+**A work goes on in its own tab.** A consolidation, the edit of a consolidated object and a video import do not hold the
+tab: it can be left, and the result is laid in ITS project when the tab comes back. `tab.list` says it in `"work"`
+(`render`, `consolidateEdit`, `videoImport`, or null). Until then:
+- `tab.close` on that tab, and `tab.open` on its file, answer `invalid_state`, `"discard": true` or not;
+- `job.wait` on its render, and the answer of its `video.import`, come only once the tab is back: a script that leaves the
+  tab sends `video.import` from another connection;
+- `wait_idle` only speaks of the tab in front.
+Two tabs holding two versions of one project cannot render the SAME object at the same time: the second is refused.
 
 Opening a file a tab ALREADY holds (the active one or another) never opens a second copy: that
 tab is brought forward and its document is RELOADED from disk — the state of the last save, which
@@ -800,6 +824,21 @@ carried by the session:
 Removing the modals and nothing more would be replacing a freeze with a silence: every dialogue settled
 automatically is **journalled** and re-readable through `app.dialogs`.
 
+**A whole-project export lets the tails finish** (M-EXP-14): `range: "project"` goes from 0 to the end of the last
+object — an infinite bus does not count, the objects in an infinite group do — then until every channel has stayed
+under -90 dBFS for half a second, 10 s at most. `start` / `end` and the IN/OUT range keep their exact length.
+
+**A direct export locks the project** (M-EXP-04): while it runs, a command that would change the project, and
+`export.panel {open:false}`, answer `invalid_state`.
+
+**A question becomes a parameter** (M-APP-10). Under `ask`, a command that meets one does NOT open a window, and
+does not answer for you either, window or not: it is refused (`invalid_state`, "this command needs an answer, nothing was
+done: …"), changes nothing, and names the parameter to pass (`details.question` holds the question). The parameters:
+`discard`, `overwrite`, `allow_missing` (a sound of the exported range not found), `cut_routes` (any command whose effect closes a loop of sends or keys, or puts the aux of a live send out of reach: true cuts the link at fault, otherwise nothing is done), `stem` (`group.create`, `timesel.group`), `missing_plugins`, `normal_speed` (`consolidate.unmake`),
+`mode`, `join_groups`, `mapping_on_cut`, `mid_chain_sends`, `repair_plugin_ids`. One exception: `copied_plugins` (`link`, `copy` or
+`none`, on `object.duplicate`, `object.split_at`, `object.split_at_caret`, `clipboard.paste`, `timesel.duplicate_time`) links without an answer. `assume_yes` / `assume_no` still answer for a
+whole script.
+
 One case is worth knowing: on the "project modified" guard, `assume_yes` means
 **carry on without saving**, and not "save". A script that asks to continue wants
 to move on; triggering a write it did not ask for would be the opposite of predictable
@@ -821,10 +860,11 @@ objekat.app/Contents/MacOS/objekat --headless --api --socket=/tmp/o.sock
 | argument | effect |
 |---|---|
 | `--headless` | no window |
-| `--api` | starts the command server |
+| `--api` | starts the command server in `--headless` (the windowed app always starts it) |
 | `--socket=<path>` | an explicit socket (several instances side by side) |
 | `--project=<path>` | opens a project on startup |
 | `--exec=<script.jsonl>` | replays a JSON-lines scenario (`#` for a comment, `{DIR}` = the script's folder) |
+| `--engine=<rust\|tracktion>` | the audio engine of this launch, whatever the setting says; writes nothing. Without it: the setting (OBJEKAT ▸ Settings…), else Rust. A script that compares sounds or reads the inside of Tracktion (`debug.engine_chain`, `debug.bridge_report`…) must say it. `app.info` answers `audio_engine` |
 | `--no-audio` | opens no output device |
 | `--virtual-audio[=in:4,out:2,in2:0,sr:48000,bs:256,inlat:64,outlat:96,splitin:0,hfp:0]` | replaces EVERY sound card with the virtual one, paced on the wall clock, with synthetic inputs (see "The audio device"). `splitin:1` declares the card's inputs to be ANOTHER device with the same name (the AirPods layout): `input.enable` then refuses, unless `in2:N` gives a second, input-only card ("OBJ Virtual In 2", N channels) that can be its microphone. `hfp:1` makes that second card play a Bluetooth microphone (opening it waits for the system to settle, see "An input card other than the output card"). Every key is optional; an unknown key or a bad value falls back to the default. `--no-audio` outranks it |
 | `--no-recent` | writes nothing into "Recent projects" (with or without a window); also keeps the script panels' `remember` memory in the process instead of `UserDefaults` (as `--headless` does) |
@@ -919,8 +959,7 @@ after its fader and its window, like a send): a muted source stops keying. Desig
 | `plugin.editor_locks` | the LOCKED editor windows (format 52): `{locks: [{editor, kind, host, x, y, open}]}` — `editor` = plugin, ARA source plugin or image effect id, `x`/`y` = top-left corner (macOS screen coordinates), `open` = reopens with the project. Reads only |
 | `plugin.editor_lock` | `editor` + `locked` (+ `x`, `y`, needed when no window is open; `open`, default true). Opens no window, outside the undo. Answers like `plugin.editor_locks` |
 
-Instruments (a MIDI object's virtual instrument) are not supported yet by `plugin.sidechain_sources` /
-`plugin.set_sidechain`: only the leaf plugins of a chain (`plugin.list`'s `plugins`).
+An instrument takes a key like any plugin, when it has a sidechain input (`can_sidechain`).
 
 Refusal reasons: `unknownSource` (a deleted source: the key stays written and silent, and comes back
 active if the deletion is undone), `unknownHost`, `selfSource`, `ancestorSource` (the source contains
@@ -938,17 +977,17 @@ make to an aux OUTSIDE that group; the group's fader, FX and fades do not act on
 
 | | |
 |---|---|
-| `send.list` | `id` → `{sends: [{aux, level_db, enabled, routed, status, refusal, automated, position, index, after_plugin, before_plugin, follows_window}], reachable_auxes, available_auxes}`. `status` is `off` (not alive: disabled or at -inf with no curve), `active` (the bridge lays it) or `refused`; `refusal` is the raw reason when refused (`outOfStem`, `hostNotAux`, `ancestorSource`, `selfSource`, `auxDescends`, `stemSource`, `mainSource`, `cycle`, `unknownSource`, `unknownHost`; an AUX as sender is accepted since format 42, `auxSource` only refuses a sidechain key). `routed` = `status == active`. `reachable_auxes` = the static rule (any time); `available_auxes` = what the tools offer (reachable AND overlapping in time), ordered same group, then rest of the stem, then the Main. For an AUX sender these are the same lists (`sendOfferAuxes`: the Aux tool itself still offers nothing on an aux block) | **Position (INC 2).** `position` is `input` / `chain` / `pre_fader` / `post_fader`; for `chain`, `index` is the number of top-level plugins before the send and `after_plugin` / `before_plugin` name its two neighbours (null at an end); `follows_window` is true when the send taps before the fader (it then follows the sender's window and fades, not its volume or pan). `refusal` may now also be `chainFull` (the engine's plugin list holds 20 entries: the fader and the window take two, each laid send one, the rest is the user's — plugins and gain stages alike: 18 without a send, 17 with one. Since format 25; before it the two trims took two more, 16 / 15).|
+| `send.list` | `id` → `{sends: [{aux, level_db, enabled, routed, status, refusal, automated, position, index, after_plugin, before_plugin, follows_mix}], reachable_auxes, available_auxes}`. `status` is `off` (not alive: disabled or at -inf with no curve), `active` (the bridge lays it) or `refused`; `refusal` is the raw reason when refused (`outOfStem`, `hostNotAux`, `ancestorSource`, `selfSource`, `auxDescends`, `stemSource`, `mainSource`, `cycle`, `unknownSource`, `unknownHost`; an AUX as sender is accepted since format 42, `auxSource` only refuses a sidechain key). `routed` = `status == active`. `reachable_auxes` = the static rule (any time); `available_auxes` = what the tools offer (reachable AND overlapping in time), ordered same group, then rest of the stem, then the Main. For an AUX sender these are the same lists (`sendOfferAuxes`: the Aux tool itself still offers nothing on an aux block) | **Position (INC 2).** `position` is `input` / `chain` / `end`; for `chain`, `index` is the number of top-level plugins before the send and `after_plugin` / `before_plugin` name its two neighbours (null at an end); `follows_mix` says whether the volume and the pan of the sender, and of the groups between it and the aux, act on the send (their windows and fades always do). `refusal` may now also be `chainFull` (the engine's plugin list holds 20 entries: the fader and the window take two, each laid send one, the rest is the user's — plugins and gain stages alike: 18 without a send, 17 with one. Since format 25; before it the two trims took two more, 16 / 15).|
 | `send.candidates` | `id` → `{candidates: [{aux, name, group_path, stem, overlaps, refusal}]}` — every aux of the project seen from the sender; `refusal` null = a send would be accepted now (a scheduling loop with the keys already laid included) |
 | `send.remove` | `id` + `aux` → deletes the entry and its automation lane (one undo step). There was no other way to take an entry out of the model |
-| `send.create` | `id` + `aux` [+ `position`, `index` / `before_plugin` / `after_plugin`] → creates a send at -inf (silent; raise it with `send.set_level`), already at the requested position (default `post_fader`). Refused like the hand refuses it (`invalid_state`, `send refused: <reason>`: scope, loop, stem, `auxDescends` — an aux sends since format 42, but not into an aux of a group of its own level or deeper). One send per (object, aux): an existing one is MOVED, not duplicated. Answers `level_db` and the position fields of `send.list`. One undo step |
-| `send.set_position` | `id` + `aux` + `position` (`input` / `chain` / `pre_fader` / `post_fader`) [+ `index` — before the i-th top-level plugin, clamped past the end — or `before_plugin` / `after_plugin` = a top-level plugin id]. `chain` is the place BETWEEN two plugins of the trunk; `before_plugin` / `after_plugin` must name a TOP-LEVEL plugin of the chain (`not_found` otherwise: the marker rides at the top level, never inside a parallel block or an FX link bin); `chain` needs one of `index` / `before_plugin` / `after_plugin` (`bad_params`). `not_found` when no send exists. One undo step; undo and redo of the move are PATCHED in place (no rebuild, the plugin instances stay) |
+| `send.create` | `id` + `aux` [+ `position`, `index` / `before_plugin` / `after_plugin`] → creates a send at -inf (silent; raise it with `send.set_level`), already at the requested position (default `end`) [+ `follows_mix`, default true]. Refused like the hand refuses it (`invalid_state`, `send refused: <reason>`: scope, loop, stem, `auxDescends` — an aux sends since format 42, but not into an aux of a group of its own level or deeper). One send per (object, aux): an existing one is MOVED, not duplicated. Answers `level_db` and the position fields of `send.list`. One undo step |
+| `send.set_position` | `id` + `aux` + `position` (`input` / `chain` / `end`) and / or `follows_mix` [+ `index` — before the i-th top-level plugin, clamped past the end — or `before_plugin` / `after_plugin` = a top-level plugin id]. `chain` is the place BETWEEN two plugins of the trunk; `before_plugin` / `after_plugin` must name a TOP-LEVEL plugin of the chain (`not_found` otherwise: the marker rides at the top level, never inside a parallel block or an FX link bin); `chain` needs one of `index` / `before_plugin` / `after_plugin` (`bad_params`). `not_found` when no send exists. One undo step; undo and redo of the move are PATCHED in place (no rebuild, the plugin instances stay) |
 | `send.retarget` | `id` + `aux` + `to` → re-aims the send at another aux (the card's "Change target..."): same level, switch, position (marker included), automation lane and touch order. Refused with the reason when the sender has no send to `aux` (`not_found`), when `to` is not an aux, when `to` already has a send from this object, or when the scope / the plan refuses it (`invalid_state`) |
-| `send.set_level` / `send.adjust_level` / `send.enable` | unchanged contracts. `set_level` and `enable` are the machine's doors: they store a send even when it is refused (it stays in the model, silent, `status: refused`); the HAND's doors (the Aux tool, the signal view's rows, the inspector) beep and lay nothing |
+| `send.set_level` / `send.adjust_level` / `send.enable` | unchanged contracts. `set_level` and `enable` are the machine's doors: a send that cannot run is kept but OFF, with its level and its reason (`status: refused`, `refusal`), and `enable` refuses to turn it on (`send refused: <reason>`); the HAND's doors (the Aux tool, the signal view's rows, the inspector) beep and lay nothing |
 
 | `send.select` | `id` [+ `auxes`, `mode`] → selects send CARDS of an object in the signal view (`replace` default · `add` · `toggle` · `range`: from the cards held to the first of `auxes`, in the sender's order of sends) and gives them the keyboard (⌫ ⌘C ⌘V). Exclusive with the plugin cards' selection (`plugin.select` lets the send cards go and the other way round). `auxes` empty = nothing chosen, the cards still hold the keyboard |
 | `send.selection` / `send.deselect` | the cards selected (`id` = their sender, `auxes` in the sender's order, `count`, `has_keyboard`, `clipboard`, `clipboard_live`) / clears them and gives the keyboard back to the timeline |
-| `send.copy` | ⌘C on the selected cards: level, switch, POSITION (post / pre-fader, input, chain marker), the mini-chain's plugins (a deep copy, live states) and the level's CURVE go on a send clipboard of their own (the plugins' own curves do not). `invalid_state` when no card is selected |
+| `send.copy` | ⌘C on the selected cards: level, switch, POSITION (input, chain marker, end), whether it follows the volume, the mini-chain's plugins (a deep copy, live states) and the level's CURVE go on a send clipboard of their own (the plugins' own curves do not). `invalid_state` when no card is selected |
 | `send.paste` | [`ids`] → ⌘V of the send clipboard onto `ids` (default: the objects selected): each send is laid towards its aux, and one that already goes there is OVERWRITTEN (level, switch, position, plugins under fresh ids, level curve). Ignored: a target the plan refuses (`sendCreationRefusal`), an aux the project does not hold (a clipboard from another tab), an aux or a picture. `laid` = how many sends were laid over all the targets (0 = nothing done, no undo point); ONE undo point for the whole paste |
 | `send.remove_selected` | ⌫ on the selected send cards: deletes them in ONE undo step (entry, marker, level curve, plugins) and gives the keyboard back; `invalid_state` when none is selected. `removed` = how many |
 | `send.reset_level` | `id`, `aux` → the Send tool's DOUBLE CLICK: the send goes back to -inf (`sendResetDb`), and so does that send of every other selected object (the drag's reach); a send under a curve is left alone. `changed` = whether anything moved; ONE undo point |
@@ -961,24 +1000,20 @@ silent because out of scope now SOUND (nothing is disabled at migration).
 DEBUG: `debug.bridge_report` also answers `sends_path` (always `"bridge"` since INC 2: the pre-bridge path and
 `OBJ_SENDS_LEGACY` were deleted), and `model.send_routes` / `model.send_refused`. In `engine.readers`, a send's
 reader has `consumer: "auxInput"` and carries `aux` and the group's `declared` latency; `engine.sends` lists, per laid send, `sender`, `aux`, `list_index` (its place in the sender's engine list),
-`tap_position` (0 post-fader, 1 pre-fader, 2 input, 3 in the chain), `follows_envelope` and `age_samples` (the tap's age).
+`tap_position` (0 the end taken after the fader, 1 the end taken before it, 2 input, 3 in the chain), `follows_envelope` and `age_samples` (the tap's age).
 
 **Position of a send (INC 2).** A send taps where its position says: `input` (before the chain, after the
 instrument of a MIDI object), `chain` (between two plugins of the trunk, held in the model by a MARKER entry,
-`sendMarker`, that has no plugin identity and is not an engine plugin), `pre_fader` (after the chain, before the
-fader) or `post_fader` (the default, the INC 1 behaviour). A send that taps before the fader carries the sender's
-window and fades but NOT its volume or pan, and it is silent whenever the sender itself is (mute, a solo elsewhere,
+`sendMarker`, that has no plugin identity and is not an engine plugin), or `end` (the default). Wherever it taps, it
+follows by default the volume and the pan of the sender and of every group between the sender and the aux, curves
+included; `follows_mix` false cuts that. Their windows and fades act in any case; the groups' plugins never do. The names
+of before format 57 are still read: `pre_fader` = `end` without following, `post_fader` = `end` following. A send is silent whenever the sender itself is (mute, a solo elsewhere,
 a stem mute): the mute sits downstream of such a tap. In `plugin.list` / `plugin.add` answers, a marker is not counted
 and not listed; `pluginCount` counts plugins only. `consolidate.make` takes `mid_chain_sends`
-(`refuse` default | `fold` | `remove`): the sends that tap `input` or `chain` would be destroyed by the bake, so
-`refuse` fails with `invalid_state` and lists them, `fold` puts them back to post-fader, `remove` deletes them
-(entry, marker, curve) — both as one undo point of their own, taken before the bake.
-A send at `pre_fader` is not part of that choice: for now (decision of 10 October 2026) an object that carries one
-is REFUSED whatever `mid_chain_sends` says — `invalid_state`, message starting `pre_fader_send`, `details` = one row
-per pre-fader send (`object`, `aux`, `position: "pre_fader"`), nothing changed, no render started. It wins over the
-`mid_chain_sends` refusal when the object has both kinds. Scope as for the other sends: the object itself and the
-`also_link` ones, not the children of a group. To consolidate, move the send to `post_fader` (`send.set_position`) or
-delete it first.
+(`refuse` default | `fold` | `remove`): the object's own sends that tap elsewhere than at the end, or do not follow its volume, would not survive the bake, nor would, for a group, those of its children towards an aux outside it.
+`refuse` fails with `invalid_state` and lists them (`object`, `aux`, `position`, `lost`: a child's), `fold` takes the
+object's own at the end, following the volume, `remove` deletes them (entry, marker, curve) — both as one undo point of their own,
+taken before the bake. The `lost` ones go with the children whatever the choice.
 
 DEBUG, INC 2: `debug.send_marker_audit {}` -> `{violations, markers, engine_senders_checked, engine_layouts, ok}`
 (model rules: `orphan`, `duplicate`, `nested`, `on_aux`, `on_stem`, `in_instruments`, `phantom`; engine rule: the
@@ -1091,8 +1126,7 @@ rows the "+" picker would offer for that object NOW, and the click on one of the
 A **gain stage** is a plugin leaf of a chain — `identifier` `objGainStage` (face `gain`, name "Gain") or
 `objGainPanMute` (face `gain_pan_mute`, name "Gain · Pan") — with ONE parameter list: index 0 gain (dB,
 −24…24), 1 pan (−1…1), 2 mute (0/1). It replaces the chain's old trims (in / out) and an FX link's old output
-section: since format 25 neither exists, and a file that carried them is migrated at load (`last_load
-.legacy_gain_migration`). Everything a plugin does, a stage does — `plugin.list` (a row says `gain_stage`:
+section: since format 25 neither exists, and an older file is refused. Everything a plugin does, a stage does — `plugin.list` (a row says `gain_stage`:
 the face, `null` on any other plugin), `plugin.remove` / `move` / `copy` / `drop`, `plugin.set_param` /
 `get_params` (a set is an undo point), automation, copies, cut, cross-project paste, consolidation, a send's
 mini-chain, an FX link's definition (mirrored on every member). Except: it has NO bypass (`plugin.toggle` /
@@ -1104,8 +1138,8 @@ common on/off still bypasses it with the rest of the bin — and no editor windo
   ATTACHED block the stage joins the bin's definition and every member gets a linked instance — the answer
   then names the `definition`; in a DETACHED block it stays in that copy), `{send: aux}` (the mini-chain of
   `host`'s send towards `aux`). `index`: the view's index in that series (send markers do not count at the
-  root; default the end). Refused: a value out of range (`bad_params`, `gain_out_of_range` /
-  `pan_out_of_range`), an unknown series (`not_found`), a full chain (`invalid_state`, `chainFull`). One undo
+  root; default the end). A gain or a pan out of range is brought back
+  to it (`limited`). Refused: an unknown series (`not_found`), a full chain (`invalid_state`, `chainFull`). One undo
   point. Answers `{host, plugin}` (+ `definition`).
 - `plugin.gain_stage {plugin}` → `{plugin, host, face, gain_db, pan, muted}`, read from the live instance.
 
@@ -1359,6 +1393,8 @@ knowing before driving one:
   `baselines` = reference chunk size per instance, `gesture_open`, `pending`, `unstable_types`,
   `timer_running`, `param_propagations` / `param_refused` = mirror relays done / refused as not user-originated, `authority` = group → plugin). None of them opens an editor, so headless can drive the whole path except the
   editor-bound triggers (timer, close).
+  `debug.plugin_hand {plugin, action, index?, value?}` makes a plugin say what its window makes it say, with no
+  window (`open`, `seen`, `begin`, `set`, `end`, `state`, `hear`, `close`): a setting is a step of ⌘Z (M-EDI-30).
   `debug.plugin_force_processor_changed {plugin, details?: "program"|"paraminfo"}` makes an external
   instance emit the notification an AudioUnit sends when it announces a new "present preset" after a
   state load (`audioProcessorChanged(programChanged)`): it re-hands the unit its own state, lifts the
@@ -2046,6 +2082,8 @@ the comments in the clipboard (written for Lot D, to be run on a Mac).
 
 ### An infinite bus changes row
 
+`object.toggle_infinite` clicks the synoptic's box, the one door of the interface: within a selection that can
+all be infinite it answers for the whole of it, and a mixed one becomes all infinite.
 `object.set_infinite` turns an aux's or a group's infinite on or off — top level only, a child of a
 group is refused (`invalid_state`) rather than answered with the interface's alert, an alert being a
 window. Turning it on gives the bus a row of ITS OWN, inserted just below, so the lane in the answer
@@ -2056,12 +2094,12 @@ only thing a move can mean for it is a change of ROW. `object.move` with a `lane
 it answers by the band's own rule rather than writing the lane as given:
 
 - an **empty** row takes it;
-- a row holding **one other infinite bus and nothing else** SWAPS with it — the two full-width
-  bands trade rows, which is what reordering a stack of buses needs and what would otherwise
-  require a free row to shuffle through;
-- any other occupied row **refuses** it (`invalid_state`), and nothing moves at all. A bus set down
-  on a clip would cover it whole, which is exactly what `moveInfiniteBusToOwnLane` exists to avoid
-  when one is created.
+- an occupied row **refuses** it (`invalid_state`, `details.reason = "infiniteRow"`), even when what it holds
+  is another infinite bus, and nothing moves at all.
+
+The other way round, the row of an infinite bus takes nothing else: a drop, a paste, an import, a creation or an
+`object.add` / `object.move` that would put a finite object there is refused whole, with the same reason. Only a COPY
+of an infinite bus asks for nothing: it gets a row of its own, just below.
 
 Asking for the row it already sits on is a no-op and answers its current lane. A `start` sent
 ALONGSIDE a `lane` is left alone — a band has nowhere to start — while a `start` on its own still
@@ -2137,10 +2175,20 @@ a looping **group** in `bpm` mode and a **MIDI clip** in both modes have them mu
 duration (the bounds name a place in musical content; without it the period handed to the engine stayed the old one on a
 stretched content). A looping **audio** clip keeps its bounds (the loop reads seconds of the file). Undo restores them.
 
-### An object's loop: three edits that change its window
+### An object's loop: the edits that change its window
+
+An audio clip can loop, be reversed and carry a speed curve at once, in whatever order the three are set. `source_offset`
+may then be NEGATIVE on a looping reversed clip (its window is longer than what precedes the place it enters the file at).
+
+- `object.set_reversed` on a looping **audio clip** turns each lap round in its own place: edges, laps, curves and
+  markers do not move. Without a loop the whole window is mirrored, its curves and markers with it.
+- `object.set_source_offset` on a looping **audio clip** slides the pattern inside the file, its bounds with it.
+- `debug.waveform_reading {id, times, trim?, resize?}` = what the DRAWING of an audio clip reads: `file` (the second of the
+  file shown at each of `times`, local seconds) and `laps` (where a lap starts). With `trim` / `resize` (seconds), what is
+  shown while the hand holds an edge that far, before the release. Changes nothing.
 
 - `object.set_loop {enabled: false}` on a looping **audio clip** crops it onto its matter: `duration` becomes
-  `min(duration, (file_duration - source_offset) / speed)` — the left edge and the offset stay where they are, what lay
+  `min(duration, (file_duration - source_offset) / speed)` (what is left of the file from its entry, whatever the direction and the curve) — the left edge and the offset stay where they are, what lay
   beyond the end of the file (the loop was filling it) goes, the fades are recalled as the right-edge crop recalls them.
   The same undo step as the toggle. A group and a MIDI clip keep their window.
 - `object.trim` (and the mouse's left-edge trim) on a looping **group** crops INTO the loop, as it does for a clip: the
@@ -2269,8 +2317,8 @@ mapping stays in the file, inert, and works again if the target comes back (an u
 the consumption filter, the event bus and its tail (2, engine patch `0052`) — and APPLYING it: the router, the activity under
 the head, the takeover, the buttons, the actions and the undo (3, see « Applying a controller » below) — and the **Expert** settings (7: invert, min / max, the three modes, « send back »; see « Expert » below) — and the USER's KEYS (8: a key of the computer keyboard as a controller, the catalogue of what the app already uses; see « The user's keys » below).
 
-Mappings are OUTSIDE THE UNDO (a setting of the session, like the loop: ⌘Z neither creates nor undoes one) but they mark the
-project modified — with ONE exception, what a CUT did to them (« What a cut does to the mappings » below); they are saved in the project (**session format 40**, key `controlMappings`, absent when there is none, so a
+Making, changing or removing a mapping is ONE undo point (a bound swept by hand is one gesture), marks the project modified,
+and ⌘Z of anything else leaves the mappings alone, except what a CUT did to them (« What a cut does to the mappings » below); they are saved in the project (**session format 40**, key `controlMappings`, absent when there is none, so a
 format 39 file opens with none). Defaults are not written: a mapping that is a CC on a volume is `id` + `source` + `target`.
 
 Two spellings, on purpose. A **source** is spelled as the session file spells it, so what `mapping.list` returns can be
@@ -2279,7 +2327,7 @@ handed back to `mapping.add`: `{type: "midiCC", device: {id, name?}, channel: 1�
 (`keyCode` is the PHYSICAL key; `display` is a label for the human and plays no part in what the mapping is). A **target** is
 spelled the way the rest of this API spells things: `{type: "param", object_id, param}` with `param` as in `automation.*`
 (`"volume"`, `"pan"`, `"send:<aux uuid>"`, `"plugin:<plugin uuid>:<paramID>"`), `{type: "stemPlugin", stem_id, plugin_key,
-param_id}` (`stem_id: "main"` is the Main bus), `{type: "objectSwitch", object_id, kind: "mute"}`,
+param_id}` (`stem_id: "main"` is the Main bus), `{type: "objectSwitch", object_id, kind: "mute"|"solo"}` (a solo is a state of listening: no undo point, the project is not modified),
 `{type: "action", action}`. The actions are `transport.playStop`, `.play`, `.stop`, `.pause`, `.record`, `.loop`,
 `.toStart`, and `nav.nextMarker`, `.prevMarker`, `.zoomIn`, `.zoomOut`, `.scrollLeft`, `.scrollRight`. An action id the build does not
 know is refused by `add`, but one read from a file is KEPT verbatim and inert (`target.known: false`), so a file from a later
@@ -2288,7 +2336,7 @@ build loses nothing here.
 | Command | What it does |
 |---|---|
 | `mapping.list` | `source?` (`midi` / `key` / `all`), `active_only?` (only the mappings whose target is active at the head), `t?` (read the activity at this instant) → `mappings`, `count`, `total`, in the order they were made. Each: `id`, `source`, `target`, `mode`, `effective_mode`, `takeover`, `invert`, `min`, `max` (the FILE's, `null` = the target's default), `range` (`{min, max}` really used, in the target's units; `null` for a switch or an action), `display` (the same travel as the window's Expert columns show it — `{min, max, invert}` with `min ≤ max`, a stored `min > max` read as a ticked `invert`; `null` for a switch or an action), `modes` (the modes the window offers this pair, in order: `continuous` only for a CC on a parameter, nothing for an action), `feedback`, `target_found` (a MODEL question: the object, the bus, the plugin are in the project), `active_now`, `device_present` (the device is plugged in; a key always is), `source_label` / `target_label` (what the window shows), `conflict` (`{kind: app \| system \| reserved, label, shortcut_id}` for a key mapping whose key the app, the system or the Computer Keyboard has taken — inert, `active_now` false; `null` otherwise) |
-| `mapping.add` | `source`, `target`, `mode?`, `takeover?`, `invert?`, `min?`, `max?`, `feedback?` → `mapping`, `count`. The target must exist (`not_found`). Refused (`bad_params`): `continuous` for anything but a CC on a parameter; an end outside the target's limits; an end for a target with no travel; an unknown source type or action. A **key** the app, its menu or the system already uses is refused (`invalid_state`, `details.taken_by` = `{id, label, kind}`), and so is a bare letter of the Computer Keyboard input (`details.reserved`) — see « The user's keys » |
+| `mapping.add` | `source`, `target`, `mode?`, `takeover?`, `invert?`, `min?`, `max?`, `feedback?` → `mapping`, `count`. The target must exist (`not_found`). Refused (`bad_params`): `continuous` for anything but a CC on a parameter; an end for a target with no travel; an unknown source type or action. A **key** the app, its menu or the system already uses is refused (`invalid_state`, `details.taken_by` = `{id, label, kind}`), and so is a bare letter of the Computer Keyboard input (`details.reserved`) — see « The user's keys » |
 | `mapping.update` | `id` + any of the fields of `add` (`min` / `max` `null` = back to the default) → `mapping`. A source or target change that leaves a `continuous` mapping on a pair that cannot be continuous, with no `mode` given, makes it `toggle`. Same refusals as `add` (the taken-key refusal only when `source` is given: a mapping loaded on a taken key can still have its mode or its ends edited); `not_found` for an unknown `id`. An edit of `min` / `max` moves the target AT ONCE to where the controller stands on the new travel (one undo point per gesture); nothing moves for a controller whose position is not known yet, a target that is not active under the head, a button, or during a render |
 | `mapping.remove` | `id` → `removed`, `count`; `not_found` for an unknown `id` |
 | `mapping.midi_filter` | `learning?` (bool), `reset_counters?` (bool) → the state of the engine's MIDI filter: `installed`, `learning`, `devices` (`[{id, cc, notes}]`: how many CC and note sources are mapped per device id — what the engine was last told), `held_notes` (`[{id, held}]`: note-ons let through whose note-off has not come), counters `consumed`, `passed`, `ignored`, `dropped`, `coalesced`, `delivered`, `queued`, and `bus_published`, `bus_subscribers`. `learning` is the consume-everything switch (session-only, never saved; a project load drops it) — the learning commands of a later increment will own it |
@@ -2348,7 +2396,7 @@ no graph rebuild on a knob move, nothing the UI does not already do.
   the **rising edge** acts, never the first message's absorption, no takeover. `toggle`: a switch flips; a continuous target alternates
   between its two ends. `momentary`: pressed = `max` (a switch: on), released = `min` (off) — and the RELEASE acts even if the target is
   no longer under the head (otherwise the object would stay muted for good). An action runs on the rising edge whatever its mode.
-- **Undo.** The controller's movements on targets are in the history; the mappings are not. A knob's sweep is ONE undo point (the wheel's
+- **Undo.** The controller's movements on targets are in the history. A knob's sweep is ONE undo point (the wheel's
   coalescing: 0.5 s of rest, per source; a point pushed by somebody else or a ⌘Z in between cuts it), a button press is a point of its
   own, a momentary release never is, an event that changes nothing opens none, several targets of one event share one point, and an
   action pushes none. The point is laid BEFORE the first modification (never pushed-then-popped).
@@ -2361,11 +2409,12 @@ no graph rebuild on a knob move, nothing the UI does not already do.
   curve is pushed again (a recompilation drops it). `mapping.overrides` lists the holds, `mapping.debug.param_value` reads the
   engine's side. **Renders.** An export ALWAYS renders the
   automation: every hold is lifted at the START of an export (direct, in the background, each region of a batch), exactly as the
-  next start of rolling would, and is not given back at the end. And for the WHOLE length of a render — an export (direct or in
-  the background, a regions batch included), a bake, a consolidation, the cascade of re-bakes — the controllers drive nothing: the
+  next start of rolling would, and is not given back at the end. And for the WHOLE length of a render that reads the live project — a direct export
+  (a regions batch included), a bake, a consolidation, the cascade of re-bakes, the copy an export in the background is made
+  from — the controllers drive nothing (an export in the background, once its copy is made, blocks them in no tab): the
   filter has consumed the message (it reaches no instrument), the router never sees it, so no write, no hold, no undo point, no
   action, no learning capture; the event's outcomes read `ignored_render` (`ran: false`, one per mapping of the source) and
-  `mapping.overrides` counts them (`ignored_render`; `rendering` says whether a render is under way). The router's takeover
+  `mapping.overrides` counts them (`ignored_render`; `rendering` says whether such a render is under way). The router's takeover
   state is left as it was. A render starts on the curve's value at its start time: the object's gain plugin (`ObjGainPlugin`)
   re-seeds its smoothing at the first block it processes after `initialise`, when the parameter already holds the curve's
   value — it used to glide for ~50 ms from the static value a controller had left.
@@ -2563,11 +2612,10 @@ otherwise — `range_annotations_menu` included), the `entries` the menu lists a
 is never re-selected (the multiple selection is kept, the range too); a click on an empty lane never
 selects. `apply: false` only asks. The menu itself is not reachable from here, but its content is:
 `entries` is read off `EditViewModel.objectMenuEntries(clicked:scope:)`, the very list the AppKit menu
-is built from. Each entry is `{action, title, enabled}` (`action` = the machine name: `disband_group`,
+is built from. Each entry is `{action, title, enabled}`, plus `reason` when it is greyed (`action` = the machine name: `disband_group`,
 `consolidate_group`, `consolidate_clip`, `consolidate_linked`, `consolidate_each`, `deconsolidate`,
-`group_selection`, `set_infinite` (+ `checked`; objects scope only, and only when EVERY object selected is a
-top-level aux or group), `create_aux`, `create_midi_clip`, `set_color` (+ `checked`, `color_index`),
-`create_fx_link`, `run_script` (+ `plugin`, `entry`), `baking`).
+`group_selection`, `create_aux`, `create_midi_clip`, `set_color` (+ `checked`, `color_index`),
+`run_script` (+ `plugin`, `entry`), `baking`).
 `tools/scenario_context_click.py` asserts the rest.
 
 #### One object menu, two scopes
@@ -2578,14 +2626,14 @@ The object's menu has ONE definition and two scopes (`ObjectActionScope`):
   object clicked having been selected first (unless it already was);
 - **zone** — the right click INSIDE the time selection, on the LOWER half (body) of an object's block
   (the upper half keeps the annotation items, marker + comment): the same entries, applied to
-  the part of the objects inside the range and to nothing else (`consolidate_linked` and 'relink',
-  which are about whole objects, are not offered). The objects the range crosses, on the display rows
+  the part of the objects inside the range and to nothing else (`consolidate_linked`,
+  which is about whole objects, is greyed). The objects the range crosses, on the display rows
   it covers (an infinite bus excepted; a child leaves with its ancestor when that one is crossed too),
   are first CUT at the range's two bounds (`isolateTimeSelection`, the ordinary `cut`), and the action
   then applies to the pieces inside — top-level object, child of an open group or group alike, there
   is no branch for the depth.
 
-Undo in zone scope: `disband_group`, `deconsolidate`, `set_color` and `create_fx_link` run
+Undo in zone scope: `disband_group`, `deconsolidate` and `set_color` run
 `isolate; action` inside ONE undo step (`singleUndoStep`): one ⌘Z gives the objects back whole.
 `consolidate_group`, `consolidate_clip`, `consolidate_each` and `run_script` have an undo point of
 their own that comes AFTER (a render in the background, a script), so the isolation is a step of its
@@ -2701,6 +2749,10 @@ The answer: `inserted` (seconds), `cut_count`, `shifted_count`, `markers_follow`
 `timesel.ripple_delete` now carries the comments the same way when the marks follow (one starting
 inside the removed span goes, one after it slides back).
 
+A **stem has no level** (nor the Main): `stem.set_gain` always answers `invalid_state` and names what to do instead, a
+gain stage in its chain (`plugin.add_gain_stage {host: <stem>, face: "gain", gain_db}`). `stem.recolor` takes `color_index`
+(0…8) or `color_hex` (`"#RRGGBB"`; one of the palette's is taken as the palette's); `stem.list` answers both.
+
 ### Solo, and the windows it holds open
 
 `solo.set` puts objects into the **confirmed** solo layer (`on: false` takes them out), exactly as
@@ -2715,6 +2767,9 @@ object's body while it is held, "s" released. A click brings the object into or 
 listening; taking the **last** one out keeps the mode on with an empty layer (`temporary: []`,
 `active: true`), so nothing is heard until the next click or the release. `solo.click` without a
 hold answers `invalid_state`. A script that holds must release (or `solo.clear`).
+
+`solo.stem {id}` is a click on a stem's S, on its badge while "s" is held, or "s" + its digit: it follows the hold like an
+object's click. `temporary_stems` are the stems of the temporary layer (`null` when "s" is not held).
 
 `opened_windows` is the half of the rule no fader shows. A group's window cuts its content, and a
 child can hang past it (a window is a frame over absolute positions, not a crop of the children).
@@ -2741,7 +2796,7 @@ The rest of the family reads the picture back, and none of it needs a window:
   tracks), `audio_only`, or `refused` with the same `reason` codes `video.import` gives (`unsupported_container`,
   `unreadable`, `undecodable_codec`, `empty_picture`).
 - `video.layers {t}` answers which pictures are visible at timeline second `t` (default: the displayed position),
-  BOTTOM first, the front-most last, at most two. Each: `object_id`, `file`, `source_time` (the instant of the
+  BOTTOM first, the front-most last, however many (S-VID-03). Each: `object_id`, `file`, `source_time` (the instant of the
   FILE shown), `rate` (the object's speed), `reversed`, `fps`, `opacity` (0…1: the product of the fades from the
   root to the picture, see below). It is the pure resolver the preview and `video.render_frame` call
   (`Shared/VideoTimeMap.swift`): a group's window cuts, a group's and an object's loop fold, speed and offset
@@ -2766,6 +2821,12 @@ The rest of the family reads the picture back, and none of it needs a window:
   frames, sRGB). The default size is the front-most picture's. With no picture at that instant the frame is
   black (`layers: 0`); `decoded` below `layers` means a file could not be decoded. It uses short-lived players
   of its own, so it never disturbs the preview.
+- **The Transform effect** (session format 57, `docs/spec/modele/video.md` M-VID-09): `video.effect.add {id, kind:
+  "transform", transform?}` and `video.effect.set {id, effect, transform}`, in real units: `zoom` or `width` and `height`
+  (1 = 100 %, 0 to 8), `x` and `y` (frames of the picture, right and up, -2 to 2), `angle` (degrees, clockwise, -360 to
+  360), `locked` (the padlock: the height follows the width, in the proportions it had). `video.effect.list` answers the
+  same object. `values` and the automation (`video:<effect>:width|height|x|y|angle`) keep the 0…1 of every image effect,
+  0.5 doing nothing. A height given opens the padlock. On a group it moves the whole as ONE image.
 - **The Hydra effect** (session format 56, `docs/spec/modele/video.md`): `video.effect.add {id, kind: "hydra", code?}` and
   `video.effect.set {id, effect, code}` lay a Hydra code on a picture or a group; `code` on another kind is refused. The card in
   `video.effect.list` answers `code`, `sliders` (`name`, `value`, `min`, `max`, `step`: one per `slider("name", value, min, max, step?)`
@@ -2892,7 +2953,12 @@ file as it was — `tools/scenario_virtual_audio.py` asserts it by hash.
   `announced_output_latency` = `input_latency` / `output_latency` plus one buffer each, the way
   CoreAudio reports them; their sum equals `loopback_delay`). `{"active": false}` on a normal
   launch (and under `--no-audio`).
-* `audio.virtual.set_present {present}` — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
+* `audio.virtual.capture {on, seconds?, path?}` — keeps what the card PLAYS (`on: true`, 30 s by default, 120 at most), then
+  writes it to `path` (`on: false`; stereo, 32-bit float). The only proof of what is heard while playing: an export renders again.
+* `audio.lock {setting?, on?}` — the padlocks of the audio menu (`output`, `input`, `rate`, `buffer`): locks what is in
+  force now to the project, or gives it back to the machine. Under a lock, the matching `audio.set_*` is refused.
+  `audio.status.locks` carries the same answer (`awaited_output`: the locked card is not there, nothing plays).
+* `audio.virtual.set_present {present, card?}` (`card: output` = the second OUTPUT card, `out2:N`, at the rate `sr2:`) — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
   or rejoins the list the audio system publishes, like a card pulled from the machine. `invalid_state` outside
   `--virtual-audio`. Answers like `audio.virtual.status`.
 * `audio.virtual.set_input {channel, signal, frequency?, amplitude?, period?}` — what input
@@ -3345,14 +3411,18 @@ file in progress is a growing WAV, so `export.preview`'s `audible_seconds` grows
 listening works during the render); the WAV is then converted to FLAC, read back and compared sample for
 sample, and deleted — the same road as the MP3. `export.regions`' `format` accepts the same three.
 
-`format: "mp4"` exports a **video** (H.264 + AAC) when the project holds at least one picture object
-(`bad_params` otherwise). The frame (size, rate) is the FIRST imported video's. The engine renders the mix as a
+`format: "mp4"` or `"mov"` exports a **video** when the project shows a picture (`bad_params` otherwise). An mp4 is
+in H.264 or H.265 (`video_codec: "h264"|"h265"`) with AAC, at half, once or twice the usual bit rate
+(`video_quality: "light"|"normal"|"high"`); a mov is in ProRes (`prores: "lt"|"422"|"hq"`) with the mix in 24-bit
+PCM, sample for sample. `width` + `height` (16 to 8192, made even) and `fps` (1 to 120) set the frame, brought back
+beyond and said in `limited`; without them, those of the first picture of the RANGE. A picture of another shape is
+fitted, black around. The engine renders the mix as a
 WAV first (`phase` `rendering`), then `phase` `video` composes every frame through `video.layers` — the same
 resolver and the same composition as the preview and `video.render_frame`, so fades, mute and image effects
-come through — and writes it with the sound (`sample_rate` 44100 or 48000; AAC 256 kb/s stereo). Frame `n` shows
+come through — and writes it with the sound (`sample_rate` 44100 or 48000 in mp4; AAC 256 kb/s stereo). Frame `n` shows
 the timeline at `start + n / fps`. The pixels are encoded for a BT.709 file read with macOS's 1.961 gamma, so the
 file re-imported renders what `video.render_frame` renders. `export.cancel` stops it and deletes the partial
-file. Refused by the export queue (the frozen copy carries no picture).
+file. In the export queue its image is frozen with the copy of the project, when it is added.
 
 **`object.render_isolated {id, path, start?, end?, sample_rate?, bit_depth?}`** renders ONE object — just the
 object — into a wav — or a flac when `path` ends in `.flac` (integer, 16 or 24 bits; the `job.wait` result then also carries
@@ -3380,7 +3450,9 @@ concerns the first export — after that, the last format kept takes precedence.
 | Span: The whole project / IN–OUT / Regions | `range: "project"` (default) / `"inout"` / `"regions"` (`scope` is an alias) |
 | The IN and OUT fields | `start` / `end` |
 | The Time / BPM unit selector | the shape of `start` and `end` (see below) |
-| WAV / MP3 format | `format` |
+| Format | `format` |
+| Quality of a video | `video_codec`, `video_quality` (mp4), `prores` (mov) |
+| Size and rate of a video | `width`, `height`, `fps` |
 | Rate | `sample_rate` |
 | 16 / 24 bits | `bit_depth` (WAV) |
 | Dithering | `dithering` (WAV) |
@@ -3432,9 +3504,9 @@ added or removed while the window is open shows at once.
 The region's name, with `/` `:` `\`, control characters and leading dots stripped, trimmed, and cut to
 200 bytes (a character is never cut in two). An empty result falls back on `Region <n>` (localised; `n` is the region's
 place among ALL the project's regions, so it does not change when another one is ticked). Names that still
-collide take ` (2)`, ` (3)`… in start-time order; the comparison ignores case and Unicode form, because
-APFS does. Collisions are resolved among the **ticked** regions only — a file that will not be written
-cannot collide, so unticking the first "Verse" makes the second one "Verse". Warnings shown on a row (and
+collide are left as they are and the export is refused (`invalid_state`, M-EXP-13); the comparison ignores case and Unicode form, because
+APFS does. Collisions are looked for among the **ticked** regions only — a file that will not be written
+cannot collide, so unticking the first "Verse" frees the second. Warnings shown on a row (and
 returned as `warnings`): `empty_name`, `duplicate_name`, `file_exists` (a file of that name is already in
 the folder). The overwrite question is asked **once** for the whole batch (`dialog policy` applies as
 for any export), never once per region.
@@ -3481,7 +3553,7 @@ made only of spaces and `- _ – — . , ·`; two neighbouring ones become one (
 start or the end goes. So `{project} - {region}` gives `proj` outside the regions scope, and
 `{project}_{bits}_{rate}` gives `proj_44.1k` in MP3. A literal holding anything else, like `({region})`, is
 never touched. The result is sanitised for the file system (no `/ : \`, no leading dot, 200 bytes), and if nothing is left the default name is taken (the project's default export name, or
-« Region n »). Regions that still collide take ` (2)`, ` (3)`…, as ever.
+« Region n »). Regions that still collide are refused: add `{n:02}`.
 
 `name_template` and `path` both name the file: giving the two is `bad_params`. Without `name_template` the
 API names its files as it always did (the project's name; the regions' own names). The panel starts from
@@ -3511,7 +3583,7 @@ nor written), so a scenario is reproducible; `-export.format wav` style command-
 | command | what it does |
 |---|---|
 | `export.prefs.get` | Read-only. `stored`: the project's own prefs as they stand in memory (`null` when none; snake_case fields `scope`, `deselected_regions`, `format`, `sample_rate`, `bit_depth`, `dithering`, `project_name_template`, `regions_name_template`, `folder`, `render_in_background`, `time_field_unit`; only the fields that are set). `effective`: the settings the window WOULD open on, computed without opening anything, plus `name` (the file name it would propose). |
-| `export.prefs.set {clear?, scope?, format?, sample_rate?, bit_depth?, dithering?, project_name_template?, regions_name_template?, folder?, render_in_background?, time_field_unit?}` | Writes those fields into the project's prefs (`clear: true` drops every stored field first); templates are canonicalised (`{projet}` → `{project}`). `scope` is `project`, `inout` or `regions`. `undo: none`, the project is not marked modified. Answers like `export.prefs.get`. |
+| `export.prefs.set {clear?, scope?, format?, sample_rate?, bit_depth?, dithering?, video_codec?, video_quality?, prores?, width?, height?, fps?, project_name_template?, regions_name_template?, folder?, render_in_background?, time_field_unit?}` | Writes those fields into the project's prefs (`clear: true` drops every stored field first); templates are canonicalised (`{projet}` → `{project}`). `scope` is `project`, `inout` or `regions`. `undo: none`, the project is not marked modified. Answers like `export.prefs.get`. |
 | `export.run {…, remember: true}` | Launches as the panel does: the settings become the window's next ones (the app's preferences AND the project's prefs), the project is not marked modified. Default `false`: a script's export writes no preference, as it always was. |
 
 The `job.wait` result of an `export.run` carries the same `batch` object. A script never opens a window
@@ -3669,8 +3741,8 @@ region. The queue is never saved with the project and does not resume at the nex
 
 | command | what it does |
 |---|---|
-| `export.queue.add {…}` | The parameters of `export.run` (same parsing), except `background` (only `true` is accepted) and `set_markers` (refused). Flushes the engine←model sync, freezes, and answers when the freeze is taken: `item_id`, `position` (0 = next), `project`, `files`, `renamed` (`[{from, to}]`: a file aimed at the name of another element or of a render in progress takes ` (2)`, ` (3)`…, never refused for that), `snapshot_ms`, plus `name_template` / `unknown_keys` as `export.run`. The overwrite question for existing files is asked ONCE, here (dialogue policy `app.set_dialog_policy`); declined → `engine_error`, nothing added. `invalid_state` while a DIRECT export is running, while a project loads or a tab switches, or when the range / folder / regions are unusable. |
-| `export.queue.list` | `paused`, `active`, `current`, `snapshot_count` (frozen copies the engine holds), `summary`, and `items`: `id`, `project`, `label`, `state` (pending / running / done / failed / cancelled), `message`, `warnings`, `progress`, `files` (`[{path, state, error?}]`), `renamed`, `batch` (`total` / `done` / `failed` / `cancelled`, regions only), `added_at` / `started_at` / `ended_at` (ISO 8601 or `null`). |
+| `export.queue.add {…}` | The parameters of `export.run` (same parsing), except `background` (only `true` is accepted) and `set_markers` (refused). Flushes the engine←model sync, freezes, and answers when the freeze is taken: `item_id`, `position` (0 = next), `project`, `files`, `snapshot_ms`, plus `name_template` / `unknown_keys` as `export.run`. The overwrite question for existing files is asked ONCE, here (dialogue policy `app.set_dialog_policy`); declined → `engine_error`, nothing added. `invalid_state` when a file is already another element's or a render's in progress, while a DIRECT export is running, while a project loads or a tab switches, or when the range / folder / regions are unusable. |
+| `export.queue.list` | `paused`, `active`, `current`, `snapshot_count` (frozen copies the engine holds), `summary`, and `items`: `id`, `project`, `label`, `state` (pending / running / done / failed / cancelled), `message`, `warnings`, `progress`, `files` (`[{path, state, error?}]`), `batch` (`total` / `done` / `failed` / `cancelled`, regions only), `added_at` / `started_at` / `ended_at` (ISO 8601 or `null`). |
 | `export.queue.remove {id}` | Removes a waiting or finished element (releases its frozen copy). `invalid_state` for the running one, `not_found` for an unknown id. |
 | `export.queue.clear {cancel_current?}` | Empties the queue; the running element goes on unless `cancel_current: true`. |
 | `export.queue.cancel_current` | Cancels the running element (it ends `cancelled`, its working file is removed, the queue goes on). `export.cancel` does the same. `invalid_state` when nothing runs. |
@@ -4074,7 +4146,9 @@ would cost the sound. Here, the worst a script can do is die.
 | `executable` | **relative to the script's folder**, must stay in it (`..` refused) and carry the execute bit |
 | `requires` | the commands needed, checked against the registry **at load time**: an entry one of whose commands is missing is greyed out, with the reason in a tooltip |
 | `context` | `"app"` (the default, absent = `"app"`) or `"object"` — where the entry shows (see below). Set on the manifest (every entry) or on one `menu` entry (that entry alone, overriding the manifest's) |
-| `menu` | absent ⇒ a single entry, carrying the script's name |
+| `menu` | absent ⇒ a single entry, carrying the script's name (none when there is a `tool` or a `panel`) |
+| `tool` | `{ "title", "key"?, "arguments"? }` — one tool in the timeline's bar (see "What stays" below) |
+| `panel` | `{ "title", "arguments"? }` — one permanent panel (same) |
 
 The app reads the manifests **at launch**; Scripts ▸ "Reload the scripts" reads them again.
 
@@ -4109,6 +4183,38 @@ pipe close and sends SIGTERM to the extension's whole process group, then SIGKIL
 scripts and extensions are both covered. On its side, a script **exits when its socket closes**: a
 `recv` returning empty bytes means the app is gone — never loop on it (incident 2026-12-11: a probe
 that did spun 15 h at 100 % CPU).
+
+### What stays: a tool, a panel, data in the project
+
+Still a separate process each time, with one more variable: `OBJEKAT_EXTENSION_TOKEN`, which says whose it is. It is void as
+soon as the process is stopped, and the connections it was shown on are cut. Examples to copy:
+`tools/example-tool-extension/`, `tools/example-panel-extension/`. Test: `tools/scenario_extensions_stay.py`.
+
+**A tool.** `"tool": { "title": "Number", "key": "n" }` adds a button after Objekat's own. A click on the timeline launches the
+program ONCE, with `OBJEKAT_OBJECT_IDS` (the object clicked, or the whole selection when it is part of it, in the order it
+plays; absent = a click in the void), `OBJEKAT_TOOL_TIME` (seconds, on the grid) and `OBJEKAT_TOOL_LANE`. While it works,
+another click of that tool is refused; Esc gives the selection tool back and stops it (SIGTERM, SIGKILL 2 s later).
+`key` is ONE letter a–z: held = the tool for the hold, ⇧ = locked. Objekat's keys always win, then the project's control
+mappings; between two extensions the first by folder name has it. Who loses keeps its button, whose tooltip says why.
+
+**A panel.** `"panel": { "title": "Checklist" }` adds a tick to the extension's menu. The program is launched when it opens and
+runs for as long as it stays open; it declares its controls with `extension.panel.open {token, controls}` (no Validate, no
+Cancel), then loops on `extension.panel.wait`. The project keeps whether it is open, and opens it again. A program that ends
+leaves its window greyed, with the reason; it is not launched again by itself.
+
+**Data.** `extension.data.set {token, values}` keeps up to 1 MB of JSON in the project for THIS extension: saved, undone and
+redone with the objects. Put it in one `batch` with the edits it goes with: one ⌘Z takes back the whole. In the file: the key
+`extensions`, `{folder: {name, tool?, panel?, data?}}`. When the extension is not installed, its button and its panel are
+greyed with its name, and the entry is written back as it was read.
+
+- **`extension.data.get {token}`** → `{data, data_rev}`; **`extension.data.set {token, values}`** → `{data_rev}` (null removes a
+  key, the others stay). `data_rev` moves at every change, an undo included; `extension.panel.get` / `wait` answer it too, and a
+  change the panel did not make itself wakes its `wait`. `invalid_state` once the token is void.
+- **`extension.project`** → `{tools: [{script, title, name, key, key_reason, reason, running}], panels: [{script, title, name,
+  state: running|stopped|absent, reason, panel_id}], absent, stored}`.
+- **`extension.tool.click {id?, time?, lane?}`** — a click with the tool in hand (`tool.set` `extension:<folder>`, or its key by
+  `mapping.key`, outcome `extension_tool`); not waited for.
+- **`extension.panel.show {script, shown?}`** — the menu's tick, the window's ✕. **`extension.reload`** — reads the manifests again.
 
 ### A failure is surfaced, not merely logged
 
@@ -4184,7 +4290,7 @@ real menu, which `--headless` has none of.
 
 - **`extension.list`** — the installed scripts (manifests read at launch, or since the last reload):
   `{"scripts": [{"name", "display_name", "available", "unavailable_reason", "entries": [{"title",
-  "context"}]}]}`.
+  "context"}], "tool", "panel"}]}`.
 - **`extension.run {script, entry?, ids?}`** — launches a script exactly as a menu click would: a
   **separate process**, not waited for (`{"started": true}` on success — no `pid`, nothing here
   tracks the launch beyond that; a failure is reported through `app.dialogs`, never by this call's

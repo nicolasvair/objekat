@@ -4,54 +4,8 @@
 // what keeps the plugins (a move, a retarget) and the copy tools every copier goes through.
 // docs/plan_sends_rework.md §D.2.
 //
-//     cd tools && swiftc -parse-as-library \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         test_send_chain.swift \
-//         -o /tmp/test_send_chain && /tmp/test_send_chain
+//     cd tools && swiftc -parse-as-library @sound_object.files \
+//         test_send_chain.swift -o /tmp/test_send_chain && /tmp/test_send_chain
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -167,13 +121,13 @@ enum SendChainTest {
             let bare = AuxSend(auxID: aux, levelDb: -6)
             check("codable: no `plugins` key when the send carries none", !json(bare).contains("plugins"), json(bare))
             let p = plugin("lowpass")
-            let carrying = AuxSend(auxID: aux, levelDb: -6, enabled: true, tap: .preFader, plugins: [p, plugin("sat")])
+            let carrying = AuxSend(auxID: aux, levelDb: -6, enabled: true, tap: .end, plugins: [p, plugin("sat")])
             check("codable: the key is written when it does", json(carrying).contains("\"plugins\""))
             let back = decode(AuxSend.self, json(carrying))
             check("codable: round trip (ids, order, level, tap)", back == carrying)
             let v22 = "{\"auxID\":\"\(aux.uuidString)\",\"levelDb\":-6,\"enabled\":true,\"tap\":\"preFader\"}"
             let old = decode(AuxSend.self, v22)
-            check("codable: a format-22 send decodes to an empty chain", old.plugins.isEmpty && old.tap == .preFader && old.levelDb == -6)
+            check("codable: a format-22 send decodes to an empty chain", old.plugins.isEmpty && old.tap == .end && old.levelDb == -6)
             check("codable: and re-encodes without the key (22 == 23 for it)", !json(old).contains("plugins"))
             let dirty = AuxSend(auxID: aux, plugins: [p])
             var raw = try! JSONSerialization.jsonObject(with: Data(json(dirty).utf8)) as! [String: Any]
@@ -187,7 +141,7 @@ enum SendChainTest {
             let cleaned = decode(AuxSend.self, handWritten)
             check("codable: a hand-written marker / block / bin in a send's plugins is dropped at decode",
                   cleaned.plugins.map(\.id) == [p.id], "\(cleaned.plugins.count)")
-            check("the session format is 26", SessionSchema.formatVersion == 26)
+            check("the session format is 26 or later", SessionSchema.formatVersion >= 26)
             check("the notice says where a send's plugins live", SessionSchema.note.contains { $0.contains("PLUGINS ON a send (format 23)") })
             check("equality: two sends differing by their plugins are different", bare != AuxSend(auxID: aux, levelDb: -6, plugins: [p]))
         }
@@ -198,7 +152,7 @@ enum SendChainTest {
             let auxA = UUID(), auxB = UUID()
             let s1 = plugin("s1"), s2 = plugin("s2"), t = plugin("t")
             let o = clip(plugins: [t], sends: [AuxSend(auxID: auxA, levelDb: -6, plugins: [s1, s2])])
-            for position in [SendPosition.input, .chain(0), .chain(1), .preFader, .postFader] {
+            for position in [SendPosition.input, .chain(0), .chain(1), .end] {
                 let moved = o.settingSendPosition(auxID: auxA, position)
                 check("settingSendPosition(\(position.name)): the plugins stay",
                       moved.sends.first?.plugins.map(\.id) == [s1.id, s2.id])

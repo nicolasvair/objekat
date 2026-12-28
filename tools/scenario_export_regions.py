@@ -10,7 +10,7 @@ What this asserts, with no screen:
   • the TICKS (`export.set_regions`): select / deselect / only / all / none / invert, and that an
     unticked region does not take part in the naming;
   • the RENDER: for the ticked regions only, one file each, named as announced ("Verse.wav",
-    "Verse (2).wav", "Region 3.wav"), each as long as its region, and — re-read as 24-bit — with
+    "Verse B.wav", "Region 3.wav"), each as long as its region, and — re-read as 24-bit — with
     signal where the master has signal and silence where it has none;
   • the BATCH: progress that only moves forward, per-region results, the overwrite question asked
     ONCE, `regions` given explicitly leaving the ticks alone, and a cancel that stops the batch
@@ -150,11 +150,10 @@ with ObjekatClient(SOCK) as c:
           abs(regs[0]["start"] - 0.5) < 1e-9 and abs(regs[0]["end"] - 1.9) < 1e-9
           and abs(regs[0]["duration"] - 1.4) < 1e-9, regs[0])
     names = [r["file_name"] for r in regs]
-    check("file names: the duplicate is numbered, the empty one falls back, / is stripped",
-          names == ["Verse.wav", "Verse (2).wav", "Region 3.wav", "Skipme.wav", "Hidden one.wav"], names)
+    check("file names: the duplicate keeps its name, the empty one falls back, / is stripped",
+          names == ["Verse.wav", "Verse.wav", "Region 3.wav", "Skipme.wav", "Hidden one.wav"], names)
     check("warnings: duplicate and empty name",
-          "duplicate_name" in regs[1]["warnings"] and "empty_name" in regs[2]["warnings"]
-          and regs[0]["warnings"] == [], [r["warnings"] for r in regs])
+          regs[0]["warnings"] == regs[1]["warnings"] == ["duplicate_name"] and "empty_name" in regs[2]["warnings"], [r["warnings"] for r in regs])
 
     # ── ticks ──────────────────────────────────────────────────────────────────────────────────
     s = cmd("export.set_regions", action="deselect", regions=[R4, R5])
@@ -162,10 +161,9 @@ with ObjekatClient(SOCK) as c:
     regs = cmd("export.regions", format="wav", folder=OUTDIR)["regions"]
     check("an unticked region writes no file", regs[3]["file_name"] is None and regs[4]["file_name"] is None)
     check("the others keep their names",
-          [r["file_name"] for r in regs[:3]] == ["Verse.wav", "Verse (2).wav", "Region 3.wav"])
+          [r["file_name"] for r in regs[:3]] == ["Verse.wav", "Verse.wav", "Region 3.wav"])
 
-    # Names are made unique among the TICKED regions only: untick the first "Verse" and the second
-    # becomes "Verse" — a file that will not be written cannot collide.
+    # Names are compared among the TICKED regions only — a file that will not be written cannot collide.
     cmd("export.set_regions", action="deselect", regions=[R1])
     regs = cmd("export.regions", format="wav", folder=OUTDIR)["regions"]
     check("unticking one frees its name", regs[1]["file_name"] == "Verse.wav"
@@ -221,11 +219,15 @@ with ObjekatClient(SOCK) as c:
                             folder=os.path.join(OUTDIR, "nope"))
     check("a missing folder is refused", ok, detail)
 
+    ok, detail = fails_with("invalid_state", "export.run", scope="regions", format="wav", folder=OUTDIR)
+    check("two regions of one name are refused, nothing written", ok and os.listdir(OUTDIR) == [], detail)
+    cmd("marker.rename", lane=lane_a, marker=R2, name="Verse B")
+
     # ── the render, for the three ticked regions ───────────────────────────────────────────────
     run = cmd("export.run", scope="regions", format="wav", sample_rate=44100, bit_depth=24,
               folder=OUTDIR)
     check("the answer names the files to come",
-          [r["file"] for r in run["regions"]] == ["Verse.wav", "Verse (2).wav", "Region 3.wav"]
+          [r["file"] for r in run["regions"]] == ["Verse.wav", "Verse B.wav", "Region 3.wav"]
           and os.path.realpath(run["destination"]) == os.path.realpath(OUTDIR), run)
 
     seen, phases = [], []
@@ -254,10 +256,10 @@ with ObjekatClient(SOCK) as c:
 
     files = sorted(os.listdir(OUTDIR))
     check("exactly the announced files, no working file left",
-          files == ["Region 3.wav", "Verse (2).wav", "Verse.wav"], files)
+          files == ["Region 3.wav", "Verse B.wav", "Verse.wav"], files)
     check("the unticked region wrote nothing", not os.path.exists(os.path.join(OUTDIR, "Skipme.wav")))
 
-    for name in ["Verse.wav", "Verse (2).wav", "Region 3.wav"]:
+    for name in ["Verse.wav", "Verse B.wav", "Region 3.wav"]:
         dur, peak, rms = wav_stats(os.path.join(OUTDIR, name))
         check("%s is as long as its region" % name, abs(dur - 1.4) < 0.02, dur)
         check("%s has the bip in it (24-bit re-read)" % name, peak > 0.001 and rms > 1e-4,

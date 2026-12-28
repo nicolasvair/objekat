@@ -211,7 +211,11 @@ extension EditViewModel {
             guard let first = slots.first else { return false }
             gid = placementGroupID(forDisplayLane: first.lane, snapshot: laneEntries)
         }
-        guard let gid else { return false }
+        guard let gid else {   // the root: a gap opens its own rows, a row may be an infinite bus's
+            guard insertion == nil, let first = slots.first else { return false }
+            let base = baseLaneForDisplay(first.lane)
+            return refusesInfiniteRow(slots.map { base + $0.lane - first.lane })
+        }
         var probes: [SoundObject] = []
         for (slot, entry) in zip(slots, entries) {
             switch entry {
@@ -343,7 +347,7 @@ extension EditViewModel {
         // A drop that landed NOTHING in the model (a target that could not hold it) leaves no undo
         // point behind, the project's convention: no empty undo.
         if !placed.contains(where: { find(id: $0) != nil }) {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             isDirty = dirtyBefore
             return FileDropOutcome(placed: [], insertion: plan, refused: false)
         }

@@ -3,7 +3,7 @@
 // it, which is why it can be compiled and run alone, like `CrossfadeGrab` / `CutSelection`.
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/SelectionMoveSnap.swift test_selection_move_snap.swift \
+//         ../objekat/Shared/SnapReach.swift ../objekat/Shared/SelectionMoveSnap.swift test_selection_move_snap.swift \
 //         -o /tmp/selmovesnap && /tmp/selmovesnap
 //
 // Numbers are chosen EXACT in binary (multiples of 1/16 and 1/8) where a tie has to be a tie: a
@@ -26,12 +26,12 @@ func near(_ a: Double, _ b: Double, _ tol: Double = 1e-9) -> Bool { abs(a - b) <
 
 typealias S = SelectionMoveSnap
 
-/// 100 px/s: 8 px = 0.08 s of tolerance, a grid of 0.5 s.
+/// 100 px/s: 5 px = 0.05 s of tolerance, a grid of 0.5 s. `targets`: edges.
 func resolve(lo: Double = 4, hi: Double = 6, rawDt: Double,
-             targets: [Double] = [], grid: Double = 0.5, snap: Bool = true,
+             targets: [Double] = [], marks: [Double] = [], grid: Double = 0.5, snap: Bool = true,
              minDt: Double? = nil) -> S.Result {
     S.resolve(lo: lo, hi: hi, rawDt: rawDt,
-              targets: targets, gridInterval: grid, tolerance: 0.08, onTargetEpsilon: 0.005,
+              targets: SnapTargets(edges: targets, marks: marks), gridInterval: grid, tolerance: SnapReach.pixels / 100, onTargetEpsilon: 0.005,
               snapEnabled: snap, minDt: minDt ?? -lo)
 }
 
@@ -41,29 +41,33 @@ enum SelectionMoveSnapTest {
 
     // MARK: - 1. The range's own bounds against a real target
 
-    // The START reaches a marker although the range begins in silence — no object edge anywhere.
+    // The START reaches an edge although the range begins in silence — no object edge anywhere.
     do {
         let r = resolve(rawDt: 6.02, targets: [10.03])
-        check("start lands on a marker (no object grabbed at all)",
+        check("start lands on an edge (no object grabbed at all)",
               near(4 + r.dt, 10.03) && r.edge == .start && r.onTarget && near(r.guideTime, 10.03), "\(r)")
     }
-    // A real target beats the grid even when the grid line is NEARER: 10.01 is 0.01 from 10.0 and
-    // 0.02 from the marker, and `snappedTime` would have kept the grid.
+    // An edge beats the grid even when the grid line is NEARER (10.01 is 0.01 from 10.0 and 0.02 from it);
+    // a mark does not.
     do {
         let r = resolve(rawDt: 6.01, targets: [10.03])
-        check("a real target is never beaten by the grid",
+        check("an edge is never beaten by the grid",
               near(4 + r.dt, 10.03) && r.onTarget, "\(r)")
+        let m = resolve(rawDt: 6.01, marks: [10.03])
+        check("a mark gives way to a grid line as near", near(4 + m.dt, 10.0) && !m.onTarget, "\(m)")
+        let n = resolve(rawDt: 6.02, marks: [10.03])
+        check("…and wins when it is the nearer", near(4 + n.dt, 10.03) && n.onTarget, "\(n)")
     }
     // The END reaches a target the start does not.
     do {
-        let r = resolve(rawDt: 7.98, targets: [14.03])   // end -> 13.98, start -> 11.98
-        check("end lands on a marker", near(6 + r.dt, 14.03) && r.edge == .end && r.onTarget, "\(r)")
+        let r = resolve(rawDt: 7.99, targets: [14.03])   // end -> 13.99, start -> 11.98
+        check("end lands on an edge", near(6 + r.dt, 14.03) && r.edge == .end && r.onTarget, "\(r)")
     }
     // Both within reach: the START wins, even though the END is the nearer (start priority).
     do {
-        let r = resolve(rawDt: 6.0, targets: [10.0625, 12.03125])   // start .0625 away, end .03125
+        let r = resolve(rawDt: 6.0, targets: [10.046875, 12.03125])   // start .046875 away, end .03125
         check("both bounds within reach: the start wins although the end is nearer",
-              r.edge == .start && near(4 + r.dt, 10.0625) && r.onTarget, "\(r)")
+              r.edge == .start && near(4 + r.dt, 10.046875) && r.onTarget, "\(r)")
     }
     // Only the end within reach: it is the end that lands.
     do {
@@ -71,10 +75,10 @@ enum SelectionMoveSnapTest {
         check("only the end within reach: the end lands", r.edge == .end && near(6 + r.dt, 12.03125), "\(r)")
     }
 
-    // Out of reach: 0.09 s is more than 8 px at 100 px/s. The marker is off the grid on purpose.
+    // Out of reach: 0.06 s is more than 5 px at 100 px/s. The edge is off the grid on purpose.
     do {
-        let r = resolve(rawDt: 6.29, targets: [10.2])    // start -> 10.29, 0.09 from the marker
-        check("out of reach (9 px) nothing pulls: the grid decides",
+        let r = resolve(rawDt: 6.26, targets: [10.2])    // start -> 10.26, 0.06 from it
+        check("out of reach (6 px) nothing pulls: the grid decides",
               !r.onTarget && near(4 + r.dt, 10.5), "\(r)")
     }
 

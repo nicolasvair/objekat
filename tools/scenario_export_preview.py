@@ -322,6 +322,7 @@ with ObjekatClient(SOCK) as c:
     pk = render_peak("solo: no solo, y outside", 401.0, 401.4, "solo_none_y.wav")
     check("the window cuts what hangs past it", pk is not None and pk < SILENT, pk)
 
+    c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
     s = step("solo.set y", lambda: c.send("solo.set", {"ids": [y]}))
     check("y is a confirmed root", s and s["confirmed"] == [y], s)
     check("the solo holds the group's window open",

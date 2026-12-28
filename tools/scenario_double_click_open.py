@@ -66,6 +66,12 @@ with ObjekatClient(sys.argv[1]) as c:
     dbl(g, option=True)
     check("group ⌥ again: band closed", state(g)[1] is False, str(state(g)))
 
+    cmd("group.expand", id=g, expanded=False)
+    dbl(g, half="time")
+    check("the upper half does the same", state(g) == (True, False), str(state(g)))
+    dbl(g, half="time")
+    check("… and folds", state(g) == (False, False), str(state(g)))
+
     # ── a MIDI clip ─────────────────────────────────────────────────────────────────────────
     cmd("project.new")
     m = cmd("midi.create_clip", start=1.0, end=3.0, lane=0)["id"]
@@ -85,6 +91,13 @@ with ObjekatClient(sys.argv[1]) as c:
     check("audio: the band, as ever", state(a) == (False, True), str(state(a)))
     dbl(a)
     check("… again: closed", state(a) == (False, False), str(state(a)))
+
+    x = cmd("aux.create", start=5.0, end=7.0, lane=2)["id"]
+    for i, name in ((a, "audio"), (x, "aux")):
+        dbl(i, half="time")
+        check("%s: the upper half does the same" % name, state(i) == (False, True), str(state(i)))
+        dbl(i, half="time")
+        check("… and closes", state(i) == (False, False), str(state(i)))
 
     # ── a consolidated object ───────────────────────────────────────────────────────────────
     cmd("project.new")

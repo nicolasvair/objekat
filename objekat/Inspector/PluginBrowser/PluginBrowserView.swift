@@ -582,8 +582,7 @@ struct PluginBrowserView: View {
         if viewModel.availablePlugins.isEmpty {
             VStack(spacing: 6) {
                 if viewModel.isScanning {
-                    ProgressView().controlSize(.small)
-                    Text(L("plugins.scanning")).font(.caption).foregroundStyle(.secondary)
+                    scanProgress(width: 220)
                 } else {
                     Text(L("plugins.none"))
                         .font(.caption).foregroundStyle(.secondary)
@@ -619,6 +618,18 @@ struct PluginBrowserView: View {
         }
     }
 
+    /// Which plugin the scan is reading, and how far it is; a turning wheel until it is counted.
+    @ViewBuilder private func scanProgress(width: CGFloat) -> some View {
+        if let p = viewModel.scanProgress, p.total > 0 {
+            ProgressView(value: Double(p.done), total: Double(p.total)).progressViewStyle(.linear).frame(width: width)
+            Text(L("plugins.scanningNamed", p.done + 1, p.total, p.name))
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        } else {
+            ProgressView().controlSize(.small)
+            Text(L("plugins.scanning")).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     /// The footer: the divider ABOVE it is laid by the column, the buttons are the last child.
     private var footer: some View {
         HStack(spacing: 12) {
@@ -629,6 +640,9 @@ struct PluginBrowserView: View {
             .foregroundStyle(.tertiary)
             .buttonStyle(.plain)
             .disabled(viewModel.isScanning)
+
+            // A new scan over a list already there: the same progress, down here.
+            if viewModel.isScanning, !viewModel.availablePlugins.isEmpty { scanProgress(width: 90) }
 
             Button(L("plugins.diagnostic")) {
                 viewModel.diagnosticScanPlugins()

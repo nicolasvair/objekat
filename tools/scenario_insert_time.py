@@ -337,7 +337,7 @@ with ObjekatClient(SOCK) as c:
         cmd("timesel.set", start=0.5, end=1.0, from_ruler=True)
         refused(lambda: cmd("timesel.insert_time"),
                 "9: insert time is refused while a consolidated object is open")
-        cmd("consolidate.edit_cancel")
+        cmd("consolidate.edit_cancel", discard=True)
         check("9: the object outside it was not moved", starts([tail]) == [5.0], str(starts([tail])))
 
     # ── 10. the ripple delete now carries the comments ──────────────────────────────────────

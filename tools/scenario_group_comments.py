@@ -829,12 +829,12 @@ with ObjekatClient(SOCK, timeout=180) as c:
         kept = content_comment()
         check("T39 the new text is there when reopened", kept is not None and kept["text"] == "C2", str(kept))
         cmd("comment.set_text", comment=kept["id"], text="C3")
-        cmd("consolidate.edit_cancel")
+        cmd("consolidate.edit_cancel", discard=True)
         cmd("consolidate.edit_begin", placement=placement)
         after_cancel = content_comment()
         check("T39 a cancelled edit gives the previous text back", after_cancel is not None
               and after_cancel["text"] == "C2", str(after_cancel))
-        cmd("consolidate.edit_cancel")
+        cmd("consolidate.edit_cancel", discard=True)
 
     # ══════════════════════════════════════════════════════════════════════════════════════
     # Lot I — a comment behaves like an object (docs/plan_retouches_2026-12-09_I_*.md)

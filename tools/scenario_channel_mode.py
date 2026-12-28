@@ -21,7 +21,7 @@ the same clip:
 
 Then the mode must SURVIVE: undo / redo (model AND engine agree, through `engine_channel_mode`),
 a cut, a duplicate, a copy / paste, a save and a reopening, and a consolidation (the export is the
-same before and after). A format-17 project (no key, `version` 17) must open as LR, a MONO clip
+same before and after). A format-41 project (no key, `version` 41) must open as LR, a MONO clip
 must be refused, and no window may open on the headless instance.
 
 It launches ITS OWN instance (`--headless --api --no-audio --no-recent`) on its own socket.
@@ -327,8 +327,8 @@ try:
             check("the pasted clip keeps r, model AND engine",
                   g["channel_mode"] == "r" and g["engine_channel_mode"] == "r", g)
 
-        # ══════════════════════════════════════════════════════════ save / reopen, format 17
-        section("save / reopen; a format-17 session opens as LR")
+        # ══════════════════════════════════════════════════════════ save / reopen, format 41
+        section("save / reopen; a format-41 session opens as LR")
         manifest, oid = fresh("save", "c")
         lr_id = send("object.add", {"path": STEREO, "lane": 2, "start": 0.0})["id"]
         send("project.save")
@@ -361,19 +361,19 @@ try:
         check("reopened: the export is still the mono sum (both sides, 6 dB under lr)",
               near(s_l, ref - 6.0206, 0.15) and near(s_r, ref - 6.0206, 0.15), (s_l, s_r, ref))
 
-        # forge the OLD format: version 17, no key at all
+        # forge the OLD format: version 41, no key at all
         old = json.loads(json.dumps(doc))
-        old["version"] = 17
+        old["version"] = 41
         for o in clips(old["items"]):
             o.pop("channelMode", None)
-        manifest17 = os.path.join(WORK, "old17.objekat")
-        with open(manifest17, "w", encoding="utf-8") as f:
+        manifest41 = os.path.join(WORK, "old41.objekat")
+        with open(manifest41, "w", encoding="utf-8") as f:
             json.dump(old, f)
         send("project.new")
-        send("project.open", {"path": manifest17})
+        send("project.open", {"path": manifest41})
         send("wait_idle", {"timeout_ms": 60000})
         g = get(oid)
-        check("a format-17 session opens as lr, model AND engine",
+        check("a format-41 session opens as lr, model AND engine",
               g["channel_mode"] == "lr" and g["engine_channel_mode"] == "lr", g)
 
         # ══════════════════════════════════════════════════════════ consolidation

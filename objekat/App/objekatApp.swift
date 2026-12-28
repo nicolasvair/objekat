@@ -112,10 +112,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// commands answer `invalid_state`, which is a diagnosis — a silence is not. The call is
     /// idempotent.
     func applicationDidFinishLaunching(_ notification: Notification) {
-        ObjekatPreferences.shared.applyAPIPreference()
+        ObjekatPreferences.shared.startCommandServer()
         // Third-party scripts are read ONCE at launch (the 'Scripts' menu offers to read them
         // again). Rereading them every time the menu opens would mean one disk access per click for
         // a folder that, in practice, never moves during a session.
+        ExtensionRegistry.shared.onReload = { CommandContext.shared.viewModel?.extensionsReloaded() }
         ExtensionRegistry.shared.reload()
         // The registry knows nothing of `EditViewModel` — it goes through `CommandContext`
         // (which already outlives any one window/tab) rather than this delegate's own weak
@@ -177,11 +178,10 @@ struct ObjekatMainWindowRoot: View {
                     appDelegate.viewModel = viewModel
                     appDelegate.workspace = workspace
                     // Command API: the context is always attached (a command arriving with no document
-                    // answers `invalid_state` rather than staying silent), but the server only starts if the
-                    // preference — or `--api` — asks for it.
+                    // answers `invalid_state` rather than staying silent).
                     CommandContext.shared.session = session
                     CommandContext.shared.workspace = workspace
-                    ObjekatPreferences.shared.applyAPIPreference()
+                    ObjekatPreferences.shared.startCommandServer()
                 }
                 // A session handed over by the Finder goes to THIS window, never to a new one: a
                 // `WindowGroup` otherwise answers an external event by opening another window —
@@ -212,12 +212,23 @@ struct ObjekatMenus {
     @ViewBuilder
     private func scriptMenu(for plugin: AppExtension) -> some View {
         let entries = plugin.barEntries
-        if entries.count == 1, let only = entries.first {
+        if plugin.manifest.tool == nil, plugin.manifest.panel == nil, entries.count == 1, let only = entries.first {
             scriptButton(plugin, only, title: plugin.displayName)
         } else {
             Menu(plugin.displayName) {
                 ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
                     scriptButton(plugin, entry, title: entry.title)
+                }
+                WithPerceptionTracking {
+                    if let tool = viewModel.extensionTools.first(where: { $0.folder == plugin.key }) {
+                        // The key is written, not bound: the timeline's monitor serves it.
+                        Button(tool.letter.map { "\(tool.title) (\($0.uppercased()))" } ?? tool.title) { viewModel.armExtensionTool(tool.folder) }
+                            .helpIf(tool.reason ?? tool.keyReason)
+                    }
+                    if let panel = plugin.manifest.panel {
+                        Toggle(panel.title, isOn: Binding(get: { viewModel.isExtensionPanelOpen(plugin.key) },
+                                                          set: { viewModel.showExtensionPanel(plugin.key, $0) }))
+                    }
                 }
             }
             // A submenu does not grey itself out: without this, an unavailable script would stay
@@ -262,7 +273,7 @@ struct ObjekatMenus {
         }
     }
 
-    /// A tab switch refused by `tabSwitchBlocker` (export/render/consolidate edit under way) is
+    /// A tab switch refused by `tabSwitchBlocker` (an export, a recording or a load under way) is
     /// told through `notify` rather than silently ignored — the same doctrine as every other
     /// refusal in this app.
     private func selectTab(_ id: UUID) {
@@ -419,6 +430,17 @@ struct ObjekatMenus {
         // ⌃⌥⌘I et non ⌃⌥⌘P : le moniteur de touches du timeline avale la lettre P (outil Pan, sans
         // garde de modificateurs) avant que les équivalents de menu la voient ; « i » est libre.
         CommandGroup(after: .appSettings) {
+            Picker(L("copiedPlugins.menu"), selection: Binding(
+                get: { ObjekatPreferences.shared.copiedPlugins },
+                set: { ObjekatPreferences.shared.copiedPlugins = $0 })) {
+                Text(L("copiedPlugins.ask")).tag(CopiedPluginsChoice?.none)
+                ForEach(CopiedPluginsChoice.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+            }
+            Picker(L("consolidatedVideo.menu"), selection: Binding(
+                get: { ObjekatPreferences.shared.consolidatedProRes },
+                set: { ObjekatPreferences.shared.consolidatedProRes = $0 })) {
+                ForEach(VideoEncoding.ProRes.allCases) { Text(verbatim: "ProRes 422\($0 == .standard ? "" : " " + $0.label)").tag($0) }
+            }
             Menu(L("diag.menu.title")) {
                 Toggle(L("diag.menu.log"), isOn: Binding(
                     get: { ObjekatPreferences.shared.diagnosticLog },
@@ -467,12 +489,17 @@ struct ObjekatMenus {
         // `~/Library/Application Support/Objekat/Extensions/`. Each entry launches a SEPARATE PROCESS
         // that connects to the socket; nothing is interpreted inside the app.
         CommandMenu(L("menu.extensions.title")) {
+            // The ones the project uses and that are not there: named, greyed.
+            ForEach(viewModel.absentExtensions, id: \.self) { folder in
+                Button(L("extension.absent.menu", viewModel.extensionName(folder))) {}
+                    .disabled(true)
+            }
             if scripts.plugins.isEmpty {
                 Button(L("menu.extensions.none")) {}
                     .disabled(true)
             } else {
                 // A script with ONLY object-context entries has nothing to show here.
-                ForEach(scripts.plugins.filter { !$0.barEntries.isEmpty }) { plugin in
+                ForEach(scripts.plugins.filter { !$0.barEntries.isEmpty || $0.manifest.tool != nil || $0.manifest.panel != nil }) { plugin in
                     scriptMenu(for: plugin)
                 }
                 .disabled(busy)
@@ -515,9 +542,7 @@ struct objekatApp: App {
         .windowResizability(.contentMinSize)
         .commands { ObjekatMenus(workspace: workspace, scripts: scripts).commands }
 
-        Settings {
-            PreferencesView()
-        }
+        Settings { PreferencesView() }
     }
 }
 
@@ -536,8 +561,6 @@ struct objekatAppLegacy: App {
         }
         .commands { ObjekatMenus(workspace: workspace, scripts: scripts).commands }
 
-        Settings {
-            PreferencesView()
-        }
+        Settings { PreferencesView() }
     }
 }

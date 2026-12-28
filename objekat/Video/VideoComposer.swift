@@ -36,12 +36,14 @@ nonisolated final class VideoComposer: @unchecked Sendable {
         var buffer: CVPixelBuffer?
         var orientation: CGImagePropertyOrientation
         var opacity: Double
-        /// The image effects, applied to the layer once fitted in the canvas, before its opacity
-        /// (@see VideoEffectsRender). nil = shown dry.
-        var process: (@Sendable (CIImage) -> CIImage)? = nil
+        /// The image effects, applied to the layer once fitted in the canvas (given with it), before its
+        /// opacity (@see VideoEffectsRender). nil = shown dry.
+        var process: (@Sendable (CIImage, CGRect) -> CIImage)? = nil
         /// What a group that is one image holds, BOTTOM first, laid over nothing in a `frame` (@see VideoLayer).
         var content: [Input] = []
         var frame = VideoObjectIndex.defaultFrame
+        /// Mixed with the input just behind it before both are laid (@see VideoLayer.mixesBehind).
+        var mixesBehind = false
     }
 
     /// A frame read for a layer. `isBehind`: the player has not caught up after a jump.
@@ -56,11 +58,12 @@ nonisolated final class VideoComposer: @unchecked Sendable {
                 let isBehind = made.contains { $0.isBehind }
                 return (Input(buffer: nil, orientation: .up, opacity: l.opacity,
                               process: VideoEffectsRender.processor(l, mosh: isBehind ? mosh?.holding : mosh),
-                              content: made.map(\.0), frame: l.frame), isBehind)
+                              content: made.map(\.0), frame: l.frame, mixesBehind: l.mixesBehind), isBehind)
             }
             guard let s = read(l) else { return nil }
             return (Input(buffer: s.buffer, orientation: s.orientation, opacity: l.opacity,
-                          process: VideoEffectsRender.processor(l, mosh: s.isBehind ? mosh?.holding : mosh)), s.isBehind)
+                          process: VideoEffectsRender.processor(l, mosh: s.isBehind ? mosh?.holding : mosh),
+                          mixesBehind: l.mixesBehind), s.isBehind)
         }
         return layers.compactMap { input($0)?.0 }
     }
@@ -100,8 +103,7 @@ nonisolated final class VideoComposer: @unchecked Sendable {
             img = content
         }
         if let process = input.process {
-            let frame = img.extent
-            img = process(img).cropped(to: frame)
+            img = process(img, CGRect(origin: .zero, size: size))
         }
         img = img.matchedFromWorkingSpace(to: colorSpace) ?? img
         if opacity < 0.999 {
@@ -123,12 +125,12 @@ nonisolated final class VideoComposer: @unchecked Sendable {
             .transformed(by: CGAffineTransform(translationX: ((size.width - w) / 2).rounded(), y: ((size.height - h) / 2).rounded()))
     }
 
-    /// The finished image in a `size` canvas, black behind, layers fitted (aspect kept) and centred,
+    /// The finished image in a `size` canvas, black behind (nothing when `isTransparent`), layers fitted (aspect kept) and centred,
     /// already flipped for a texture. `inputs` are BOTTOM first.
-    func image(for inputs: [Input], size: CGSize) -> CIImage {
+    func image(for inputs: [Input], size: CGSize, isTransparent: Bool = false) -> CIImage {
         let canvas = CGRect(origin: .zero, size: size)
-        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: canvas)
-        let out = lay(inputs, over: black, size: size)
+        let ground = CIImage(color: isTransparent ? .clear : CIColor(red: 0, green: 0, blue: 0, alpha: 1)).cropped(to: canvas)
+        let out = lay(inputs, over: ground, size: size)
         // Back to the working space (the context's output conversion re-encodes it), and CoreImage draws
         // into a texture upside down (V0, measured): one flip, here.
         return (out.cropped(to: canvas).matchedToWorkingSpace(from: colorSpace) ?? out.cropped(to: canvas))
@@ -138,23 +140,32 @@ nonisolated final class VideoComposer: @unchecked Sendable {
     /// The layers over `ground`, in ENCODED values.
     private func lay(_ inputs: [Input], over ground: CIImage, size: CGSize) -> CIImage {
         var out = ground
-        if inputs.count == 2, inputs[0].opacity + inputs[1].opacity <= 1 + 1e-9 {
-            // A crossfade: add the two weighted layers (premultiplied), over the ground.
-            if let back = fitted(inputs[0], size: size, opacity: inputs[0].opacity),
-               let front = fitted(inputs[1], size: size, opacity: inputs[1].opacity) {
-                out = front.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: back])
-                           .composited(over: ground)
+        var i = 0
+        while i < inputs.count {
+            // Two alone are always one fade.
+            let next = i + 1 < inputs.count && (inputs[i + 1].mixesBehind || inputs.count == 2) ? inputs[i + 1] : nil
+            guard let front = next else {
+                if let img = fitted(inputs[i], size: size, opacity: inputs[i].opacity) { out = img.composited(over: out) }
+                i += 1
+                continue
             }
-        } else {
-            for (i, input) in inputs.enumerated() {
-                var opacity = input.opacity
-                // Behind a partial front layer, the share of this one must still be its own opacity.
-                if inputs.count == 2, i == 0, inputs[1].opacity < 1 {
-                    opacity = min(1, input.opacity / max(1e-6, 1 - inputs[1].opacity))
+            let back = inputs[i]
+            if back.opacity + front.opacity <= 1 + 1e-9 {
+                // A crossfade: add the two weighted layers (premultiplied), over what lies below.
+                let images = [back, front].compactMap { fitted($0, size: size, opacity: $0.opacity) }
+                if images.count == 2 {
+                    out = images[1].applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: images[0]])
+                        .composited(over: out)
+                } else if let one = images.first {
+                    out = one.composited(over: out)
                 }
-                guard let img = fitted(input, size: size, opacity: opacity) else { continue }
-                out = img.composited(over: out)
+            } else {
+                // Behind a partial front layer, the share of the back one must still be its own opacity.
+                let share = front.opacity < 1 ? min(1, back.opacity / max(1e-6, 1 - front.opacity)) : back.opacity
+                if let img = fitted(back, size: size, opacity: share) { out = img.composited(over: out) }
+                if let img = fitted(front, size: size, opacity: front.opacity) { out = img.composited(over: out) }
             }
+            i += 2
         }
         return out
     }

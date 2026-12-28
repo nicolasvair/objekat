@@ -22,6 +22,9 @@ final class AudioOutputDevice {
         didSet { UserDefaults.standard.set(name, forKey: "pref.outputDevice") }
     }
 
+    /// The buffer chosen in the menu, for the engine that does not read Settings.xml (the Rust one).
+    func rememberBufferSize(_ frames: Int) { UserDefaults.standard.set(frames, forKey: "pref.bufferSize") }
+
     private init() {
         name = UserDefaults.standard.string(forKey: "pref.outputDevice") ?? ""
     }

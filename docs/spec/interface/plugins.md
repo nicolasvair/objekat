@@ -14,8 +14,8 @@ Modèle : [../modele/plugins.md](../modele/plugins.md) · Son : [../moteur/plugi
 ## Cartes
 
 - **I-PLG-07** Clic sélectionne une carte, ⌘ clic en ajoute, double-clic ouvre ou ferme la fenêtre du plugin. Sur une carte d'une sélection multiple, il ouvre toutes leurs fenêtres, en mosaïque.
-- **I-PLG-08** Glisser une carte la déplace, ⌥ la copie : dans la chaîne, sur un autre objet, sur un stem. Toute la carte se glisse et se double-clique, sauf l'interrupteur et la croix. **[écart E-PLG-02]**
-- **I-PLG-09** Avant de lâcher, on voit ce qui va se passer ; un dépôt impossible est annoncé par le curseur, et une ligne orange dit pourquoi. **[écart E-PLG-03]**
+- **I-PLG-08** Glisser une carte la déplace, ⌥ la copie : dans la chaîne, sur un autre objet, sur un stem. Toute la carte se glisse et se double-clique, sauf l'interrupteur et la croix.
+- **I-PLG-09** Avant de lâcher, on voit ce qui va se passer ; un dépôt impossible est annoncé par le curseur, et une ligne orange dit pourquoi.
 - **I-PLG-10** Tant que des cartes sont sélectionnées, ⌫, ⌘C, ⌘V et ⌘D agissent sur elles. Un clic dans le vide du synoptique les prend aussi : on peut coller dans une chaîne vide, et ⌫ n'y efface jamais l'objet. Un clic dans la timeline rend ces touches aux objets.
 - **I-PLG-11** L'interrupteur de plusieurs cartes : si une seule est allumée, il les éteint toutes.
 
@@ -25,7 +25,7 @@ Modèle : [../modele/plugins.md](../modele/plugins.md) · Son : [../moteur/plugi
 
 ## Fenêtre de plugin
 
-- **I-PLG-13** Dans la barre de titre : cadenas, interrupteur, preset. Sous le plugin : sidechain, entrée, sortie, égaliser, compensation. **[écart E-PLG-04]**
+- **I-PLG-13** Dans la barre de titre : cadenas, interrupteur, preset. Sous le plugin : sidechain, entrée, sortie, égaliser, compensation.
 - **I-PLG-14** Entrée et sortie se règlent séparément. La flèche ↔ entre les deux les bouge ensemble : ce qu'elle ajoute en entrée, elle le retire en sortie.
 - **I-PLG-15** « Égaliser » compare le niveau perçu à l'entrée et à la sortie du plugin, sur les 5 dernières secondes jouées fenêtre ouverte, puis règle la compensation seule. Il faut être en lecture, avec au moins 1 s de signal. Le réglage reste ensuite fixe.
 - **I-PLG-16** Le cadenas garde la fenêtre visible quoi qu'on sélectionne, et la rouvre avec le projet.

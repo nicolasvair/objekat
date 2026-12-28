@@ -126,7 +126,7 @@ extension EditViewModel {
         var currentID = id
         for c in cuts {
             guard let newID = _splitInternal(id: currentID, atTime: c) else {
-                _ = undoStack.popLast()
+                dropUndoPoint()
                 throw ExplodeError.badCuts
             }
             pieceIDs.append(currentID)
@@ -134,7 +134,7 @@ extension EditViewModel {
         }
         pieceIDs.append(currentID)
         guard pieceIDs.count == lanes.count else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             throw ExplodeError.badLanes
         }
 
@@ -146,7 +146,7 @@ extension EditViewModel {
         var reportPieces: [ExplodePiece] = []
         for (i, pid) in pieceIDs.enumerated() {
             guard let obj = find(id: pid) else {
-                _ = undoStack.popLast()
+                dropUndoPoint()
                 throw ExplodeError.badCuts
             }
             var c = withCapturedPluginStates(obj)

@@ -159,6 +159,8 @@ struct Delay { n: usize, ring: Stereo, at: usize, next_pos: i64, quiet: usize }
 
 /// `rise` : elle est neuve, et monte le temps du raccord (morph.rs).
 struct Edge { from: usize, out: usize, delay: Option<Delay>, key: i32, side: Option<usize>, ahead: i64, rise: bool,
+    /// Elle est neuve parce que sa source n'est plus muette : elle rouvre en 5 ms, pas le temps du raccord.
+    quick: bool,
     /// La même arête, dans l'ancien graphe, avec un autre retard (nul : aucun).
     was: Option<*mut Delay> }
 
@@ -519,7 +521,7 @@ impl Shared {
                     for b in &mut f.tmp { b.fill(0.0); }
                     let [a, b] = &mut f.tmp;
                     let some = match &mut e.delay { Some(d) => d.run(pos, on.then_some(&o.buf), [a, b]), None if on => { a.copy_from_slice(&o.buf[0]); b.copy_from_slice(&o.buf[1]); true } None => false };
-                    if entry == 0 || e.side.is_some() || f.edge > 0 { morph::rise(&mut f.tmp, f.done, f.edge, n as i64); }
+                    if entry == 0 || e.side.is_some() || f.edge > 0 { morph::rise(&mut f.tmp, f.done, f.edge, if e.quick { f.cut } else { n as i64 }); }
                     else if entry < 0 { for b in &mut f.tmp { b.fill(0.0); } }
                     match e.side { Some(k) => for c in 0..2 { nd.sides[k][c].copy_from_slice(&f.tmp[c]); if first { add(&mut nd.sides[k][c], &f.sides[k][c]); } }, None => if some { add(l, &f.tmp[0]); add(r, &f.tmp[1]); any = true; } }
                     continue;
@@ -642,15 +644,13 @@ impl Shared {
         if any {
             level(true, l, r);
             let g = &self.gains[i];
-            let steps = (GAIN_RAMP * sr) as i32;
             if let Some(a) = &mut nd.auto {
                 let mut k = [OPTick::default(); TICKS];
                 let m = ticks_in(&r_out, a.g, a.phase, if a.carry.is_some() { n as i64 } else { 0 }, &mut k);
                 if a.carry.is_some() { for x in &mut k[..m] { let (a, b) = nd.env.as_ref().unwrap().inside(&r_out[x.run as usize]); x.turn = -((a == b) as i32); } }
                 a.run(&mut nd.gain, pos, &k[..m], l, r);
             } else {
-                nd.gain[0].set(f32::from_bits(g[0].load(Relaxed)), steps);
-                nd.gain[1].set(f32::from_bits(g[1].load(Relaxed)), steps);
+                auto::gain_to(&mut nd.gain, f32::from_bits(g[0].load(Relaxed)), f32::from_bits(g[1].load(Relaxed)), sr);
                 if slept { nd.gain[0].land(); nd.gain[1].land(); }
                 nd.gain[0].apply(l);
                 nd.gain[1].apply(r);
@@ -708,7 +708,8 @@ impl Shared {
                     a.fill(0.0);
                     b.fill(0.0);
                     let ch = [a.as_mut_ptr(), b.as_mut_ptr()];
-                    (self.process)(self.ctx, *id, ch.as_ptr(), std::ptr::null(), n as i32, notes.as_ptr(), notes.len() as i32, k.as_ptr(), m as i32, at.t, at.playing as i32);
+                    let key = side.map(|s| [s[0].as_ptr(), s[1].as_ptr()]);
+                    (self.process)(self.ctx, *id, ch.as_ptr(), key.as_ref().map_or(std::ptr::null(), |k| k.as_ptr()), n as i32, notes.as_ptr(), notes.len() as i32, k.as_ptr(), m as i32, at.t, at.playing as i32);
                     dsp::tame(a);
                     dsp::tame(b);
                     add(l, a);
@@ -1012,7 +1013,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     for &i in &order { if notey[i] && !has(&nodes[i]) && nodes[i].parent >= 0 { notey[nodes[i].parent as usize] = true; } }
     // La latence déjà traversée à l'entrée de chaque nœud (pour `compat`).
     let mut above = vec![0i64; count];
-    for &i in &order { if nodes[i].parent >= 0 && nodes[i].kind != SEND { let t = nodes[i].parent as usize; above[t] = above[t].max(above[i] + latency_of(sl(nodes[i].fx, nodes[i].num_fx), 0)); }
+    for &i in &order { if nodes[i].parent >= 0 && (nodes[i].kind != SEND || nodes[nodes[i].parent as usize].kind == SEND) { let t = nodes[i].parent as usize; above[t] = above[t].max(above[i] + latency_of(sl(nodes[i].fx, nodes[i].num_fx), 0)); }
         for s in sends.iter().filter(|s| s.from as usize == i && nodes[s.to as usize].kind == SEND) { above[s.to as usize] = above[i] + behind(s, 0); } }
     let mut phases: Vec<(u64, Option<Arc<Phases>>)> = vec![];
     let mut built: Vec<Node> = Vec::with_capacity(count);
@@ -1044,10 +1045,10 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         let opens = env.as_ref().map_or(i64::MIN / 4, |e| e.s_in);
         let mut base = [0.0; PARAMS];
         (base[DB], base[PAN]) = (x.gain_db, x.pan);
-        let mut auto = Auto::new(sl(x.curves, x.num_curves), base, x.kind == SEND, sr, if c.compat != 0 && x.kind == SEND { n as i64 } else { auto::grid(sr) }, opens);
+        let mut auto = Auto::new(sl(x.curves, x.num_curves), base, x.kind == SEND && x.source == 0, sr, if c.compat != 0 && x.kind == SEND && x.source == 0 { n as i64 } else { auto::grid(sr) }, opens);
         if let Some(a) = &mut auto { a.phase = last; if c.compat != 0 {
             a.snap = n as i64;
-            if x.kind == SEND {} else if let Some(f) = sl(x.folds, x.num_folds).iter().rev().find(|f| f.loop_out > f.loop_in) { let s = dsp::to_samples(f.start, sr); a.carry = Some(dsp::to_samples(f.loop_out, sr) - s.rem_euclid(n as i64)); }
+            if x.kind == SEND && x.source == 0 {} else if let Some(f) = sl(x.folds, x.num_folds).iter().rev().find(|f| f.loop_out > f.loop_in) { let s = dsp::to_samples(f.start, sr); a.carry = Some(dsp::to_samples(f.loop_out, sr) - s.rem_euclid(n as i64)); }
         } }
         let g = pan_gains(x.gain_db, x.pan);
         let mut outs = vec![Out { buf: stereo(n), silent: true }];
@@ -1080,7 +1081,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             let d = lead - (lout[to] + lat[to] - ahead);
             assert!(d >= 0);
             let delay = (d > 0).then(|| Delay::new(d as usize, n));
-            built[to].edges.push(Edge { from: i, out, delay, key: nodes[i].key / 2, side, ahead, rise: false, was: None });
+            built[to].edges.push(Edge { from: i, out, delay, key: nodes[i].key / 2, side, ahead, rise: false, quick: false, was: None });
         };
         if nodes[i].parent >= 0 { link(nodes[i].parent as usize, 0, lout[i], 0, None); }
         for (k, s) in sends.iter().filter(|s| s.from as usize == i).enumerate() {

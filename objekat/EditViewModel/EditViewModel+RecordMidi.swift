@@ -40,6 +40,7 @@ extension EditViewModel {
         }
         let ordered = MidiInputResolver.ordered(list)
         if ordered != midiInputs {
+            MidiInputResolver.note(ordered)
             midiInputs = ordered
             recompileControlMidiSnapshot()      // a mapping finds its device again, or loses it (increment 2)
         }

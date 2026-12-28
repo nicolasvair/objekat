@@ -7,7 +7,7 @@ hand carries is a magnet. Twin of `scenario_group_move_snap.py` (which drives th
     objekat.app/Contents/MacOS/objekat --api --no-recent --socket=/tmp/o.sock
     ./scenario_group_move_snap_drag.py /tmp/o.sock
 
-At 100 px/s the grid is 0.5 s and the reach of a mark 0.08 s (8 px).
+At 100 px/s the grid is 0.5 s and the reach of a mark 0.05 s (5 px).
 
 Exit: 0 if every assertion passes, 1 otherwise.
 """

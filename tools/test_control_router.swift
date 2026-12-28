@@ -11,65 +11,12 @@
 // The Swift files are the model's (the list of `test_control_mapping_codable.swift`) plus the five of increment 3; from the
 // repository root:
 //
-//     cd tools && swiftc -parse-as-library \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Shared/EditorWindowLock.swift ../objekat/ControlMapping/CustomScriptBinding.swift \
-//         ../objekat/SoundObject/SoundObject+Speed.swift ../objekat/SoundObject/SpeedWarp.swift \
-//         ../objekat/Inspector/Synoptic/SynopticBranchRun.swift ../objekat/Video/VideoEffectChain.swift ../objekat/Shared/SeriesLocation.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift \
-//         ../objekat/Shared/WaveformShaping.swift \
-//         ../objekat/ControlMapping/ControlEvent.swift \
-//         ../objekat/ControlMapping/ControlExpert.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/ControlMapping/ControlRouter.swift \
+//     cd tools && swiftc -parse-as-library @sound_object.files \
+//         ../objekat/SoundObject/PluginIDUniqueness.swift ../objekat/ControlMapping/ControlEvent.swift \
+//         ../objekat/ControlMapping/ControlExpert.swift ../objekat/ControlMapping/ControlRouter.swift \
 //         ../objekat/ControlMapping/ControlActivityIndex.swift \
 //         ../objekat/ControlMapping/ControlActivityIndex+Items.swift \
-//         ../objekat/ControlMapping/ControlUndoCoalescer.swift \
-//         test_control_router.swift \
-//         -o /tmp/ctlrouter && /tmp/ctlrouter
+//         ../objekat/ControlMapping/ControlUndoCoalescer.swift test_control_router.swift -o /tmp/ctlrouter && /tmp/ctlrouter
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 

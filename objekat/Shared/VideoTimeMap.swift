@@ -28,7 +28,7 @@ import Foundation
 // Fades (Q6): the fades of the picture and of every group above it multiply into its OPACITY, by the
 // sound's own curve. A group's fade runs over the group's window at the time the group sees (before
 // its loop fold: no new fade-in at each turn), the picture's over its own window before its own loop
-// fold. Nothing below 1/255 is drawn or counted in the cap of two.
+// fold. Nothing below 1/255 is drawn.
 //
 // Silence (Q7): a picture is HIDDEN exactly when a sound at its place would be reduced to silence —
 // its own mute, its stem's mute, a solo elsewhere — or when a group above it would be. The resolver
@@ -36,8 +36,8 @@ import Foundation
 // `VideoObjectIndex.init(items:audibility:)`), and `VideoResolver.Presence` is the one place that acts
 // on it. Fades (Q6) act at the same place.
 //
-// Two layers at most, the FRONT-most ones (§2.7), chosen AFTER the window and opacity filtering: after
-// `windowOnly` cuts many picture objects overlap in time without being visible.
+// Every picture showing at the instant is answered, however many (S-VID-03): what an opaque one hides
+// altogether is left out where the frames are read, which is where a file's size is known (@see VideoCover).
 
 /// One group between the root and a picture: only what the resolver reads of it.
 nonisolated struct VideoGroupWindow: Equatable, Sendable {
@@ -66,9 +66,16 @@ nonisolated struct VideoGroupWindow: Equatable, Sendable {
     var effects: [VideoEffect] = []
     /// The automation curves of those effects' parameters, in the group's own time (@see VideoEffectCurve).
     var effectCurves: [VideoEffectCurve] = []
+    /// The group holds a picture, at any depth.
+    var holdsPicture = false
     /// A Hydra card at work in the chain makes ONE image of the group: its content is laid together, then the
-    /// whole chain is applied once (@see VideoPictureEntry.isStage). Without one each picture gets the chain.
-    var isStage: Bool { !effects.isEmpty && !VideoHydra.cards(effects).isEmpty }
+    /// whole chain is applied once (@see VideoPictureEntry.isStage). So does a Transform, of a group that shows
+    /// something: it moves the group, not each of its pictures about its own centre. Otherwise each picture
+    /// gets the chain.
+    var isStage: Bool {
+        !effects.isEmpty && (!VideoHydra.cards(effects).isEmpty
+            || holdsPicture && VideoEffect.leaves(effects).contains { $0.kind == .transform && $0.isActive })
+    }
 
     init(id: UUID? = nil, lane: Int, start: Double, duration: Double, isInfinite: Bool = false,
          loop: VideoLoopRange? = nil, isMuted: Bool = false,
@@ -251,6 +258,9 @@ nonisolated struct VideoLayer: Equatable, Sendable {
     /// bottom first, laid over nothing in a `frame`; the effects then apply to the whole.
     var children: [VideoLayer]? = nil
     var frame = VideoObjectIndex.defaultFrame
+    /// This layer and the one just behind it are the two halves of ONE fade: they are mixed together, then
+    /// laid over the rest (@see VideoResolver.mixing).
+    var mixesBehind = false
 
     /// This layer and all it is made of, the content first.
     var all: [VideoLayer] { (children ?? []).flatMap(\.all) + [self] }
@@ -263,6 +273,44 @@ nonisolated struct VideoLayer: Equatable, Sendable {
 nonisolated extension [VideoLayer] {
     var everyLayer: [VideoLayer] { flatMap(\.all) }
     var pictures: [VideoLayer] { flatMap(\.pictures) }
+}
+
+// MARK: - What an opaque picture hides (S-VID-03: a picture hidden altogether is not computed)
+
+nonisolated enum VideoCover {
+
+    /// What a file says of itself once opened: the size it is shown at, and whether it can hold transparency.
+    struct Source: Equatable, Sendable {
+        var size: CGSize
+        var isOpaque: Bool
+    }
+
+    /// The effects that leave every pixel opaque, and where it is.
+    private static let harmless: Set<VideoEffect.Kind> = [.color, .curves, .lut, .grain]
+
+    /// `layer` alone fills a `canvas`, with no transparency left.
+    static func fills(_ layer: VideoLayer, _ source: Source?, canvas: CGSize) -> Bool {
+        guard layer.children == nil, layer.opacity >= 0.999, let source, source.isOpaque,
+              source.size.width > 0, source.size.height > 0, canvas.width > 0, canvas.height > 0,
+              VideoEffect.leaves(layer.effects).allSatisfy({ !$0.isActive || harmless.contains($0.kind) }),
+              !layer.effects.contains(where: \.isContainer) else { return false }
+        let k = min(canvas.width / source.size.width, canvas.height / source.size.height)
+        return source.size.width * k >= canvas.width - 1 && source.size.height * k >= canvas.height - 1
+    }
+
+    /// `layers` (bottom first) without what lies behind an opaque picture filling the canvas, at every depth.
+    /// A layer with a memory stays: it must have seen what goes by when it shows again.
+    static func seen(_ layers: [VideoLayer], canvas: CGSize, source: (VideoLayer) -> Source?) -> [VideoLayer] {
+        var out: [VideoLayer] = []
+        var isHidden = false
+        for var l in layers.reversed() {
+            if isHidden, l.all.allSatisfy(\.mosh.isEmpty) { continue }
+            if let children = l.children { l.children = seen(children, canvas: l.frame, source: source) }
+            out.append(l)
+            if !isHidden { isHidden = fills(l, source(l), canvas: canvas) }
+        }
+        return out.reversed()
+    }
 }
 
 // MARK: - The datamosh's memory in time
@@ -367,9 +415,6 @@ nonisolated extension VideoObjectIndex {
 
 nonisolated enum VideoResolver {
 
-    /// Never more than this many pictures are decoded and composed (§2.7). The FRONT-most win.
-    static let maxLayers = 2
-
     /// A group whose loop slice is shorter than this is not a loop (the same floor as
     /// `GroupWaveformView.expand`).
     static let minimumLoopLength = 0.02
@@ -401,8 +446,7 @@ nonisolated enum VideoResolver {
         }
     }
 
-    /// Below this opacity (1/255: the least step of an 8-bit alpha) a picture is not drawn, and does
-    /// not count among the `maxLayers` — otherwise a picture beginning its fade-in would hide a visible one.
+    /// Below this opacity (1/255: the least step of an 8-bit alpha) a picture is not drawn.
     static let invisibleOpacity = 1.0 / 255.0
 
     // MARK: The fold of a looping group
@@ -416,11 +460,12 @@ nonisolated enum VideoResolver {
         return inAbs + max(0, t - origin).truncatingRemainder(dividingBy: r.length)
     }
 
-    /// The picture's own loop: the local time `u` (0 = its start) read at `IN + (u mod period)`.
-    /// Mirrors `WaveformDrawing.LoopFold`.
-    static func foldPicture(localTime u: Double, loop: VideoLoopRange?, isReversed: Bool) -> Double {
-        guard !isReversed, let r = loop, r.length > 0.0001 else { return u }
-        return r.start + max(0, u).truncatingRemainder(dividingBy: r.length)
+    /// The picture's own loop: the local time `u` (0 = its start) read at `IN + (u − origin) mod period`, the origin
+    /// being the left edge, or IN when it lies before it. The sound's own fold (@see ClipReading), played backwards or
+    /// not: a reversed picture reads the folded time back from its entry (@see WaveformShaping.sourceTime).
+    static func foldPicture(localTime u: Double, loop: VideoLoopRange?) -> Double {
+        guard let r = loop, r.length > 0.0001 else { return u }
+        return r.start + max(0, max(0, u) - min(0, r.start)).truncatingRemainder(dividingBy: r.length)
     }
 
     // MARK: One picture
@@ -458,7 +503,7 @@ nonisolated enum VideoResolver {
         guard T >= p.start, T < p.start + p.duration else { return nil }
         guard let o = Presence.picture(p, at: T - p.start) else { return nil }
         opacity *= o
-        let folded = foldPicture(localTime: T - p.start, loop: p.loop, isReversed: p.isReversed)
+        let folded = foldPicture(localTime: T - p.start, loop: p.loop)
         let s = WaveformShaping.sourceTime(localTime: folded, sourceOffset: p.sourceOffset,
                                            duration: p.duration, speedRatio: p.speedRatio,
                                            isReversed: p.isReversed)
@@ -518,8 +563,8 @@ nonisolated enum VideoResolver {
         }
         // A Hydra card remembers one picture, from the moment it comes in (its loop's turn included).
         if shows {
-            let folded = foldPicture(localTime: T - p.start, loop: p.loop, isReversed: p.isReversed)
-            let turn = p.isReversed ? cut : p.loop.map { t - (folded - $0.start) } ?? cut
+            let folded = foldPicture(localTime: T - p.start, loop: p.loop)
+            let turn = p.loop.map { t - (folded - $0.start) } ?? cut
             // A group that is one image remembers from its own opening, whatever comes and goes inside.
             let origin = p.isStage ? (floor.isFinite ? floor : min(0, t)) : max(cut, turn)
             for e in VideoEffect.leaves(p.effects) + p.ancestors[depth...].flatMap({ VideoEffect.leaves($0.effects) })
@@ -547,8 +592,7 @@ nonisolated enum VideoResolver {
 
     // MARK: The answer
 
-    /// The pictures visible at `t`, BOTTOM first (the order they are composed in), at most
-    /// `maxLayers`. The front-most is the one on the HIGHEST lane — the smallest lane number, the
+    /// The pictures visible at `t`, BOTTOM first (the order they are composed in). The front-most is the one on the HIGHEST lane — the smallest lane number, the
     /// path compared from the root down (§2.7). On an EQUAL path — which is what two pictures of one
     /// crossfade are, and two groups of one crossfade as well, their pictures sharing the lane path —
     /// the one that STARTS LATER is in front: the incoming one, as a montage has it. The start is the
@@ -557,7 +601,7 @@ nonisolated enum VideoResolver {
     /// is bent and the sum is no longer one. Last, the index order, so that the answer stays a function
     /// of the document and never of an unstable sort.
     ///
-    /// A group that is one image counts for ONE, and holds its own answer, by the same rules: two at most in it.
+    /// A group that is one image counts for ONE, and holds its own answer, by the same rules.
     static func layers(at t: Double, in index: VideoObjectIndex) -> [VideoLayer] {
         var scopes: [UUID?: [(entry: VideoPictureEntry, layer: VideoLayer, order: Int)]] = [:]
         for (i, e) in index.entries.enumerated() {
@@ -584,11 +628,29 @@ nonisolated enum VideoResolver {
             if abs(a.entry.opening - b.entry.opening) > 1e-9 { return a.entry.opening > b.entry.opening }
             return a.order < b.order
         }
-        return perceptual(visible.prefix(maxLayers).reversed().map { v in
+        visible.reverse()
+        let mixed = mixing(visible.map(\.layer.opacity)) { visible[$0].entry.lanePath == visible[$0 - 1].entry.lanePath }
+        return perceptual(visible.enumerated().map { i, v in
             var l = v.layer
             if v.entry.isStage { l.children = front(v.entry.id, scopes) }
+            l.mixesBehind = mixed.contains(i)
             return l
         })
+    }
+
+    /// Which layers, bottom first, form a fade with the one just behind them. Two partial neighbours do: the two
+    /// halves of a crossfade — those of ONE lane before any other, so that a title fading above a crossfade
+    /// does not take one of its halves. A layer is in one fade at most.
+    static func mixing(_ opacities: [Double], sameLane: (Int) -> Bool) -> Set<Int> {
+        var out = Set<Int>(), taken = Set<Int>()
+        for wantsLane in [true, false] {
+            for i in stride(from: opacities.count - 1, to: 0, by: -1)
+            where !taken.contains(i) && !taken.contains(i - 1) && opacities[i] < 1 && opacities[i - 1] < 1
+                && (!wantsLane || sameLane(i)) {
+                out.insert(i); taken.insert(i); taken.insert(i - 1)
+            }
+        }
+        return out
     }
 
     // MARK: Perceived brightness ≈ perceived loudness
@@ -605,15 +667,21 @@ nonisolated enum VideoResolver {
     /// - a crossfade (two that add up to 1 or less, composed by addition): the TOTAL s goes to s^0.6,
     ///   the share of each kept — a straight crossfade (s = 1) is unchanged, a dip towards black is not;
     /// - two composed one over the other (sum above 1): each on its own, o → o^0.6.
+    /// Among more than two, each fade (`mixesBehind`) is counted by itself.
     static func perceptual(_ layers: [VideoLayer]) -> [VideoLayer] {
         let k = perceptualExponent
         var out = layers
-        let sum = layers.reduce(0) { $0 + $1.opacity }
-        if layers.count == 2, sum <= 1 + 1e-9, sum > 0 {
-            let f = pow(sum, k) / sum
-            for i in out.indices { out[i].opacity = min(1, out[i].opacity * f) }
-        } else {
-            for i in out.indices { out[i].opacity = pow(max(0, min(1, out[i].opacity)), k) }
+        var i = 0
+        while i < layers.count {
+            let isFade = i + 1 < layers.count && (layers[i + 1].mixesBehind || layers.count == 2)
+            let sum = isFade ? layers[i].opacity + layers[i + 1].opacity : 0
+            if isFade, sum <= 1 + 1e-9, sum > 0 {
+                let f = pow(sum, k) / sum
+                for j in i...(i + 1) { out[j].opacity = min(1, out[j].opacity * f) }
+            } else {
+                for j in i...(isFade ? i + 1 : i) { out[j].opacity = pow(max(0, min(1, out[j].opacity)), k) }
+            }
+            i += isFade ? 2 : 1
         }
         return out
     }
@@ -629,7 +697,7 @@ nonisolated enum VideoResolver {
 
 nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifiable {
     nonisolated enum Kind: String, Codable, CaseIterable, Sendable {
-        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette, datamosh, hydra
+        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette, transform, datamosh, hydra
 
         /// The localisation key of its name.
         var labelKey: String { "video.fx.\(rawValue)" }
@@ -655,6 +723,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             case .lut:       return [p("amount", 1)]
             // `light` is centred where it does nothing: below, the corners go black; above, white.
             case .vignette:  return [p("light", 0.2), p("size", 0.4), p("softness", 0.5), p("blur", 0)]
+            // Every middle does nothing (@see VideoTransform, which says what they mean).
+            case .transform: return VideoTransform.keys.map { p($0, 0.5) }
             // `amount` is what the picture KEEPS (1 = never renewed), `motion` is neutral at its centre.
             case .datamosh:  return [p("amount", 0.7), p("motion", 0.5), p("trail", 0.2), p("blocks", 0.3),
                                      p("noise", 0.15)]
@@ -682,6 +752,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     var moshReset: VideoMosh.Reset? = nil
     /// The « Hydra » effect's code and knobs (format 56).
     var hydra: VideoHydra? = nil
+    /// The « Transform » effect's padlock (format 57). Non-nil = closed: the height is the width times this.
+    var proportions: Double? = nil
 
     init(id: UUID = UUID(), kind: Kind, isEnabled: Bool = true, values: [String: Double] = [:],
          rack: VideoEffectRack? = nil, curves: VideoCurveSet? = nil, lut: VideoLUTRef? = nil) {
@@ -693,13 +765,22 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     /// built-in look (an empty LUT card would do nothing and say nothing), curves on the straight lines.
     static func fresh(_ kind: Kind) -> VideoEffect {
         VideoEffect(kind: kind, lut: kind == .lut ? .look(VideoLUTLook.allCases[0]) : nil)
-            .with { if kind == .hydra { $0.hydra = .empty } }
+            .with {
+                if kind == .hydra { $0.hydra = .empty }
+                if kind == .transform { $0.proportions = 1 }
+            }
     }
 
     private func with(_ change: (inout VideoEffect) -> Void) -> VideoEffect { var e = self; change(&e); return e }
 
     /// The knobs of THIS effect: those of its kind, or those its Hydra code declares (their key is then their name).
     var params: [VideoEffectParam] {
+        if kind == .transform, proportions != nil {
+            // One zoom for both dimensions.
+            return kind.params.filter { $0.key != "height" }.map {
+                $0.key == "width" ? VideoEffectParam(key: $0.key, labelKey: "video.fx.transform.zoom", defaultValue: $0.defaultValue) : $0
+            }
+        }
         guard let hydra, kind == .hydra else { return kind.params }
         return hydra.sliders.map { VideoEffectParam(key: $0.name, labelKey: $0.name, defaultValue: $0.normalizedDefault, isNamed: true) }
             + (hydra.canMix ? [VideoEffectParam(key: VideoHydra.mixKey, labelKey: "video.fx.hydra.mix", defaultValue: 1)] : [])
@@ -707,6 +788,7 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
 
     func value(_ key: String) -> Double {
         if let v = values[key] { return v }
+        if kind == .transform { return 0.5 }
         return params.first { $0.key == key }?.defaultValue ?? 0
     }
 
@@ -747,6 +829,9 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             return value("amount") > 0.001 && !(lut?.isEmpty ?? true)
         case .vignette:
             return value("size") > 0.001 && (abs(value("light") - 0.5) > 0.001 || value("blur") > 0.001)
+        // Even where it does nothing: a curve passing there must not change the frame the next effects work in.
+        case .transform:
+            return true
         case .hydra:
             return !(hydra?.drawn ?? "").isEmpty
         default:

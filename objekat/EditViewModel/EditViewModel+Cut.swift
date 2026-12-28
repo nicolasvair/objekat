@@ -2,25 +2,6 @@ import Foundation
 
 extension EditViewModel {
 
-    // MARK: - The source offsets of a cut
-
-    /// The source offsets of the two halves of a clip cut at `splitTime` (absolute time). Each
-    /// half is a trim of the original window — hence the same reverse mirroring as a trim:
-    /// played forwards the left keeps the offset and the right advances, in reverse it is the opposite
-    /// (@see WaveformShaping.retrimmedSourceOffset). Without this, cutting a reversed clip made
-    /// the content of both pieces jump.
-    func splitSourceOffsets(of clip: SoundObject, at splitTime: Double) -> (left: Double, right: Double) {
-        let s = clip.startTime, d = clip.duration
-        let so = clip.sourceOffset, sr = clip.speedRatio, rev = clip.isReversed
-        let w = clip.speedCurveWarp
-        return (WaveformShaping.retrimmedSourceOffset(so, oldStart: s, oldDuration: d,
-                                                      newStart: s, newDuration: splitTime - s,
-                                                      speedRatio: sr, warp: w, isReversed: rev),
-                WaveformShaping.retrimmedSourceOffset(so, oldStart: s, oldDuration: d,
-                                                      newStart: splitTime, newDuration: s + d - splitTime,
-                                                      speedRatio: sr, warp: w, isReversed: rev))
-    }
-
     /// Converting timeline seconds → beats at the current tempo (MIDI clips = beats-based).
     func beatsFromSeconds(_ secs: Double) -> Double {
         secs * (engine?.getTempo() ?? 120) / 60.0
@@ -75,10 +56,13 @@ extension EditViewModel {
         var ids = cuttableIDs(requestedIDs)
         if windowOnly { ids = droppingDescendants(ids) }
         guard !ids.isEmpty else { return [] }
-        return mappingCutGesture(bothSurvive: keeping == nil ? cutSplitCandidates(ids: ids, atTime: splitTime) : [],
-                                 override: mappingOnCut) {
-            cutAsked(ids: ids, atTime: splitTime, keeping: keeping, windowOnly: windowOnly)
-        } ?? []
+        let divided = keeping == nil ? cutSplitCandidates(ids: ids, atTime: splitTime) : []
+        return copyingPlugins(of: divided.compactMap { find(id: $0) }) {
+            mappingCutGesture(bothSurvive: divided, override: mappingOnCut) {
+                settleCopiedPlugins()
+                    ? cutAsked(ids: ids, atTime: splitTime, keeping: keeping, windowOnly: windowOnly) : []
+            } ?? []
+        }
     }
 
     /// `cut(ids:atTime:keeping:windowOnly:)` once the question to the mappings is settled.
@@ -88,14 +72,14 @@ extension EditViewModel {
         // one — its plugins still to instantiate, then the 120 ms damper on graph rebuilds —
         // enters the graph much later (a hole of 170-220 ms on a heavy project, more with UADx).
         // The engine holds the windows back and rebuilds right away at the end: the whole object
-        // plays until the handover (one block of silence remains: the shortened clip's reader
-        // starts cold in the new graph). Stopped, this does nothing.
+        // plays until the handover, which is exact to the sample (engine patch 0065,
+        // `tools/scenario_live_cut.py`). Stopped, this does nothing.
         engine?.beginPlaybackEdit()
         defer { engine?.endPlaybackEdit() }
         pushUndo()
         let result = cutCore(ids: ids, atTime: splitTime, keeping: keeping, windowOnly: windowOnly)
         guard !result.isEmpty else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return []
         }
         return result
@@ -225,8 +209,10 @@ extension EditViewModel {
     /// A cut from the keyboard — "C then ⏎". A time SELECTION laid down takes precedence: it is cut at its
     /// two bounds (see `splitAtTimeSelectionBounds`). Otherwise the cut is at the CARET (the black cursor),
     /// aimed at the object selection, failing that at the caret's lane.
-    func splitAtCaret() {
-        if timeSelection != nil { splitAtTimeSelectionBounds(); return }
+    /// Refuses, and says so, when nothing is there to cut (false).
+    @discardableResult
+    func splitAtCaret() -> Bool {
+        if timeSelection != nil { return splitAtTimeSelectionBounds() }
         let t = cursorPosition
         let crossing = laneEntries.filter {
             !$0.item.isInfiniteBus
@@ -241,17 +227,30 @@ extension EditViewModel {
         } else {
             targets = []
         }
-        guard !targets.isEmpty else { return }
+        guard !targets.isEmpty else { refuse(L("cut.refused.nothingAtCaret")); return false }
         cut(ids: targets.map(\.item.id), atTime: t, keeping: nil, windowOnly: true)
+        return true
     }
 
     /// Cuts at BOTH bounds of the time selection: entry AND exit. What is inside the selection
     /// becomes an object in its own right (and comes out selected, ready to be moved, deleted,
     /// grouped); what overruns stays either side. A single undo for both cuts.
-    func splitAtTimeSelectionBounds() {
-        guard let sel = timeSelection else { return }
+    @discardableResult
+    func splitAtTimeSelectionBounds() -> Bool {
+        guard let sel = timeSelection else { return false }
         let t1 = sel.timeRange.lowerBound, t2 = sel.timeRange.upperBound
-        guard t2 > t1 + 0.001 else { return }
+        guard t2 > t1 + 0.001 else { return false }
+        let crossing = laneEntries.filter { e in
+            sel.lanes.contains(e.displayLane) && !e.item.isInfiniteBus
+                && [t1, t2].contains { e.absStart < $0 - 0.001 && e.absStart + e.item.duration > $0 + 0.001 }
+        }
+        return copyingPlugins(of: crossing.map(\.item)) {
+            settleCopiedPlugins() && splitAtBounds(of: sel)
+        }
+    }
+
+    private func splitAtBounds(of sel: TimeSelection) -> Bool {
+        let t1 = sel.timeRange.lowerBound, t2 = sel.timeRange.upperBound
         engine?.beginPlaybackEdit()           // @see cut(ids:atTime:keeping:)
         defer { engine?.endPlaybackEdit() }
         pushUndo()
@@ -269,12 +268,13 @@ extension EditViewModel {
                 if _splitInternal(id: id, atTime: t, windowOnly: true) != nil { didSplit = true }
             }
         }
-        guard didSplit else { _ = undoStack.popLast(); return }
+        guard didSplit else { dropUndoPoint(); refuse(L("cut.refused.nothingAtBounds")); return false }
         selectedIDs = Set(laneEntries
             .filter { sel.lanes.contains($0.displayLane) }
             .filter { $0.absStart > t1 - 0.001 && $0.absStart + $0.item.duration < t2 + 0.001 }
             .map(\.item.id))
         isDirty = true
+        return true
     }
 
     // MARK: - Cutting a detached sub-tree (the content of a group being split)
@@ -312,8 +312,9 @@ extension EditViewModel {
         let (markL, markR) = child.markers.splitInTime(at: splitTime - childStart)
 
         switch child.kind {
-        case .clip(let fp, _, let fd, let sr, let rev):
-            let offsets = splitSourceOffsets(of: child, at: splitTime)
+        case .clip:
+            // Each half is the same sound seen through another window (@see ClipReading.window).
+            let whole = child.reading
             var lc = child
             lc.duration = splitTime - childStart
             // The two faces of the cut are born bare, shape included (@see freshCutCurve); the
@@ -322,7 +323,7 @@ extension EditViewModel {
             lc.fadeOutCurve = Self.freshCutCurve
             lc.automation = autoL
             lc.markers    = markL
-            lc.sourceOffset = offsets.left
+            lc.takeMatter(of: whole, from: 0)
             // derivedCopy: sends/chain gains/consolidated link inherited.
             var rc = child.derivedCopy(
                 startTime: splitTime, duration: childEnd - splitTime, lane: child.lane,
@@ -333,11 +334,8 @@ extension EditViewModel {
                 automation: autoR,
                 markers: markR,
                 araSource: .some(copiedARASource(of: child)),
-                kind: .clip(filePath: fp, sourceOffset: offsets.right,
-                            fileDuration: fd, speedRatio: sr, isReversed: rev))
-            // A LOOPING clip: the right piece is the same pattern seen through another window — its
-            // offset AND its bounds follow the new edge (@see loopAnchoredRetrim).
-            if let w = loopAnchoredRetrim(child, newStart: splitTime) { adopt(w, in: &rc) }
+                kind: child.kind)
+            rc.takeMatter(of: whole, from: splitTime - childStart)
             rightIDMap[child.id] = rc.id
             return (lc, rc)
 
@@ -480,22 +478,15 @@ extension EditViewModel {
     /// pattern (@see [[loop-item-plan]]). Cutting in the middle of a repeat must therefore NOT
     /// distribute the children either side — the cut most often falls after the
     /// content, and the right half ended up empty — but lay TWO portholes onto the same
-    /// pattern. The left keeps the content as it is (it sounds exactly as before); the
-    /// right gets a copy of it, shifted so that the IN point lands on the REPEAT of the grid
-    /// that falls as close as possible TO THE LEFT of the cut. The engine then derives an offset
-    /// equal to the current phase (@see refreshContainerSpanForKey:): the repeat under way carries
-    /// on identically across the cut.
+    /// pattern. The left keeps the content as it is; the right gets a copy of it, WHOLE and in its
+    /// ORDER (M-GRP-08), carried by whole periods onto the repeat that is under way at the cut. Its IN
+    /// point then lies at or before its own left edge (IN in `]−P, 0]`): what precedes the edge
+    /// stays there, hidden, exactly as when the head is trimmed (@see LoopRetrim.porthole, the one
+    /// arithmetic of the three gestures). The engine derives an offset equal to the current phase
+    /// (@see refreshContainerSpanForKey:): the repeat under way carries on identically across the cut.
     ///
-    /// That grid starts at `min(start, IN)`, not at IN: a group whose IN lies inside it plays IN
-    /// on its LEFT EDGE (`GroupWaveformView.expand` draws the same origin). So the shift is a whole
-    /// number of periods only for an IN at or before the edge; for an IN past it, it also takes
-    /// back the `a` that separates the two. Counting the periods from IN made the right half late
-    /// by `a mod P` (by `(cut − start) mod P` for a cut before IN).
-    ///
-    /// The corollary: the bounds returned are NEGATIVE or zero — the IN point of the right
-    /// half precedes its own start. It is the same freedom as the "sampler-style" loop points
-    /// of an audio clip (@see SoundObject.loopRangeStart); the display can draw
-    /// repeats set on an origin earlier than the block (@see GroupWaveformView).
+    /// From 15 December to E-GRP-07 (27 December 2026) the content was ROTATED onto the edge (IN = 0),
+    /// its children cut and reordered; the rule now says the order is kept.
     ///
     /// `idMap` accumulates origin → copy so that the internal sends follow (@see
     /// remappingSends), as for an ordinary cut.
@@ -504,39 +495,11 @@ extension EditViewModel {
                               idMap: inout [UUID: UUID])
         -> (children: [SoundObject], comments: [TimelineComment], loopStart: Double, loopEnd: Double)? {
 
-        guard group.loopEnabled, group.canLoop,
-              let a = group.loopRangeStart, let b = group.loopRangeEnd,
-              let rot = LoopRetrim.rotation(startTime: group.startTime, loopStart: a, loopEnd: b,
-                                            at: splitTime)
-        else { return nil }
-
-        // ROTATED, not merely shifted (user's decision, 2026-12-15): with the content only carried by
-        // whole periods, IN/OUT came out ≤ 0 and the right half's material lay BEHIND its own left
-        // edge — out of reach until one trimmed the block back. The pattern is cut at the phase the
-        // cut falls on, the part already played goes to the end of the first repeat, and the half
-        // starts on IN = 0: it sounds the same and everything is editable from its edge
-        // (@see LoopRetrim.rotation). What lies outside IN/OUT travels along, kept just outside.
-        // The pieces are cut from the ORIGINALS (their live plugin states), then copied; the
-        // throwaway map: those pieces never live anywhere, only their copies do.
-        var pieces = children
-        for bound in rot.cuts {
-            var scratch: [UUID: UUID] = [:]
-            pieces = pieces.flatMap { piece -> [SoundObject] in
-                let s = piece.startTime, e = s + piece.duration
-                guard s < bound - LoopRetrim.Rotation.eps, e > bound + LoopRetrim.Rotation.eps
-                else { return [piece] }
-                let (l, r) = splitSubtree(piece, at: bound, rightIDMap: &scratch)
-                return [l, r].compactMap { $0 }
-            }
-        }
-        let copies = pieces.map { makeCopy($0, startTime: $0.startTime + rot.move(forStart: $0.startTime),
-                                           lane: $0.lane, idMap: &idMap) }
+        guard let p = portholeRebased(group, at: splitTime) else { return nil }
+        let copies = children.map { makeCopy($0, startTime: $0.startTime + p.shift, lane: $0.lane, idMap: &idMap) }
         // The group's own comments sit on its content like the children do: the right half gets a
-        // COPY of them (fresh ids), carried with the material they start on, the originals staying left.
-        let notes = group.comments.flatMap { c in
-            [c].shiftedInTime(by: rot.move(forStart: c.startTime)).withFreshIDs
-        }
-        return (copies, notes, 0, rot.period)
+        // COPY of them (fresh ids), carried with it, the originals staying left.
+        return (copies, group.comments.shiftedInTime(by: p.shift).withFreshIDs, p.loopStart, p.loopEnd)
     }
 
     /// What keeps the phase of a looping group whose left edge comes to lie at `time`: how far its
@@ -562,29 +525,28 @@ extension EditViewModel {
     /// edge too; `video` travels with both halves (`derivedCopy`). Top-level or child of a group.
     /// Returns the right half's id, nil if the instant is not strictly inside the object.
     private func splitPicture(_ original: SoundObject, atTime splitTime: Double) -> UUID? {
-        guard case .clip(let filePath, _, let fileDuration, let speedRatio, let isReversed) = original.kind
-        else { return nil }
+        guard original.isClip else { return nil }
         let parent = parentGroup(for: original.id)
         // The margins are those of the sound clip's two cases (a child keeps 10 ms on each side).
         let margin = parent == nil ? 0.0 : 0.01
         let splitRel = splitTime - original.startTime
         guard splitRel > margin, splitRel < original.duration - margin else { return nil }
-        let offsets = splitSourceOffsets(of: original, at: splitTime)
+        let whole = original.reading
         let (autoL, autoR) = original.automation.splitInTime(at: splitRel)
         let (markL, markR) = original.markers.splitInTime(at: splitRel)
         let rightID = UUID()
-        let right = original.derivedCopy(
+        var right = original.derivedCopy(
             id: rightID, startTime: splitTime, duration: original.duration - splitRel, lane: original.lane,
             fadeIn: 0, fadeOut: min(original.fadeOut, original.duration - splitRel),
             fadeInCurve: Self.freshCutCurve,
             plugins: [], sends: [], automation: autoR, markers: markR, araSource: .some(nil),
-            kind: .clip(filePath: filePath, sourceOffset: offsets.right, fileDuration: fileDuration,
-                        speedRatio: speedRatio, isReversed: isReversed))
+            kind: original.kind)
+        right.takeMatter(of: whole, from: splitRel)
         func cutLeft(_ o: inout SoundObject) {
             o.duration = splitRel
             o.automation = autoL
             o.markers = markL
-            o.sourceOffset = offsets.left
+            o.takeMatter(of: whole, from: 0)
             o.fadeIn = min(o.fadeIn, splitRel)
             o.fadeOut = 0
             o.fadeOutCurve = Self.freshCutCurve   // @see freshCutCurve
@@ -626,14 +588,12 @@ extension EditViewModel {
         if let picture = find(id: id), picture.isPicture { return splitPicture(picture, atTime: splitTime) }
 
         // Case 1: a top-level clip
-        if let i = items.firstIndex(where: { $0.id == id }),
-           case .clip(let filePath, _, let fileDuration,
-                      let speedRatio, let isReversed) = items[i].kind {
+        if let i = items.firstIndex(where: { $0.id == id }), items[i].isClip {
 
             let original = items[i]
             let splitRel = splitTime - original.startTime
             guard splitRel > 0, splitRel < original.duration else { return nil }
-            let offsets = splitSourceOffsets(of: original, at: splitTime)
+            let whole = original.reading
 
             let newID = UUID()
             guard let engine,
@@ -649,7 +609,7 @@ extension EditViewModel {
             items[i].duration = splitRel
             items[i].automation = autoL
             items[i].markers = markL
-            items[i].sourceOffset = offsets.left
+            items[i].takeMatter(of: whole, from: 0)
             let leftFadeIn  = min(items[i].fadeIn, splitRel)
             let leftFadeOut = 0.0
             items[i].fadeIn  = leftFadeIn
@@ -677,20 +637,10 @@ extension EditViewModel {
                 automation: autoR,
                 markers: markR,
                 araSource: .some(copiedARASource(of: original)),
-                kind: .clip(
-                    filePath: filePath,
-                    // sourceOffset in source seconds: the edge advances by splitRel on the timeline →
-                    // splitRel×speed in the source. And in reverse, the roles of the two edges
-                    // swap over (@see splitSourceOffsets).
-                    sourceOffset: offsets.right,
-                    fileDuration: fileDuration,
-                    speedRatio: speedRatio,
-                    isReversed: isReversed
-                )
+                kind: original.kind
             )
-            // A LOOPING clip: the right half is the same pattern seen through another window — its
-            // offset AND its IN/OUT bounds follow the new left edge (@see loopAnchoredRetrim).
-            if let w = loopAnchoredRetrim(original, newStart: splitTime) { adopt(w, in: &rightObject) }
+            // The right half is the same sound seen through another window (@see ClipReading.window).
+            rightObject.takeMatter(of: whole, from: splitRel)
             items.append(rightObject)
             engine.updateFade(in: 0, fadeOut: rightFadeOut, forID: newID.uuidString)
             // The engine split makes the right clip with NO loop and the left one with a flat offset
@@ -721,12 +671,11 @@ extension EditViewModel {
 
         // Case 2: a clip that is the child of a group (at any depth of nesting)
         if let group = parentGroup(for: id),
-           let child = find(id: id),
-           case .clip(let fp, _, let fd, let sr, let rev) = child.kind {
+           let child = find(id: id), child.isClip {
 
             let splitRelChild = splitTime - child.startTime
             guard splitRelChild > 0.01, splitRelChild < child.duration - 0.01 else { return nil }
-            let offsets = splitSourceOffsets(of: child, at: splitTime)
+            let whole = child.reading
 
             guard let engine else { return nil }
             // The folder model: a child = its own track. A direct engine split (the track
@@ -745,7 +694,7 @@ extension EditViewModel {
             leftChild.fadeOutCurve = Self.freshCutCurve   // @see freshCutCurve
             leftChild.automation = autoL
             leftChild.markers    = markL
-            leftChild.sourceOffset = offsets.left
+            leftChild.takeMatter(of: whole, from: 0)
 
             let rightID = UUID()
             // derivedCopy: sends/chain gains/consolidated link inherited by the right half.
@@ -761,11 +710,9 @@ extension EditViewModel {
                 automation: autoR,
                 markers: markR,
                 araSource: .some(copiedARASource(of: captured)),
-                kind: .clip(filePath: fp, sourceOffset: offsets.right,
-                            fileDuration: fd, speedRatio: sr, isReversed: rev)
+                kind: child.kind
             )
-            // A LOOPING clip: same pattern, another window (@see loopAnchoredRetrim).
-            if let w = loopAnchoredRetrim(child, newStart: splitTime) { adopt(w, in: &rightChild) }
+            rightChild.takeMatter(of: whole, from: splitRelChild)
 
             guard engine.splitSoundObject(withID: id.uuidString,
                                           atTime: splitTime,

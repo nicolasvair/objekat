@@ -362,7 +362,7 @@ extension EditViewModel {
         for ids in log.mutedByZone.values { setMuted(ids, false) }
         for (zoneID, shift) in log.laneShiftByZone { shiftChildLanes(of: zoneID, by: -shift) }
         if let depth = log.undoDepthAfterPush, undoStack.count == depth {
-            undoStack.removeLast()
+            dropUndoPoint()
             isDirty = log.wasDirty
         }
     }
@@ -406,6 +406,7 @@ extension EditViewModel {
     /// goes with it (`newPass(keep: true)`), the others are forgotten. None of it reaches the recording.
     func recordingTick() {
         guard isRecording, let engine else { return }
+        if endRecordingIfDiskIsFull() { return }
         let head = engine.currentPlaybackPosition()
 
         var eventsByDevice: [String: [RecordLiveCapture.Event]] = [:]
@@ -698,7 +699,7 @@ extension EditViewModel {
         }
         // Nothing recorded at all: the point pushed for the mutes holds a state identical to this one.
         if reports.isEmpty, let depth = log.undoDepthAfterPush, undoStack.count == depth {
-            undoStack.removeLast()
+            dropUndoPoint()
             isDirty = log.wasDirty
         }
         lastRecordingTakes = reports

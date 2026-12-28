@@ -2,7 +2,7 @@
 //  OBJRustEngine.h
 //  objekat
 //
-//  The Rust engine behind the app's one engine seam, `--engine=rust` (OFF by default: without the argument nothing
+//  The Rust engine behind the app's one engine seam: the default (@see AudioEngineChoice; on Tracktion nothing
 //  here is ever built). It STANDS IN for `OBJEngineCore`: it answers the messages it knows, and every other message
 //  of `OBJEngineCore` is noted once in the log and answers a neutral value (0, NO, nil) — the list of those names is
 //  what remains to be wired (docs/branchement_moteur_rust.md). It knows no gesture: it receives the whole document.
@@ -19,7 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// The stand-in, typed as the engine the app expects. Main thread. One per process, like `OBJEngineCore`.
 + (OBJEngineCore*)makeStandingIn;
-/// The one built by `makeStandingIn`, nil under the usual engine.
+/// The one built by `makeStandingIn`, nil on Tracktion.
 + (nullable OBJRustEngine*)current;
 
 /// Any thread, ONE at a time and in order (the caller's serial queue): the project's JSON becomes a graph here, sound

@@ -345,7 +345,7 @@ extension EditViewModel {
         }
 
         guard !report.mergedIDs.isEmpty else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return .failure(refusal ?? .notJointive)
         }
 
@@ -566,7 +566,7 @@ extension EditViewModel {
         n.comments = o.comments.partitioned(at: t).left   // a sub-group's notes: the start rule
         switch o.kind {
         case .clip:
-            n.sourceOffset = splitSourceOffsets(of: o, at: t).left
+            n.takeMatter(of: o.reading, from: 0)
         case .midiClip:
             adopt(midiPiece(of: o, from: 0, to: rel, freshIDs: false), in: &n)
         case .aux, .group:
@@ -591,7 +591,7 @@ extension EditViewModel {
         n.comments = o.comments.partitioned(at: t).right   // a sub-group's notes: the start rule
         switch o.kind {
         case .clip:
-            n.sourceOffset = splitSourceOffsets(of: o, at: t).right
+            n.takeMatter(of: o.reading, from: rel)
         case .midiClip:
             adopt(midiPiece(of: o, from: rel, freshIDs: false), in: &n)
         case .aux, .group:
@@ -616,7 +616,7 @@ extension EditViewModel {
               abs((a.startTime + a.duration) - b.startTime) <= healEps else { return nil }
         // The source offset is in SOURCE seconds: a piece of `d` timeline seconds consumes
         // `d × speed` of the file. Forward: the right one starts where the left one stops. In
-        // reverse the roles of the two edges swap (@see WaveformShaping.retrimmedSourceOffset).
+        // reverse the roles of the two edges swap (@see ClipReading.window).
         if !ra { return abs(sob - (soa + a.duration * sra)) <= healSourceEps ? soa : nil }
         return abs(soa - (sob + b.duration * sra)) <= healSourceEps ? sob : nil
     }
@@ -783,7 +783,7 @@ extension EditViewModel {
         guard x.count == y.count else { return false }
         for (a, b) in zip(x, y) {
             guard a.auxID == (map[b.auxID] ?? b.auxID), a.levelDb == b.levelDb, a.enabled == b.enabled,
-                  a.tap == b.tap, healPluginsEquivalent(a.plugins, b.plugins, map) else { return false }
+                  a.tap == b.tap, a.followsMix == b.followsMix, healPluginsEquivalent(a.plugins, b.plugins, map) else { return false }
         }
         return true
     }

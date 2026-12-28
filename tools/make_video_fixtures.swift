@@ -14,7 +14,7 @@ import AudioToolbox
 
 struct VideoFixtureSpec {
     struct Audio {
-        enum Kind { case aac, pcm16, pcm24, pcm32f }
+        enum Kind { case aac, pcm16, pcm24, pcm32f, pcm32i, alac16, alac24 }
         var kind: Kind = .aac
         var sampleRate: Double = 48000
         var channels: Int = 2
@@ -41,6 +41,9 @@ struct VideoFixtureSpec {
 enum VideoFixtures {
 
     enum FixtureError: Error { case writer(String) }
+
+    /// The impulse of a 32-bit integer track: 0.9, on an odd value that a 32-bit float would round.
+    static let int32Impulse: Int32 = 1_932_735_281
 
     static func barcodeFrame(index: Int, width: Int, height: Int, pool: CVPixelBufferPool) -> CVPixelBuffer? {
         var pb: CVPixelBuffer?
@@ -74,9 +77,11 @@ enum VideoFixtures {
             startFrame = Int((spec.startSeconds * spec.sampleRate).rounded())
             let len = spec.seconds ?? (movieSeconds - spec.startSeconds)
             total = Int((len * spec.sampleRate).rounded())
+            // A 32-bit integer source is fed as integers: its impulse is a value a float cannot hold.
+            let kind = spec.kind == .pcm32i ? kAudioFormatFlagIsSignedInteger : kAudioFormatFlagIsFloat
             var asbd = AudioStreamBasicDescription(
                 mSampleRate: spec.sampleRate, mFormatID: kAudioFormatLinearPCM,
-                mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+                mFormatFlags: kind | kAudioFormatFlagIsPacked,
                 mBytesPerPacket: UInt32(4 * spec.channels), mFramesPerPacket: 1,
                 mBytesPerFrame: UInt32(4 * spec.channels), mChannelsPerFrame: UInt32(spec.channels),
                 mBitsPerChannel: 32, mReserved: 0)
@@ -107,7 +112,10 @@ enum VideoFixtures {
             case .aac:
                 settings = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: a.sampleRate,
                             AVNumberOfChannelsKey: a.channels, AVEncoderBitRateKey: 64000 * a.channels]
-            case .pcm16, .pcm24, .pcm32f:
+            case .alac16, .alac24:
+                settings = [AVFormatIDKey: kAudioFormatAppleLossless, AVSampleRateKey: a.sampleRate,
+                            AVNumberOfChannelsKey: a.channels, AVEncoderBitDepthHintKey: a.kind == .alac16 ? 16 : 24]
+            case .pcm16, .pcm24, .pcm32f, .pcm32i:
                 let bits = a.kind == .pcm16 ? 16 : (a.kind == .pcm24 ? 24 : 32)
                 settings = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: a.sampleRate,
                             AVNumberOfChannelsKey: a.channels, AVLinearPCMBitDepthKey: bits,
@@ -135,7 +143,8 @@ enum VideoFixtures {
                 var samples = [Float](repeating: 0, count: n * ch)
                 let impulseFrame = Int((f.spec.impulseSeconds * f.spec.sampleRate).rounded()) - f.startFrame
                 if impulseFrame >= f.pos && impulseFrame < f.pos + n {
-                    for c in 0..<ch { samples[(impulseFrame - f.pos) * ch + c] = 0.9 }
+                    let value: Float = f.spec.kind == .pcm32i ? Float(bitPattern: UInt32(bitPattern: int32Impulse)) : 0.9
+                    for c in 0..<ch { samples[(impulseFrame - f.pos) * ch + c] = value }
                 }
                 let bytes = n * 4 * ch
                 var bb: CMBlockBuffer?

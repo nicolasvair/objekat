@@ -138,7 +138,7 @@ extension EditViewModel {
             if rebuildClip(id: id, onFile: path, fileLength: length, size: size) { done += 1 }
         }
         guard done > 0 else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return false
         }
         // A replacement can mend a missing file as much as break one (pointing at a file that is
@@ -183,9 +183,8 @@ extension EditViewModel {
         var done = 0
         for id in targets {
             guard let before = find(id: id),
-                  case .clip(_, let sourceOffset, _, let speed, let reversed) = before.kind else { continue }
-            let fitted = Self.fittedWindow(sourceOffset: sourceOffset, duration: before.duration,
-                                           speedRatio: speed, fileLength: info.movieDuration)
+                  case .clip(_, _, _, let speed, let reversed) = before.kind else { continue }
+            let fitted = Self.fittedWindow(of: before, fileLength: info.movieDuration)
             update(id: id) { obj in
                 obj.kind = .clip(filePath: path, sourceOffset: fitted.sourceOffset,
                                  fileDuration: info.movieDuration, speedRatio: speed, isReversed: reversed)
@@ -207,7 +206,7 @@ extension EditViewModel {
             done += 1
         }
         guard done > 0 else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return false
         }
         // `videoObjectIndexCache` is emptied by `items`' own `didSet`, which `update` goes through.
@@ -271,7 +270,7 @@ extension EditViewModel {
             if mended > 0 { objects += mended; paths += 1 }
         }
         guard objects > 0 else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return RelinkReport(objects: 0, paths: 0, substitution: learned)
         }
         rescanMissingFiles()
@@ -313,7 +312,7 @@ extension EditViewModel {
         var objects = 0
         for target in targets { objects += rebuildClips(onPath: target.old, to: target.new) }
         guard objects > 0 else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return 0
         }
         rescanMissingFiles()
@@ -377,7 +376,7 @@ extension EditViewModel {
             objects += rebuildClips(onPath: old, to: best.path)
         }
         guard objects > 0 else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return 0
         }
         rescanMissingFiles()
@@ -495,15 +494,17 @@ extension EditViewModel {
 
         var length = oldLength
         if let fileLength, fileLength > 0 { length = fileLength }
-        let fitted = Self.fittedWindow(sourceOffset: sourceOffset, duration: before.duration,
-                                       speedRatio: speed, fileLength: length)
+        // The same file back (a disk plugged in again) leaves nothing to fit. A LOOPING window may be longer than its file.
+        let fitted = abs(length - oldLength) < 0.001
+            ? FittedWindow(sourceOffset: sourceOffset, duration: before.duration)
+            : Self.fittedWindow(of: before, fileLength: length)
         let live: SoundObject? = capturingLiveState ? withCapturedPluginStates(before) : nil
 
         removeFromEngine(before)
         update(id: id) { obj in
             obj.kind = .clip(filePath: newPath, sourceOffset: fitted.sourceOffset,
                              fileDuration: length, speedRatio: speed, isReversed: reversed)
-            obj.fileSize = size
+            if newPath != before.filePath || before.fileSize != nil { obj.fileSize = size }   // nothing to add to the same file
             if let live {
                 obj.plugins = live.plugins
                 obj.instruments = live.instruments
@@ -563,6 +564,17 @@ extension EditViewModel {
     /// The shortest length an object may be clamped to. The same floor every crop in the project
     /// stops at: an object of zero length is not an object, it is a hole nobody can grab again.
     static let relinkMinimumDuration: Double = 0.01
+
+    /// A clip's window against a file `fileLength` long. A LOOPING clip is longer than its matter on purpose: as long as
+    /// the file still holds something of its pattern, nothing of the window moves (@see ClipReading.fileSlice).
+    static func fittedWindow(of clip: SoundObject, fileLength: Double) -> FittedWindow {
+        if var r = clip.reading, r.loopStart != nil {
+            r.fileDuration = fileLength
+            if r.lap != nil { return FittedWindow(sourceOffset: r.sourceOffset, duration: r.duration) }
+        }
+        return fittedWindow(sourceOffset: clip.sourceOffset, duration: clip.duration,
+                            speedRatio: clip.speedRatio, fileLength: fileLength)
+    }
 
     /// **The clamp rule: a repaired object may come out SHORTER, never reading past the end of its
     /// file.** The new file can be shorter than the one that went (a bounce re-exported without

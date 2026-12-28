@@ -439,4 +439,11 @@ extension ClosedRange where Bound == Double {
         if upperBound > at { return lowerBound...(upperBound + length) }
         return self
     }
+
+    /// The mirror, [from, to] taken out: what stands after slides back, the part inside goes. nil when nothing is left.
+    func removingTime(from: Double, to: Double) -> ClosedRange<Double>? {
+        func moved(_ t: Double) -> Double { t <= from ? t : (t >= to ? t - (to - from) : from) }
+        let lo = moved(lowerBound), hi = moved(upperBound)
+        return hi - lo > 1e-6 ? lo...hi : nil
+    }
 }

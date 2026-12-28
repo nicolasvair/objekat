@@ -74,10 +74,10 @@ enum WaveformShaping {
         let fadeOut: Double
         let curveIn: FadeCurve
         let curveOut: FadeCurve
-        let gain: Double       // = linearGain(volume), precomputed
+        let gain: DrawnGain
 
         init(absStart: Double, duration: Double, fadeIn: Double, fadeOut: Double,
-             curveIn: FadeCurve = .linear, curveOut: FadeCurve = .linear, gain: Double) {
+             curveIn: FadeCurve = .linear, curveOut: FadeCurve = .linear, gain: DrawnGain) {
             self.absStart = absStart
             self.duration = duration
             self.fadeIn   = fadeIn
@@ -88,7 +88,7 @@ enum WaveformShaping {
         }
 
         func multiplier(atAbsTime t: Double) -> Double {
-            gain * fadeEnvelope(localTime: t - absStart, duration: duration,
+            gain.at(t - absStart) * fadeEnvelope(localTime: t - absStart, duration: duration,
                                 fadeIn: fadeIn, fadeOut: fadeOut,
                                 curveIn: curveIn, curveOut: curveOut)
         }

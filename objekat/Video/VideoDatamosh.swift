@@ -670,10 +670,14 @@ nonisolated final class VideoMoshWalker: @unchecked Sendable {
             if readers[l.objectID]?.path != l.filePath {
                 readers[l.objectID] = await VideoExportRenderer.SourceReader.make(path: l.filePath)
             }
+        }
+        // Opened, not read: a hidden picture costs no decoding.
+        let seen = VideoCover.seen(layers, canvas: size) { readers[$0.objectID]?.cover }
+        for l in seen.pictures {
             guard let reader = readers[l.objectID], let buffer = reader.frame(at: l.sourceTime) else { continue }
             frames[l.objectID] = (buffer, reader.orientation, false)
         }
         for id in readers.keys where !used.contains(id) { readers[id] = nil }
-        return VideoComposer.inputs(layers, mosh: pass) { frames[$0.objectID] }
+        return VideoComposer.inputs(seen, mosh: pass) { frames[$0.objectID] }
     }
 }

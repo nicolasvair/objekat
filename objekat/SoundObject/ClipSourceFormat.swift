@@ -32,7 +32,7 @@ nonisolated enum ClipSourceFormat {
     /// The stored format of the file at `path`, or nil if it cannot be opened. Only a SUCCESS is
     /// remembered: a file that is missing now may be back after a relink.
     nonisolated static func info(atPath path: String) -> Info? {
-        guard !path.isEmpty else { return nil }
+        guard !path.isEmpty, !ClipChannels.staysOpenOnceRead(path) else { return nil }
         lock.lock()
         if let i = known[path] { lock.unlock(); return i }
         lock.unlock()

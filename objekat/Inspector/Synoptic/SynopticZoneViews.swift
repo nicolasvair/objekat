@@ -411,7 +411,7 @@ struct AudioFileZoneView: View {
 
     private var titleRow: some View {
         HStack(spacing: 4) {
-            Text(L("synoptic.audioFile"))
+            Text(L(file.isPicture ? "synoptic.videoFile" : "synoptic.audioFile"))
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -434,7 +434,7 @@ struct AudioFileZoneView: View {
         Button { actions.onToggleLoop?() } label: {
             Text(L("synoptic.loop.label"))
                 .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(file.isLooping ? Color.white : Color.secondary.opacity((file.isReversed || file.ara != nil) ? 0.4 : 1))
+                .foregroundStyle(file.isLooping ? Color.white : Color.secondary.opacity(file.ara != nil ? 0.4 : 1))
                 .padding(.horizontal, 6).frame(height: 16)
                 .background(RoundedRectangle(cornerRadius: 4)
                     .fill(file.isLooping ? Color.accentColor : Color.secondary.opacity(0.18)))
@@ -442,11 +442,8 @@ struct AudioFileZoneView: View {
                     .strokeBorder(Color.secondary.opacity(0.35)))
         }
         .buttonStyle(.plain)
-        .disabled(file.isReversed || file.ara != nil)
-        // Looping is not handled in reverse yet: the source anchor is recomputed from the
-        // length, which becomes unbounded precisely when looping (@see [[loop-item-plan]]).
+        .disabled(file.ara != nil)
         .help(file.ara != nil ? L("synoptic.ara.timeLocked")
-              : file.isReversed ? L("synoptic.loop.unavailableReversed")
               : file.isLooping ? L("synoptic.loop.on")
               : L("synoptic.loop.off"))
     }
@@ -590,8 +587,7 @@ struct AudioFileZoneView: View {
                 .layoutPriority(1)
         }
         // An ARA source needs speed 1: the speed / semitone / bpm boxes only show it then.
-        .allowsHitTesting(file.ara == nil)
-        .opacity(file.ara == nil ? 1 : 0.5)
+        .heldByMelodyne(file.ara != nil)
     }
 
     private func syncBaseText() {
@@ -679,6 +675,7 @@ struct ClipMixZoneView: View {
                     muteButton
                         .mappingTarget([actions.mappingMute])
                     soloButton
+                        .mappingTarget([actions.mappingSolo])
                 }
             }
             .padding(.horizontal, 10)
@@ -799,7 +796,9 @@ struct BusHeadZoneView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(L("synoptic.loop"))
+        .disabled(lp.heldByARA)
+        .opacity(lp.heldByARA ? 0.4 : 1)
+        .help(lp.heldByARA ? L("ara.refusal.groupLoop") : L("synoptic.loop"))
     }
 
     private func infiniteToggle(_ inf: SynopticInfinite) -> some View {

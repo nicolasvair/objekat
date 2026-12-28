@@ -7,6 +7,7 @@
 #pragma clang diagnostic ignored "-Weverything"
 #define OP_EMBED 1
 #include "../../tools/moteur-rust-proto/host.cpp"
+#include "../OBJPluginHand.h"
 namespace oprust {
 #include "../../tools/moteur-rust-proto/player.h"
 #include "../../tools/moteur-rust-proto/rack.h"
@@ -20,6 +21,7 @@ namespace oprust {
 #include "../OBJEngineShared.h"
 #include "../OBJRenderTap.h"
 #include "../OBJVirtualAudioDevice.h"
+#include "../Shared/OBJOverload.h"
 #include "../OBJCardHelpers.h"
 #include "../Shared/OBJInputLayout.h"
 #include <set>
@@ -63,15 +65,18 @@ struct OBJRustCardWatcher : juce::ChangeListener { std::function<void()> said; v
 
 /// The card hands its blocks to whichever player is in place. `player` changes only while the card does not call.
 struct OBJRustCardCallback : juce::AudioIODeviceCallback {
-    std::shared_ptr<Player> player; std::vector<float> spare; std::function<void()> changed; std::vector<int> active;      // active : the card's channel of each input handed over
+    std::shared_ptr<Player> player; std::vector<float> spare; std::function<void()> changed; juce::AudioDeviceManager* cards = nullptr; double usage = 0; std::vector<int> active;      // active : the card's channel of each input handed over
     void audioDeviceIOCallbackWithContext(const float* const* in, int numIn, float* const* out, int numOut, int n,
                                           const juce::AudioIODeviceCallbackContext&) override {
         if ((size_t) n * 2 > spare.size()) { for (int c = 0; c < numOut; ++c) if (out[c]) juce::FloatVectorOperations::clear(out[c], n); return; }
         float* l = numOut > 0 && out[0] ? out[0] : spare.data();
         float* r = numOut > 1 && out[1] ? out[1] : spare.data() + n;
         const float* at[Player::kIn] = {}; for (size_t i = 0; i < active.size() && (int) i < numIn; ++i) if (active[i] < Player::kIn) at[active[i]] = in[i];
-        if (player) player->callback(at, l, r, n); else { juce::FloatVectorOperations::clear(l, n); juce::FloatVectorOperations::clear(r, n); }
+        // The computer cannot keep up: this block is given up (S-AUD-06), and the next one tried again.
+        const bool cut = usage > objoverload::limit().load(std::memory_order_relaxed);
+        if (player && !cut) player->callback(at, l, r, n); else { juce::FloatVectorOperations::clear(l, n); juce::FloatVectorOperations::clear(r, n); }
         for (int c = 2; c < numOut; ++c) if (out[c]) juce::FloatVectorOperations::clear(out[c], n);
+        if (cut) { objoverload::blockCut(); usage = std::min(0.9, usage * 0.99); } else if (cards) usage = cards->getCpuUsage();
     }
     void audioDeviceAboutToStart(juce::AudioIODevice* d) override { spare.assign((size_t) std::max(8192, d->getCurrentBufferSizeSamples()) * 2, 0.0f); active.clear(); const auto a = d->getActiveInputChannels(); for (int c = a.findNextSetBit(0); c >= 0; c = a.findNextSetBit(c + 1)) active.push_back(c); if (changed) changed(); }
     void audioDeviceStopped() override {}
@@ -82,6 +87,7 @@ struct OBJRustCardCallback : juce::AudioIODeviceCallback {
 @property (nonatomic, copy, nullable) void (^onARATransportRequest)(NSInteger kind, double a, double b);
 @property (nonatomic, copy, nullable) void (^onEditorVisibilityChanged)(NSString* _Nonnull pluginKey, BOOL isOpen);
 @property (nonatomic, copy, nullable) void (^onPluginParamTouched)(NSString* _Nonnull pluginKey, NSString* _Nonnull paramID, float value01);
+@property (nonatomic, copy, nullable) void (^onPluginHand)(NSString* _Nonnull pluginKey, NSInteger event, NSInteger parameter);
 @property (nonatomic, copy, nullable) void (^onLinkedPluginStateSynced)(NSString* _Nonnull sourceKey, NSArray<NSString*>* _Nonnull targetKeys);
 @property (nonatomic, copy, nullable) void (^onConsolidateEditParamChanged)(void);
 @property (nonatomic, copy, nullable) void (^onAudioDeviceChanged)(void);
@@ -134,7 +140,7 @@ static BOOL gOBJAudioDisabled = NO;
     std::set<juce::String> _heldLanes;                 // the curves a controller has taken over
 }
 
-@synthesize isDocumentInFlight = _isDocumentInFlight, onNeedsDocument = _onNeedsDocument, onPhotograph = _onPhotograph, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
+@synthesize isDocumentInFlight = _isDocumentInFlight, onNeedsDocument = _onNeedsDocument, onPhotograph = _onPhotograph, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onPluginHand = _onPluginHand, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
 @synthesize onAudioDeviceChanged = _onAudioDeviceChanged, onInputCardLost = _onInputCardLost, onRecordingFinished = _onRecordingFinished, onMidiDevicesChanged = _onMidiDevicesChanged, onControlMidiEvents = _onControlMidiEvents;
 @synthesize onARAContentChanged = _onARAContentChanged, onARATransportRequest = _onARATransportRequest;
 
@@ -152,12 +158,10 @@ static BOOL gOBJAudioDisabled = NO;
     juce::addDefaultFormatsToManager(_formats);
     if (NSString* xml = [[NSUserDefaults standardUserDefaults] stringForKey:kOBJPluginCacheKey]) if (auto x = juce::parseXML(rustJ(xml))) _known.recreateFromXml(*x);
     _rack = std::make_unique<oprust::Rack>(_formats, _known); _bay = std::make_unique<oprust::Bay>(_formats, &oprust::gTransport, 48000.0, 512, false, [r = _rack.get()] { return r->serials++; }); _taps = std::make_unique<OBJRustTaps>();
-    _cards = std::make_unique<juce::AudioDeviceManager>();
+    _cards = std::make_unique<juce::AudioDeviceManager>(); _card.cards = _cards.get();
     _noCard = gOBJAudioDisabled = LaunchHasFlag(@"--no-audio"); if (_noCard) objvirtual::state().active = false;
     // The virtual card BEFORE the first use of the manager: JUCE then never creates the system's (@see OBJEngineCore -init).
-    if (objvirtual::state().active) {
-        _cards->addAudioDeviceType(std::make_unique<objvirtual::OBJVirtualAudioDeviceType>(objvirtual::state().config));
-    }
+    [self installCardTypes];
     __unsafe_unretained OBJRustEngine* me = self;
     _rack->leaving = [me](const juce::String& key) { [me closePluginEditor:rustNS(key)]; };
     _tender = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
@@ -172,6 +176,11 @@ static BOOL gOBJAudioDisabled = NO;
         // The system's default output, at ITS rate. Nothing is ever written to Settings.xml from here.
         const juce::String err = _cards->initialiseWithDefaultDevices(0, 2);
         if (err.isNotEmpty()) NSLog(@"[RUST] carte refusée : %s", err.toRawUTF8());
+        // The buffer the hand last chose in the menu (@see AudioOutputDevice.bufferSize).
+        if (const int frames = (int) [[NSUserDefaults standardUserDefaults] integerForKey:@"pref.bufferSize"]; frames > 0 && !objvirtual::state().active) {
+            auto setup = _cards->getAudioDeviceSetup();
+            if (setup.bufferSize != frames) { setup.bufferSize = frames; _cards->setAudioDeviceSetup(setup, true); }
+        }
         _cards->addAudioCallback(&_card);
         [self applySampleRatePolicy];
     }
@@ -181,7 +190,7 @@ static BOOL gOBJAudioDisabled = NO;
     _cards->addChangeListener(&_cardWatcher);
     _controlFilter = std::make_unique<OBJControlMidiGate>(); _controlFilter->wake = [me] { dispatch_async(dispatch_get_main_queue(), ^{ [me drainControlMidi]; }); };
     [self scanMidi]; _midiPorts = juce::MidiDeviceListConnection::make([me] { [me scanMidi]; });
-    NSLog(@"[RUST] moteur Rust à la place de Tracktion (--engine=rust)");
+    NSLog(@"[RUST] moteur Rust");
     return self;
 }
 
@@ -319,6 +328,7 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 // MARK: The card
 
 - (juce::AudioDeviceManager&)cards { return *_cards; }
+- (void)applyOverloadLimit {}      // read by the callback itself
 
 #include "../OBJCards.h"
 
@@ -347,7 +357,8 @@ static BOOL LaunchHasFlag(NSString* f) { return [[[NSProcessInfo processInfo] ar
 
 // A cut and a send need nothing of the engine: the next document carries them. The app only asks whether it may go on.
 - (BOOL)splitSoundObjectWithID:(NSString*)uuid atTime:(double)t newID:(NSString*)newID { [self splitClip:rustJ(uuid) at:t to:rustJ(newID)]; return YES; }
-- (NSInteger)ensureBridgeSendFrom:(NSString*)from toAux:(NSString*)aux levelDb:(float)db gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive { return 1; }
+- (NSInteger)ensureBridgeSendFrom:(NSString*)from toAux:(NSString*)aux levelDb:(float)db gated:(BOOL)gated position:(NSInteger)position alive:(BOOL)alive follows:(BOOL)follows groups:(NSArray<NSString*>*)groups { return 1; }
+- (void)setFollowMixForID:(NSString*)uuid gainDb:(float)gainDb pan:(float)pan gainPoints:(NSArray<NSDictionary*>*)g panPoints:(NSArray<NSDictionary*>*)p {}
 - (BOOL)retargetBridgeSendFrom:(NSString*)from oldAux:(NSString*)a newAux:(NSString*)b { return YES; }
 
 // MARK: Renders

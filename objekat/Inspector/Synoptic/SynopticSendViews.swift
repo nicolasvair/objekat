@@ -148,14 +148,7 @@ struct SendCardView: View {
     }
 
     /// The position, in words (the tooltip of the arrow).
-    private var positionText: String {
-        switch send.slot {
-        case .input:      return L("synoptic.send.pos.input")
-        case .chain(let i): return L("synoptic.send.pos.chain", i + 1)
-        case .preFader:   return L("synoptic.send.pos.preFader")
-        case .postFader:  return L("synoptic.send.pos.postFader")
-        }
-    }
+    private var positionText: String { send.slot.longLabel }
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
@@ -196,6 +189,21 @@ struct SendCardView: View {
             }
             .buttonStyle(.plain)
             .help(L("common.mute"))
+            // The volume and the pan of the object act on what is sent, or not (I-MIX-31).
+            Button { actions.onToggleSendFollow?(send.id) } label: {
+                Image(systemName: "link")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(send.followsMix ? Color.accentColor : Color.secondary)
+                    .frame(width: 18, height: 18)
+                    .background(RoundedRectangle(cornerRadius: 4)
+                        .fill((send.followsMix ? Color.accentColor : Color.secondary).opacity(0.18)))
+                    .overlay(RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder((send.followsMix ? Color.accentColor : Color.secondary).opacity(0.45)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(actions.onToggleSendFollow == nil)
+            .help(L(send.followsMix ? "synoptic.send.follow.on" : "synoptic.send.follow.off"))
             DragValueBox(value: Double(send.levelDb),
                          format: { levelLabel($0) },
                          range: Double(sendMinDb)...Double(sendMaxDb),
@@ -243,8 +251,8 @@ struct SendCardView: View {
     private var sendMenuItems: some View {
         Button(L("synoptic.send.menu.retarget")) { actions.presentSendMenu(slot: send.slot, retargeting: send.id) }
             .disabled(actions.sendTargetSections == nil)
-        Button(L("synoptic.send.menu.fold")) { actions.onMoveSend?(send.id, .postFader) }
-            .disabled(send.slot == .postFader || actions.onMoveSend == nil)
+        Button(L("synoptic.send.menu.fold")) { actions.onMoveSend?(send.id, .end) }
+            .disabled(send.slot == .end || actions.onMoveSend == nil)
         Button(L("synoptic.send.menu.addPlugin")) { actions.onSendPluginAdd?(send.id, nil) }
             .disabled(actions.onSendPluginAdd == nil)
         Divider()
@@ -427,7 +435,7 @@ struct SendTapDotView: View {
 /// A plugin drag over a send's column. Like `PluginDropDelegate`, it asks the resolver about the drag in
 /// flight on every movement (the cursor, the band, the preview); unlike it, WHERE in the column the hand is
 /// decides the insertion point, read from the pure layout (@see SendCardPlacement.insertIndex). Two refusals
-/// speak on the band — a non-plain plugin, a full chain (@see SendBoxPluginRefusal) — and so does a send
+/// speak on the band — a non-plain plugin, a full chain (@see PluginDropRefusal) — and so does a send
 /// card, which a send never takes.
 struct SendColumnDropDelegate: DropDelegate {
     let placement: SynopticLayout.SendCardPlacement
@@ -464,7 +472,7 @@ struct SendColumnDropDelegate: DropDelegate {
         switch o {
         case .refuse(let why):
             dropIndex.wrappedValue = nil
-            if let key = SendBoxPluginRefusal.titleKey(reason: why) {
+            if let key = PluginDropRefusal.titleKey(reason: why) {
                 PluginDropHint.shared.present(hintKey, context: .refusal(key))
             } else {
                 PluginDropHint.shared.leave(hintKey)

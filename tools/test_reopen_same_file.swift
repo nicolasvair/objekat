@@ -45,7 +45,7 @@ enum ReopenSameFileTest {
     // MARK: - A blocking operation refuses BEFORE anything else — dirty or not, hand or script
 
     let blockers = ["tabs.switch.refused.loading", "tabs.switch.refused.export",
-                    "tabs.switch.refused.render", "tabs.switch.refused.consolidateEdit"]
+                    "tabs.close.refused.render", "tabs.close.refused.consolidateEdit"]
     let requesters: [R.Requester] = [.hand, .script(discard: false), .script(discard: true)]
     for b in blockers {
         for dirty in [false, true] {
@@ -63,9 +63,9 @@ enum ReopenSameFileTest {
     check("export → project.reload.refused.export",
           R.reloadRefusalKey(forBlocker: "tabs.switch.refused.export") == "project.reload.refused.export")
     check("render → project.reload.refused.render",
-          R.reloadRefusalKey(forBlocker: "tabs.switch.refused.render") == "project.reload.refused.render")
+          R.reloadRefusalKey(forBlocker: "tabs.close.refused.render") == "project.reload.refused.render")
     check("consolidateEdit → project.reload.refused.consolidateEdit",
-          R.reloadRefusalKey(forBlocker: "tabs.switch.refused.consolidateEdit")
+          R.reloadRefusalKey(forBlocker: "tabs.close.refused.consolidateEdit")
               == "project.reload.refused.consolidateEdit")
     check("an unknown reason → the generic sentence, never a missing key",
           R.reloadRefusalKey(forBlocker: "tabs.switch.refused.somethingNew") == "project.reload.refused.busy")

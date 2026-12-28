@@ -13,58 +13,10 @@
 //
 // Same compile line as `test_cross_project_import.swift` (the full model chain behind `SoundObject`):
 //
-//     swiftc -parse-as-library \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/SoundObject/CrossProjectImport.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/SoundObject/PluginIDReport.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/SoundObject/GroupComments.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         test_consolidate_format26.swift \
-//         -o /tmp/cf26 && /tmp/cf26
+//     swiftc -parse-as-library @sound_object.files \
+//         ../objekat/SoundObject/CrossProjectImport.swift ../objekat/SoundObject/PluginIDUniqueness.swift \
+//         ../objekat/SoundObject/PluginIDReport.swift ../objekat/SoundObject/GroupComments.swift \
+//         test_consolidate_format26.swift -o /tmp/cf26 && /tmp/cf26
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -151,7 +103,7 @@ enum ConsolidateFormat26Test {
         check("the instances' own volumes survive the round trip",
               reItems.contains { ($0["id"] as? String) == idA.uuidString && ($0["volume"] as? Double) == -6 }
               && reItems.contains { ($0["id"] as? String) == idB.uuidString && ($0["volume"] as? Double) == -12 })
-        check("the file is written as format 26", (re["version"] as? Int) == 26 && SessionSchema.formatVersion == 26,
+        check("the file is written in today's format, 26 or later", (re["version"] as? Int) == SessionSchema.formatVersion && SessionSchema.formatVersion >= 26,
               "\(String(describing: re["version"]))")
         // (The notice at the top of the file legitimately NAMES the old key — look at the items only.)
         let itemsText = String(data: try! JSONSerialization.data(withJSONObject: reItems), encoding: .utf8) ?? ""
@@ -165,8 +117,8 @@ enum ConsolidateFormat26Test {
         check("a new bake's definition writes rootIsContent: true", (freshJSON["rootIsContent"] as? Bool) == true)
         let freshBack = try! JSONDecoder().decode(ConsolidateDefinition.self, from: enc.encode(fresh))
         check("rootIsContent: true survives a round trip", freshBack.rootIsContent)
-        check("a definition writes exactly its seven keys, no mix key",
-              Set(freshJSON.keys) == ["id", "name", "wave", "revision", "wasGroup", "rootIsContent", "dependsOn"],
+        check("a definition writes exactly its eight keys, no mix key",
+              Set(freshJSON.keys) == ["id", "name", "wave", "revision", "wasGroup", "rootIsContent", "dependsOn", "closeMode"],
               "\(freshJSON.keys.sorted())")
 
         // A minimal, hand-written definition (the tolerant decoding): only the three mandatory keys.

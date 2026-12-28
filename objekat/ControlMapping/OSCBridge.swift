@@ -11,12 +11,6 @@ import Foundation
 // stdin and leaves from the listening socket — to the last sender, on the reply port, unless a host / port is named.
 // Main thread only.
 
-struct OSCSettings: Codable, Equatable {
-    var enabled = false
-    var listenPort = 8000
-    var replyPort = 9000
-}
-
 @MainActor
 final class OSCBridge {
 

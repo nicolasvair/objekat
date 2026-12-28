@@ -27,6 +27,10 @@ response per line. This script is as much the usage documentation as it is the t
     # measurement
     ./objekat_cli.py perf.census
 
+    # several apps open: list them with their project, then aim at one
+    ./objekat_cli.py --list
+    ./objekat_cli.py --socket PATH transport.play
+
 Exit codes: 0 = success, 1 = the command failed (the `error` field is printed on
 stderr), 2 = incorrect usage, 3 = cannot connect.
 """
@@ -41,6 +45,22 @@ import sys
 DEFAULT_SOCKET = os.path.expanduser(
     "~/Library/Application Support/Objekat/objekat.sock"
 )
+
+
+def open_apps(folder=None):
+    """Every OBJEKAT that answers: [{"socket", "name", "build", "project_name"…}], the usual address first."""
+    folder = folder or os.path.dirname(DEFAULT_SOCKET)
+    names = [n for n in (os.listdir(folder) if os.path.isdir(folder) else [])
+             if n == "objekat.sock" or (n.startswith("objekat-") and n.endswith(".sock"))]
+    apps = []
+    for name in sorted(names, key=lambda n: (n != "objekat.sock", n)):
+        path = os.path.join(folder, name)
+        try:
+            with ObjekatClient(path, timeout=5.0) as client:
+                apps.append(dict(client.send("app.info"), socket=path))
+        except (OSError, ObjekatError):
+            continue
+    return apps
 
 
 class ObjekatError(Exception):
@@ -223,10 +243,15 @@ def main(argv):
     )
     parser.add_argument("command", nargs="?", help="the command name (e.g. transport.play)")
     parser.add_argument("--socket", default=DEFAULT_SOCKET, help="path of the UNIX socket")
+    parser.add_argument("--list", action="store_true", help="list the open apps, with their project and socket")
     parser.add_argument("--batch", metavar="FILE.jsonl", help="replay a file of commands")
     parser.add_argument("--compact", action="store_true", help="output on a single line")
     parser.add_argument("--timeout", type=float, default=120.0, help="socket timeout in seconds")
     known, rest = parser.parse_known_args(argv)
+
+    if known.list:
+        print(json.dumps(open_apps(), ensure_ascii=False, indent=None if known.compact else 2))
+        return 0
 
     if not known.command and not known.batch:
         parser.print_help()

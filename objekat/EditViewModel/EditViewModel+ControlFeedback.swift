@@ -41,6 +41,9 @@ extension EditViewModel {
             guard let o = find(id: id) else { return nil }
             return ControlFeedbackMath.buttonValue(on: o.isMuted)
         }
+        if case .objectSwitch(let id, .solo) = m.target {
+            return find(id: id) == nil ? nil : ControlFeedbackMath.buttonValue(on: soloedIDs.contains(id))
+        }
         guard let units = controlFeedbackUnits(m.target, at: t) else { return nil }
         if ControlRouter.isButton(m) {
             return ControlFeedbackMath.buttonIsOn(units: units, mapping: m).map(ControlFeedbackMath.buttonValue(on:))

@@ -38,18 +38,12 @@ extension CommandRegistry {
             }
             var values = GainStageValues.neutral
             if let g = try p.optionalDouble("gain_db") {
-                guard GainStageValues.gainRange.contains(Float(g)) else {
-                    throw CommandError(code: .bad_params, message: "gain_db must lie within -24…24 dB",
-                                       details: .object(["reason": .string("gain_out_of_range")]))
-                }
-                values.gainDb = Float(g)
+                values.gainDb = Float(g).clamped(to: GainStageValues.gainRange)
+                CommandQuestion.noteLimit("gain_db", asked: g, kept: Double(values.gainDb))
             }
             if let pan = try p.optionalDouble("pan") {
-                guard GainStageValues.panRange.contains(Float(pan)) else {
-                    throw CommandError(code: .bad_params, message: "pan must lie within -1…1",
-                                       details: .object(["reason": .string("pan_out_of_range")]))
-                }
-                values.pan = Float(pan)
+                values.pan = Float(pan).clamped(to: GainStageValues.panRange)
+                CommandQuestion.noteLimit("pan", asked: pan, kept: Double(values.pan))
             }
             values.muted = try p.bool("muted", or: false)
 

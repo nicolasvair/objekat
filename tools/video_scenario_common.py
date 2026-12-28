@@ -62,6 +62,9 @@ import AVFoundation
             spec("pcm16.mov", container: .mov, audio: [a(.pcm16)]),
             spec("pcm24.mov", container: .mov, audio: [a(.pcm24)]),
             spec("pcm32f.mov", container: .mov, audio: [a(.pcm32f)]),
+            spec("pcm32i.mov", container: .mov, audio: [a(.pcm32i)]),
+            spec("alac16.mov", container: .mov, audio: [a(.alac16)]),
+            spec("alac24.mov", container: .mov, audio: [a(.alac24)]),
             spec("late_audio.mp4", audio: [a(.aac, impulse: 4.0, start: 1.5)]),          // impulse at 4.0, audio from 1.5
             spec("late_audio_pcm.mov", container: .mov, audio: [a(.pcm24, impulse: 4.0, start: 1.5)]),
             spec("late_aac.mov", container: .mov, audio: [a(.aac, impulse: 4.0, start: 1.5)]),
@@ -190,6 +193,21 @@ def read_png(path):
     return w, h, bpp, rows
 
 
+def difference(a, b):
+    """The mean and the largest 8 x 8 block difference of two stills, in 1/255."""
+    import numpy as np
+    def load(p):
+        w, h, bpp, rows = read_png(p)
+        return np.frombuffer(b"".join(bytes(r) for r in rows), np.uint8).reshape(h, w, bpp)[:, :, :min(3, bpp)].astype(float)
+    x, y = load(a), load(b)
+    if x.shape != y.shape:
+        return 255.0, 255.0
+    d = np.abs(x - y).mean(axis=2)
+    h, w = (d.shape[0] // 8) * 8, (d.shape[1] // 8) * 8
+    blocks = d[:h, :w].reshape(h // 8, 8, w // 8, 8).mean(axis=(1, 3))
+    return float(d.mean()), float(blocks.max())
+
+
 def barcode_of_png(path):
     """The frame number of a rendered still, or None when the frame is black (no picture)."""
     w, h, bpp, rows = read_png(path)
@@ -217,6 +235,12 @@ def frame_at(c, t, folder, name="f.png"):
 # ---------------------------------------------------------------------------------------------------
 # Sound
 # ---------------------------------------------------------------------------------------------------
+
+def still(c, t, path, size=(320, 180)):
+    """The image of the project at `t`, written as a PNG at `path`."""
+    c.send("video.render_frame", {"time": t, "path": path, "width": size[0], "height": size[1]})
+    return path
+
 
 def read_wav(path):
     """16 / 24 / 32-bit-float PCM WAV -> float array (frames, channels), plus the sample rate."""
@@ -249,7 +273,7 @@ def read_wav(path):
 
 def export_mix(c, path, start=None, end=None, timeout_ms=120000):
     """Renders the mix through the engine's real export (24-bit, 48 kHz WAV) and reads it back."""
-    params = {"path": path, "format": "wav", "sample_rate": SR, "bit_depth": 24}
+    params = {"path": path, "format": "wav", "sample_rate": SR, "bit_depth": 24, "overwrite": True}
     if start is not None:
         params["start"] = start
     if end is not None:

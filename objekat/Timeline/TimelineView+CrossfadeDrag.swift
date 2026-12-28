@@ -103,6 +103,8 @@ struct CrossfadePairTrack {
     /// clamp bites.
     var requestedWidth: Double = 0
     var obtainedWidth:  Double = 0
+    /// Why the zone is not what the hand asks for: refused, or stopped at its widest (@see SeamRefusal.titleKey).
+    var refusal: EditViewModel.SeamRefusal? = nil
     /// The plain fade the gesture has grown past the shut seam, on the object whose edge it holds.
     var spilloverFade: Double = 0
 }
@@ -138,6 +140,11 @@ struct CrossfadeDragState {
     /// True once the hand has actually asked for something, so a click that merely twitches on a
     /// zone does not push an undo step for a gesture that changed nothing.
     var didChange = false
+
+    /// Where the hand is, on the canvas: the orange line is written beside it.
+    var pointer: CGPoint = .zero
+    /// What stops the zone under the hand, or failing that one of those that follow it.
+    var refusal: EditViewModel.SeamRefusal? { grabbed.refusal ?? tracks.lazy.compactMap(\.refusal).first }
 
     /// The objects as the frames have left them (taken from the model on the first frame that asks
     /// for something). The model holds the objects as the hand found them until the release; the
@@ -452,6 +459,7 @@ extension TimelineView {
 
         // One frame, every zone: worked out first, then laid down on the gesture's copies of the
         // objects — the model is not written (@see EditViewModel.driveCrossfadeFrame).
+        state.pointer = value.location
         viewModel.driveCrossfadeFrame(&state, shift: shift)
 
         // The arrows follow the drag, as they do on a block's own edge: once the button is down the

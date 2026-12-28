@@ -98,61 +98,28 @@ struct TestExportQueue {
     // ── Collisions ────────────────────────────────────────────────────────────────────────────────
     do {
         var q = Q()
-        let first = q.resolvingCollisions(files: [url("Mix.wav")])
-        check("a free name is kept", first.files == [url("Mix.wav")] && first.renamed.isEmpty)
-        _ = add(&q, "Mix.wav", files: first.files)
-
-        let second = q.resolvingCollisions(files: [url("Mix.wav")])
-        check("the same name takes (2)", second.files == [url("Mix (2).wav")], "\(second.files)")
-        check("the rename is announced",
-              second.renamed == [Q.Renamed(from: "Mix.wav", to: "Mix (2).wav")], "\(second.renamed)")
-        _ = add(&q, "Mix (2).wav", files: second.files)
-
-        let third = q.resolvingCollisions(files: [url("Mix.wav")])
-        check("a third takes (3)", third.files == [url("Mix (3).wav")], "\(third.files)")
-
-        let byCase = q.resolvingCollisions(files: [url("MIX.WAV")])
-        check("case is ignored", byCase.files == [url("MIX (3).WAV")], "\(byCase.files)")
-
+        check("a free name is free", q.collisions(files: [url("Mix.wav")]).isEmpty)
+        _ = add(&q, "Mix.wav", files: [url("Mix.wav")])
+        check("the same file is taken", q.collisions(files: [url("Mix.wav")]) == [url("Mix.wav")])
+        check("case is ignored", q.collisions(files: [url("MIX.WAV")]) == [url("MIX.WAV")])
         let nfc = "Caf\u{00E9}.wav", nfd = "Cafe\u{0301}.wav"
         var r = Q()
         _ = add(&r, nfc, files: [url(nfc)])
-        let byForm = r.resolvingCollisions(files: [url(nfd)])
-        check("the Unicode form is ignored", byForm.renamed.count == 1, "\(byForm.files)")
-
-        let elsewhere = q.resolvingCollisions(files: [url("Mix.wav", in: "/tmp/other")])
-        check("another folder is another file", elsewhere.renamed.isEmpty)
-
-        let extless = Q.resolveCollisions(files: [url("take")], against: [url("take")])
-        check("a file with no extension takes the suffix at the end", extless.files == [url("take (2)")],
-              "\(extless.files)")
-
-        let inCall = Q.resolveCollisions(files: [url("a.wav"), url("a.wav"), url("A.wav")], against: [])
-        check("two files of one call never end up equal",
-              inCall.files == [url("a.wav"), url("a (2).wav"), url("A (3).wav")], "\(inCall.files)")
-
-        let skipsTaken = Q.resolveCollisions(files: [url("a.wav")], against: [url("a.wav"), url("a (2).wav")])
-        check("the suffix skips a name that is taken too", skipsTaken.files == [url("a (3).wav")],
-              "\(skipsTaken.files)")
+        check("the Unicode form is ignored", r.collisions(files: [url(nfd)]).count == 1)
+        check("another folder is another file", q.collisions(files: [url("Mix.wav", in: "/tmp/other")]).isEmpty)
+        check("two files of one call collide",
+              Q.collisions(files: [url("a.wav"), url("b.wav"), url("A.wav")], against: []) == [url("A.wav")])
 
         var done = Q()
         let d = add(&done, "Mix.wav"); _ = done.start(d); _ = done.finish(d, outcome: .done)
-        check("a finished element no longer reserves its file",
-              done.resolvingCollisions(files: [url("Mix.wav")]).renamed.isEmpty)
-
+        check("a finished element no longer reserves its file", done.collisions(files: [url("Mix.wav")]).isEmpty)
         var running = Q()
         let ru = add(&running, "Mix.wav"); _ = running.start(ru)
-        check("the running element still reserves its file",
-              running.resolvingCollisions(files: [url("Mix.wav")]).files == [url("Mix (2).wav")])
-
+        check("the running element still reserves its file", !running.collisions(files: [url("Mix.wav")]).isEmpty)
         check("a render outside the queue is passed in and respected",
-              Q().resolvingCollisions(files: [url("Mix.wav")], alsoAgainst: [url("Mix.wav")]).files
-                  == [url("Mix (2).wav")])
-
-        let batchVsSingle = q.resolvingCollisions(files: [url("Intro.wav"), url("Mix.wav"), url("Outro.wav")])
-        check("a batch's files collide with a simple element's one by one",
-              batchVsSingle.files == [url("Intro.wav"), url("Mix (3).wav"), url("Outro.wav")]
-              && batchVsSingle.renamed.count == 1, "\(batchVsSingle.files)")
+              !Q().collisions(files: [url("Mix.wav")], alsoAgainst: [url("Mix.wav")]).isEmpty)
+        check("a batch's files are asked one by one",
+              q.collisions(files: [url("Intro.wav"), url("Mix.wav"), url("Outro.wav")]) == [url("Mix.wav")])
     }
 
     // ── Move ──────────────────────────────────────────────────────────────────────────────────────
@@ -292,9 +259,9 @@ struct TestExportQueue {
         var q = Q()
         let a = q.append(projectName: "Song", label: "3 regions",
                          plannedFiles: [url("A.wav"), url("B.wav"), url("C.wav")],
-                         renamed: [Q.Renamed(from: "A.wav", to: "A (2).wav")], payload: "p", now: at(5))
+                         payload: "p", now: at(5))
         check("an element keeps what it was given", q.item(a)?.projectName == "Song"
-              && q.item(a)?.plannedFiles.count == 3 && q.item(a)?.renamed.count == 1 && q.item(a)?.addedAt == at(5))
+              && q.item(a)?.plannedFiles.count == 3 && q.item(a)?.addedAt == at(5))
         q.addWarning("source changed", to: a)
         check("a warning is kept without failing the element", q.item(a)?.warnings == ["source changed"]
               && q.item(a)?.state == .pending)

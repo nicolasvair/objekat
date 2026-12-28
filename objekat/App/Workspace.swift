@@ -103,6 +103,9 @@ final class Workspace {
         session.viewModel.crossProjectPastePendingHook = { [weak self] in
             self?.isCrossProjectPastePending ?? false
         }
+        session.viewModel.parkedWorkHook = { [weak self] in
+            self?.tabs.compactMap { $0.parked?.work } ?? []
+        }
         session.viewModel.diskUsageExtraRootsHook = { [weak self] in
             self?.diskUsageProtectedRoots() ?? []
         }
@@ -119,7 +122,7 @@ final class Workspace {
             let doc = parked.doc
             let defs = (doc.consolidateDefinitions ?? []).map { ProjectFileUsage.DefInfo(id: $0.id, wave: $0.wave) }
             roots.append(DiskUsageRoots(name: parked.projectName, folder: parked.projectURL?.deletingLastPathComponent(),
-                                        items: doc.items.map(\.fileUsageRef),
+                                        items: doc.items.map(\.fileUsageRef) + parked.editStack.flatMap(\.fileUsageRefs),
                                         defs: Dictionary(uniqueKeysWithValues: defs.map { ($0.id, $0) })))
         }
         if let record = crossProjectClipboard {
@@ -401,7 +404,7 @@ final class Workspace {
         if id == activeTabID {
             let vm = session.viewModel
             guard discard || !vm.isDirty else { return .failure(.dirty) }
-            if let reason = vm.tabSwitchBlocker { return .failure(.blocked(reasonKey: reason)) }
+            if let reason = vm.tabCloseBlocker { return .failure(.blocked(reasonKey: reason)) }
             followMovedFolders()
             // The neighbour: the tab right after, or the one before if this was the last —
             // whichever the array already keeps beside it.
@@ -415,9 +418,9 @@ final class Workspace {
             // Synchronous from the caller's point of view is impossible here (the load breathes) —
             // callers of `close` on the ACTIVE tab must be prepared for the switch to land a beat
             // later; the menu/tab-bar await it exactly as `select` is awaited.
+            isSwitching = true      // from now on, not from the task's first turn: nothing may slip in between
             Task { [weak self] in
                 guard let self else { return }
-                self.isSwitching = true
                 await self.session.viewModel.restoreParkedProject(targetParked)
                 self.session.viewModel.engine?.expireParkedPlugins(forTab: neighbourID.uuidString)
                 if let i = self.tabs.firstIndex(where: { $0.id == neighbourID }) {
@@ -430,6 +433,7 @@ final class Workspace {
         } else {
             guard let parked = tabs[idx].parked else { return .failure(.notFound) }
             guard discard || !parked.isDirty else { return .failure(.dirty) }
+            if let reason = parked.closeBlocker { return .failure(.blocked(reasonKey: reason)) }
             tabs.remove(at: idx)
             session.viewModel.engine?.releaseParkedPlugins(forTab: id.uuidString)
             return .success(())
@@ -465,6 +469,7 @@ final class Workspace {
         do {
             doc = try vm.decodeProjectDocument(at: url)
         } catch {
+            if requester == .hand { vm.announceUnreadable(error, url: url) }
             return .failure(.decodeFailed(String(describing: error)))
         }
         let displayName = EditViewModel.projectDisplayName(for: url)
@@ -473,6 +478,7 @@ final class Workspace {
             if let reason = vm.tabSwitchBlocker { return .failure(.blocked(reasonKey: reason)) }
             // Asked BEFORE the current tab is parked: a question put after would sit over a window
             // already half taken apart, and a "no" would have nothing to go back to.
+            vm.warnNewerFormat(doc, name: displayName)
             let repair = vm.resolvePluginIDRepair(pluginIDRepair, doc: doc, url: url)
             isSwitching = true
             session.stop()
@@ -482,11 +488,20 @@ final class Workspace {
                 tabs[outgoingIdx].parked = outgoingParked
             }
             vm.engine?.beginHoldingParkedPlugins(forTab: activeTabID.uuidString)
-            let ok = await vm.applyProjectDocumentAsync(doc, displayName: displayName, cancellable: false,
+            let ok = await vm.applyProjectDocumentAsync(doc, displayName: displayName,
                                                         repairPluginIDs: repair)
             vm.engine?.endHoldingParkedPlugins()
+            guard ok else {
+                // Cancelled from the overlay: the new tab is not kept, the one left comes back as it was
+                // (its plugins were held, and are taken back).
+                await vm.restoreParkedProject(outgoingParked)
+                vm.engine?.expireParkedPlugins(forTab: activeTabID.uuidString)
+                if let i = tabs.firstIndex(where: { $0.id == activeTabID }) { tabs[i].parked = nil }
+                Diag.setProject(name: vm.projectName, path: vm.projectURL?.path)
+                isSwitching = false
+                return .failure(.cancelled)
+            }
             isSwitching = false
-            guard ok else { return .failure(.loadFailed) }
             vm.lastProjectLoad?.path = url.path
             vm.projectURL = url
             vm.projectName = displayName
@@ -505,6 +520,7 @@ final class Workspace {
                 return .failure(.blocked(reasonKey: vm.documentPinReasonKey))
             }
             guard vm.confirmDiscardIfDirty() else { return .failure(.cancelled) }
+            vm.warnNewerFormat(doc, name: displayName)
             let repair = vm.resolvePluginIDRepair(pluginIDRepair, doc: doc, url: url)
             let ok = await vm.applyProjectDocumentAsync(doc, displayName: displayName,
                                                         repairPluginIDs: repair)
@@ -581,7 +597,8 @@ final class Workspace {
                 requester: ReopenSameFile.Requester,
                 pluginIDRepair: PluginIDRepairChoice = .ask) async -> Result<OpenOutcome, TabError> {
         let vm = session.viewModel
-        let blocker = vm.tabSwitchBlocker ?? (isSwitching ? "tabs.switch.refused.loading" : nil)
+        let own = existing.id == activeTabID ? vm.tabCloseBlocker : existing.parked?.closeBlocker ?? vm.tabSwitchBlocker
+        let blocker = own ?? (isSwitching ? "tabs.switch.refused.loading" : nil)
         switch ReopenSameFile.decide(blocker: blocker, isDirty: isDirty(for: existing),
                                      requester: requester) {
         case .refuse(let reasonKey):
@@ -615,10 +632,12 @@ final class Workspace {
         do {
             doc = try vm.decodeProjectDocument(at: url)
         } catch {
+            if requester == .hand { vm.announceUnreadable(error, url: url) }
             return .failure(.decodeFailed(String(describing: error)))
         }
         let displayName = EditViewModel.projectDisplayName(for: url)
         // Settled before the teardown, as at any opening: the file may carry duplicated plugin ids.
+        vm.warnNewerFormat(doc, name: displayName)
         let repair = vm.resolvePluginIDRepair(pluginIDRepair, doc: doc, url: url)
 
         isSwitching = true
@@ -723,16 +742,16 @@ final class Workspace {
             return
         case .failure(.loadFailed):
             // In place (`untouched`), false means ONE thing: a load the hand cancelled from the
-            // overlay (that path stays cancellable) — a decision, not a failure. In a NEW tab the
-            // load is not cancellable, so false there is a real failure, and it is said — and so
-            // is a RELOAD's, which is not cancellable either.
-            if !untouched || alreadyHeld {
+            // overlay — a decision, not a failure (in a new tab, that is `.cancelled`). A RELOAD
+            // is not cancellable: false there is a real failure, and it is said.
+            if alreadyHeld {
                 vm.notify(L("project.openFailed.title"), L("project.openFailed.info", url.lastPathComponent))
             }
         case .failure(.blocked(let reasonKey)):
             vm.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
+        case .failure(.decodeFailed):
+            return   // said where the file was read (@see announceUnreadable)
         case .failure:
-            // `.decodeFailed` above all: a file with the right extension and the wrong content.
             vm.notify(L("project.openFailed.title"), L("project.openFailed.info", url.lastPathComponent))
         }
     }
@@ -776,14 +795,18 @@ final class Workspace {
         let vm = session.viewModel
         let isActive = id == activeTabID
         followMovedFolders()
-        let knownURL = isActive ? vm.projectURL : tabs.first(where: { $0.id == id })?.parked?.projectURL
+        let parked = isActive ? nil : tabs.first(where: { $0.id == id })?.parked
+        let ownURL = isActive ? vm.projectURL : parked?.projectURL
+        // A file of a newer format is never written over: the panel, as for a project with no file yet.
+        let isNewer = (isActive ? vm.newerFormatVersion : parked?.newerFormatVersion) != nil
+        let knownURL = isNewer ? nil : ownURL
         let target: URL
         if let knownURL {
             target = knownURL
         } else {
             guard vm.hasInterface else { return false }
-            let panel = EditViewModel.makeSaveAsPanel(projectURL: nil, projectName: name,
-                                                      startingAt: vm.saveAsStartFolder(for: nil))
+            let panel = EditViewModel.makeSaveAsPanel(projectURL: ownURL, projectName: name,
+                                                      startingAt: vm.saveAsStartFolder(for: ownURL))
             guard panel.runModal() == .OK, let chosen = panel.url else { return false }
             target = EditViewModel.saveAsFileURL(for: chosen)
             if isURLOpen(target, inTabOtherThan: id) {
@@ -813,10 +836,13 @@ final class Workspace {
     private func writeParkedTab(_ id: UUID, to fileURL: URL, asNew: Bool) -> SaveFailure? {
         guard let idx = tabs.firstIndex(where: { $0.id == id }), let parked = tabs[idx].parked
         else { return .folderMissing }
+        if let v = parked.newerFormatVersion, let origin = parked.projectURL, FolderIdentity.same(origin, fileURL) {
+            return .newerFormat(v)
+        }
         let vm = session.viewModel
         let folder = fileURL.deletingLastPathComponent()
         var doc = parked.doc
-        doc.items = vm.portableItems(doc.items, projectFolder: folder)
+        doc.items = vm.portableItems(parked.fileItems ?? doc.items, projectFolder: folder)
         do {
             if asNew { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
             try EditViewModel.writeDocument(doc, to: fileURL, projectFolder: folder)
@@ -826,6 +852,7 @@ final class Workspace {
             return .write(error.localizedDescription)
         }
         tabs[idx].parked?.projectURL = fileURL
+        tabs[idx].parked?.newerFormatVersion = nil
         if asNew { tabs[idx].parked?.folderAnchor = ProjectFolderAnchor(folder: folder) }
         tabs[idx].parked?.projectName = EditViewModel.projectDisplayName(for: fileURL)
         tabs[idx].parked?.isDirty = false
@@ -833,7 +860,7 @@ final class Workspace {
         return nil
     }
 
-    /// Closing a tab by HAND — ⌘W and the strip's ✕, one door. A switch that would be refused is
+    /// Closing a tab by HAND — ⌘W and the strip's ✕, one door. A closing that would be refused is
     /// said BEFORE the question rather than after it: asking, saving, then finding the tab cannot
     /// close after all (an export running) would leave the hand wondering what its answer did.
     func closeWithConfirmation(_ id: UUID) {
@@ -842,8 +869,9 @@ final class Workspace {
             vm.refuse(L("tabs.switch.refused.loading"), title: L("tabs.switch.refused.title"))
             return
         }
-        if id == activeTabID, let reason = vm.tabSwitchBlocker {
-            vm.refuse(L(reason), title: L("tabs.switch.refused.title"))
+        let parked = tabs.first(where: { $0.id == id })?.parked
+        if let reason = id == activeTabID ? vm.tabCloseBlocker : parked?.closeBlocker {
+            vm.refuse(L(reason), title: L("tabs.close.refused.title"))
             return
         }
         guard settleUnsavedChanges(of: id, titleKey: "dialog.dirty.title.closeTab") else { return }

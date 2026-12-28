@@ -6,45 +6,10 @@
 // of `test_cross_project_import.swift`, less what only the view-model types need, plus
 // `GroupComments.swift`):
 //
-//     swiftc -parse-as-library \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/GroupComments.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/SoundObject/PluginIDReport.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/Shared/FootprintRules.swift \
-//         ../objekat/Shared/CommentCrop.swift \
-//         test_group_comments.swift \
-//         -o /tmp/grpcom && /tmp/grpcom
+//     swiftc -parse-as-library @sound_object.files \
+//         ../objekat/SoundObject/GroupComments.swift ../objekat/SoundObject/PluginIDUniqueness.swift \
+//         ../objekat/SoundObject/PluginIDReport.swift ../objekat/Shared/FootprintRules.swift \
+//         ../objekat/Shared/CommentCrop.swift test_group_comments.swift -o /tmp/grpcom && /tmp/grpcom
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 

@@ -163,6 +163,11 @@ struct FadeDragState {
     /// The edge travel available (in seconds, always ≥ 0): the smallest source-content margin in
     /// the selection — the same stop as trim / resize.
     var edgeRoom: Double = 0
+    /// What forbids a (wider) crossfade past that travel — nil when it is not a crossfade that stops there —
+    /// and whether the hand has reached it: the orange line by the pointer (@see crossfadeRefusalLine).
+    var edgeStop: EditViewModel.SeamRefusal? = nil
+    var refusal: EditViewModel.SeamRefusal? = nil
+    var pointer: CGPoint = .zero
     /// The edge movement applied (negative = to the left for a fade in).
     var dEdge: Double = 0
 
@@ -854,56 +859,9 @@ extension TimelineView {
                 let objs = ids.compactMap { viewModel.find(id: $0) }
                 let globalMaxFade = objs.map(\.duration).min() ?? item.duration
                 let side: FadeSide = zone == .fadeIn ? .in : .out
-                // The source-content margin available beyond the edge: once the fade is absorbed, going on
-                // pulling outwards EXTENDS the sound (the same stops as trim/resize).
-                // Whom each object's grabbed edge touches: pulling the fade out past that edge
-                // spills it onto that neighbour and makes a crossfade of the overlap.
-                var neighbours: [UUID: UUID] = [:]
-                var zones: [UUID: Double] = [:]
-                var gaps:  [UUID: Double] = [:]
-                /// How far this edge can travel at all: its own file, which is also how far it can
-                /// REACH for a neighbour that is no longer touching.
-                /// A fade-in pulled outwards EXTENDS the left edge, which is a trim: the floor at
-                /// 0 is the trim's (@see ZeroFloor.trimLimit, R7).
-                func ownRoom(_ obj: SoundObject) -> Double {
-                    side == .in ? -ZeroFloor.trimLimit(start: obj.startTime, room: obj.contentRoomBefore)
-                                : obj.contentRoomAfter
-                }
-                /// The neighbours the seam refuses by NATURE (a picture against a sound,
-                /// `SeamRefusal.mixedMedia`): not a seam to spill onto but a WALL. The edge may close
-                /// the gap up to them and no further — run over them, `resolveOverlaps` would eat them.
-                var walls: [UUID: Double] = [:]
-                for obj in objs {
-                    guard let n = viewModel.seamNeighbourAndGap(of: obj.id, onRight: side == .out,
-                                                                within: ownRoom(obj))
-                    else { continue }
-                    if let other = viewModel.find(id: n.id), EditViewModel.isMixedMedia(obj, other) {
-                        walls[obj.id] = n.gap
-                        continue
-                    }
-                    neighbours[obj.id] = n.id
-                    gaps[obj.id] = n.gap
-                    let pair = side == .out ? (obj.id, n.id) : (n.id, obj.id)
-                    zones[obj.id] = viewModel.crossfadeZone(leftID: pair.0, rightID: pair.1)?.width ?? 0
-                }
-                // The outward travel available. Where the edge can reach a NEIGHBOUR the limit is
-                // not this object's own file but the gap plus what the crossfade can hold: a side
-                // with nothing left would otherwise forbid a zone the other side could perfectly
-                // well give — which is the whole "if the matter is missing on one side, open on
-                // the other".
-                let room = objs.map { obj -> Double in
-                    guard let n = neighbours[obj.id] else {
-                        return walls[obj.id].map { min(ownRoom(obj), $0) } ?? ownRoom(obj)
-                    }
-                    let g = gaps[obj.id] ?? 0
-                    let pair = side == .out ? (obj.id, n) : (n, obj.id)
-                    let approach: EditViewModel.SeamApproach =
-                        g > 0 ? (side == .out ? .leftGrows(g) : .rightGrows(g)) : .none
-                    guard case .success(let hem) = viewModel.seamHem(leftID: pair.0, rightID: pair.1,
-                                                                     approach: approach)
-                    else { return ownRoom(obj) }
-                    return g + max(0, hem.maxWidth - (zones[obj.id] ?? 0))
-                }.min() ?? 0
+                // How far each edge can be pulled outwards once its fade is absorbed, whom it reaches there,
+                // and what will stop it.
+                let reach = viewModel.fadeEdgeReach(of: objs, onRight: side == .out)
                 fadeDrag = FadeDragState(
                     ids: ids, grabbedID: item.id, side: side,
                     grabbedLane: hitDL,
@@ -911,14 +869,14 @@ extension TimelineView {
                     globalMaxFade: globalMaxFade,
                     edgeAnchors: Dictionary(uniqueKeysWithValues:
                         objs.map { ($0.id, (start: $0.startTime, duration: $0.duration)) }),
-                    edgeRoom: max(0, room),
+                    edgeRoom: reach.room, edgeStop: reach.stop,
                     // The bend each edge starts from: the vertical ADDS to it (@see `curve(for:)`),
                     // so a drag that never leaves the row gives every object its own curve back.
                     curveAnchors: Dictionary(uniqueKeysWithValues:
                         objs.map { ($0.id, side == .in ? $0.fadeInCurve : $0.fadeOutCurve) }),
-                    seamNeighbours: neighbours,
-                    zoneAnchors: zones,
-                    seamGaps: gaps
+                    seamNeighbours: reach.neighbours,
+                    zoneAnchors: reach.zones,
+                    seamGaps: reach.gaps
                 )
 
             case .trimLeft:
@@ -1059,7 +1017,7 @@ extension TimelineView {
             }
             if phase == .ended {
                 // A null gesture (⌥ plus a micro-movement): do not leave an empty undo on the stack.
-                if state.dt == 0 { _ = viewModel.undoStack.popLast() }
+                if state.dt == 0 { viewModel.dropUndoPoint() }
                 slipDrag = nil
             } else {
                 slipDrag = state
@@ -1087,6 +1045,9 @@ extension TimelineView {
             let rawDx    = Double(value.translation.width) / pixelsPerSecond
             let deadZone = Self.fadeEdgeDeadZonePx / pixelsPerSecond
             let outward  = state.side == .in ? -rawDx : rawDx   // the travel outwards from the block
+            let pulled   = outward - state.anchorFade - deadZone
+            state.refusal = pulled > state.edgeRoom + EditViewModel.seamEpsilon ? state.edgeStop : nil
+            state.pointer = value.location
             if outward <= 0 {
                 state.dFade = -outward
                 state.dEdge = 0
@@ -1255,7 +1216,7 @@ extension TimelineView {
                     let stored = obj.loopRangeFromLocal(start: s, end: e)
                     viewModel.updateLoopRange(id: state.id, start: stored.start, end: stored.end)
                 } else {
-                    _ = viewModel.undoStack.popLast()
+                    viewModel.dropUndoPoint()
                 }
                 loopRangeDrag = nil
             } else {
@@ -1468,8 +1429,13 @@ extension TimelineView {
                 if state.isAltCopy, let frags = state.altFragmentObjects {
                     // Translate-alt fragments: an absolute startTime, lane = the display lane
                     // → placement through placeClip (top-level OR the target expanded group).
-                    viewModel.selectedIDs = viewModel.placeTranslatedFragments(
-                        frags, dt: dt, dl: dl, comments: state.carriedComments)
+                    if let placed = viewModel.placeTranslatedFragments(
+                        frags, dt: dt, dl: dl, comments: state.carriedComments) {
+                        viewModel.selectedIDs = placed
+                    } else {
+                        viewModel.dropUndoPoint()        // cancelled: the zone goes back where it was
+                        viewModel.timeSelection = state.timeSelectionAnchor
+                    }
                 } else if !state.isAltCopy {
                     viewModel.moveTranslatedItems(state.anchors, dt: dt, dl: dl,
                                                   comments: state.carriedComments)
@@ -1545,7 +1511,7 @@ extension TimelineView {
     /// object's BODY is still a copy of that object — what one grabs decides.
     private func followsScroll(startingAt start: CGPoint) -> Bool {
         switch viewModel.activeTool {
-        case .toolVolume, .toolPan, .toolAux, .toolFX: return false
+        case .toolVolume, .toolPan, .toolAux, .toolFX, .toolExtension: return false
         default: break
         }
         return (!viewModel.soloKeyHeld || soloLetsDragThrough(startingAt: start))
@@ -1601,13 +1567,15 @@ extension TimelineView {
         var minDt = -Double.infinity
         var maxDt =  Double.infinity
         for c in clips {
-            let sp = max(c.speedRatio, 0.0001)
+            // The rate the matter is heard at on the left edge: under a speed curve there is no single one, and the
+            // hand holds the clip by its entry.
+            let sp = max(c.speedWarp.rate(at: 0), 0.0001)
             anchors[c.id] = (c.sourceOffset, sp, c.isReversed)
-            // Pulling the content to the right consumes what is available BEFORE the left edge,
-            // and the other way round — both margins already know how to swap in reverse
-            // (@see contentRoomBefore/After).
-            maxDt = min(maxDt, c.contentRoomBefore)
-            minDt = max(minDt, -c.contentRoomAfter)
+            // How far the content slides before its file runs out on one side (@see EditViewModel.slipRange).
+            guard let range = EditViewModel.slipRange(c) else { continue }
+            let before = (c.sourceOffset - range.lowerBound) / sp, after = (range.upperBound - c.sourceOffset) / sp
+            maxDt = min(maxDt, c.isReversed ? after : before)
+            minDt = max(minDt, c.isReversed ? -before : -after)
         }
         slipDrag = SlipDragState(anchors: anchors, minDt: minDt, maxDt: maxDt)
         return true
@@ -2195,7 +2163,7 @@ extension TimelineView {
         }
         if phase == .ended {
             let unchanged = state.anchors.allSatisfy { viewModel.find(id: $0.key)?.volume == $0.value }
-            if unchanged { _ = viewModel.undoStack.popLast() }
+            if unchanged { viewModel.dropUndoPoint() }
             volumeDrag = nil
         }
     }
@@ -2270,7 +2238,7 @@ extension TimelineView {
         viewModel.applyPanDelta(dPan, from: state.anchors, fine: fine)
         if phase == .ended {
             let unchanged = state.anchors.allSatisfy { viewModel.find(id: $0.key)?.pan == $0.value }
-            if unchanged { _ = viewModel.undoStack.popLast() }
+            if unchanged { viewModel.dropUndoPoint() }
             panDrag = nil
         }
     }
@@ -2389,7 +2357,7 @@ extension TimelineView {
             let unchanged = state.anchors.allSatisfy {
                 viewModel.sendLevel(from: $0.key, to: state.auxID) == $0.value
             }
-            if unchanged { _ = viewModel.undoStack.popLast() }
+            if unchanged { viewModel.dropUndoPoint() }
             sendDrag = nil
         }
     }
@@ -2629,10 +2597,8 @@ extension TimelineView {
 
     /// Carrying an infinite bus onto another row (@see InfiniteBusDragState).
     ///
-    /// Nothing is applied until the hand lets go, unlike the band's marks: a row change here can
-    /// SWAP two buses, and a swap replayed on every frame would have the pair flickering past each
-    /// other all the way down the timeline. So the gesture previews and the drop commits — one
-    /// undo point, pushed only for a move that really happens.
+    /// Nothing is applied until the hand lets go, unlike the band's marks: the gesture previews and
+    /// the drop commits — one undo point, pushed only for a move that really happens.
     func handleInfiniteBusDrag(_ value: CanvasDrag, phase: DragPhase) {
         guard var state = infiniteBusDrag else { return }
         let dl = Int((Double(value.translation.height) / laneStep).rounded())
@@ -2643,14 +2609,22 @@ extension TimelineView {
 
         guard phase == .ended else { infiniteBusDrag = state; return }
         infiniteBusDrag = nil
-        guard state.travelled, state.accepted else { return }
+        guard state.travelled else { return }
+        guard state.accepted else {
+            if state.baseTravel != 0 { viewModel.refuse(L("infinite.row.taken")) }
+            return
+        }
+        let block = state.isAltCopy ? state.ids.compactMap { viewModel.find(id: $0) } : []
+        viewModel.copyingPlugins(of: block) {
+        guard viewModel.settleCopiedPlugins() else { return }
         viewModel.pushUndo()
         let done = state.isAltCopy
             ? viewModel.copyInfiniteBlock(ids: state.ids, by: travel.base, notes: state.notes)
             : viewModel.moveInfiniteBlock(ids: state.ids, by: travel.base, notes: state.notes)
         // Refused after all (the model is the authority, not the preview): the point just pushed
         // would be an undo that undoes nothing.
-        if !done { _ = viewModel.undoStack.popLast() }
+        if !done { viewModel.dropUndoPoint() }
+        }
     }
 
     /// Move or ⌥ copy, and whether the row under the hand takes it: the two do not refuse the same rows.

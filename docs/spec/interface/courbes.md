@@ -4,7 +4,7 @@ Modèle : [../modele/courbes.md](../modele/courbes.md) · Son : [../moteur/courb
 
 ## Automations
 
-- **I-CRB-01** Les automations s'ouvrent en bande sous l'objet, une ligne par paramètre. **[écart E-CRB-01]**
+- **I-CRB-01** Les automations s'ouvrent en bande sous l'objet, une ligne par paramètre.
 - **I-CRB-02** Une ligne sans point montre le réglage de l'objet ; la glisser le change. Pour un paramètre de plugin, il faut d'abord poser un point.
 - **I-CRB-03** Double-clic : crée un point, ou supprime celui qui est sous le pointeur.
 - **I-CRB-04** Glisser un segment le monte ou le descend en entier. ⌥ glisser ou ⌥ molette le courbe ; ⌥ double-clic le redresse. Un segment plat ne se courbe pas. La molette seule sur une ligne la monte ou la descend. ⌘ inverse l'aimant à la grille.
@@ -25,4 +25,4 @@ Modèle : [../modele/courbes.md](../modele/courbes.md) · Son : [../moteur/courb
 
 - **I-CRB-14** Tirer un fondu par-dessus l'objet voisin ouvre un crossfade ; ses bords et son corps se saisissent.
 - **I-CRB-15** Un clic sur son corps le sélectionne. ⌫ ou un double-clic le ferme : les deux bords reviennent au milieu de la zone, sans fondu. La matière rognée reste cachée.
-- **I-CRB-16** Si le crossfade ne peut pas s'ouvrir ou s'élargir, la raison se voit pendant le geste, sur une ligne orange près du pointeur. **[écart E-CRB-02]**
+- **I-CRB-16** Si le crossfade ne peut pas s'ouvrir ou s'élargir, la raison se voit pendant le geste, sur une ligne orange près du pointeur.

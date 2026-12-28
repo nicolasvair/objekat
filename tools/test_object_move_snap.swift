@@ -1,6 +1,6 @@
 // "What a plain move of objects lands on" (`Shared/ObjectMoveSnap.swift`), asserted with no screen.
 //
-//     swiftc -parse-as-library ../objekat/Shared/ObjectMoveSnap.swift test_object_move_snap.swift \
+//     swiftc -parse-as-library ../objekat/Shared/SnapReach.swift ../objekat/Shared/ObjectMoveSnap.swift test_object_move_snap.swift \
 //         -o /tmp/objmovesnap && /tmp/objmovesnap
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
@@ -17,17 +17,17 @@ func near(_ a: Double, _ b: Double, _ tol: Double = 1e-9) -> Bool { abs(a - b) <
 
 typealias M = ObjectMoveSnap
 
-/// 100 px/s: 8 px = 0.08 s of tolerance, a grid of 0.5 s. The object lasts 2 s by default.
-func resolve(rawStart: Double, duration: Double = 2, targets: [Double] = [],
+/// 100 px/s: 5 px = 0.05 s of tolerance, a grid of 0.5 s. The object lasts 2 s by default. `targets`: edges.
+func resolve(rawStart: Double, duration: Double = 2, targets: [Double] = [], marks: [Double] = [],
              grid: Double = 0.5, snap: Bool = true) -> M.Result {
-    M.resolve(rawStart: rawStart, duration: duration, targets: targets, gridInterval: grid,
-              tolerance: 0.08, onTargetEpsilon: 0.005, snapEnabled: snap)
+    M.resolve(rawStart: rawStart, duration: duration, targets: SnapTargets(edges: targets, marks: marks), gridInterval: grid,
+              tolerance: SnapReach.pixels / 100, onTargetEpsilon: 0.005, snapEnabled: snap)
 }
 
 @main struct Runner { static func main() {
     // 1. The start has a real target within reach: it wins, even if the end is nearer to its own.
     do {
-        let r = resolve(rawStart: 10.0625, targets: [10.0, 12.03125])   // start .0625 away, end (12.0625) .03125
+        let r = resolve(rawStart: 10.03125, targets: [10.0, 12.04])      // start .03125 away, end (12.03125) .00875
         check("start on a target wins although the end is nearer to another",
               r.edge == .start && near(r.start, 10.0) && r.onTarget && near(r.guideTime, 10.0), "\(r)")
     }
@@ -49,13 +49,19 @@ func resolve(rawStart: Double, duration: Double = 2, targets: [Double] = [],
     }
     // A target beyond the reach does nothing.
     do {
-        let r = resolve(rawStart: 10.3, targets: [10.39])                // 0.09 > 0.08
-        check("out of reach (9 px): the grid decides", !r.onTarget && near(r.start, 10.5), "\(r)")
+        let r = resolve(rawStart: 10.3, targets: [10.36])                // 0.06 > 0.05
+        check("out of reach (6 px): the grid decides", !r.onTarget && near(r.start, 10.5), "\(r)")
     }
-    // A real target is never beaten by a nearer grid line.
+    // An edge is never beaten by a nearer grid line; a mark is.
     do {
-        let r = resolve(rawStart: 10.01, targets: [10.07])               // grid line 10.0 is nearer than the mark
-        check("a real target is never beaten by the grid", near(r.start, 10.07) && r.onTarget, "\(r)")
+        let r = resolve(rawStart: 10.01, targets: [10.05])
+        check("an edge comes before the grid, even nearer", near(r.start, 10.05) && r.onTarget, "\(r)")
+        let m = resolve(rawStart: 10.01, marks: [10.05])
+        check("a mark gives way to a grid line as near", near(m.start, 10.0) && !m.onTarget, "\(m)")
+        let n = resolve(rawStart: 10.04, marks: [10.05])
+        check("a mark nearer than the grid takes the start", near(n.start, 10.05) && n.onTarget, "\(n)")
+        let e = resolve(rawStart: 10.01, targets: [12.04], marks: [10.05])
+        check("…and an edge at the end still comes before the grid", e.edge == .end && near(e.start, 10.04), "\(e)")
     }
     // A grid line falling on a mark counts as landing on it.
     do {

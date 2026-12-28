@@ -1,7 +1,7 @@
 # Installing OBJEKAT on a fresh machine
 
 **This repository does not contain the audio engine.** `tracktion_engine/` is a submodule,
-and the engine OBJEKAT uses is not the official Tracktion: it is the official Tracktion **plus a
+and the Tracktion that OBJEKAT compiles (it brings JUCE, and stays available as the second engine) is not the official one: it is the official Tracktion **plus a
 series of 29 patches** (`engine-patches/3.5/`), without which the app does not compile.
 
 Allow 30 to 45 minutes, most of it spent cloning.
@@ -16,7 +16,8 @@ Allow 30 to 45 minutes, most of it spent cloning.
   builds it, so much the better — but you will be the first to know.
 - **Rust** (`cargo`, from <https://rustup.rs>), stable: the app also carries its own audio engine, `tools/moteur-rust-proto/engine`,
   built by a phase of the Xcode project. No crate is downloaded. The Release build is universal, so it needs both targets:
-  `rustup target add aarch64-apple-darwin x86_64-apple-darwin`. That engine stays off unless the app is launched with `--engine=rust`.
+  `rustup target add aarch64-apple-darwin x86_64-apple-darwin`. That engine is the default one; Settings… (⌘,) or
+  `--engine=tracktion` goes back to Tracktion.
 - `git`, with an identity configured (`git config --global user.email …`): rebuilding the
   engine makes commits.
 - ~3 GB of disk: Tracktion and JUCE are large repositories.

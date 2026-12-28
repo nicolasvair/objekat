@@ -20,7 +20,7 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Comparer les couleurs avant et après, sur un visage et dans les noirs.
 - ☐ Rouvrir, changer un effet, refermer. Puis ⌘Z jusqu'au début.
 
-**Fait par la nuit** : —
+**Fait par la nuit** (branche `delicat/E-VID-03`) : mêmes numéros d'image au début, au milieu et à la fin ; couleurs à moins de 2/255 (arrondi du ProRes) ; trous et fondus transparents ; consolidé dans un consolidé ; Hydra seul ; ⌘Z jusqu'au début puis tout refaire ; gestes au hasard comparés à une vidéo non consolidée ; arrêt pendant l'écriture ; nettoyage, copie, FLAC. **Change du plan** : deux fichiers du même nom, le `.wav` et un `.mov` complet, parce que le moteur ne sait pas lire le son d'un `.mov`. **Pas prouvé** : rien vu à l'écran (vignettes au-dessus de l'onde, réglage au menu), synchro à l'oreille.
 
 ## 2. E-VID-09 — Vidéo dans la file d'export
 
@@ -33,7 +33,7 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Mettre une vidéo et un son dans la file, les réordonner, annuler la vidéo en cours : le son sort quand même.
 - ☐ Lire le projet pendant l'export : le son ne craque pas.
 
-**Fait par la nuit** : —
+**Fait par la nuit** (branche `delicat/E-VID-09`) : image et son identiques à l'octet, le projet modifié au hasard pendant l'attente ou l'écriture, onglet changé ; vidéo annulée, le son derrière sort ; régions ; rien ne traîne dans le dossier. **Pas prouvé** : la lecture qui craque ou non pendant l'export (à l'oreille), la fenêtre d'export.
 
 ## 3. E-MIX-18 et E-MIX-19 — Les envois suivent volume, pan et groupes
 
@@ -48,7 +48,10 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Fondu de sortie sur le groupe : la réverbe s'éteint avec lui.
 - ☐ Bouger volume et pan en lecture : pas de clic.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé dans les deux moteurs, branche locale `delicat/E-MIX-18` (patch moteur 0064, publié).
+Prouvé sur exports : 3 points de prise × suivi ou non × 0, 1, 2 groupes, valeurs et courbes, bords et fondus, groupe en boucle, aux dans le groupe du dessus, plugins sur l'envoi, solo de l'aux, groupe muet, export en arrière-plan ; un projet au format 56 ; gestes au hasard défaits et refaits.
+Pas prouvé : l'absence de clic en lecture, l'aspect du bouton et du message.
+Changé par rapport au plan : un ancien projet peut aussi sonner autrement là où un envoi porte des plugins (ils passent maintenant avant le volume) ou sort d'un groupe qui a un fondu ou coupe l'objet ; le message liste ces objets.
 
 ## 4. E-GRP-07 — Couper un groupe en boucle
 
@@ -62,7 +65,10 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Tirer les deux bords du morceau, le recouper, déplacer sa partie droite.
 - ☐ Changer la vitesse d'un enfant, puis couper.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, branche `delicat/E-GRP-07`.
+Prouvé sur exports, deux moteurs : coupe à toute position, IN avant, dans et après le bord, deux enfants, sous-groupe coupé par son parent, enfant à vitesse 1,5, recoupes, bords tirés, morceau déplacé, tête retirée, objet posé dedans, projet rouvert ; 20 coupes au hasard, annulées puis refaites. Le contenu des deux morceaux est identique, dans le même ordre.
+Pas prouvé : l'aspect du morceau de droite ouvert.
+Ajouté au plan : poser un objet au milieu d'un groupe en boucle ne troue plus son contenu ; dissoudre un morceau de droite rend le motif entier.
 
 ## 5. E-PRJ-04 — Disque débranché puis rebranché
 
@@ -76,7 +82,10 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Éjecter pendant un export : refusé, avec la raison.
 - ☐ Enregistrer le projet disque absent, puis rebrancher.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, sur `delicat/E-PRJ-04` (partie de `delicat/E-VID-03`).
+- Prouvé sur une image disque qui porte tout le projet, avec les deux moteurs : éjectée au repos, arrachée au repos et en lecture, absente à l'ouverture. Au retour, son et images identiques : clip simple, Melodyne seul et dans un groupe, consolidé, exemplaire inversé et accéléré, exemplaire en boucle, vidéo, consolidé avec image.
+- Prouvé : disque absent, enregistrer sur ce disque est refusé et annoncé ; enregistrer un projet du Mac dont les sons sont sur le disque garde tout. Annuler et refaire marchent par-dessus un aller-retour.
+- Pas prouvé : un vrai disque, un vrai câble. Des retouches faites à la main dans Melodyne : l'essai relit l'analyse, pas une note déplacée. L'aperçu vidéo n'a été vu par personne.
 
 ## 6. E-PRJ-06 — Changer d'onglet pendant un travail
 
@@ -91,7 +100,14 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Fermer l'onglet pendant le travail : que se passe-t-il, est-ce clair ?
 - ☐ Deux onglets qui sont deux versions du **même** projet.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur les deux moteurs, `scenario_tab_work.py`.
+- Prouvé : consolidation, fermeture d'un consolidé, recalculs en chaîne et import vidéo finissent dans leur projet ; l'autre fichier, enregistré de nouveau, est identique octet pour octet ; le son est celui du même travail sans changement d'onglet.
+- Prouvé : un consolidé ouvert, même dans un autre, est retrouvé ouvert avec ses modifications ; enregistrer, fermer, abandonner, ⌘Z marchent après le retour.
+- Prouvé : trois suites de 26 gestes au hasard sur deux projets, avec et sans changement d'onglet, donnent les mêmes projets et les mêmes sons, puis tout annuler et tout refaire aussi.
+- Prouvé : deux versions du même projet ne se mélangent pas. Le même objet n'est pas consolidé dans les deux en même temps : la seconde demande est refusée, avec un message.
+- Fermer l'onglet pendant le travail est **refusé**, avec un message. Le résultat est posé au retour dans l'onglet, pas avant.
+- Pas prouvé : l'écran (messages, points sur les onglets, consolidé retrouvé ouvert), et de vrais plugins lourds dans l'onglet quitté.
+- Changé par rapport au plan : éjecter un disque et nettoyer le dossier attendent aussi le travail d'un autre onglet.
 
 ## 7. E-EDI-04 — Un réglage dans un plugin devient un pas de ⌘Z
 
@@ -106,7 +122,11 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Plugin dans un FX link : ⌘Z le remet sur tous les objets.
 - ☐ Noter les plugins qui n'annoncent pas leurs changements.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur les deux moteurs, sans fenêtre (le plugin annonce ce que sa fenêtre lui fait annoncer).
+- Prouvé : un geste = un pas ; bouton, déplacement, bouton puis trois ⌘Z ; ⌘Z juste après le geste ; preset ; fenêtre ouverte sans toucher ; plugin qui bouge seul ; FX link (tous les objets reviennent) ; bus, groupe, consolidé ouvert ; gestes au hasard, tout annuler puis tout refaire = même projet.
+- Avec : trois effets d'Apple, Pro-Q 4 (AU et VST3), ValhallaVintageVerb (AU et VST3), Faraday Limiter (VST3), EchoBoyJr (VST3).
+- Pas prouvé : une vraie souris dans une vraie fenêtre. Devil-Loc n'expose aucun réglage : à essayer à la main, avec les UAD.
+- Commence par un VST3 FabFilter, lecture arrêtée : tourner, enregistrer, rouvrir.
 
 ## 8. E-AUD-06 — Cadenas des réglages audio
 
@@ -123,7 +143,10 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Après tout ça, Réglages Système ▸ Son : rien n'a changé tout seul, sauf la fréquence de la carte verrouillée.
 - ☐ Le cadenas presque transparent se voit-il assez ?
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur carte simulée, sur les deux moteurs. Aucune vraie carte touchée.
+- Prouvé : les quatre réglages écrits et repris ; ancien projet sans cadenas ; onglets à 44,1 et 96 kHz et onglet libre ; carte retirée en lecture (silence, dit, aucune autre prise), projet modifié, exporté (même fichier) et enregistré sans elle, reprise à son retour ; ouverture sans elle ; cadenas retiré ; entrée absente ; suites de cadenas, d'onglets et de débranchements au hasard, puis réglages de la machine rendus.
+- Pas prouvé : une vraie carte qui met du temps à revenir (cinq essais, un par seconde), une carte Bluetooth, le menu et le cadenas à l'écran, les Réglages Système.
+- Commence par l'Apollo éteinte pendant la lecture d'un projet verrouillé.
 
 ## 9. E-MID-06 — Calage des prises
 
@@ -138,7 +161,12 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Clavier MIDI : les deux mêmes essais.
 - ☐ En boucle, trois tours : le 2ᵉ et le 3ᵉ sont calés comme le 1ᵉʳ.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : sur carte simulée, sur les deux moteurs, à 64, 256 et 1024.
+- Audio, déjà juste : le clic revenu par le câble tombe à l'échantillon près, sans écoute, par l'entrée, par le groupe, par les deux, avec 20 ms de latence dans le groupe et dans l'entrée, à l'arrêt, en lecture et sur trois tours de boucle.
+- MIDI, corrigé sous Tracktion : les notes tombaient trop tard de la latence de sortie de la carte, tampon non compris (2 ms sur la carte simulée, 20 ms avec une sortie lente ; bien plus sur du Bluetooth). Elles tombent maintenant à moins de 0,6 ms du clic entendu, sur les deux moteurs.
+- Pas prouvé : une vraie carte, qui peut annoncer une latence fausse ; un vrai clavier, qui a son propre retard.
+- Commence par le clavier MIDI, au casque, puis avec une sortie Bluetooth.
+
 
 ## 10. E-EDI-07 — Couper pendant la lecture, sans silence
 
@@ -153,7 +181,9 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Sur ton projet le plus lourd, à la plus petite taille de bloc.
 - ☐ ⌘Z en lecture juste après.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, branche locale `delicat/E-EDI-07` (patch moteur 0065, publié). Seul le moteur Tracktion était en faute ; le Rust était déjà exact.
+Prouvé sur la sortie de la carte simulée, à l'échantillon près contre la même lecture sans coupe : environ 300 coupes par moteur, devant et derrière la tête, blocs de 64, 256 et 1024 ; son simple, vitesse 1,07, fichier 44,1 kHz, boucle, son inversé, groupe, groupe dans un projet de 150 groupes, ⌘Z après chaque coupe. Et sur export : 25 coupes donnent le même fichier.
+Pas prouvé : la note MIDI tenue, une réverbe (le plugin du morceau droit est une copie neuve, sa queue ne passe pas la coupe), une courbe de vitesse, une vraie carte, un gros projet réel.
 
 ## 11. E-GRP-06 — Boucle, inversion et courbe de vitesse ensemble
 
@@ -168,7 +198,9 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ La forme d'onde montre-t-elle bien ce qu'on entend ?
 - ☐ Consolider le tout : même son.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, branche locale `delicat/E-GRP-06` (partie de `delicat/E-EDI-07` ; patch moteur 0066, publié).
+Prouvé sur des exports relus, deux moteurs, contre un calcul Python à part : les 8 combinaisons sur 10 tours (et à 0,5, 1,07 et 1,5) ; bords tirés, repères déplacés, coupes, zones supprimées ou collées, clip recouvert, dans un groupe, dans un groupe en boucle, sous le zéro, enregistré puis rouvert, consolidé et rouvert ; lecture sur la carte simulée ; 6 séries de 30 gestes au hasard, tout annulé puis tout refait : même projet, même son. Le modèle de la forme d'onde dit la même place du fichier que le calcul, au repos et pendant qu'on tire un bord.
+Pas prouvé : le dessin lui-même (rien n'a été regardé), l'écoute, une vraie carte. Les 48 échantillons de fichier de chaque côté d'une jointure de tour (96 pour un consolidé et aux bouts du fichier) sont laissés de côté : les deux moteurs y arrondissent le saut.
 
 ## 12. E-EDI-06 — ⌘Z dans un consolidé ouvert
 
@@ -185,7 +217,7 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Échap après des ⌘Z : la question ne vient que s'il reste des modifications.
 - ☐ Enregistrer, rouvrir le projet : même son, mêmes exemplaires.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, branche locale `delicat/E-EDI-06`. Tout annuler puis encore un ⌘Z referme l'objet, comme avant l'ouverture ; ⌘⇧Z le rouvre. Seize suites de gestes au hasard, identiques à l'aller et au retour, sur les deux moteurs.
 
 ## 13. E-CTL-04 et E-CTL-05 — Extensions qui restent
 
@@ -200,15 +232,15 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Deux extensions qui veulent la même touche.
 - ☐ Le geste est-il celui que tu imaginais ? C'est le moment de le dire, avant d'en écrire d'autres.
 
-**Fait par la nuit** : —
+**Fait par la nuit** : codé, branche locale `delicat/E-CTL-04`. Deux exemples à copier dans le dossier des extensions : `tools/example-tool-extension` (touche N, numérote les objets cliqués) et `tools/example-panel-extension` (une liste à cocher, gardée dans le projet). Prouvé sur les deux moteurs, sans fenêtre : extension tuée, bloquée ou incohérente ; projet enregistré sans elle, mêmes données au retour ; deux extensions pour une touche. Pas prouvé : le bouton, la fenêtre du panneau et le vrai clic, jamais vus.
 
 ## 14. E-AUD-07 — Latence séparée (moteur Rust seulement)
 
 **Change** : la carte tourne à petite latence pour ce que tu joues, la session à une plus grande. Un stem détaché peut sortir sur sa propre paire, avec sa latence.
 **Danger** : prises mal calées, clic quand on allume ou coupe une écoute, stems décalés entre eux.
-**La nuit prouve**, sur carte simulée : option allumée ou éteinte, même son exporté et même place des prises ; retard de l'écoute égal à celui affiché ; option grisée avec l'autre moteur. À faire après E-MID-06.
+**À prouver au moment de coder**, sur carte simulée : option allumée ou éteinte, même son exporté et même place des prises ; retard de l'écoute égal à celui affiché ; option grisée avec l'autre moteur.
 
-**Tes essais**, sur l'Apollo, avec `--engine=rust`
+**Tes essais**, sur l'Apollo, avec le moteur Rust (celui par défaut)
 - ☐ Projet lourd, carte à 32 ou 64, session à 1024 : la lecture ne craque pas et tu t'entends sans retard gênant.
 - ☐ Chanter à travers un groupe avec plugins, en lecture puis à l'arrêt. Allumer et couper l'écoute en lecture : pas de clic.
 - ☐ Survoler le haut-parleur : le retard annoncé correspond à ce que tu sens. Poser un limiteur sur le Main : il est désigné.
@@ -217,4 +249,4 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Bouger un volume en lecture, session à 1024 : le petit retard est-il acceptable ?
 - ☐ Changer la latence de session en lecture.
 
-**Fait par la nuit** : —
+**Fait** : pas encore codé.

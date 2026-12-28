@@ -214,7 +214,7 @@ extension EditViewModel {
             isDirty = true
         } else if recordUndo && undoStack.count == depth {
             // Nothing moved: the point we took has nothing to bring back.
-            undoStack.removeLast()
+            dropUndoPoint()
         }
 
         if let failure { return .refused(reason: failure) }

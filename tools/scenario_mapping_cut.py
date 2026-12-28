@@ -9,7 +9,7 @@ the undo; the router's memory about a re-aimed mapping is forgotten.
   B  `mapping_on_cut: right` — the mappings move to the right piece; the controller drives the right piece at once
   C  `both` — an independent copy aims at the right piece; the two live their own life; options carried over
   D  `remove` — the mappings go; ⌘Z brings them back at their places, ⇧⌘Z removes them again
-  E  ⌘Z / ⇧⌘Z of `right` and `both`; a mapping the hand removed since stays removed; one it added since stays
+  E  ⌘Z / ⇧⌘Z of `right` and `both`; a mapping the hand removes or adds afterwards is a step of its own (M-CTL-01)
   F  a cut that keeps ONE side asks nothing: the mappings follow the survivor (`keep: right` moves them, `left` does not)
   G  several objects, ONE question: one journal entry naming both objects, one answer for both
   H  the zone deletions — `timesel.delete`, `timesel.cut`, `timesel.ripple_delete` — ask for the objects the hole cuts in
@@ -208,10 +208,13 @@ def body(c):
     check("right, ⇧⌘Z: they are on the right piece again (same ids)", [aims(c, x) for x in (v, p, m)] == [b, b, b], maps(c))
     c.send("mapping.remove", {"id": p})
     c.send("edit.undo")
-    check("a mapping the hand removed since stays removed after the ⌘Z", p not in maps(c) and aims(c, v) == a and aims(c, m) == a, maps(c))
-    c.send("edit.redo")
-    check("... and the ⇧⌘Z does not resurrect it either", p not in maps(c) and aims(c, v) == b, maps(c))
+    check("a mapping the hand removed since is a step of its own: the first ⌘Z gives it back, on the right piece",
+          [aims(c, x) for x in (v, p, m)] == [b, b, b], maps(c))
     c.send("edit.undo")
+    check("... the second undoes the cut", c.send("mapping.list")["mappings"] == before, maps(c))
+    c.send("edit.redo"); c.send("edit.redo")
+    check("... and two ⇧⌘Z cut again, then remove it again", p not in maps(c) and aims(c, v) == b, maps(c))
+    c.send("edit.undo"); c.send("edit.undo")
     fresh(c)
     a = add_clip(c, lane=0, start=0)
     v, p, m = trio(c, a)
@@ -219,12 +222,12 @@ def body(c):
     r = split(c, [a], 0.2, mapping_on_cut="both")
     added = r["mapping_added"]
     mine = add(c, src_cc(dev, 40), t_param(a, "volume"))
-    c.send("edit.undo")
-    check("both, ⌘Z: the copies are gone, the mapping added since stays",
-          all(x not in maps(c) for x in added) and mine in maps(c) and v in maps(c) and c.send("mapping.list")["count"] == 4, maps(c))
-    c.send("edit.redo")
-    check("both, ⇧⌘Z: the SAME copies come back (same ids)", all(x in maps(c) for x in added) and mine in maps(c), maps(c))
-    c.send("edit.undo"); c.send("edit.undo")                 # the cut, then the project's previous point
+    c.send("edit.undo"); c.send("edit.undo")
+    check("both, ⌘Z twice: the mapping added since, then the copies, are gone",
+          all(x not in maps(c) for x in added) and mine not in maps(c) and v in maps(c) and c.send("mapping.list")["count"] == 3, maps(c))
+    c.send("edit.redo"); c.send("edit.redo")
+    check("both, ⇧⌘Z twice: the SAME copies come back (same ids), and it", all(x in maps(c) for x in added) and mine in maps(c), maps(c))
+    c.send("edit.undo"); c.send("edit.undo"); c.send("edit.undo")                 # the cut, then the project's previous point
     check("two ⌘Z further nothing stays on a piece that no longer exists", all(aims(c, x) in (a, None) for x in added + [v, p, m]), maps(c))
 
     # ── F ---------------------------------------------------------------------------------------------------
@@ -444,9 +447,12 @@ def body(c):
     ids_after = sorted(o["id"] for o in c.send("object.list")["objects"])
     check("the undo gave the object back whole and left the bystander in place",
           sorted([a, bystander]) == ids_after and len(ids_before) == 3, (ids_before, ids_after))
-    c.send("mapping.update", {"id": v, "invert": True})
     c.send("edit.redo")
-    check("a mapping changed outside the history is kept by the redo (only its target moves)",
+    c.send("mapping.update", {"id": v, "invert": True})
+    c.send("edit.undo"); c.send("edit.undo")
+    check("a cut then a setting: two steps back", maps(c)[v]["invert"] is False and aims(c, v) == a, maps(c)[v])
+    c.send("edit.redo"); c.send("edit.redo")
+    check("...and forward again: the target of the cut and the setting both",
           maps(c)[v]["invert"] is True and aims(c, v) != a, maps(c)[v])
 
     # ── N ---------------------------------------------------------------------------------------------------

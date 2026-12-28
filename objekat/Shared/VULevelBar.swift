@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A VU bar: a thin capsule on a pale track, lit from the left up to `level`, each ZONE of the lit part
-/// in its own colour (green, then yellow past -18 dBFS, orange past -6, red past 0 — @see `VUScale`):
+/// in its own colour (green, then yellow past -12 dBFS, orange past -6, red past 0 — @see `VUScale`):
 /// only the portion over a threshold changes colour, never the whole bar.
 ///
 /// Pure presentation: `level` is a 0...1 position on `VUScale` (already smoothed by the caller, @see

@@ -45,7 +45,8 @@ extension EditViewModel {
         if alt {
             // A copy: recursive fragments (clips, groups, children), an absolute startTime plus
             // lane = the display lane (the clipboard convention).
-            let (fragments, captured) = makeTimeSelectionFragmentsCapturing(lo: t1, hi: t2, lanes: sel.lanes)
+            let (fragments, captured) = makeTimeSelectionFragmentsCapturing(lo: t1, hi: t2, lanes: sel.lanes,
+                                                                            forLater: true)
             // The zone's free comments are copied with it (the ones a taken group carries are in
             // its fragment).
             let notes = Self.clipboardComments(
@@ -86,7 +87,7 @@ extension EditViewModel {
             timeSelectionComments(lo: t1, hi: t2, lanes: sel.lanes,
                                   capturedGroupIDs: Set(inside.filter { $0.item.isGroup }.map(\.item.id))))
         guard !inside.isEmpty || !notes.isEmpty else {
-            _ = undoStack.popLast()
+            dropUndoPoint()
             return nil
         }
         if !inside.isEmpty { selectedIDs = Set(inside.map(\.item.id)) }
@@ -104,7 +105,7 @@ extension EditViewModel {
                                               grabbedID: grabbed.item.id, fragments: nil,
                                               carried: notes, heldComment: nil, isAltCopy: false)
         }
-        guard let h = held(notes) else { _ = undoStack.popLast(); return nil }
+        guard let h = held(notes) else { dropUndoPoint(); return nil }
         return TimeSelectionTranslatePlan(ids: [], anchors: [:], grabbedID: h.0.id, fragments: nil,
                                           carried: notes, heldComment: h.1, isAltCopy: false)
     }
@@ -117,8 +118,9 @@ extension EditViewModel {
         var laid: [UUID] = []
         let before = Set(allComments.map(\.comment.id))
         if plan.isAltCopy {
-            selectedIDs = placeTranslatedFragments(plan.fragments ?? [], dt: dt, dl: dl,
-                                                   comments: plan.carried)
+            guard let placed = placeTranslatedFragments(plan.fragments ?? [], dt: dt, dl: dl,
+                                                        comments: plan.carried) else { dropUndoPoint(); return [] }
+            selectedIDs = placed
         } else {
             moveTranslatedItems(plan.anchors, dt: dt, dl: dl, comments: plan.carried)
         }

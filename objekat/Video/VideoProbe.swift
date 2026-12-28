@@ -261,6 +261,17 @@ nonisolated enum VideoProbe {
         case kAudioFormatLinearPCM:
             let isFloat = asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0
             return .pcm(bits: Int(asbd.mBitsPerChannel), isFloat: isFloat)
+        case kAudioFormatAppleLossless, kAudioFormatFLAC:
+            // The two write the depth of the source in the format flags, the same four values.
+            let bits: Int
+            switch asbd.mFormatFlags {
+            case kAppleLosslessFormatFlag_16BitSourceData: bits = 16
+            case kAppleLosslessFormatFlag_20BitSourceData: bits = 20
+            case kAppleLosslessFormatFlag_24BitSourceData: bits = 24
+            case kAppleLosslessFormatFlag_32BitSourceData: bits = 32
+            default: bits = 0
+            }
+            return .lossless(asbd.mFormatID == kAudioFormatFLAC ? "FLAC" : "ALAC", bits: bits)
         default:
             return .other(fourCC(asbd.mFormatID))
         }

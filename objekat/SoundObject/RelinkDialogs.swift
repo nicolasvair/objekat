@@ -6,10 +6,9 @@ import Perception
 // MARK: - The relink, as a hand performs it
 //
 // `EditViewModel+Relink` knows HOW to mend a sound; this file is the only place that ASKS. It
-// carries the two gestures' panels, the question and what is said afterwards. Two gestures: "Replace
-// File…" (a sound or a picture pointed at another file — it lives in the sound list alone, @see
-// addRelinkItems for why) and "Search in Folder…" (here is a folder, find what you can in it — on
-// both surfaces, a row of the sound list and a block of the timeline). "Repair Link…" is gone from
+// carries the two gestures' panels, the question and what is said afterwards. Two gestures, both in the
+// sound list's menu: "Replace File…" (a sound or a picture pointed at another file) and "Search in
+// Folder…" (here is a folder, find what you can in it). "Repair Link…" is gone from
 // the menus: a file renamed on the disk is mended by replacing it, one by one. `repairPath` and the
 // propagation by prefix stay in the model, reached by the command API alone.
 //
@@ -38,16 +37,14 @@ enum RelinkUI {
 
     // MARK: - What a menu may offer
 
-    /// The items a right click on `object` is entitled to, decided ONCE and read by the two menus
-    /// that draw them (the list's SwiftUI `.contextMenu`, the timeline's `NSMenu`). The rules
+    /// The items a right click on `object` is entitled to (the sound list's `.contextMenu`). The rules
     /// themselves are a pure unit, `RelinkMenuRules`, asserted alone; this struct only feeds it
     /// from the model. They are:
     ///
     /// - **Replace is always available on a sound or a picture**, missing or not: "I have re-edited
     ///   that file outside" is an edit, not an accident (@see CONTRACTS, decision 1). It is withheld
     ///   from an INSTANCE of a consolidated object, whose content is not its own — `replaceSource`
-    ///   refuses one, and an item that can only fail is worse than no item. It is also the one flag
-    ///   only ONE of the two menus reads: the item lives in the sound list (@see `addRelinkItems`).
+    ///   refuses one, and an item that can only fail is worse than no item.
     /// - **An offline volume is information, not a veto.** The drive may be in a drawer and come
     ///   back on its own at the next mount (@see `armMissingFileWatch`) — so the menu still names
     ///   it, in a disabled line that answers "why is this red?" — but it may just as well be a
@@ -374,60 +371,10 @@ enum RelinkUI {
     }
 }
 
-// MARK: - The items, for the timeline's AppKit menu
+// MARK: - The items, in the sound list's menu
 
-/// The relink block of the timeline's right-click menu, in the idiom of that menu's other blocks
-/// (@see `addObjectMarkerItem`): an `NSMenuItem` per action, each targeting a `MenuActionProxy`
-/// the caller keeps alive — an item's target is held weakly, so a proxy that went out of scope
-/// would give a menu whose entries do nothing.
-///
-/// **The timeline offers ONE action: "Search in Folder…"**, plus the disabled line naming an
-/// unmounted volume when that is why the block is red. **"Replace File…" is deliberately NOT
-/// here**, and it is the one item the two menus differ by: replacing is a deliberate act on a named
-/// object, it can be aimed at several at once, and the place where several objects are named is the
-/// left panel's list. So it lives there and only there, and `plan.canReplace` is not read here.
-@MainActor
-func addRelinkItems(menu: NSMenu, proxies: inout [MenuActionProxy],
-                    vm: EditViewModel, object: SoundObject) {
-    let plan = RelinkUI.MenuPlan(vm: vm, object: object)
-    // `isEmpty` counts the replace item this menu does not offer, so the emptiness is recomputed
-    // from what is really about to be drawn: without it a sound with nothing missing would open a
-    // menu holding one separator and no entry at all.
-    guard plan.offlineVolume != nil || plan.canSweepFolder else { return }
-    if !menu.items.isEmpty { menu.addItem(.separator()) }
-
-    if let volume = plan.offlineVolume {
-        // Disabled on purpose: it is a STATEMENT, not an action. The menu answers "why is this
-        // red?" — and the search, just below, stays available for the drive that is not coming back.
-        let item = NSMenuItem(title: L("menu.context.volumeOffline", volume),
-                              action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        menu.addItem(item)
-    }
-    if plan.canSweepFolder {
-        // The search is aimed at the PROJECT and not at one sound, which is why it shows for any
-        // block as soon as something is missing.
-        addRelinkItem(menu, &proxies, L("menu.context.repairFromFolder")) {
-            RelinkUI.repairFromFolder(vm: vm, objectID: plan.objectID)
-        }
-    }
-}
-
-@MainActor
-private func addRelinkItem(_ menu: NSMenu, _ proxies: inout [MenuActionProxy],
-                           _ title: String, _ action: @escaping @MainActor () -> Void) {
-    let proxy = MenuActionProxy { Task { @MainActor in action() } }
-    proxies.append(proxy)
-    let item = NSMenuItem(title: title, action: #selector(MenuActionProxy.run), keyEquivalent: "")
-    item.target = proxy
-    menu.addItem(item)
-}
-
-// MARK: - The same items, for the sound list's SwiftUI menu
-
-/// The list's half of the same menu — plus "Replace File…", which is the list's alone (@see
-/// `addRelinkItems`). Both are built from ONE `MenuPlan`, so no OTHER entry can be offered on one
-/// side of the window and withheld on the other.
+/// The relink block of a row of the sound list — its only place: an object's own menu on the timeline does
+/// not carry it (I-SYS-42).
 ///
 /// The search names no object and reads nothing from the selection: a right click in a list does
 /// not select, and the search answers to the project anyway.
@@ -479,7 +426,6 @@ struct RelinkContextMenuItems: View {
         }
         if let volume = plan.offlineVolume {
             // Disabled: a statement of why the file is red; the search just below stays available.
-            // @see addRelinkItems.
             Button(L("menu.context.volumeOffline", volume)) { }
                 .disabled(true)
         }

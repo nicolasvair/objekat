@@ -8,12 +8,12 @@ snap of a file drop (`debug.file_drop` with `snap`).
 
 @see Shared/ObjectMoveSnap.swift (the pure rule, tools/test_object_move_snap.swift), `snapObjectMove`.
 Asserted through `debug.move_snap` (`use_end`: the END won). At the default zoom the grid is 0.5 s and the
-tolerance 0.08 s; the marks below are off the grid so only a mark can have been reached.
+tolerance 0.05 s (5 px); the marks below are off the grid so only a mark can have been reached.
 
-  S1  both edges within reach of a mark, the END the nearer: the START wins (use_end false)
+  S1  both edges within reach of a target, the END the nearer: the START wins (use_end false)
   S2  only the end within reach: the end lands
   S3  no mark in reach: the GRID on the START (never on the end), though the end is nearer to a line
-  S4  a mark out of reach of the start (0.09) and the end within: the end
+  S4  a mark out of reach of the start (0.06) and the end within: the end
   S5  the CARET is a target like a mark, same precedence
   S6  snap off: the raw start, whatever is around
   S7  an object's edge is a target the same way (a neighbour object)
@@ -70,19 +70,19 @@ with ObjekatClient(sys.argv[1]) as c:
     # ------------------------------------------------------------------ S1 .. S4: markers
     lane = fresh()
     a = add(0.0, 1.0)
-    cmd("marker.add", lane=lane, at=5.07)       # the start (5.0) is 0.07 away
-    cmd("marker.add", lane=lane, at=6.01)       # the end (6.0) is 0.01 away: nearer
-    r = probe(a, 5.0)
+    cmd("marker.add", lane=lane, at=5.27)       # the start (5.23) is 0.04 away
+    cmd("marker.add", lane=lane, at=6.24)       # the end (6.23) is 0.01 away: nearer
+    r = probe(a, 5.23)
     check("S1 both edges in reach, the end nearer: the START wins",
-          r["use_end"] is False and near(r["start"], 5.07) and r["guide"]["on_target"] is True, str(r))
-    check("S1 the guide stands on the start's mark", near(r["guide"]["time"], 5.07), str(r["guide"]))
+          r["use_end"] is False and near(r["start"], 5.27) and r["guide"]["on_target"] is True, str(r))
+    check("S1 the guide stands on the start's mark", near(r["guide"]["time"], 5.27), str(r["guide"]))
 
     lane = fresh()
     a = add(0.0, 1.0)
-    cmd("marker.add", lane=lane, at=6.01)
-    r = probe(a, 5.0)
-    check("S2 only the end in reach: the end lands (start 5.01)",
-          r["use_end"] is True and near(r["start"], 5.01) and r["guide"]["on_target"] is True, str(r))
+    cmd("marker.add", lane=lane, at=6.24)
+    r = probe(a, 5.23)
+    check("S2 only the end in reach: the end lands (start 5.24)",
+          r["use_end"] is True and near(r["start"], 5.24) and r["guide"]["on_target"] is True, str(r))
 
     lane = fresh()
     a = add(0.0, 0.9)
@@ -92,20 +92,20 @@ with ObjekatClient(sys.argv[1]) as c:
 
     lane = fresh()
     a = add(0.0, 1.0)
-    cmd("marker.add", lane=lane, at=5.09)       # 0.09 from the start: out of reach
-    cmd("marker.add", lane=lane, at=6.05)       # the end (6.0) 0.05
-    r = probe(a, 5.0)
-    check("S4 start out of reach (0.09), end in reach: the end",
-          r["use_end"] is True and near(r["start"], 5.05), str(r))
+    cmd("marker.add", lane=lane, at=5.29)       # 0.06 from the start: out of reach
+    cmd("marker.add", lane=lane, at=6.27)       # the end (6.23) 0.04
+    r = probe(a, 5.23)
+    check("S4 start out of reach (0.06), end in reach: the end",
+          r["use_end"] is True and near(r["start"], 5.27), str(r))
 
     # ------------------------------------------------------------------ S5: the caret
     lane = fresh()
     a = add(0.0, 1.0)
-    cmd("marker.add", lane=lane, at=6.01)
-    cmd("caret.set", lane=3, time=5.07)
-    r = probe(a, 5.0)
+    cmd("marker.add", lane=lane, at=6.24)
+    cmd("caret.set", lane=3, time=5.27)
+    r = probe(a, 5.23)
     check("S5 caret within reach of the start, a mark of the end nearer: the START (the caret)",
-          r["use_end"] is False and near(r["start"], 5.07), str(r))
+          r["use_end"] is False and near(r["start"], 5.27), str(r))
 
     # ------------------------------------------------------------------ S6: snap off
     lane = fresh(snap=False)
@@ -117,10 +117,10 @@ with ObjekatClient(sys.argv[1]) as c:
     # ------------------------------------------------------------------ S7: a neighbour object
     fresh()
     a = add(0.0, 1.0, lane=0)
-    add(5.07, 0.93, lane=1)        # starts 5.07, ends 6.0 (exactly at the end of A once moved)
+    add(5.04, 0.96, lane=1)        # starts 5.04, ends 6.0 (exactly at the end of A once moved): before the grid
     r = probe(a, 5.0)
-    check("S7 neighbour: its START (5.07) catches A's start, not its end (6.0 on A's end)",
-          r["use_end"] is False and near(r["start"], 5.07), str(r))
+    check("S7 neighbour: its START (5.04) catches A's start, not its end (6.0 on A's end)",
+          r["use_end"] is False and near(r["start"], 5.04), str(r))
 
     # ------------------------------------------------------------------ F1: the file drop
     lane = fresh()
@@ -131,8 +131,6 @@ with ObjekatClient(sys.argv[1]) as c:
     d = cmd("debug.file_drop", paths=[BIP], lane=2, start=1.23)
     check("F1 snap absent: the start as it is", near(d["placed"][0]["start"], 1.23), str(d["placed"]))
     cmd("marker.add", lane=lane, at=3.07)
-    # the drop reads `snappedTimePure` (single instant: a mark wins only when it is NEARER than the grid line,
-    # unlike a MOVE where a real mark always beats the grid) — unchanged by the lot, so 3.06 is asserted
     d = cmd("debug.file_drop", paths=[BIP], lane=3, start=3.06, snap=True)
     check("F1 a mark nearer than the grid line wins (3.07, not 3.0)", near(d["placed"][0]["start"], 3.07), str(d["placed"]))
 

@@ -120,6 +120,26 @@ for k in ("mapping.window.hint.keyTaken", "mapping.window.hint.keyReserved", "ma
     ok = k in strings and all(strings[k].get("localizations", {}).get(l, {}).get("stringUnit", {}).get("value") for l in ("fr", "en", "es"))
     check("the key's own message %s is translated" % k, ok)
 
+# ── 5. the help of the keys (I-APP-02): every shortcut of the app is written in a cheat sheet ──────────────────────
+print("\n── cheat sheets ────────────────────────────────────────────────────────────────────────────")
+sheet = open(os.path.join(OBJ, "Timeline", "ShortcutCheatsheet.swift"), encoding="utf-8").read()
+# The rows written by hand, each for a declared shortcut (the others are drawn from the declaration itself).
+BY_HAND = {
+    "shortcut.transport.pause": "cheatsheet.pauseResume", "shortcut.transport.record": "cheatsheet.record",
+    "shortcut.transport.loopSelection": "cheatsheet.loopSelection", "shortcut.edit.undo": "cheatsheet.undo",
+    "shortcut.edit.group": "cheatsheet.group", "shortcut.edit.rename": "cheatsheet.rename",
+    "shortcut.edit.escape": "cheatsheet.edit.escape", "shortcut.nav.arrows": "cheatsheet.edit.arrows",
+    "shortcut.tool.mute": "cheatsheet.volume.mute", "shortcut.tool.solo": "cheatsheet.solo.held",
+    "shortcut.tool.selection": "tool.edit.help",
+}
+app_labels = {k for k in label_keys if k.startswith("shortcut.") and not k.startswith("shortcut.system.")}
+unwritten = sorted(k for k in app_labels if 'L("%s"' % BY_HAND.get(k, "\0") not in sheet and 'declared("%s")' % k not in sheet)
+check("every shortcut the app declares is in a cheat sheet", not unwritten, unwritten)
+drawn = re.findall(r'declared\("([^"]+)"\)', sheet)
+badly = sorted(k + "/" + l for k in drawn for l in ("fr", "en", "es")
+               if not re.search(r" \([^()]+\)$", strings[k]["localizations"][l]["stringUnit"]["value"]))
+check("…and a label a sheet draws ends with its keys, in the three languages", drawn and not badly, badly)
+
 print("\n%d/%d assertions passed" % (TOTAL[0] - len(FAILS), TOTAL[0]))
 if FAILS:
     print("FAILED:\n  " + "\n  ".join(FAILS))

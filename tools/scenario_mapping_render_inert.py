@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Control mappings stay INERT during every kind of render (plan 9, « pendant l'export les contrôleurs n'agissent
-jamais », extended to bakes and consolidations by consistency). `scenario_mapping_automation.py` H covers the direct and
-background exports; this one covers the three other renders the flag `isRenderingForControllers` reads:
+"""Control mappings stay INERT while a render reads the live project (`scenario_mapping_automation.py` H covers the direct
+export), and only then (M-CTL-14):
 
   A  a consolidation (`consolidate.make`, the bake: `bakingIDs`)
   B  the re-bake of a commit (`consolidate.edit_commit`: `recomputingConsolidateIDs` / the cascade)
-  C  an element of the export queue (`export.queue.add`, rendered on its frozen copy)
+  C  an export in the background and an element of the export queue: the controllers work, in this tab and in another,
+     and the file is what it would have been
 
-For each: a CC arriving while the render runs is heard and not obeyed (`ignored_render`, counted), writes nothing, holds
+A and B: a CC arriving while the render runs is heard and not obeyed (`ignored_render`, counted), writes nothing, holds
 nothing, lays no undo point; once the render is over the same CC drives its target again.
 
     ./scenario_mapping_render_inert.py /path/to/objekat.app
@@ -23,6 +23,12 @@ BIN = usage(__doc__)
 
 def held(c):
     return c.send("mapping.overrides")
+
+
+def sound(path):
+    """The sound of a WAV file, its header left out: it carries the date of the export."""
+    d = open(path, "rb").read()
+    return d[d.index(b"data") + 8:]
 
 
 def renders(c):
@@ -94,11 +100,52 @@ def body(c):
 
     # ── C ---------------------------------------------------------------------------------------------------
     section("C  an element of the export queue")
-    during("queue",
-           lambda: c.send("export.queue.add", {"format": "wav", "sample_rate": 44100, "bit_depth": 24,
-                                               "dithering": False, "start": 0.0, "end": 600.0,
-                                               "path": os.path.join(tmp, "q.wav")})["item_id"],
-           lambda i: c.send("export.queue.wait", {"id": i, "timeout_ms": 180000}))
+    c.send("object.set_gain", {"ids": [b], "db": -6.0})
+    fmt = {"format": "wav", "sample_rate": 44100, "bit_depth": 24, "dithering": False, "start": 0.0, "end": 600.0}
+    out = lambda n: os.path.join(tmp, n)
+    job = lambda r: c.send("job.wait", {"id": r["job_id"], "timeout_ms": 180000})
+    wait_queue = lambda i: c.send("export.queue.wait", {"id": i, "timeout_ms": 180000})
+    ways = [("background", lambda p: c.send("export.run", dict(fmt, path=p, background=True)), job),
+            ("queue", lambda p: c.send("export.queue.add", dict(fmt, path=p))["item_id"], wait_queue)]
+    for name, start, wait in ways:
+        wait(start(out(name + "_ref.wav")))                    # nobody touches anything: what the file must be
+        reset(c)
+        cc(c, dev, 20, 0.5)
+        at = -6.0                                              # taken or absorbed, B leaves from the reference's level
+        c.send("object.set_gain", {"ids": [b], "db": at})
+        c.send("wait_idle", {"timeout_ms": 30000})
+        h = start(out(name + ".wav"))
+        for _ in range(200):
+            if c.send("export.status").get("phase") not in (None, "preparing"): break
+            time.sleep(0.02)
+        ign = held(c)["ignored_render"]
+        o = outcome_for(cc(c, dev, 20, 0.25), m)
+        st = c.send("export.status")
+        check("%s: the export is still running" % name, st.get("phase") == "rendering", st)
+        check("%s: the controllers are not blocked" % name, held(c)["rendering"] is False and held(c)["ignored_render"] == ign, held(c))
+        check("%s: ... the CC drives B (−72 dB)" % name, o and o["ran"] and near(volume(c, b), -72.0), (o, volume(c, b)))
+        c.send("object.set_gain", {"ids": [b], "db": at})
+        wait(h)
+        c.send("wait_idle", {"timeout_ms": 30000})
+        same = sound(out(name + ".wav")) == sound(out(name + "_ref.wav"))
+        check("%s: the file is the one of an export nobody touched" % name, same)
+
+    # In another tab: its own mappings work while the first one's project is being exported.
+    h = c.send("export.run", dict(fmt, path=out("tab.wav"), background=True))
+    for _ in range(200):
+        if c.send("export.status").get("phase") not in (None, "preparing"): break
+        time.sleep(0.02)
+    c.send("tab.new")
+    b2 = add_clip(c, lane=0, start=0)
+    m2 = add(c, src_cc(dev, 21), t_param(b2, "volume"), takeover="jump")
+    seek(c, 0.1)
+    reset(c)
+    cc(c, dev, 21, 0.5)
+    o = outcome_for(cc(c, dev, 21, 0.25), m2)
+    st = c.send("export.status")
+    check("another tab: the export is still running", st.get("phase") == "rendering", st)
+    check("another tab: the controller works", o and o["ran"] and near(volume(c, b2), -72.0), (o, volume(c, b2)))
+    job(h)
 
 
 run(BIN, "mapping-render-inert", body)

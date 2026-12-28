@@ -153,6 +153,8 @@ extension CommandRegistry {
             guard let object = vm.find(id: id) else {
                 throw CommandError(code: .not_found, message: "object lost")
             }
+            CommandQuestion.noteLimit("in", asked: fadeIn, kept: object.fadeIn)
+            CommandQuestion.noteLimit("out", asked: fadeOut, kept: object.fadeOut)
             return .object(["id": .string(id.uuidString),
                             "fade_in": .number(object.fadeIn),
                             "fade_out": .number(object.fadeOut),
@@ -230,13 +232,15 @@ extension CommandRegistry {
             guard let object = vm.find(id: id), object.isClip else {
                 throw CommandError(code: .not_found, message: "unknown audio clip: \(id.uuidString)")
             }
-            if let refusal = vm.updateSpeed(id: id, ratio: try p.double("ratio")) {
+            let ratio = try p.double("ratio")
+            if let refusal = vm.updateSpeed(id: id, ratio: ratio) {
                 throw CommandError(code: .invalid_state, message: refusal.reason,
                                    details: .object(["reason": .string(refusal.rawValue)]))
             }
             guard let after = vm.find(id: id) else {
                 throw CommandError(code: .not_found, message: "object lost")
             }
+            CommandQuestion.noteLimit("ratio", asked: ratio, kept: after.speedRatio)
             return .object(["id": .string(id.uuidString),
                             "speed": .number(after.speedRatio),
                             // The length is trimmed by whatever follows on the lane: returning it saves
@@ -351,7 +355,9 @@ extension CommandRegistry {
                                     "Target objects; default = current selection.")],
                  undo: .bus) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            let pan = Float(try p.double("pan")).clamped(to: -1...1)
+            let asked = try p.double("pan")
+            let pan = Float(asked).clamped(to: -1...1)
+            CommandQuestion.noteLimit("pan", asked: asked, kept: Double(pan))
             let ids = try CommandAdapters.targetIDs(p, in: vm)
             vm.batchItemsMutation { for id in ids { vm.updatePan(id: id, pan: pan) } }
             return .object(["count": .int(ids.count), "pan": .number(Double(pan))])
@@ -448,6 +454,20 @@ extension CommandRegistry {
             return .object(out)
         }
 
+        register("object.toggle_infinite",
+                 summary: "Clicks the synoptic's « Infinite » box of an aux or a group. When it is part of a selection "
+                        + "that can all be infinite, the whole of it answers: a mixed one becomes all infinite.",
+                 params: [ParamSpec("id", "uuid", "The aux or group whose synoptic it is.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard vm.canMakeInfinite(id) else {
+                throw CommandError(code: .invalid_state, message: "only a top-level aux or group can be infinite")
+            }
+            vm.toggleObjectInfinite(id: id)
+            return .object(["id": .string(id.uuidString), "infinite": .bool(vm.find(id: id)?.isInfinite == true)])
+        }
+
         register("object.set_infinite",
                  summary: "Turns the INFINITE on or off for an aux or a group: a bus with no start "
                         + "and no end, running the length of the project. Top level only. Turning "
@@ -503,6 +523,7 @@ extension CommandRegistry {
             vm.withCrossfadeRefit(around: [id]) {
                 vm.updateDuration(id: id, duration: duration)
             }
+            CommandQuestion.noteLimit("duration", asked: duration, kept: vm.find(id: id)?.duration)
             return .object(["id": .string(id.uuidString),
                             "duration": .number(vm.find(id: id)?.duration ?? duration)])
         }
@@ -522,7 +543,8 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "unknown object: \(id.uuidString)")
             }
             // The floor at 0, at any depth (@see ZeroFloor.trimmedStart, R7).
-            let start = ZeroFloor.trimmedStart(from: current.startTime, to: try p.double("start"))
+            let askedStart = try p.double("start")
+            let start = ZeroFloor.trimmedStart(from: current.startTime, to: askedStart)
             let duration = try p.double("duration")
             guard duration > 0 else {
                 throw CommandError(code: .bad_params, message: "length is zero or negative")
@@ -533,9 +555,39 @@ extension CommandRegistry {
             guard let after = vm.find(id: id) else {
                 throw CommandError(code: .not_found, message: "object lost")
             }
+            CommandQuestion.noteLimit("start", asked: askedStart, kept: after.startTime)
+            CommandQuestion.noteLimit("duration", asked: duration, kept: after.duration)
             return .object(["id": .string(id.uuidString),
                             "start": .number(after.startTime),
                             "duration": .number(after.duration)])
+        }
+
+        register("debug.waveform_reading",
+                 summary: "DEBUG. What the DRAWING of an audio clip reads of its file: the file second shown at each of "
+                        + "`times` (seconds local to the block), and where its laps start. With `trim` / `resize`, "
+                        + "what it shows while the hand holds an edge that far, before the release. Nothing is changed.",
+                 params: [ParamSpec("id", "uuid", "An audio clip."),
+                          ParamSpec("times", "array", "Seconds local to the block (to the edge being held, with `trim`)."),
+                          ParamSpec("trim", "number", required: false, "The left edge's travel, seconds."),
+                          ParamSpec("resize", "number", required: false, "The right edge's travel, seconds.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard let clip = vm.find(id: id), clip.isClip else {
+                throw CommandError(code: .not_found, message: "unknown audio clip: \(id.uuidString)")
+            }
+            let times = try p.array("times").compactMap(\.doubleValue)
+            let pps = 1000.0
+            let g = BlockPreviewGeometry(object: clip, pixelsPerSecond: pps,
+                                         resizeDX: try p.double("resize", or: 0) * pps,
+                                         trimDX: try p.double("trim", or: 0) * pps,
+                                         previewLoopRange: clip.loopMarkerLocalRange)
+            let reader = WaveformDrawing.reader(sourceOffset: g.effectiveSourceOffset, clipDuration: g.effectiveDuration,
+                                                fileDuration: clip.fileDuration, speedRatio: clip.speedRatio,
+                                                speedWarp: g.effectiveSpeedWarp, isReversed: clip.isReversed,
+                                                loopRange: g.effectiveLoopRange)
+            return .object(["file": .array(times.map { .number(reader.source(at: $0)) }),
+                            "laps": .array(reader.clip.lapStarts(in: 0 ... g.effectiveDuration).map { .number($0) })])
         }
 
         register("object.set_source_offset",
@@ -548,7 +600,9 @@ extension CommandRegistry {
             guard let object = vm.find(id: id), object.isClip else {
                 throw CommandError(code: .not_found, message: "unknown audio clip: \(id.uuidString)")
             }
-            vm.setSourceOffset(id: id, to: try p.double("offset"))
+            let offset = try p.double("offset")
+            vm.setSourceOffset(id: id, to: offset)
+            CommandQuestion.noteLimit("offset", asked: offset, kept: vm.find(id: id)?.sourceOffset)
             return .object(["id": .string(id.uuidString),
                             "source_offset": .number(vm.find(id: id)?.sourceOffset ?? 0)])
         }

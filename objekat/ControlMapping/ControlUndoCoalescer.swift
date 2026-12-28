@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - The undo of a controller's movements (docs/plan_midi_mapping.md, 2.10 — increment 3)
 //
-// A mapping itself is outside the history; what a controller DOES to its targets is not. Turning a knob that sweeps a
+// What a controller DOES to its targets is in the history. Turning a knob that sweeps a
 // volume is one gesture — one ⌘Z — however many CCs it sent. The rule is the wheel's (`TimelineKeyHandler`
 // `valueScrollUndoGap`, 0.5 s), keyed by SOURCE instead of by the hand:
 //

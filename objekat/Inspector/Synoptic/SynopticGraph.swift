@@ -137,6 +137,28 @@ struct SynopticFXLink: Equatable {
     var stateKey: UUID { linkID ?? blockID }
 }
 
+extension SynopticPlugin {
+    /// The card of a plugin this machine has not got (M-PLG-12): off, with its reason above it.
+    func asAbsent(_ reason: String) -> SynopticPlugin {
+        var p = self
+        p.isEnabled = false; p.vu = 0; p.warning = reason
+        return p
+    }
+}
+
+extension SynopticNode {
+    /// The same tree, the cards of the plugins in `ids` drawn absent.
+    func markingAbsent(_ ids: Set<UUID>, reason: String) -> SynopticNode {
+        var n = self
+        switch kind {
+        case .plugin(let p):         if ids.contains(p.id) { n.kind = .plugin(p.asAbsent(reason)) }
+        case .series(let kids):      n.kind = .series(kids.map { $0.markingAbsent(ids, reason: reason) })
+        case .parallel(let voices):  n.kind = .parallel(voices.map { $0.markingAbsent(ids, reason: reason) })
+        }
+        return n
+    }
+}
+
 struct SynopticNode: Identifiable, Equatable {
     let id: UUID
     var kind: Kind
@@ -203,18 +225,17 @@ extension SynopticNode {
 enum SynopticSendSlot: Equatable, Hashable {
     case input
     case chain(Int)
-    case preFader
-    case postFader
+    case end
 }
 
 extension SynopticSendSlot {
     /// The slot a send takes at the trunk's insert point `index`, the trunk holding `count` top-level
-    /// entries (docs/plan_synoptic_rework.md §B.6): the head "+" ≡ `.input`, the tail "+" ≡ `.preFader`,
+    /// entries (docs/plan_synoptic_rework.md §B.6): the head "+" ≡ `.input`, the tail "+" ≡ `.end`,
     /// the "+" between entries `index − 1` and `index` ≡ `.chain(index)`. An EMPTY trunk has one "+",
     /// both head and tail: it is `.input` (the two sound the same with nothing between them).
     static func forTrunkInsert(index: Int, count: Int) -> SynopticSendSlot {
         if index <= 0 { return .input }
-        if index >= count { return .preFader }
+        if index >= count { return .end }
         return .chain(index)
     }
 }
@@ -234,7 +255,9 @@ struct SynopticSend: Identifiable, Equatable {
     /// nil = the send is accepted.
     var refusal: String? = nil
     /// Where the card hangs (outgoing sends only; a received row ignores it).
-    var slot: SynopticSendSlot = .postFader
+    var slot: SynopticSendSlot = .end
+    /// The volume and the pan of the object act on it (outgoing sends).
+    var followsMix: Bool = true
     /// The plugins ON this send (INC 3), in processing order: the rows of its box, above the send's
     /// own line. For a received row only their presence matters (a small mark).
     var plugins: [SynopticSendPlugin] = []

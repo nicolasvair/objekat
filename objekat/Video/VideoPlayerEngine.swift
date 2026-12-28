@@ -6,7 +6,7 @@ import QuartzCore
 
 // MARK: - The players behind the picture (plan-video §4.4, §6.2)
 //
-// ONE muted `AVPlayer` per active layer, two at most. The picture is read through an
+// ONE muted `AVPlayer` per active layer. The picture is read through an
 // `AVPlayerItemVideoOutput` (`suppressesPlayerRendering`, so that the player draws nothing by itself)
 // and the display link asks it for the frame of the instant IT computed from the clock — never the
 // player's own idea of "now". The player is only kept NEAR that instant: when it runs and strays by
@@ -67,12 +67,13 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
     private let asset: AVURLAsset
     private let player = AVPlayer()
     private let item: AVPlayerItem
-    private let output: AVPlayerItemVideoOutput
     private let lock = NSRecursiveLock()
 
     // Everything below is guarded by `lock`.
+    private var output: AVPlayerItemVideoOutput
     private var orientation: CGImagePropertyOrientation = .up
     private var orientationLoaded = false
+    private var cover: VideoCover.Source?
     private var lastBuffer: CVPixelBuffer?
     private var bufferSerial: UInt64 = 0
     /// The file's instant of `lastBuffer`.
@@ -98,10 +99,7 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
         self.path = path
         asset = AVURLAsset(url: URL(fileURLWithPath: path))
         item = AVPlayerItem(asset: asset)
-        output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
-            kCVPixelBufferMetalCompatibilityKey as String: true])
-        output.suppressesPlayerRendering = true
+        output = Self.makeOutput(holdsAlpha: false)
         item.add(output)
         player.automaticallyWaitsToMinimizeStalling = false
         player.isMuted = true
@@ -109,12 +107,33 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
         let asset = self.asset
         Task.detached(priority: .userInitiated) { [weak self] in
             var o = CGImagePropertyOrientation.up
-            if let track = try? await asset.loadTracks(withMediaType: .video).first,
-               let t = try? await track.load(.preferredTransform) {
-                o = Self.orientation(of: t)
+            var cover: VideoCover.Source?
+            if let track = try? await asset.loadTracks(withMediaType: .video).first {
+                if let t = try? await track.load(.preferredTransform) { o = Self.orientation(of: t) }
+                cover = await Self.coverSource(of: track)
             }
-            self?.setOrientation(o)
+            if cover?.isOpaque == false { self?.askForAlpha() }
+            self?.setOrientation(o, cover)
         }
+    }
+
+    /// The player's own format drops the alpha: a file that has some is asked for in BGRA.
+    private static func makeOutput(holdsAlpha: Bool) -> AVPlayerItemVideoOutput {
+        var attributes: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
+                                         kCVPixelBufferMetalCompatibilityKey as String: true]
+        if holdsAlpha { attributes[kCVPixelBufferPixelFormatTypeKey as String] = kCVPixelFormatType_32BGRA }
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: attributes)
+        output.suppressesPlayerRendering = true
+        return output
+    }
+
+    /// Before the slot is ready: nothing has been read from the first output.
+    private func askForAlpha() {
+        lock.lock(); defer { lock.unlock() }
+        guard !invalid else { return }
+        item.remove(output)
+        output = Self.makeOutput(holdsAlpha: true)
+        item.add(output)
     }
 
     /// The EXIF-style orientation a track's `preferredTransform` asks for. Only the four rotations —
@@ -129,8 +148,29 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
         }
     }
 
-    private func setOrientation(_ o: CGImagePropertyOrientation) {
-        lock.lock(); orientation = o; orientationLoaded = true; lock.unlock()
+    private func setOrientation(_ o: CGImagePropertyOrientation, _ c: VideoCover.Source?) {
+        lock.lock(); orientation = o; cover = c; orientationLoaded = true; lock.unlock()
+    }
+
+    /// What the file hides behind it; nil until it is read.
+    var coverSource: VideoCover.Source? { lock.lock(); defer { lock.unlock() }; return cover }
+
+    /// The codecs that hold no transparency; any other is taken as one that may.
+    private static let opaqueCodecs: Set<FourCharCode> = [
+        kCMVideoCodecType_H264, kCMVideoCodecType_HEVC, kCMVideoCodecType_AppleProRes422, kCMVideoCodecType_AppleProRes422HQ,
+        kCMVideoCodecType_AppleProRes422LT, kCMVideoCodecType_AppleProRes422Proxy, kCMVideoCodecType_JPEG,
+        kCMVideoCodecType_JPEG_OpenDML, kCMVideoCodecType_MPEG4Video, kCMVideoCodecType_MPEG2Video,
+        kCMVideoCodecType_MPEG1Video, kCMVideoCodecType_DolbyVisionHEVC, kCMVideoCodecType_AV1, kCMVideoCodecType_VP9]
+
+    static func coverSource(of track: AVAssetTrack) async -> VideoCover.Source? {
+        guard let size = try? await track.load(.naturalSize), let t = try? await track.load(.preferredTransform),
+              let formats = try? await track.load(.formatDescriptions), !formats.isEmpty else { return nil }
+        let shown = size.applying(t)
+        let isOpaque = formats.allSatisfy {
+            let hasAlpha = CMFormatDescriptionGetExtension($0, extensionKey: kCMFormatDescriptionExtension_ContainsAlphaChannel) as? Bool
+            return opaqueCodecs.contains(CMFormatDescriptionGetMediaSubType($0)) && hasAlpha != true
+        }
+        return VideoCover.Source(size: CGSize(width: abs(shown.width), height: abs(shown.height)), isOpaque: isOpaque)
     }
 
     private func cm(_ t: Double) -> CMTime { CMTime(seconds: t, preferredTimescale: 90_000) }
@@ -148,6 +188,7 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
     /// kept. nil until the first frame has arrived.
     func frame(forSource s: Double) -> (buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, serial: UInt64)? {
         let t = cm(max(0, s) + Self.frameEpsilon)
+        lock.lock(); let output = self.output; lock.unlock()
         if output.hasNewPixelBuffer(forItemTime: t) {
             var shown = CMTime.invalid
             if let pb = output.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: &shown) {
@@ -296,19 +337,29 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
         pendingSeek = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
+        // A reading left unanswered (the disk pulled out under it) would keep the file open for good.
+        item.cancelPendingSeeks()
+        asset.cancelLoading()
         lastBuffer = nil
     }
 
     // MARK: A still
 
+    /// Blocks until the file is open; false if it cannot be, or `timeout` runs out.
+    func waitUntilReady(timeout: Double) -> Bool {
+        let t0 = CACurrentMediaTime()
+        while !isReady {
+            if hasFailed || CACurrentMediaTime() - t0 > timeout { return false }
+            usleep(2_000)
+        }
+        return true
+    }
+
     /// Blocks until the exact frame for `s` is in hand, or `timeout` runs out. For `video.render_frame`
     /// — never called from the display thread.
     func exactFrame(forSource s: Double, timeout: Double) -> (buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation)? {
         let t0 = CACurrentMediaTime()
-        while !isReady {
-            if hasFailed || CACurrentMediaTime() - t0 > timeout { return nil }
-            usleep(2_000)
-        }
+        guard waitUntilReady(timeout: timeout) else { return nil }
         player.pause()
         let done = DispatchSemaphore(value: 0)
         player.seek(to: cm(max(0, s) + Self.frameEpsilon), toleranceBefore: .zero, toleranceAfter: .zero) { _ in
@@ -326,9 +377,11 @@ nonisolated final class VideoPlayerSlot: @unchecked Sendable {
 
 // MARK: - The set of slots
 
-/// One slot per picture of the tick: two, or more when a group that is one image holds some. Called by one thread at a time (the
-/// display link's); `flush()` takes the same lock from the main thread.
+/// One slot per picture of the tick, and never fewer than two. Called by one thread at a time (the display link's); `flush()` takes the same lock from the main thread.
 nonisolated final class VideoPlayerEngine: @unchecked Sendable {
+
+    /// The players kept when fewer pictures are shown.
+    private static let keptSlots = 2
 
     private let lock = NSLock()
     private var slots: [VideoPlayerSlot] = []
@@ -365,12 +418,18 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
             pass = store.beginLive(layers, at: stage.time, index: stage.index, advancing: reading.advancing,
                                    size: stage.size)
         }
+        // A hidden picture keeps its player, parked: it is ready when what hides it goes away.
+        let all = layers.pictures
+        let slotOf = Dictionary(zip(all.map(\.objectID), assign(all, now: now)), uniquingKeysWith: { a, _ in a })
+        for s in slotOf.values { s.lastUse = now }
+        let layers = stage.map { stage in
+            VideoCover.seen(layers, canvas: stage.size) { slotOf[$0.objectID]?.coverSource }
+        } ?? layers
         let pictures = layers.pictures
-        let assigned = assign(pictures, now: now)
+        let assigned = pictures.compactMap { slotOf[$0.objectID] }
         var out = Prepared()
         var frames: [UUID: VideoComposer.Source] = [:]
         for (layer, slot) in zip(pictures, assigned) {
-            slot.lastUse = now
             slot.objectID = layer.objectID
             if reading.advancing && !layer.isReversed && layer.rate > 0 {
                 slot.follow(source: layer.sourceTime, rate: layer.rate, target: target, now: now,
@@ -416,7 +475,7 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
             }
         }
         for (i, l) in layers.enumerated() where result[i] == nil {
-            if slots.count < max(VideoResolver.maxLayers, layers.count) {
+            if slots.count < max(Self.keptSlots, layers.count) {
                 let s = VideoPlayerSlot(path: l.filePath)
                 slots.append(s)
                 result[i] = s; taken.insert(s.id)
@@ -428,8 +487,8 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
                 result[i] = s; taken.insert(s.id)
             }
         }
-        // Those a group needed for a moment do not stay.
-        while slots.count > max(VideoResolver.maxLayers, layers.count),
+        // Those needed for a moment do not stay.
+        while slots.count > max(Self.keptSlots, layers.count),
               let i = slots.indices.filter({ !taken.contains(slots[$0].id) }).min(by: { slots[$0].lastUse < slots[$1].lastUse }) {
             slots.remove(at: i).invalidate()
         }
@@ -442,6 +501,16 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         for s in slots { s.invalidate() }
         slots.removeAll()
         mosh = nil
+    }
+
+    /// Ends the players of some movies (their disk leaves, or it is back with other files).
+    func flush(where leaves: (String) -> Bool) {
+        lock.lock(); defer { lock.unlock() }
+        slots.removeAll { s in
+            guard leaves(s.path) else { return false }
+            s.invalidate()
+            return true
+        }
     }
 
     var activeSlotCount: Int {
@@ -461,23 +530,31 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         let pass = index.flatMap { i in
             i.hasHydra ? VideoMoshStore(composer: composer).begin(layers, at: layers.first?.time ?? 0, index: i) : nil
         }
-        let inputs = VideoComposer.inputs(layers, mosh: pass, read: exactFrames(layers, timeout: timeout))
+        let (seen, read) = exactFrames(layers, canvas: size, timeout: timeout)
+        let inputs = VideoComposer.inputs(seen, mosh: pass, read: read)
         let image = composer.renderStill(inputs, size: size)
         return (image, inputs.count)
     }
 
-    /// The exact frame of every picture of `layers`, each read by a player of its own, ended at once.
-    private static func exactFrames(_ layers: [VideoLayer], timeout: Double) -> (VideoLayer) -> VideoComposer.Source? {
+    /// The layers of `layers` that are seen in `canvas` (all of them without one), and the exact frame of
+    /// each of their pictures, read by a player of its own, ended at once.
+    private static func exactFrames(_ layers: [VideoLayer], canvas: CGSize? = nil, timeout: Double)
+        -> (seen: [VideoLayer], read: (VideoLayer) -> VideoComposer.Source?) {
         var frames: [UUID: VideoComposer.Source] = [:]
-        let pictures = layers.pictures
-        let temp = pictures.map { VideoPlayerSlot(path: $0.filePath) }
-        for (l, slot) in zip(pictures, temp) {
-            if let f = slot.exactFrame(forSource: l.sourceTime, timeout: timeout) {
+        let slots = Dictionary(layers.pictures.map { ($0.objectID, VideoPlayerSlot(path: $0.filePath)) },
+                               uniquingKeysWith: { a, _ in a })
+        defer { slots.values.forEach { $0.invalidate() } }
+        let seen = canvas.map { canvas in
+            VideoCover.seen(layers, canvas: canvas) { l in
+                slots[l.objectID].flatMap { $0.waitUntilReady(timeout: timeout) ? $0.coverSource : nil }
+            }
+        } ?? layers
+        for l in seen.pictures {
+            if let f = slots[l.objectID]?.exactFrame(forSource: l.sourceTime, timeout: timeout) {
                 frames[l.objectID] = (f.buffer, f.orientation, false)
             }
         }
-        temp.forEach { $0.invalidate() }
-        return { frames[$0.objectID] }
+        return (seen, { frames[$0.objectID] })
     }
 
     /// The same for a document holding a datamosh: its picture is the end of a history, walked from its
@@ -505,7 +582,7 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
         var found = false
         guard let encoded = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         for l in layers.everyLayer where VideoEffect.leaves(l.effects).contains(where: { $0.id == effectID }) {
-            guard let made = VideoComposer.inputs([l], mosh: nil, read: exactFrames([l], timeout: timeout)).first else { continue }
+            guard let made = VideoComposer.inputs([l], mosh: nil, read: exactFrames([l], timeout: timeout).read).first else { continue }
             var img: CIImage
             // Small is enough for a histogram; the same orientation and origin as the composer's fit.
             if let buffer = made.buffer {

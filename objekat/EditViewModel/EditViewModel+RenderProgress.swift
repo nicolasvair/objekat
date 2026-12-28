@@ -54,8 +54,11 @@ extension EditViewModel {
         var next: [UUID: Double] = [:]
         func read(_ indicatorKey: UUID, engineKey: UUID) {
             let p = engine.renderProgress(forObject: engineKey.uuidString)
-            if p >= 0 {
-                next[indicatorKey] = (Double(p) * 100).rounded() / 100
+            let image = pictureBakes[indicatorKey]
+            if let done = image?.progress {
+                next[indicatorKey] = ((PictureBake.soundShare + (1 - PictureBake.soundShare) * done) * 100).rounded() / 100
+            } else if p >= 0 {
+                next[indicatorKey] = (Double(p) * (image == nil ? 1 : PictureBake.soundShare) * 100).rounded() / 100
             } else if let last = renderProgress.fraction(for: indicatorKey) {
                 next[indicatorKey] = last
             }

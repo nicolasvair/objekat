@@ -19,7 +19,7 @@ def source(n): return n if os.path.exists(n) else next(p for p in ("%s/projects/
 
 def play(n, engine):
     sock = "/tmp/cm%d.%s.%s.sock" % (os.getpid(), engine[:1], abs(hash(n)) % 99999); src = source(n)
-    p = subprocess.Popen([os.path.abspath(o.app) + "/Contents/MacOS/objekat"] + (["--engine=rust"] if engine == "rust" else []) + ["--headless", "--api", "--no-recent", "--language=en", "--virtual-audio=sr:%d,bs:%d" % (SR, o.block), "--socket=" + sock],
+    p = subprocess.Popen([os.path.abspath(o.app) + "/Contents/MacOS/objekat"] + ["--engine=" + engine] + ["--headless", "--api", "--no-recent", "--language=en", "--virtual-audio=sr:%d,bs:%d" % (SR, o.block), "--socket=" + sock],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, OBJ_SKIP_REAL_CARD="1"))
     try:
         while not os.path.exists(sock): time.sleep(.05)

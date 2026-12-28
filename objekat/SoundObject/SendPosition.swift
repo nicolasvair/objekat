@@ -2,42 +2,40 @@ import Foundation
 
 // Where a send takes its signal — docs/plan_sends_rework.md §D.1.A (INC 2, session format 22).
 //
-// Four positions, two of them STORED ON THE SEND (`AuxSend.tap`), one WRITTEN IN THE CHAIN:
+// Three positions, two of them STORED ON THE SEND (`AuxSend.tap`), one WRITTEN IN THE CHAIN:
 //
 //     input       between the head (file / instrument) and the chain's IN gain          tap = .input
 //     chain(i)    on the trunk, before the top-level entry i of `plugins`               a SendMarker entry
-//     preFader    between the chain's OUT gain and the pan / volume / mute zone         tap = .preFader
-//     postFader   under the fader and the window (the default, the oldest behaviour)    tap = .postFader
+//     end         after the whole chain (the default)                                   tap = .end
+//
+// What the volume and the pan do to it is not a place but a switch, `AuxSend.followsMix` (M-MIX-14).
 //
 // Everything here is PURE: no engine, no view-model. The engine and the signal view read the answer of
 // `sendPosition(auxID:)`; the gestures write through `settingSendPosition(auxID:_:)`; the load, every
 // paste and the audit run `sanitisingSends()`.
 
-/// A send's place, as a person reads it (the API's `position`: input, chain, pre_fader, post_fader).
+/// A send's place, as a person reads it (the API's `position`: input, chain, end).
 enum SendPosition: Equatable {
     case input
     /// Before the top-level plugin entry `i` (send markers do not count); `i == count` = after the last
     /// one, still before the OUT gain.
     case chain(Int)
-    case preFader
-    case postFader
+    case end
 
     /// The API / log name of the position.
     var name: String {
         switch self {
         case .input:     return "input"
         case .chain:     return "chain"
-        case .preFader:  return "pre_fader"
-        case .postFader: return "post_fader"
+        case .end:       return "end"
         }
     }
 
-    /// The position a name stands for (`chain` needs its index).
+    /// The position a name stands for (`chain` needs its index). The two names of before format 57 are still read.
     static func named(_ name: String, index: Int? = nil) -> SendPosition? {
         switch name {
         case "input":      return .input
-        case "pre_fader":  return .preFader
-        case "post_fader": return .postFader
+        case "end", "pre_fader", "post_fader": return .end
         case "chain":      return index.map { .chain($0) }
         default:           return nil
         }
@@ -156,9 +154,8 @@ extension SoundObject {
         guard let send = sends.first(where: { $0.auxID == auxID }) else { return nil }
         if let i = ObjectPlugin.sendMarkerChainIndex(auxID: auxID, in: plugins) { return .chain(i) }
         switch send.tap {
-        case .postFader: return .postFader
-        case .preFader:  return .preFader
-        case .input:     return .input
+        case .end:   return .end
+        case .input: return .input
         }
     }
 
@@ -166,18 +163,16 @@ extension SoundObject {
     ///   • out of the chain: the marker (wherever it is) goes and `tap` is written;
     ///   • into the chain: the marker is placed immediately before top-level entry `i` (after the
     ///     markers already sitting in that gap; `i` is clamped, `count` = at the end) and `tap` goes
-    ///     back to `.postFader`, so that losing a marker (a bake, a hand-edited file) falls back to the
-    ///     oldest, best-known behaviour.
+    ///     back to `.end`, where a send falls when its marker is lost (a bake, a hand-edited file).
     func settingSendPosition(auxID: UUID, _ position: SendPosition) -> SoundObject {
         guard let si = sends.firstIndex(where: { $0.auxID == auxID }) else { return self }
         var o = self
         o.plugins = ObjectPlugin.removingSendMarkers(from: o.plugins) { $0.auxID == auxID }
         switch position {
-        case .postFader: o.sends[si].tap = .postFader
-        case .preFader:  o.sends[si].tap = .preFader
+        case .end:       o.sends[si].tap = .end
         case .input:     o.sends[si].tap = .input
         case .chain(let wanted):
-            o.sends[si].tap = .postFader
+            o.sends[si].tap = .end
             let i = min(max(0, wanted), ObjectPlugin.chainEntryCount(o.plugins))
             var seen = 0
             var at = o.plugins.count
@@ -305,7 +300,7 @@ extension SoundObject {
     ///   • two markers for one aux: the first is kept;
     ///   • a send's `plugins` hold plain plugins only (a block, a bin, a marker there is dropped), and
     ///     none of them is linked (a link membership there is cleared);
-    ///   • a send that has its marker holds `tap == .postFader` (the marker wins; the canonical form).
+    ///   • a send that has its marker holds `tap == .end` (the marker wins; the canonical form).
     /// `instruments` never hold a marker and are left alone.
     func sanitisingSends() -> SoundObject {
         var o = self
@@ -342,9 +337,9 @@ extension SoundObject {
             if clean != o.sends[i].plugins { o.sends[i].plugins = clean }
         }
 
-        // 3. Canonical form: the marker wins, `tap` says post-fader.
-        for i in o.sends.indices where kept.contains(o.sends[i].auxID) && o.sends[i].tap != .postFader {
-            o.sends[i].tap = .postFader
+        // 3. Canonical form: the marker wins, `tap` says the end.
+        for i in o.sends.indices where kept.contains(o.sends[i].auxID) && o.sends[i].tap != .end {
+            o.sends[i].tap = .end
         }
         return o
     }

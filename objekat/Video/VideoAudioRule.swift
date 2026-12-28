@@ -9,14 +9,16 @@ import Foundation
 // fails its verification.
 //
 // The user's decisions it encodes:
-//   • AAC beginning at t = 0 → the stream is KEPT, in an M4A, without re-encoding;
-//   • PCM → a WAV at the PCM's own depth (16, 24, 32-bit float);
-//   • AC-3, E-AC-3, MP3, Opus → the stream is kept IF decoding and alignment are verified at import,
-//     otherwise a 16-bit WAV;
-//   • anything else, or an AAC that does not begin at 0 → a 16-bit WAV.
+//   • AAC → the stream is KEPT, in an M4A, without re-encoding; one that does not begin at t = 0 is kept
+//     too, and its object is laid at the instant it begins;
+//   • AC-3, E-AC-3, MP3, Opus → the same IF decoding and alignment are verified at import, otherwise a
+//     16-bit WAV;
+//   • PCM, and the lossless codecs (ALAC, FLAC) → a WAV at the source's own depth: nothing lost,
+//     nothing invented;
+//   • anything else → a 16-bit WAV.
 //
 // A WAV is PADDED with silence at the head and the tail so that it starts at t = 0 and covers the
-// whole picture (an M4A cannot be, which is why a kept stream must already start at 0).
+// whole picture (an M4A cannot be, which is why it is the OBJECT that is moved).
 
 nonisolated enum VideoAudioRule {
 
@@ -29,7 +31,9 @@ nonisolated enum VideoAudioRule {
         case opus
         /// Linear PCM: `bits` per sample (8, 16, 24, 32, 64), `isFloat` for the floating-point forms.
         case pcm(bits: Int, isFloat: Bool)
-        /// Anything else (ALAC, FLAC, Vorbis, a codec nobody planned): decoded, never kept.
+        /// A lossless compressed stream (ALAC, FLAC) and the depth it was made from; 0 when the file does not say.
+        case lossless(String, bits: Int)
+        /// Anything else (Vorbis, a codec nobody planned): decoded, never kept.
         case other(String)
 
         /// A human name for the messages (the codec is NAMED in a refusal, never "unsupported").
@@ -41,6 +45,7 @@ nonisolated enum VideoAudioRule {
             case .mp3: return "MP3"
             case .opus: return "Opus"
             case .pcm(let bits, let isFloat): return isFloat ? "PCM \(bits)-bit float" : "PCM \(bits)-bit"
+            case .lossless(let s, let bits): return bits > 0 ? "\(s) \(bits)-bit" : s
             case .other(let s): return s
             }
         }
@@ -49,21 +54,25 @@ nonisolated enum VideoAudioRule {
         var isKeepable: Bool {
             switch self {
             case .aac, .ac3, .eac3, .mp3, .opus: return true
-            case .pcm, .other: return false
+            case .pcm, .lossless, .other: return false
             }
         }
     }
 
     /// The depth of a WAV written by the import.
-    enum WavDepth: Int, Equatable, Sendable {
-        case int16 = 16
-        case int24 = 24
-        case float32 = 32
+    enum WavDepth: Equatable, Sendable {
+        case int16, int24, int32, float32
 
-        var bits: Int { rawValue }
+        var bits: Int {
+            switch self {
+            case .int16: return 16
+            case .int24: return 24
+            case .int32, .float32: return 32
+            }
+        }
         var isFloat: Bool { self == .float32 }
         /// The depth tag used in file names and in the API.
-        var label: String { self == .float32 ? "32f" : String(rawValue) }
+        var label: String { self == .float32 ? "32f" : String(bits) }
     }
 
     /// What the import tries first for one track.
@@ -76,29 +85,30 @@ nonisolated enum VideoAudioRule {
         var isKept: Bool { if case .keepStream = self { return true }; return false }
     }
 
-    /// The first choice for a track. `startsAtZero`: the track's first sample is at t = 0 once the
-    /// file's edit list is applied (an AAC's encoder delay is not a start offset: the container trims
-    /// it, which is the very thing the extraction verification proves).
-    static func choice(for codec: Codec, startsAtZero: Bool) -> Choice {
+    /// The first choice for a track. Where the track begins does not matter: a kept stream's object is
+    /// laid at that instant, a WAV is padded.
+    static func choice(for codec: Codec) -> Choice {
         switch codec {
         case .aac, .ac3, .eac3, .mp3, .opus:
-            return startsAtZero ? .keepStream : .wav(.int16)
+            return .keepStream
         case .pcm(let bits, let isFloat):
             return .wav(pcmDepth(bits: bits, isFloat: isFloat))
+        case .lossless(_, let bits):
+            // A depth the file does not say: 24 bits hold a 16-bit source exactly, the reverse loses.
+            return .wav(pcmDepth(bits: bits > 0 ? bits : 24, isFloat: false))
         case .other:
             return .wav(.int16)
         }
     }
 
-    /// The WAV depth a PCM track is written at: its own, 8 bits widened to 16, and 32-bit INTEGER
-    /// narrowed to 24 (a 32-bit float WAV would not hold it exactly either way; 24 bits is what the
-    /// 32-bit integer of a camera really carries) — plan-video §2.4, marked [S].
+    /// The WAV depth a PCM track is written at: its own; 8 bits widened to 16, 20 to 24, and a 64-bit
+    /// float held in 32 (the widest a WAV read by both engines carries).
     static func pcmDepth(bits: Int, isFloat: Bool) -> WavDepth {
         if isFloat { return .float32 }
         switch bits {
         case ...16: return .int16
         case 17...24: return .int24
-        default: return .int24
+        default: return .int32
         }
     }
 

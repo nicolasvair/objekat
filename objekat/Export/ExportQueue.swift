@@ -12,11 +12,9 @@ import Foundation
 // only the ones still waiting can be reordered or removed, and a running one is only ever cancelled.
 //
 // Four rules that are not obvious:
-//   • COLLISIONS between elements are renamed, not refused: two elements aimed at the same file would
-//     overwrite each other, so the second takes ` (2)`, ` (3)`… — tested on the whole path, case-
-//     insensitively and on the canonical Unicode form (APFS ignores both), against every element that
-//     has not ended and against what a render outside the queue is writing. The rename is announced
-//     (`renamed`), it is never silent.
+//   • two elements never aim at the same file: `collisions` names it and the caller refuses the second —
+//     tested on the whole path, case-insensitively and on the canonical Unicode form (APFS ignores both),
+//     against every element that has not ended and against what a render outside the queue is writing.
 //   • PAUSE keeps the elements and stops the next from starting. A running element is not stopped by
 //     it. `isActive` (something is running, or something waits and nothing holds it) is what the rest
 //     of the app asks — a paused queue with waiting elements is NOT active, so it blocks nothing.
@@ -57,12 +55,6 @@ struct ExportQueue<Payload> {
         }
     }
 
-    /// A file that was renamed to avoid another element's: what was asked, what it became.
-    struct Renamed: Equatable {
-        var from: String
-        var to: String
-    }
-
     /// One line of a batch element: a region's file and what became of it. Frozen at the end.
     struct RegionOutcome: Equatable {
         var name: String
@@ -75,9 +67,8 @@ struct ExportQueue<Payload> {
         var projectName: String
         /// What the user sees in the list: the file's name, or "n regions".
         var label: String
-        /// Every file the element will write (several for a batch of regions), after collision renames.
+        /// Every file the element will write (several for a batch of regions).
         var plannedFiles: [URL]
-        var renamed: [Renamed]
         var state: State
         var regionOutcomes: [RegionOutcome]
         /// The files really written, in order (filled at the end).
@@ -146,50 +137,27 @@ struct ExportQueue<Payload> {
         RegionExportNaming.collisionKey(url.standardizedFileURL.path)
     }
 
-    /// Gives every file a name no one else is going to use. `against` = what is already taken (the
-    /// destinations of the unfinished elements, a render in progress outside the queue). A file whose
-    /// path is taken gets ` (2)`, ` (3)`… before its extension, in the order given; the names it
-    /// takes are taken in their turn, so two files of one call never end up equal either.
-    static func resolveCollisions(files: [URL], against: [URL])
-        -> (files: [URL], renamed: [Renamed]) {
+    /// The files of `files` that something else is already going to write: `against` (the destinations of the
+    /// unfinished elements, a render in progress outside the queue), or an earlier one of the same call. Two
+    /// exports never aim at the same file (M-EXP-13): the caller refuses the second.
+    static func collisions(files: [URL], against: [URL]) -> [URL] {
         var taken = Set(against.map { pathKey($0) })
-        var out: [URL] = []
-        var renamed: [Renamed] = []
-        for url in files {
-            var candidate = url
-            if taken.contains(pathKey(candidate)) {
-                let ext = url.pathExtension
-                let base = url.deletingPathExtension().lastPathComponent
-                let folder = url.deletingLastPathComponent()
-                var n = 1
-                repeat {
-                    n += 1
-                    let name = "\(base) (\(n))"
-                    candidate = folder.appendingPathComponent(name)
-                    if !ext.isEmpty { candidate = candidate.appendingPathExtension(ext) }
-                } while taken.contains(pathKey(candidate))
-                renamed.append(Renamed(from: url.lastPathComponent, to: candidate.lastPathComponent))
-            }
-            taken.insert(pathKey(candidate))
-            out.append(candidate)
-        }
-        return (out, renamed)
+        return files.filter { !taken.insert(pathKey($0)).inserted }
     }
 
     /// The same, against the queue's own unfinished elements plus `alsoAgainst`.
-    func resolvingCollisions(files: [URL], alsoAgainst extra: [URL] = [])
-        -> (files: [URL], renamed: [Renamed]) {
-        Self.resolveCollisions(files: files, against: reservedFiles + extra)
+    func collisions(files: [URL], alsoAgainst extra: [URL] = []) -> [URL] {
+        Self.collisions(files: files, against: reservedFiles + extra)
     }
 
     // MARK: Writing
 
-    /// Adds an element at the end. The files are taken as they are: run `resolvingCollisions` first.
+    /// Adds an element at the end. The files are taken as they are: ask `collisions` first.
     @discardableResult
     mutating func append(projectName: String, label: String, plannedFiles: [URL],
-                         renamed: [Renamed] = [], payload: Payload, now: Date = Date()) -> Item.ID {
+                         payload: Payload, now: Date = Date()) -> Item.ID {
         let item = Item(id: UUID(), projectName: projectName, label: label, plannedFiles: plannedFiles,
-                        renamed: renamed, state: .pending, regionOutcomes: [], writtenURLs: [],
+                        state: .pending, regionOutcomes: [], writtenURLs: [],
                         warnings: [], addedAt: now, startedAt: nil, endedAt: nil, payload: payload)
         items.append(item)
         return item.id

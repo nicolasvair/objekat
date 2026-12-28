@@ -11,6 +11,7 @@
     { "name": "speed 1.07 refused", "object": {"speed": 1.07}, "expected": "speedNotOne" },
     { "name": "speed 0.5 refused", "object": {"speed": 0.5}, "expected": "speedNotOne" },
     { "name": "speed 1.0 plus float noise accepted", "object": {"speed": 1.0000000000001}, "expected": null },
+    { "name": "a speed curve refused", "object": {"speedCurve": true}, "expected": "speedCurve" },
     { "name": "reversed refused", "object": {"reversed": true}, "expected": "reversed" },
     { "name": "looped refused", "object": {"loop": true}, "expected": "looped" },
     { "name": "child of a looping group refused", "object": {}, "ancestors": [{"loop": true}], "expected": "ancestorLooped" },

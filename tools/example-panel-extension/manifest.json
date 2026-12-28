@@ -1,0 +1,8 @@
+{
+  "name": "Session checklist",
+  "description": "A checklist kept with the project.",
+  "version": "1.0",
+  "executable": "checklist.py",
+  "requires": ["extension.panel.open", "extension.panel.wait", "extension.panel.update", "extension.data.get", "extension.data.set"],
+  "panel": { "title": "Checklist" }
+}

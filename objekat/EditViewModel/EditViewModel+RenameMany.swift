@@ -45,6 +45,7 @@ extension EditViewModel {
         let title = L("rename.many.title", ids.count)
         let info = L("rename.many.info")
         let suggestion = renameManySuggestion(ids)
+        if cannotAsk(title, info, hint: "use object.rename_many with a name") { return }
         switch dialogPolicy {
         case .assumeYes:
             recordDialog(title, info, answer: "yes")

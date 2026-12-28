@@ -5,8 +5,8 @@
 //
 //     swiftc -O -parse-as-library -swift-version 5 \
 //         objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift objekat/Video/Hydra{Script,Render}.swift \
-//         objekat/Shared/{VideoTimeMap,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
-//         objekat/SoundObject/{FadeCurve,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
+//         objekat/Shared/{VideoTimeMap,VideoExportFormat,VideoTransform,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         objekat/SoundObject/{FadeCurve,DrawnGain,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
 //         tools/shim_send_range.swift tools/test_video_hydra_live.swift -o /tmp/hl && /tmp/hl <folder>/slide.mov objekat/Resources/hydra.js
 //
 // Exit: 0 if every assertion passes, 1 otherwise.

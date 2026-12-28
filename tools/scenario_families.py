@@ -831,8 +831,8 @@ with ObjekatClient(SOCK) as c:
           r and r["caret"]["lane"] == 0, str(r))
     c.send("selection.clear")
 
-    # --- an infinite bus changes row: an empty one takes it, another bus swaps with it, a row
-    #     holding matter refuses it (a full-width band would cover whatever is there).
+    # --- an infinite bus changes row: an empty one takes it, an occupied one refuses it,
+    #     even by another bus (a full-width band would cover whatever is there).
     x1 = step("aux.create bus 1",  lambda: c.send("aux.create", {"start": 0, "end": 1, "lane": 4}))
     x2 = step("aux.create bus 2",  lambda: c.send("aux.create", {"start": 0, "end": 1, "lane": 6}))
     id1, id2 = x1["id"], x2["id"]
@@ -843,17 +843,19 @@ with ObjekatClient(SOCK) as c:
 
     r = step("object.move bus, empty row", lambda: c.send("object.move", {"id": id1, "lane": 12}))
     check("an empty row simply takes it", r and r["lane"] == 12, str(r))
-    r = step("object.move bus onto bus",  lambda: c.send("object.move", {"id": id1, "lane": l2}))
-    check("a row holding ONE other infinite bus swaps with it",
-          r and r["lane"] == l2 and c.send("object.get", {"id": id2})["lane"] == 12,
-          "%s / bus 2 on %s" % (r, c.send("object.get", {"id": id2})["lane"]))
+    try:
+        c.send("object.move", {"id": id1, "lane": l2})
+        check("a row holding another infinite bus refuses it", False, "it went through")
+    except ObjekatError as e:
+        check("a row holding another infinite bus refuses it", e.code == "invalid_state", e.code)
     try:
         c.send("object.move", {"id": id1, "lane": 0})   # row 0 carries object A
         check("a row holding matter refuses the band", False, "it went through")
     except ObjekatError as e:
         check("a row holding matter refuses the band", e.code == "invalid_state", e.code)
     check("and the refusal moved NOTHING",
-          c.send("object.get", {"id": id1})["lane"] == l2
+          c.send("object.get", {"id": id1})["lane"] == 12
+          and c.send("object.get", {"id": id2})["lane"] == l2
           and c.send("object.get", {"id": ida})["lane"] == 0)
     # --- a timeline cut does not concern an infinite bus: it is skipped whether it is named alone or
     #     together with finite objects, and nothing is superposed (no second bus appears).
@@ -942,7 +944,7 @@ with ObjekatClient(SOCK) as c:
     sid = s["id"]
     step("stem.list",         lambda: c.send("stem.list"))
     step("stem.assign",       lambda: c.send("stem.assign", {"stem": sid, "ids": [ida]}))
-    step("stem.set_gain",     lambda: c.send("stem.set_gain", {"id": sid, "db": -3}))
+    step("gain of a stem",    lambda: c.send("plugin.add_gain_stage", {"host": sid, "face": "gain", "gain_db": -3}))
     step("stem.mute",         lambda: c.send("stem.mute", {"id": sid, "muted": True}))
     step("stem.mute off",     lambda: c.send("stem.mute", {"id": sid, "muted": False}))
     step("stem.route_to_main", lambda: c.send("stem.route_to_main", {"id": sid, "on": False}))
@@ -1042,7 +1044,7 @@ with ObjekatClient(SOCK) as c:
             if pl:
                 step("consolidate.edit_begin", lambda: c.send("consolidate.edit_begin", {"placement": pl[0]}))
                 step("consolidate.state",  lambda: c.send("consolidate.state"))
-                step("consolidate.edit_cancel", lambda: c.send("consolidate.edit_cancel"))
+                step("consolidate.edit_cancel", lambda: c.send("consolidate.edit_cancel", {"discard": True}))
                 step("consolidate.unmake", lambda: c.send("consolidate.unmake", {"placement": pl[0]}))
 
     # --- object colour: a free colour (color_hex), the old pastel (color_index), undo, file, shared

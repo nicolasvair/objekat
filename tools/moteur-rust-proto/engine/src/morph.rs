@@ -21,6 +21,8 @@ pub struct Fade {
     next: i64, pub done: i64,
     /// Durée des fondus de bouts de chaîne et de retards : un bloc de la session, même dans le trajet en direct où un bloc n'en fait que 32.
     pub len: i64,
+    /// Durée d'une coupure et de sa réouverture : 5 ms (S-MIX-08), dans le premier bloc.
+    pub cut: i64,
     /// Il jouait avant le raccord : il joue encore le temps de s'éteindre, même muet ou hors de sa fenêtre.
     pub lit: bool,
     /// Muet qui change : 1 il le devient, -1 il ne l'est plus.
@@ -39,7 +41,7 @@ impl Fade {
     pub fn hush(&self, way: i32, b: &mut Stereo) {
         let n = b[0].len() as i64;
         if way == 0 || self.done > self.len { return; }
-        for c in b { for (i, x) in c.iter_mut().enumerate() { let g = ((self.done - n + i as i64) as f32 + 0.5) / self.len as f32; *x *= if way > 0 { 1.0 - g } else { g }; } }
+        for c in b { for (i, x) in c.iter_mut().enumerate() { let g = (((self.done - n + i as i64) as f32 + 0.5) / self.cut as f32).min(1.0); *x *= if way > 0 { 1.0 - g } else { g }; } }
     }
     /// Le raccord vaut-il encore à cette horloge ? Un geste de transport qui passe par là l'annule.
     pub fn step(&mut self, pos: i64, n: usize) -> bool {
@@ -55,6 +57,8 @@ pub fn rise(b: &mut Stereo, done: i64, wait: i64, len: i64) {
     for i in 0..l.len() { let g = (((done - wait + i as i64) as f32 + 0.5) / len as f32).clamp(0.0, 1.0); l[i] *= g; r[i] *= g; }
 }
 pub fn fall(b: &mut Stereo) { let n = b[0].len() as f32; for b in b { for (i, x) in b.iter_mut().enumerate() { *x *= 1.0 - (i as f32 + 0.5) / n; } } }
+/// Ce qui, passé ensuite dans `fall`, s'éteint en `cut` échantillons.
+fn short(b: &mut [f32], cut: i64) { let n = b.len() as f32; for (i, x) in b.iter_mut().enumerate() { let t = i as f32 + 0.5; *x *= (1.0 - t / cut as f32).max(0.0) / (1.0 - t / n); } }
 /// `l, r` = eux-mêmes × montée + `old` × descente.
 pub fn mix(l: &mut [f32], r: &mut [f32], old: &Stereo, done: i64, wait: i64, len: i64) {
     for i in 0..l.len() { let g = (((done - wait + i as i64) as f32 + 0.5) / len as f32).clamp(0.0, 1.0); l[i] = l[i] * g + old[0][i] * (1.0 - g); r[i] = r[i] * g + old[1][i] * (1.0 - g); }
@@ -82,6 +86,8 @@ pub struct Morph {
     orphans: Vec<(usize, usize)>,
     /// Une arête neuve dont la source retardait déjà le même son vers un autre : (receveur neuf, rang), (receveur ancien, rang).
     seeds: Vec<(usize, usize, usize, usize)>,
+    /// Un nœud de l'ancien qui devient muet (sa sortie directe, ses envois) : ce qu'il envoyait s'éteint en 5 ms.
+    hushed: Vec<(bool, bool)>,
     depth: i64, pure: bool, end: i64,
     /// Des plugins neufs, à amorcer même sans latence : un filtre qui démarre à froid creuse le son quelques millisecondes.
     cold: bool,
@@ -279,6 +285,8 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
         same[i] = core[i] && !moved;
         single[i] = !core[i] && nb(i).kind != MIDI && (fed || direct || i == d.root || !nb(i).ring.is_null() || shared(&nb(i).fx, &so(j).fx));
     }
+    // Un nœud dont le mute change est souvent remplacé : c'est par ces paires-là qu'on sait qu'il se tait ou qu'il rouvre.
+    let (went, came) = (to.clone(), from.clone());
     for i in 0..from.len() { if let Some(j) = from[i] { if !core[i] && !single[i] { to[j] = None; from[i] = None; } } }
     // Ce que l'ancien calcule encore : ce qui s'en va, les arêtes qui s'en vont, et tout ce qui les nourrit.
     let mut extra: Vec<bool> = to.iter().map(|t| t.is_none()).collect();
@@ -317,6 +325,10 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
         deep[i] = d.shape[i].lat + d.ins[i].iter().enumerate().map(|(k, x)| if new[x.0] { deep[x.0] + x.3 } else if seeded(i, k) { 0 } else { x.3 }).max().unwrap_or(0);
         pure &= deep[i] == 0 || d.ins[i].iter().all(|x| new[x.0]);
     } }
+    let shut = |x: &Node| x.muted || x.dry_off;
+    // Un groupe muet au-dessus de l'émetteur coupe aussi ses envois : l'arête s'en va, sans que lui soit muet.
+    let under = |e: &Shared, mut i: usize| { while i != usize::MAX { if unsafe { (*e.nodes[i].get()).muted } { return true; } i = e.parent[i]; } false };
+    let hushed = (0..to.len()).map(|j| went[j].map_or((false, false), |i| (shut(nb(i)) && !shut(so(j)), under(d, i) && !under(s, j)))).collect();
     let mut depth = 0;
     for i in 0..new.len() {
         let Some(j) = from[i] else { continue };
@@ -333,7 +345,7 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
                     fresh = fresh.max(x.3 - s.ins[j][q].3);
                     busy = true;
                 },
-                None => { nd.edges[k].rise = true; busy = true; depth = depth.max(if new[x.0] { deep[x.0] + x.3 } else if seeded(i, k) { 0 } else { x.3 }); pure &= new[x.0] || x.3 == 0 || seeded(i, k); if class[x.0] >= REPLAY && class[x.0] != SINGLE && x.1 > 0 && !so(from[x.0].unwrap()).taps.iter().any(|t| t.print == nb(x.0).taps[x.1 - 1].print) { fresh = fresh.max(n as i64); } }
+                None => { nd.edges[k].rise = true; nd.edges[k].quick = came[x.0].is_some_and(|c| if x.1 == 0 { shut(so(c)) && !shut(nb(x.0)) } else { under(s, c) && !under(d, x.0) }); busy = true; depth = depth.max(if new[x.0] { deep[x.0] + x.3 } else if seeded(i, k) { 0 } else { x.3 }); pure &= new[x.0] || x.3 == 0 || seeded(i, k); if class[x.0] >= REPLAY && class[x.0] != SINGLE && x.1 > 0 && !so(from[x.0].unwrap()).taps.iter().any(|t| t.print == nb(x.0).taps[x.1 - 1].print) { fresh = fresh.max(n as i64); } }
             }
         }
         if !busy { continue; }
@@ -342,7 +354,7 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
         if let Some(m) = &mid { if m.inner.is_none() && shared(&nd.fx[m.p..m.np], &so(j).fx[m.p..m.gp]) { *twice += 1; } }
         let moved = !core[i] && !still(i, j);
         let differ = d.shape[i].print != s.shape[j].print;
-        nd.fade = Some(Box::new(Fade { tail: stereo(n), sides: nd.sides.iter().map(|_| stereo(n)).collect(), tmp: stereo(n), env: stereo(n), next: i64::MIN, done: i64::MAX / 2, len: FADE.max(n as i64), lit: false, mute: nd.muted as i32 - so(j).muted as i32, quiet: (nd.muted || nd.dry_off) as i32 - (so(j).muted || so(j).dry_off) as i32, wait, edge: fresh, old: s, was: j,
+        nd.fade = Some(Box::new(Fade { tail: stereo(n), sides: nd.sides.iter().map(|_| stereo(n)).collect(), tmp: stereo(n), env: stereo(n), next: i64::MIN, done: i64::MAX / 2, len: FADE.max(n as i64), cut: ((0.005 * d.sr) as i64).clamp(1, FADE.max(n as i64)), lit: false, mute: nd.muted as i32 - so(j).muted as i32, quiet: (nd.muted || nd.dry_off) as i32 - (so(j).muted || so(j).dry_off) as i32, wait, edge: fresh, old: s, was: j,
             source: nd.clip.is_some() && (differ || moved), window: nd.env.is_some() && (differ || moved), mid }));
     }
     let mut orphans = vec![];
@@ -355,7 +367,7 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
     }
     let cold = (0..new.len()).any(|i| new[i] && holds(&nb(i).fx));
     let count = class.iter().filter(|c| **c == NEW || **c == SINGLE || **c == DEFER).count() + to.iter().filter(|t| t.is_none()).count();
-    *d.morph.get() = Some(Box::new(Morph { class, new, extra, again, late, pairs, joins, orphans, seeds, depth, pure, end: 0, cold }));
+    *d.morph.get() = Some(Box::new(Morph { class, new, extra, again, late, pairs, joins, orphans, seeds, hushed, depth, pure, end: 0, cold }));
     count as i32
 }
 
@@ -415,8 +427,13 @@ pub unsafe extern "C" fn op_morph(dst: *mut Engine, src: *mut Engine, clock: i64
         let y: &Node = &*s.nodes[e.from].get();
         let o = &y.outs[e.out];
         let on = s.active[e.from].load(Relaxed) && !o.silent;
-        let [a, b] = match side { Some(k) => &mut f.sides[k], None => &mut f.tail };
+        for b in &mut f.tmp { b.fill(0.0); }
+        let [a, b] = &mut f.tmp;
         match &mut e.delay { Some(x) => { x.run(at, on.then_some(&o.buf), [a, b]); } None if on => { add(a, &o.buf[0]); add(b, &o.buf[1]); } None => {} }
+        // Le receveur éteindra le tout sur un bloc : une source devenue muette s'éteint en 5 ms, quoi qu'il fasse ensuite.
+        let (main, sends) = m.hushed[e.from];
+        if if e.out == 0 { main } else { sends } { for b in &mut f.tmp { short(b, f.cut); } }
+        for (d, s) in (match side { Some(k) => &mut f.sides[k], None => &mut f.tail }).iter_mut().zip(&f.tmp) { add(d, s); }
     };
     join(m, clock);
     // Ce que les nœuds rejoués ont déjà rendu.

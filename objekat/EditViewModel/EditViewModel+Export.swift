@@ -66,6 +66,9 @@ extension EditViewModel {
     private static let exportSampleRateKey = "export.sampleRate"
     private static let exportBitDepthKey   = "export.bitDepth"
     private static let exportDitheringKey  = "export.dithering"
+    private static let exportVideoCodecKey = "export.videoCodec"
+    private static let exportVideoQualityKey = "export.videoQuality"
+    private static let exportProResKey     = "export.proRes"
     private static let exportTimeFieldKey  = "export.timeFieldMode"
     private static let exportBackgroundKey = "export.renderInBackground"
 
@@ -73,8 +76,14 @@ extension EditViewModel {
 
     /// The end of the content: the last instant when something sounds at the top level. The children
     /// of a group that would overrun its window are already silent — this really is the AUDIBLE span.
+    /// An infinite bus has no end of its own (M-EXP-14): only the objects an infinite group holds count.
     var projectContentEnd: Double {
-        items.map { $0.startTime + $0.duration }.max() ?? 0
+        func end(_ o: SoundObject) -> Double {
+            guard o.isInfiniteBus else { return o.startTime + o.duration }
+            guard case .group(let children, _) = o.kind else { return 0 }
+            return children.map(end).max() ?? 0
+        }
+        return items.map(end).max() ?? 0
     }
 
     /// A render launched BY HAND from the window is under way (direct, in the background, or a regions
@@ -84,6 +93,19 @@ extension EditViewModel {
         if let job = exportJob, job.isRunning, job.queueItemID == nil { return true }
         if let batch = exportBatch, batch.isActive, batch.queueItemID == nil { return true }
         return false
+    }
+
+    /// An export reads the live project from end to end (a render "direct", regions included): the project is
+    /// locked meanwhile, and the export window stays (M-EXP-04, I-EXP-11).
+    var directExportIsRunning: Bool {
+        if let job = exportJob, job.isRunning, !job.rendersFromSnapshot, !job.settings.renderInBackground { return true }
+        if let batch = exportBatch, batch.isActive, !batch.source.isSnapshot, !batch.settings.renderInBackground { return true }
+        return false
+    }
+
+    /// Closes the export window, unless a direct export holds it.
+    func closeExportPanel() {
+        if !directExportIsRunning { exportPanelPresented = false }
     }
 
     func openExportPanel() {
@@ -194,6 +216,18 @@ extension EditViewModel {
                               dithering: dithering,
                               folder: openingFolder(stored?.folder),
                               name: exportProjectNameForTemplate)
+        func choice<T: RawRepresentable>(_ value: String?, _ key: String, _ fallback: T) -> T where T.RawValue == String {
+            value.flatMap(T.init(rawValue:)) ?? (d.object(forKey: key) as? String).flatMap(T.init(rawValue:)) ?? fallback
+        }
+        settings.video = VideoEncoding(codec: choice(stored?.videoCodec, Self.exportVideoCodecKey, .h264),
+                                       quality: choice(stored?.videoQuality, Self.exportVideoQualityKey, .normal),
+                                       proRes: choice(stored?.proRes, Self.exportProResKey, .standard))
+        // Tied to the project's pictures: never taken from another project.
+        if let w = stored?.videoWidth, let h = stored?.videoHeight {
+            settings.videoFrame.width = VideoFrameChoice.side(w)
+            settings.videoFrame.height = VideoFrameChoice.side(h)
+        }
+        settings.videoFrame.fps = positive(stored?.videoFPS).map(VideoFrameChoice.rate)
         if let t = stored?.projectNameTemplate, !t.isEmpty { settings.projectNameTemplate = t }
         if let t = stored?.regionsNameTemplate, !t.isEmpty { settings.regionsNameTemplate = t }
         // The Name field opens on the project template resolved — `{project}`, the project's
@@ -282,6 +316,11 @@ extension EditViewModel {
         d.set(s.sampleRate, forKey: Self.exportSampleRateKey)
         d.set(s.bitDepth, forKey: Self.exportBitDepthKey)
         d.set(s.dithering, forKey: Self.exportDitheringKey)
+        if s.format.isVideo {
+            d.set(s.video.codec.rawValue, forKey: Self.exportVideoCodecKey)
+            d.set(s.video.quality.rawValue, forKey: Self.exportVideoQualityKey)
+            d.set(s.video.proRes.rawValue, forKey: Self.exportProResKey)
+        }
         d.set(s.timeFieldMode.rawValue, forKey: Self.exportTimeFieldKey)
         d.set(s.renderInBackground, forKey: Self.exportBackgroundKey)
 
@@ -291,6 +330,14 @@ extension EditViewModel {
         p.sampleRate = s.sampleRate
         p.bitDepth = s.bitDepth
         p.dithering = s.dithering
+        if s.format.isVideo {
+            p.videoCodec = s.video.codec.rawValue
+            p.videoQuality = s.video.quality.rawValue
+            p.proRes = s.video.proRes.rawValue
+            p.videoWidth = s.videoFrame.width
+            p.videoHeight = s.videoFrame.height
+            p.videoFPS = s.videoFrame.fps
+        }
         p.projectNameTemplate = ExportNameTemplate.canonicalized(s.projectNameTemplate)
         p.regionsNameTemplate = ExportNameTemplate.canonicalized(s.regionsNameTemplate)
         p.folder = s.folder.path
@@ -389,8 +436,8 @@ extension EditViewModel {
     ///   remembers. False for an export driven by the API: a script rendering a check MP3
     ///   has no business changing what the window will offer next. The API already READS no
     ///   preference; it would be inconsistent for it to WRITE one.
-    ///   - confirmedOverwrite: the overwrite question has already been asked — a regions batch asks
-    ///     ONCE for all its files, not once per region.
+    ///   - confirmedOverwrite: the questions (overwrite, sounds not found) have already been asked — a regions
+    ///     batch asks ONCE for all its files, not once per region.
     ///   - source: where the render takes the project from. `.live` is the project in front, cloned (or
     ///     rendered) now; `.snapshot` is a copy FROZEN earlier, by the export queue (@see
     ///     EditViewModel+ExportQueue) or at the launch of a regions batch in the background (@see
@@ -433,17 +480,19 @@ extension EditViewModel {
         }
 
         // A video export reads the PICTURE of the live project, frozen here with the range. A copy frozen
-        // earlier has no picture index of its own: a regions batch froze it beside the copy
-        // (`exportBatchVideoFrame`), the queue takes no video. A project with no picture has nothing to show.
+        // earlier has no picture index of its own: the queue and a regions batch froze it beside the copy
+        // (`frozenExportPictures`). A project with no picture has nothing to show.
         var videoFrame: VideoExportFrame? = nil
         if settings.format.isVideo {
-            let frozen = fromQueue ? nil : (fromSnapshot ? exportBatchVideoFrame : videoExportFrame)
-            guard let frame = frozen else {
+            guard let pictures = fromSnapshot ? frozenExportPictures : videoExportSource else {
                 refuse(L("export.error.noPicture.title"), L("export.error.noPicture.info"))
                 return
             }
-            videoFrame = frame
+            videoFrame = pictures.frame(for: range, choice: settings.videoFrame)
         }
+
+        // A whole project goes on past its last object, and is cut afterwards where the tails end.
+        let rendered = settings.letsTailsFinish ? range.lowerBound...(range.upperBound + ExportTail.longest) : range
 
         let fm = FileManager.default
         var isDir: ObjCBool = false
@@ -452,6 +501,14 @@ extension EditViewModel {
             refuse(L("export.error.folder.title"), L("export.error.folder.info", settings.folder.lastPathComponent))
             return
         }
+
+        // A paused queue may hold an element for this very file.
+        if !fromSnapshot, !exportQueue.collisions(files: [settings.destinationURL]).isEmpty {
+            exportAlert(L("export.error.sameFile.title"),
+                        L("export.error.sameFile.info", settings.destinationURL.lastPathComponent))
+            return
+        }
+        if !fromSnapshot, !confirmedOverwrite, !confirmExportWithoutMissingSounds(in: [range]) { return }
 
         let destination = settings.destinationURL
         if !confirmedOverwrite, fm.fileExists(atPath: destination.path), !confirmOverwrite(destination) { return }
@@ -485,9 +542,9 @@ extension EditViewModel {
         // the engine is about to do.
         if !settings.renderInBackground && !fromSnapshot { pendingPlaybackStop = true }
         // An export always renders the automation: every hold a controller had over a curve is lifted HERE, exactly as the next
-        // start of rolling would (plan 2.9), and not given back at the end. The controllers are inert for the whole render
-        // (`isRenderingForControllers`), so nothing can raise a hold again while it runs. A direct render reads the LIVE Edit,
-        // where the curve's bypass flag would otherwise still be up. (A frozen copy was cleaned of it at the freeze, and the
+        // start of rolling would (plan 2.9), and not given back at the end. The controllers are inert for the whole of a direct
+        // render, and until a background one has its copy (`isRenderingForControllers`): nothing raises a hold in what is rendered.
+        // A direct render reads the LIVE Edit, where the curve's bypass flag would otherwise still be up. (A frozen copy was cleaned of it at the freeze, and the
         // holds of the project in front are none of its business.)
         if !fromSnapshot { releaseControlAutomationOverrides() }
         exportCancelFlag = ExportCancelFlag()
@@ -498,7 +555,8 @@ extension EditViewModel {
         exportLoudness.removeAll()
         exportJob = ExportJob(phase: .preparing, progress: 0,
                               destination: destination, previewSource: renderTarget,
-                              renderedDuration: range.upperBound - range.lowerBound,
+                              renderedDuration: rendered.upperBound - rendered.lowerBound,
+                              askedDuration: rendered.upperBound - rendered.lowerBound,
                               settings: settings,
                               projectName: fromSnapshot ? source.projectName : projectName,
                               renderedRange: range,
@@ -511,7 +569,7 @@ extension EditViewModel {
 
         // MP3 goes through a FLOATING-POINT wave (32 bits): it is an intermediate, no reason
         // to quantise it before encoding it.
-        let renderBitDepth = settings.format.isIntegerPCM ? settings.bitDepth : 32
+        let renderBitDepth = settings.format.isIntegerPCM ? (settings.format.bitDepths.contains(settings.bitDepth) ? settings.bitDepth : 24) : 32
 
         // WHY THIS DEFERRAL: in a render on a copy, `exportMixToFileAsync` only returns
         // after cloning the Edit, which INSTANTIATES every plugin in the project on the main
@@ -530,7 +588,7 @@ extension EditViewModel {
         let queueColumnJustOpened = fromQueue && exportPanelPresented && exportQueue.items.count == 1
         let launchDelay = (panelClosingNow || queueColumnJustOpened) ? 0.4 : 0.08
         DispatchQueue.main.asyncAfter(deadline: .now() + launchDelay) { [weak self] in
-            self?.beginExportRender(source: source, range: range, settings: settings,
+            self?.beginExportRender(source: source, range: rendered, contentEnd: range.upperBound, settings: settings,
                                     renderTarget: renderTarget, destination: destination,
                                     renderBitDepth: renderBitDepth, video: videoFrame)
         }
@@ -538,7 +596,8 @@ extension EditViewModel {
 
     /// The deferred half of `runExport`: hands the render to the engine, one frame after the "Preparing"
     /// phase was drawn. Its own method, because a render of the queue may have to wait a little more.
-    private func beginExportRender(source: ExportRenderSource, range: ClosedRange<Double>,
+    /// `contentEnd` = where the last object ends; only a whole project renders further than that.
+    private func beginExportRender(source: ExportRenderSource, range: ClosedRange<Double>, contentEnd: Double,
                                    settings: ExportSettings, renderTarget: URL, destination: URL,
                                    renderBitDepth: Int, video: VideoExportFrame? = nil) {
         guard let engine = self.engine, self.exportJob?.phase == .preparing else { return }
@@ -555,11 +614,35 @@ extension EditViewModel {
         if source.isSnapshot,
            self.isLoadingProject || CommandContext.shared.workspace?.isSwitching == true {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                self?.beginExportRender(source: source, range: range, settings: settings,
+                self?.beginExportRender(source: source, range: range, contentEnd: contentEnd, settings: settings,
                                         renderTarget: renderTarget, destination: destination,
                                         renderBitDepth: renderBitDepth, video: video)
             }
             return
+        }
+        // The mix is on the disk, cut where the tails end if it had to be: the format's own work follows.
+        let place: (ClosedRange<Double>) -> Void = { [weak self] range in
+            guard let self else { return }
+            switch settings.format {
+            case .wav:
+                self.placeExportResult(from: renderTarget, to: destination)
+            case .flac:
+                self.encodeExportToFlac(renderedWave: renderTarget,
+                                        destination: destination,
+                                        settings: settings)
+            case .mp3:
+                self.encodeExportToMp3(renderedWave: renderTarget,
+                                       destination: destination,
+                                       settings: settings)
+            case .mp4, .mov:
+                guard let video else {
+                    try? FileManager.default.removeItem(at: renderTarget)
+                    self.finishExportWithFailure(L("export.error.noPicture.info"))
+                    return
+                }
+                self.encodeExportToVideo(renderedWave: renderTarget, destination: destination,
+                                         frame: video, range: range, settings: settings)
+            }
         }
         let finish: (Bool, String?) -> Void = { [weak self] ok, errorMessage in
             guard let self else { return }
@@ -573,25 +656,27 @@ extension EditViewModel {
                 self.finishExportWithFailure(errorMessage ?? L("export.error.renderFailed"))
                 return
             }
-            switch settings.format {
-            case .wav:
-                self.placeExportResult(from: renderTarget, to: destination)
-            case .flac:
-                self.encodeExportToFlac(renderedWave: renderTarget,
-                                        destination: destination,
-                                        settings: settings)
-            case .mp3:
-                self.encodeExportToMp3(renderedWave: renderTarget,
-                                       destination: destination,
-                                       settings: settings)
-            case .mp4:
-                guard let video else {
+            guard settings.letsTailsFinish else { place(range); return }
+            Task { @MainActor [weak self] in
+                let content = contentEnd - range.lowerBound
+                let cut = await Task.detached(priority: .userInitiated) {
+                    Result { try ExportTail.cut(renderTarget, contentEnd: content) }
+                }.value
+                guard let self else { return }
+                switch cut {
+                case .success(let length) where self.exportCancelFlag?.isCancelled != true:
+                    self.exportJob?.renderedDuration = length
+                    self.readExportPeaks()
+                    self.exportLoudness.removeAll()
+                    self.readExportLoudness()
+                    place(range.lowerBound...(range.lowerBound + length))
+                case .success:
                     try? FileManager.default.removeItem(at: renderTarget)
-                    self.finishExportWithFailure(L("export.error.noPicture.info"))
-                    return
+                    self.finishExportWithFailure("Cancelled")
+                case .failure(let error):
+                    try? FileManager.default.removeItem(at: renderTarget)
+                    self.finishExportWithFailure(L("export.error.move", error.localizedDescription))
                 }
-                self.encodeExportToVideo(renderedWave: renderTarget, destination: destination,
-                                         frame: video, range: range)
             }
         }
         if case .snapshot(let id, _, let rangeIndex) = source {
@@ -714,16 +799,17 @@ extension EditViewModel {
 
     // MARK: - The video phase
 
-    /// The rendered mix + the composed picture → MP4 (@see VideoExportRenderer). The picture index was
+    /// The rendered mix + the composed picture → MP4 or MOV (@see VideoExportRenderer). The picture index was
     /// frozen at the launch: what is composed is the project as it was when the export started.
     private func encodeExportToVideo(renderedWave: URL, destination: URL, frame: VideoExportFrame,
-                                     range: ClosedRange<Double>) {
+                                     range: ClosedRange<Double>, settings: ExportSettings) {
         exportJob?.phase = .video
         exportJob?.progress = Self.renderShareOfVideoExport
-        let target = renderedWave.deletingPathExtension().appendingPathExtension("mp4")
+        let target = renderedWave.deletingPathExtension().appendingPathExtension(settings.format.fileExtension)
         let flag = exportCancelFlag ?? ExportCancelFlag()
         let job = VideoExportRenderer.Job(index: frame.index, range: range, width: frame.width,
                                           height: frame.height, fps: frame.fps,
+                                          encoding: settings.video, isMovie: settings.format == .mov,
                                           audio: renderedWave, destination: target)
         let share = Self.renderShareOfVideoExport
         let sink: @MainActor @Sendable (Double) -> Void = { [weak self] p in
@@ -760,7 +846,7 @@ extension EditViewModel {
     static func renderShare(of format: ExportSettings.FileFormat) -> Double {
         switch format {
         case .wav: return 1
-        case .mp4: return renderShareOfVideoExport
+        case .mp4, .mov: return renderShareOfVideoExport
         case .mp3, .flac: return renderShareOfEncodedExport
         }
     }
@@ -952,6 +1038,11 @@ extension EditViewModel {
         guard count > 0 else { return }
         var values = [Float](repeating: 0, count: count)
         _ = values.withUnsafeMutableBytes { data.copyBytes(to: $0) }
+        // The tap's buckets divide what was ASKED; the drawing stands for the file, shorter once its tail is cut.
+        if let job = exportJob, job.renderedDuration < job.askedDuration {
+            let kept = max(1, min(count / 2, Int((Double(count / 2) * job.renderedDuration / job.askedDuration).rounded(.up))))
+            values = (0..<count).map { values[($0 / 2) * kept / (count / 2) * 2 + $0 % 2] }
+        }
         exportPeaks = values
     }
 
@@ -970,9 +1061,15 @@ extension EditViewModel {
         guard let engine,
               let data = engine.exportLoudnessBlocks(from: exportLoudness.blockCount),
               data.count >= 2 * MemoryLayout<Double>.size else { return }
-        let count = data.count / (2 * MemoryLayout<Double>.size)
+        var count = data.count / (2 * MemoryLayout<Double>.size)
         var values = [Double](repeating: 0, count: count * 2)
         _ = values.withUnsafeMutableBytes { data.copyBytes(to: $0, count: count * 2 * MemoryLayout<Double>.size) }
+        // Nothing of a tail that was cut off is measured.
+        if let job = exportJob, job.renderedDuration < job.askedDuration {
+            let kept = Int((job.renderedDuration / LoudnessAnalysis.subblockSeconds + 1e-6).rounded(.down))
+            count = min(count, kept - exportLoudness.blockCount)
+            guard count > 0 else { return }
+        }
         // Built aside and stored once: one change notification per poll, not one per sub-block.
         var analysis = exportLoudness
         for i in 0..<count { analysis.append(energy: values[i * 2], truePeak: Float(values[i * 2 + 1])) }
@@ -986,6 +1083,7 @@ extension EditViewModel {
     func toggleExportAudition() {
         if exportAudition.isPlaying { exportAudition.stop(); return }
         guard let job = exportJob else { return }
+        if let why = playBlocker { refuse(why); return }
         let from = exportAudition.position < exportAuditionDuration - 0.05 ? exportAudition.position : 0
         exportAudition.start(source: job.previewSource, from: from)
     }
@@ -1010,7 +1108,16 @@ extension EditViewModel {
     func confirmOverwrite(_ url: URL) -> Bool {
         confirm(L("export.overwrite.title", url.lastPathComponent),
                 L("export.overwrite.info", url.deletingLastPathComponent().lastPathComponent),
-                yes: L("export.overwrite.replace"), no: L("common.cancel"))
+                yes: L("export.overwrite.replace"), no: L("common.cancel"), api: "overwrite")
+    }
+
+    /// Sounds of the exported ranges cannot be found: said before starting, and the hand decides (I-EXP-10).
+    func confirmExportWithoutMissingSounds(in ranges: [ClosedRange<Double>]) -> Bool {
+        let names = missingSoundNames(in: ranges)
+        guard !names.isEmpty else { return true }
+        let shown = names.prefix(8).joined(separator: "\n") + (names.count > 8 ? "\n…" : "")
+        return confirm(Ln("export.missing.title", names.count, names.count), L("export.missing.info", shown),
+                       yes: L("export.missing.anyway"), no: L("common.cancel"), api: "allow_missing")
     }
 
     /// The same reason as `confirmOverwrite`: the message must survive the absence of a window.

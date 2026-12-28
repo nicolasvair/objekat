@@ -81,6 +81,9 @@ struct ExtensionPanel: Equatable, Sendable {
     /// and the app adds a Reset button. `declared` = what the script declared, which Reset returns to.
     var rememberKey: String? = nil
     var declared: [String: JSONValue] = [:]
+    /// A PERMANENT panel (@see EditViewModel+ExtensionParts): the app opens and closes its window, with neither Validate nor
+    /// Cancel.
+    var permanent = false
 }
 
 @Perceptible final class ExtensionPanelStore {
@@ -153,6 +156,8 @@ struct ExtensionPanel: Equatable, Sendable {
         var immediate = !coalesced
         if let press {
             switch press {
+            case "validate" where p.permanent, "cancel" where p.permanent, "reset" where p.permanent:
+                throw CommandError(code: .invalid_state, message: "a permanent panel is neither validated nor cancelled")
             case "validate":
                 p.state = .validated; immediate = true
                 // Validate is the ONLY thing that remembers: not Cancel, not the window closing.
@@ -175,6 +180,9 @@ struct ExtensionPanel: Equatable, Sendable {
         if immediate { bump(id) } else { bumpCoalesced(id) }
         if p.state != .open { panelEnded?(id) }
     }
+
+    /// Something the script did not do itself: its wait answers.
+    func wake(_ id: UUID) { if panels[id]?.state == .open { bump(id) } }
 
     private func bump(_ id: UUID) {
         guard var p = panels[id] else { return }

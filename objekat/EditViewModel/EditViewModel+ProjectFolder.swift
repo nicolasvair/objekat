@@ -30,6 +30,8 @@ enum SaveFailure: Equatable {
     case alreadySaid(api: String)
     /// The system refused the write (disk full, protected folder…): its own words.
     case write(String)
+    /// The project's file is of a newer format than this build writes: its number.
+    case newerFormat(Int)
 
     /// Appended to the command API's error message.
     var apiSuffix: String {
@@ -37,6 +39,9 @@ enum SaveFailure: Equatable {
         case .folderMissing:        return " (the project folder cannot be found)"
         case .alreadySaid(let why): return " (\(why))"
         case .write(let why):       return " (\(why))"
+        case .newerFormat(let v):
+            return " (the file is of format \(v), newer than this app's \(SessionSchema.formatVersion): it is never "
+                 + "written over — use project.save_as with another path)"
         }
     }
 }
@@ -64,8 +69,8 @@ extension EditViewModel {
     /// open for editing, whose snapshots are rewritten with the rest.
     private var cannotFollowFolder: Bool {
         if fileChanges.documentParked || isImportingVideo { return true }
-        guard let key = tabSwitchBlocker else { return false }
-        return key != "tabs.switch.refused.consolidateEdit"
+        guard let key = tabCloseBlocker else { return false }
+        return key != "tabs.close.refused.consolidateEdit"
     }
 
     /// Finds the project folder again, following it if it moved.
@@ -111,9 +116,29 @@ extension EditViewModel {
             return
         case .folderMissing:
             notify(L("tabs.saveTab.failed.title"), L("project.folder.missing.info", name))
+        case .newerFormat:
+            notify(L("tabs.saveTab.failed.title"), L("project.newerFormat.noOverwrite", name))
         case .write(let reason):
             notify(L("tabs.saveTab.failed.title"), L("project.saveFailed.info", name, reason))
         }
+    }
+
+    /// The warning a project of a newer format opens with. A script reads it in `app.dialogs` and in
+    /// `project.load_status`.
+    func warnNewerFormat(_ doc: ProjectDocument, name: String) {
+        guard doc.version > SessionSchema.formatVersion else { return }
+        notify(L("project.newerFormat.title"), L("project.newerFormat.info", name))
+    }
+
+    /// A file a hand asked to open and that could not be read: the reason when it is its format.
+    func announceUnreadable(_ error: Error, url: URL) {
+        let info: String
+        switch error as? SessionFormatError {
+        case .tooOld:          info = L("project.tooOld.info", url.lastPathComponent)
+        case .newerUnreadable: info = L("project.newerFormat.unreadable", url.lastPathComponent)
+        case nil:              info = L("project.openFailed.info", url.lastPathComponent)
+        }
+        notify(L("project.openFailed.title"), info)
     }
 
     /// Rewrites everything of the document in front that names a file inside the folder that moved.
@@ -140,13 +165,7 @@ extension EditViewModel {
         undoStack = undoStack.map(move.rewriting)
         redoStack = redoStack.map(move.rewriting)
         if let clips = clipboard?.clips { clipboard?.clips = move.rewriting(clips) }
-        for i in consolidateEditStack.indices {
-            let session = consolidateEditStack[i]
-            consolidateEditStack[i].originalPlacement = session.originalPlacement.map(move.rewriting)
-            consolidateEditStack[i].openedSubtree = session.openedSubtree.map(move.rewriting)
-            consolidateEditStack[i].mirrorSnapshots = session.mirrorSnapshots.mapValues(move.rewriting)
-            consolidateEditStack[i].itemsAtOpen = move.rewriting(session.itemsAtOpen)
-        }
+        consolidateEditStack = consolidateEditStack.map { move.rewriting($0) }
         consolidateOriginFolders = consolidateOriginFolders.mapValues(move.rewriting)
         if let folder = exportProjectPrefs?.folder { exportProjectPrefs?.folder = move.rewriting(folder) }
         trashedFileUnits = trashedFileUnits.mapValues {
@@ -179,6 +198,17 @@ extension FolderMove {
     func rewriting(_ snapshot: EditSnapshot) -> EditSnapshot {
         var s = snapshot
         s.items = rewriting(snapshot.items)
+        s.heldRedo = snapshot.heldRedo.map(rewriting)
+        s.sessions = snapshot.sessions.map { self.rewriting($0) }
+        return s
+    }
+    func rewriting(_ session: ConsolidateEditSession) -> ConsolidateEditSession {
+        var s = session
+        s.originalPlacement = session.originalPlacement.map { self.rewriting($0) }
+        s.openedSubtree = session.openedSubtree.map { self.rewriting($0) }
+        s.mirrorSnapshots = session.mirrorSnapshots.mapValues { self.rewriting($0) }
+        s.itemsAtOpen = rewriting(session.itemsAtOpen)
+        s.openingPoint = session.openingPoint.map { self.rewriting($0) }
         return s
     }
     func rewriting(_ doc: ProjectDocument) -> ProjectDocument {
@@ -194,6 +224,8 @@ extension FolderMove {
         p.undoStack = parked.undoStack.map { self.rewriting($0) }
         p.redoStack = parked.redoStack.map { self.rewriting($0) }
         p.fileIdentities = rewritingKeys(parked.fileIdentities)
+        p.fileItems = parked.fileItems.map { self.rewriting($0) }
+        p.editStack = parked.editStack.map { self.rewriting($0) }
         return p
     }
     func rewritingKeys<V>(_ table: [String: V]) -> [String: V] {

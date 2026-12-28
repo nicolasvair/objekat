@@ -51,19 +51,26 @@ final class ObjekatPreferences {
     }
     private static let mappingPanelHeightKey = "pref.mappingPanelHeight"
 
+    /// What a copy does with its plugins, once the hand said « don't ask again » (I-LIE-10). nil = ask.
+    var copiedPlugins: CopiedPluginsChoice? {
+        didSet { UserDefaults.standard.set(copiedPlugins?.rawValue, forKey: Self.copiedPluginsKey) }
+    }
+    private static let copiedPluginsKey = "pref.copiedPlugins"
+
+    /// The ProRes a consolidated object's image is written in, when it has no transparency (I-VID-09).
+    var consolidatedProRes: VideoEncoding.ProRes {
+        didSet { UserDefaults.standard.set(consolidatedProRes.rawValue, forKey: Self.consolidatedProResKey) }
+    }
+    private static let consolidatedProResKey = "pref.consolidatedProRes"
+
+    /// The engine of the NEXT launch (@see AudioEngineChoice). Only a choice is written: untouched, the app's own default holds.
+    var audioEngine: AudioEngineChoice {
+        didSet { UserDefaults.standard.set(audioEngine.rawValue, forKey: AudioEngineChoice.defaultsKey) }
+    }
+
     private static let soundLibraryFolderKey = "pref.soundLibraryFolder"
     /// The old name. To be removed when nobody comes from a version that wrote it any more.
     private static let legacySoundLibraryFolderKey = "pref.sonoth\u{00E8}queFolder"
-
-    /// Command API: opens a UNIX socket taking named commands in JSON-lines (driving by script, by
-    /// a language model, or automated tests). OFF by default — while it is, no socket is created
-    /// and nothing listens.
-    var apiEnabled: Bool {
-        didSet {
-            UserDefaults.standard.set(apiEnabled, forKey: "pref.apiEnabled")
-            applyAPIPreference()
-        }
-    }
 
     /// Journal de diagnostic (@see Shared/DiagLog.swift) : écrit ce que l'app fait, pour comprendre un
     /// crash ou un problème après coup. OFF par défaut. L'effet est immédiat au basculement : le journal
@@ -79,18 +86,18 @@ final class ObjekatPreferences {
     static let diagnosticLogKey = "pref.diagnosticLog"
 
     private init() {
+        audioEngine = .resolve(argument: nil, setting: UserDefaults.standard.string(forKey: AudioEngineChoice.defaultsKey))
         leftPanelWidth = UserDefaults.standard.object(forKey: Self.leftPanelWidthKey) as? Double
         mappingDocked = UserDefaults.standard.object(forKey: Self.mappingDockedKey) as? Bool ?? true
         mappingPanelHeight = UserDefaults.standard.object(forKey: Self.mappingPanelHeightKey) as? Double
+        copiedPlugins = UserDefaults.standard.string(forKey: Self.copiedPluginsKey).flatMap(CopiedPluginsChoice.init)
+        consolidatedProRes = UserDefaults.standard.string(forKey: Self.consolidatedProResKey)
+            .flatMap(VideoEncoding.ProRes.init) ?? .standard
         previewVolume = (UserDefaults.standard.object(forKey: Self.previewVolumeKey) as? Double)
             .map { min(max($0, 0), 1) } ?? 1
         soundLibraryFolder = UserDefaults.standard.string(forKey: Self.soundLibraryFolderKey)
             ?? UserDefaults.standard.string(forKey: Self.legacySoundLibraryFolderKey)
             ?? ""
-        // `--api` forces it on for THIS launch without touching the persisted setting: that is what
-        // a test harness does, and it has no business changing the user's preferences.
-        apiEnabled = Self.apiForcedByLaunchArgument
-            || UserDefaults.standard.bool(forKey: "pref.apiEnabled")
         diagnosticLog = Diag.shouldStartAtLaunch(
             preference: UserDefaults.standard.bool(forKey: Self.diagnosticLogKey))
     }
@@ -137,48 +144,15 @@ final class ObjekatPreferences {
         return arguments[index + 1]
     }
 
-    /// Aligns the server's real state with the preference. Called at startup and on every flip
-    /// of the checkbox.
-    func applyAPIPreference() {
+    /// Opens the command API's UNIX socket (named commands in JSON-lines: scripts, a language model, tests). Always on
+    /// in the windowed app; a `--headless` launch asks for it with `--api`. Idempotent.
+    func startCommandServer() {
         let server = CommandServer.shared
-        if apiEnabled {
-            guard !server.isRunning else { return }
-            do {
-                try server.start(socketPath: Self.socketPathFromLaunchArguments
-                                 ?? CommandServer.defaultSocketPath)
-            } catch {
-                NSLog("[API] could not start: %@", String(describing: error))
-            }
-        } else {
-            server.stop()
+        guard !server.isRunning, !LaunchArguments.process.headless || Self.apiForcedByLaunchArgument else { return }
+        do {
+            try server.start(socketPath: Self.socketPathFromLaunchArguments ?? CommandServer.freeSocketPath())
+        } catch {
+            NSLog("[API] could not start: %@", String(describing: error))
         }
-    }
-}
-
-struct PreferencesView: View {
-    @State private var prefs = ObjekatPreferences.shared
-
-    var body: some View { WithPerceptionTracking { perceivedBody } }
-
-    @ViewBuilder private var perceivedBody: some View {
-        Form {
-            Section(L("prefs.api.section")) {
-                Toggle(L("prefs.api.enable"), isOn: $prefs.apiEnabled)
-                Text(descriptionAPI)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-            }
-        }
-        .groupedFormStyleCompat()
-        .padding()
-        .frame(width: 380, height: 280)
-    }
-
-    private var descriptionAPI: String {
-        if prefs.apiEnabled, let path = CommandServer.shared.socketPath {
-            return L("prefs.api.listening", path)
-        }
-        return L("prefs.api.description")
     }
 }

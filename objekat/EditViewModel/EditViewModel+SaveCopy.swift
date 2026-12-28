@@ -322,6 +322,12 @@ extension EditViewModel {
                 if fm.fileExists(atPath: srcWave.path) {
                     fileCopies.append((srcWave, consolidateDst.appendingPathComponent(def.wave)))
                     addWaveformCopy(originalBasename: def.wave, destBasename: def.wave)
+                    if def.picture != nil {
+                        let movie = ProjectFileUsage.pictureName(forWave: def.wave)
+                        let src = srcFolder.appendingPathComponent(movie)
+                        if fm.fileExists(atPath: src.path) { fileCopies.append((src, consolidateDst.appendingPathComponent(movie))) }
+                        else { missing.append(movie) }
+                    }
                 } else {
                     missing.append(def.wave)
                 }

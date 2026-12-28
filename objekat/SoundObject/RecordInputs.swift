@@ -231,12 +231,22 @@ struct MidiInputInfo: Equatable, Hashable, Sendable {
 }
 
 enum MidiInputResolver {
-    /// The present device `ref` stands for: the one with its id, else the only one with its name, else nil.
-    static func resolve(_ ref: MidiInputRef, in devices: [MidiInputInfo]) -> MidiInputInfo? {
+    /// The ids of the devices seen plugged in TOGETHER under one name: two controllers, not one that changed port.
+    @MainActor private static var twins: Set<String> = []
+
+    /// To call with every new list of devices.
+    @MainActor static func note(_ devices: [MidiInputInfo]) {
+        for same in Dictionary(grouping: devices, by: \.name).values where same.count > 1 { twins.formUnion(same.map(\.id)) }
+    }
+
+    /// The present device `ref` stands for: the one with its id, else the only one with its name, else nil. Of two
+    /// controllers with one name, the one unplugged waits for its return: it never acts through its twin (M-CTL-10).
+    @MainActor static func resolve(_ ref: MidiInputRef, in devices: [MidiInputInfo]) -> MidiInputInfo? {
         if let byID = devices.first(where: { $0.id == ref.id }) { return byID }
         guard !ref.name.isEmpty else { return nil }
         let byName = devices.filter { $0.name == ref.name }
-        return byName.count == 1 ? byName[0] : nil
+        guard byName.count == 1, !(twins.contains(ref.id) && twins.contains(byName[0].id)) else { return nil }
+        return byName[0]
     }
 
     /// What the panel lists, in order: "All MIDI Ins" first, the computer keyboard second, then the others by name.

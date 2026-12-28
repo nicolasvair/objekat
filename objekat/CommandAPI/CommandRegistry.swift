@@ -325,9 +325,10 @@ final class CommandRegistry {
     func execute(name: String, params: CommandParams) async throws -> JSONValue {
         let vm = CommandContext.shared.viewModel
         vm?.groupInstrumentRefusal = nil
-        func refusalError(_ reason: GroupInstrumentRefusal) -> CommandError {
-            CommandError(code: .invalid_state, message: "refused by an instrument group: \(reason.rawValue)",
-                         details: .object(["reason": .string(reason.rawValue)]))
+        let refusalError = Self.refusalError
+        func questionError(_ q: (title: String, hint: String)) -> CommandError {
+            CommandError(code: .invalid_state, message: "this command needs an answer, nothing was done: \(q.hint)",
+                         details: .object(["question": .string(q.title)]))
         }
         // Diagnostic journal: the line goes out BEFORE the command runs (a command that crashes
         // the app must be the last line of the journal), the outcome after.
@@ -339,21 +340,49 @@ final class CommandRegistry {
             Diag.log(.api, "\(name) → \(outcome()) \(String(format: "%.1f", (CFAbsoluteTimeGetCurrent() - started) * 1000)) ms")
         }
         let result: JSONValue
-        do { result = try await executeCommand(name: name, params: params) }
+        let question = CommandQuestion(params: params.raw)
+        do {
+            result = try await CommandQuestion.$current.withValue(question) {
+                // The routes this command makes impossible, or closes in a loop, are its own question (`cut_routes`).
+                guard let vm, !suppressUndo, commands[aliases[name] ?? name]?.undo != UndoPolicy.none || name == "batch" else {
+                    return try await executeCommand(name: name, params: params)
+                }
+                vm.commandsEditing += 1
+                defer { vm.commandsEditing -= 1 }
+                let result = try await executeCommand(name: name, params: params)
+                vm.settleRoutes()
+                return result
+            }
+        }
         catch {
             journalOutcome("erreur " + Diag.shortenIDs(Diag.truncated(
                 (error as? CommandError).map { "\($0.code.rawValue) : \($0.message)" } ?? "\(error)", 300)))
             // A door that refused did nothing, and a handler that expected its effect may complain about it
             // (`instrument.set` finding no instrument): the refusal is the answer, not the complaint.
             if let reason = vm?.takeGroupInstrumentRefusal() { throw refusalError(reason) }
+            if let q = question.takeUnanswered() { throw questionError(q) }
             throw error
+        }
+        if let q = question.takeUnanswered() {
+            journalOutcome("refus : question sans réponse")
+            throw questionError(q)
         }
         if let reason = vm?.takeGroupInstrumentRefusal() {
             journalOutcome("refus groupe instrument (\(reason.rawValue))")
             throw refusalError(reason)
         }
         journalOutcome("ok")
+        if !question.limited.isEmpty, case .object(var answer) = result {
+            answer["limited"] = .object(question.limited)
+            return .object(answer)
+        }
         return result
+    }
+
+    static func refusalError(_ reason: GroupInstrumentRefusal) -> CommandError {
+        let message = reason == .infiniteRow ? "the row of an infinite bus takes nothing else"
+                                             : "refused by an instrument group: \(reason.rawValue)"
+        return CommandError(code: .invalid_state, message: message, details: .object(["reason": .string(reason.rawValue)]))
     }
 
     /// The journal's own readers (`diag.status`, `diag.tail`) are not journaled: polling them
@@ -383,6 +412,13 @@ final class CommandRegistry {
         if CommandContext.shared.viewModel?.isLoadingProject == true,
            !Self.allowedDuringProjectLoad.contains(resolvedName) {
             throw CommandError(code: .invalid_state, message: "project loading")
+        }
+
+        // A direct export reads the live project: what would change it is refused (M-EXP-04). A
+        // controller's message is not refused: during a render it is heard and drives nothing.
+        if command.undo != .none, resolvedName != "mapping.inject", CommandContext.shared.viewModel?.directExportIsRunning == true {
+            throw CommandError(code: .invalid_state,
+                               message: "a direct export is running: the project is locked until it ends (or `export.cancel`)")
         }
 
         switch command.undo {
@@ -425,8 +461,8 @@ final class CommandRegistry {
             let beforeItems = vm.items
             let beforeStems = vm.stems
             let beforeDefs  = vm.consolidateDefinitions
+            let beforeExtensions = vm.extensionData
             let beforeDirty = vm.isDirty
-            let beforeRedo  = vm.redoStack
 
             vm.pushUndo()
 
@@ -434,13 +470,10 @@ final class CommandRegistry {
             @discardableResult func rollbackUndoIfUnchanged() -> Bool {
                 guard vm.items == beforeItems,
                       vm.stems == beforeStems,
-                      vm.consolidateDefinitions == beforeDefs else { return false }
-                _ = vm.undoStack.popLast()
+                      vm.consolidateDefinitions == beforeDefs,
+                      vm.extensionData == beforeExtensions else { return false }
+                vm.dropUndoPoint()          // gives the redo back too
                 vm.isDirty = beforeDirty
-                // `pushUndo` empties the redo stack: a no-op must not cost the pending redo. (The
-                // historical UI sites do not put it back; here we can, it is invisible to them and
-                // strictly better for a script.)
-                vm.redoStack = beforeRedo
                 return true
             }
 

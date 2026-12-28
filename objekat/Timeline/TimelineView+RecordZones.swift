@@ -26,7 +26,8 @@ extension TimelineView {
                                               visibleSpanSecs: p.visibleSecs, pixelsPerSecond: pixelsPerSecond)
         let ghosts = viewModel.recordDropGhosts(for: plans, sources: sources, displayLane: p.lane, time: p.time)
         if viewModel.recordDropGhosts != ghosts { viewModel.recordDropGhosts = ghosts }
-        return RecordZonePlanner.isRefused(plans) ? .forbidden : .copy
+        // Never `.forbidden`: the system would then swallow the drop, and nothing could say why (I-MID-15).
+        return RecordZonePlanner.isRefused(plans) ? .move : .copy
     }
 
     func endRecordInputHover() {
@@ -44,6 +45,17 @@ extension TimelineView {
             guard let sources else { return }
             vm.dropRecordSources(sources, displayLane: p.lane, time: p.time,
                                  visibleSpanSecs: p.visibleSecs, pixelsPerSecond: pps)
+        }
+    }
+
+    /// The [ o ] or speaker of an ABSENT input under `point`: not a button, but its click says why.
+    func absentRecordIconHit(at point: CGPoint) -> Bool {
+        let channels = AudioDeviceStatus.shared.snapshot.inputChannels
+        return viewModel.laneEntries.contains { e in
+            guard e.item.recordSource != nil, viewModel.recordZoneIcon(of: e.item, channels: channels) == .absent else { return false }
+            let block = clipRect(for: e)
+            return RecordZoneIcon.hitRect(in: block)?.contains(point) == true
+                || RecordZoneIcon.monitorHitRect(in: block)?.contains(point) == true
         }
     }
 

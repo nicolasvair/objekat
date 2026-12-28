@@ -30,6 +30,7 @@ extension CommandRegistry {
                 "api_socket": .stringOrNull(CommandServer.shared.socketPath),
                 "has_document": .bool(vm != nil),
                 "engine_ready": .bool(engine != nil),
+                "audio_engine": .string(AudioEngineChoice.current.rawValue),
                 // false under `--no-recent`: that is how a harness checks, before opening its throwaway
                 // projects, that the instance will not pollute "Recent Projects".
                 "records_recent_projects": .bool(EditViewModel.recordsRecentProjects),
@@ -78,10 +79,10 @@ extension CommandRegistry {
         register("app.set_dialog_policy",
                  summary: """
                  Chooses what the app does when it has to ask a question or report \
-                 something: 'ask' shows the modal (the default, the interface's own \
-                 behaviour), 'assume_yes' answers yes/continue, 'assume_no' answers \
-                 no/cancel. To be set at the head of a script: a modal waits for a click \
-                 nobody will make, and freezes the app.
+                 something: 'ask' (the default) shows the modal to a HAND; a command never shows \
+                 one, it answers invalid_state and says which parameter to pass. 'assume_yes' \
+                 answers yes/continue, 'assume_no' answers no/cancel, for every question that \
+                 follows.
                  """,
                  params: [ParamSpec("policy", "string",
                                     "ask | assume_yes | assume_no")]) { p in
@@ -158,9 +159,9 @@ extension CommandRegistry {
                                     "true = return immediately (default false: wait for completion)."),
                           ParamSpec("repair_plugin_ids", "bool", required: false,
                                     "true = give a fresh id to every plugin id carried by more than "
-                                    + "one entry, at load (the project then opens modified). Default "
+                                    + "one entry, at load (the project then opens modified). "
                                     + "false: the duplicates are left as they are and reported by "
-                                    + "project.load_status. Never an alert, with or without an interface.")]) { p in
+                                    + "project.load_status. Required for a file that has some.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let path = try p.string("path")
             let pluginIDRepair: PluginIDRepairChoice = try p.bool("repair_plugin_ids", or: false) ? .repair : .keep
@@ -168,6 +169,7 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "file not found: \(path)")
             }
             let url = URL(fileURLWithPath: path)
+            try Self.requirePluginIDAnswer(p, url: url, in: vm)
             guard !vm.exportPinsActiveDocument else {
                 throw CommandError(code: .invalid_state,
                                    message: "a direct export is running (or preparing), a recording, or a consolidated object render: "
@@ -212,7 +214,8 @@ extension CommandRegistry {
             // answers wait_idle correctly meanwhile, and the whole thing plays through
             // `beginBulkLoad`/`endBulkLoad` exactly once.
             guard await vm.loadProjectAsync(from: url, pluginIDRepair: pluginIDRepair) else {
-                throw CommandError(code: .invalid_state, message: "could not read the project: \(path)")
+                throw CommandError(code: .invalid_state, message: "could not read the project: \(path)"
+                                          + (vm.lastProjectLoad?.errorMessage.map { " (\($0))" } ?? ""))
             }
             return .object(["path": .string(path), "name": .string(vm.projectName),
                             "object_count": .int(vm.laneEntries.count)]
@@ -238,6 +241,8 @@ extension CommandRegistry {
                     payload["current_plugin"] = .stringOrNull(s.currentPluginName)
                 }
             }
+            // The open project's file is of a newer format: project.save refuses it.
+            payload["newer_format"] = vm.newerFormatVersion.map { .int($0) } ?? .null
             if let last = vm.lastProjectLoad {
                 var lastPayload: [String: JSONValue] = [
                     "success": .bool(last.success),
@@ -245,6 +250,7 @@ extension CommandRegistry {
                     "duration_ms": .int(last.durationMs),
                     "path": .stringOrNull(last.path),
                     "repaired_plugin_ids": .int(last.repairedPluginIDs),
+                    "sends_heard_differently": .array(last.sendsHeardDifferently.map { .string($0) }),
                     // What the file held as it was READ, repaired or not.
                     "duplicate_plugin_id_count": .int(last.duplicatePluginIDs.count),
                     // The instructions a language model can follow to fix the file (the alert's
@@ -276,11 +282,6 @@ extension CommandRegistry {
                 lastPayload["fx_link_divergences"] = .array(last.fxLinkDivergences.map(Self.fxLinkDivergenceJSON))
                 lastPayload["fx_link_divergence_report"] = last.fxLinkDivergences.isEmpty ? .null
                     : .string(FXLinkDivergence.report(filePath: last.path ?? "", details: last.fxLinkDivergences))
-                // The old trims and FX link outputs turned into gain stages at load (format 25).
-                let m = last.legacyGainMigration
-                lastPayload["legacy_gain_migration"] = .object([
-                    "trims": .int(m.trims), "fx_outputs": .int(m.fxOutputs),
-                    "automation_lanes": .int(m.automationLanes), "clamped": .int(m.clamped)])
                 if let msg = last.errorMessage { lastPayload["error"] = .string(msg) }
                 payload["last_load"] = .object(lastPayload)
             }
@@ -421,12 +422,27 @@ extension CommandRegistry {
             return .object(["locked": .bool(vm.timeLocked)])
         }
 
+        #if DEBUG
+        register("debug.tempo_scrub",
+                 summary: "DEBUG. The tempo's figure dragged with no mouse (`EditViewModel.scrubTempo`): one travel "
+                        + "(points, upwards, since the press) per frame. One undo step for the whole gesture.",
+                 params: [ParamSpec("travel", "array<number>", "The travel of each frame."),
+                          ParamSpec("shift", "bool", required: false, "⇧ held (tenths). Default false.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let fine = try p.bool("shift", or: false)
+            var scrub = TempoScrub(start: vm.tempo, fine: fine)
+            for case .number(let t) in try p.array("travel") { vm.scrubTempo(&scrub, travel: t, fine: fine) }
+            return .object(["tempo": .number(vm.tempo)])
+        }
+        #endif
+
         register("project.set_tempo",
                  summary: "Sets the project's tempo (BPM), exactly as the transport's BPM field does: "
                         + "clamped to [20, 300] and rounded as the field rounds it, UNDOABLE (one step, "
                         + "none when the value does not change). In 'bpm' grid mode (@see "
                         + "project.set_grid_mode) the positions are stretched by the ratio; in 'time' "
-                        + "mode nothing moves in seconds, only the musical (MIDI) content follows. "
+                        + "mode nothing moves in seconds, the notes included. "
                         + "Answers the tempo that was applied and the grid mode.",
                  params: [ParamSpec("bpm", "number", "The new tempo, in beats per minute.")],
                  // `applyTempo` lays its own undo point, before the write.
@@ -438,6 +454,7 @@ extension CommandRegistry {
             }
             let before = vm.tempo
             vm.applyTempo(bpm)
+            CommandQuestion.noteLimit("bpm", asked: bpm, kept: vm.tempo, tolerance: 0.01)
             return .object(["tempo": .number(vm.tempo),
                             "previous": .number(before),
                             "changed": .bool(vm.tempo != before),
@@ -544,6 +561,10 @@ extension CommandRegistry {
             if let seconds = try p.optionalDouble("seconds") {
                 session.seek(to: seconds)
             }
+            if let absent = AudioLockKeeper.shared.awaitedOutput {
+                throw CommandError(code: .invalid_state,
+                                   message: "the output card locked to the project is not there: '\(absent)' (`audio.lock`)")
+            }
             session.play()
             return .object(["playing": .bool(true),
                             "position": .number(session.playheadPosition)])
@@ -565,6 +586,7 @@ extension CommandRegistry {
             // has no reason to exist any more: it was there to ask the view to do that work, and
             // the work is no longer the view's.
             session.seek(to: seconds)
+            CommandQuestion.noteLimit("seconds", asked: seconds, kept: session.playheadPosition, tolerance: 0.01)
             return .object(["position": .number(session.playheadPosition)])
         }
 
@@ -668,6 +690,7 @@ extension CommandRegistry {
             guard FileManager.default.fileExists(atPath: path) else {
                 throw CommandError(code: .not_found, message: "file not found: \(path)")
             }
+            let document = vm.projectLoadToken
             // A video is imported through `video.import` (a group: the picture and its sounds). An
             // audio-only MP4/MOV is just a sound and goes on.
             if EditViewModel.isVideoDropCandidate(url) {
@@ -679,6 +702,9 @@ extension CommandRegistry {
                 }
             }
             let fileDuration = await CommandAdapters.audioDuration(url: url)
+            guard document == vm.projectLoadToken else {
+                throw CommandError(code: .invalid_state, message: "the project changed while the file was being read")
+            }
             let duration = try p.double("duration", or: fileDuration)
             guard duration > 0 else {
                 throw CommandError(code: .bad_params, message: "length is zero or negative")
@@ -721,6 +747,9 @@ extension CommandRegistry {
                 throw CommandError(code: .invalid_state, message: "refused by an instrument group",
                                    details: .object(["reason": .string(vm.takeGroupInstrumentRefusal()?.rawValue ?? "")]))
             }
+            if intoGroup == nil, vm.refusesInfiniteRow([vm.baseLaneForDisplay(object.lane)]) {
+                throw CommandRegistry.refusalError(vm.takeGroupInstrumentRefusal() ?? .infiniteRow)
+            }
             let placed: SoundObject
             if let groupID {
                 vm.addChild(object, toGroupID: groupID)
@@ -760,9 +789,9 @@ extension CommandRegistry {
         register("object.move",
                  summary: "Moves an object: a new lane and/or a new start. An INFINITE BUS has "
                         + "neither start nor end, so only its lane moves, and it moves by the "
-                        + "band's own rule: an empty row takes it, a row holding one other "
-                        + "infinite bus SWAPS with it, and any other occupied row refuses it "
-                        + "(invalid_state) — the same answer the drag gives. A ROOT object cannot start "
+                        + "band's own rule: an empty row takes it, an occupied one refuses it, even by another "
+                        + "infinite bus (invalid_state) — the same answer the drag gives. Nor can anything else be "
+                        + "set down on the row of an infinite bus. A ROOT object cannot start "
                         + "before 0 (clamped); a CHILD of a group can — the wall at 0 is the group's.",
                  params: [ParamSpec("id", "uuid", "Object to move."),
                           ParamSpec("lane", "int", required: false, "New lane."),
@@ -805,6 +834,10 @@ extension CommandRegistry {
                 return .object(["id": .string(id.uuidString),
                                 "lane": .int(landed),
                                 "start": .number(vm.find(id: id)?.startTime ?? current.startTime)])
+            }
+            if let lane, max(0, lane) != current.lane, vm.items.contains(where: { $0.id == id }),
+               vm.refusesInfiniteRow([lane]) {
+                throw CommandRegistry.refusalError(vm.takeGroupInstrumentRefusal() ?? .infiniteRow)
             }
             // The crossfade FOLLOWS, exactly as it does under the hand: the zone is the span the
             // two share, and moving one of them changes that span and nothing else. This command
@@ -859,6 +892,7 @@ extension CommandRegistry {
                     for id in ids { vm.updateVolume(id: id, volume: db) }
                     vm.isDirty = true
                 }
+                for id in ids { CommandQuestion.noteLimit("db", asked: Double(db), kept: vm.find(id: id).map { Double($0.volume) }, tolerance: 0.051) }
             }
             // Built in a loop (and not with `Dictionary(uniqueKeysWithValues:)`): a list of ids
             // holding a duplicate would crash the unique-keys initialiser.
@@ -875,8 +909,10 @@ extension CommandRegistry {
                  summary: "Duplicates the given objects (default: the current selection, which may "
                         + "hold comments — alone, or together with objects, as ⌘D does). Answers "
                         + "`comment_ids` beside the objects.",
-                 params: [ParamSpec("ids", "array<uuid>", required: false, "Objects to duplicate.")],
+                 params: [ParamSpec("ids", "array<uuid>", required: false, "Objects to duplicate."),
+                          CommandRegistry.copiedPluginsSpec],
                  undo: .bus) { p in
+            try CommandRegistry.checkCopiedPlugins(p)
             let vm = try CommandContext.shared.requireViewModel()
             if p.raw["ids"] != nil {
                 vm.selectIDs(Set(try CommandAdapters.existingIDs(try p.uuids("ids"), in: vm)))
@@ -889,6 +925,20 @@ extension CommandRegistry {
             return .object(["ids": .array(vm.selectedIDs.map { .string($0.uuidString) }),
                             "count": .int(vm.selectedIDs.count),
                             "comment_ids": .array(vm.selectedCommentIDs.map { .string($0.uuidString) })])
+        }
+
+        register("object.split_at_caret",
+                 summary: "The Cut tool's Return (C + ⏎): cuts at the two edges of the time selection when there is "
+                        + "one, else at the caret, the selected objects or failing that those of the caret's row. "
+                        + "Refused when nothing there can be cut.",
+                 params: [CommandRegistry.copiedPluginsSpec],
+                 undo: .handled) { p in
+            try CommandRegistry.checkCopiedPlugins(p)
+            let vm = try CommandContext.shared.requireViewModel()
+            guard vm.splitAtCaret() else {
+                throw CommandError(code: .invalid_state, message: "no object to cut at the caret or at the edges of the time selection")
+            }
+            return .object(["selection": .array(vm.selectedIDs.map { .string($0.uuidString) })])
         }
 
         register("object.split_at",
@@ -904,7 +954,7 @@ extension CommandRegistry {
                                   + "cut, its children stay whole in each half (the right half "
                                   + "gets independent copies). Default false = the deep cut that "
                                   + "distributes the children, as before."),
-                          CommandRegistry.mappingOnCutSpec],
+                          CommandRegistry.mappingOnCutSpec, CommandRegistry.copiedPluginsSpec],
                  // `cut` already pushes its undo (and removes it if it cut nothing).
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -934,6 +984,7 @@ extension CommandRegistry {
             // field, for a caller that wants to verify the rule itself with no screen.
             let windowOnly = try p.bool("window_only", or: false)
             let onCut = try CommandRegistry.mappingOnCut(from: p)
+            try CommandRegistry.checkCopiedPlugins(p)
             let pieces = vm.cut(ids: ids, atTime: t, keeping: keeping, windowOnly: windowOnly, mappingOnCut: onCut)
             var answer: [String: JSONValue] = ["ids": .array(pieces.map { .string($0.uuidString) }),
                                                "count": .int(pieces.count),
@@ -1125,29 +1176,32 @@ extension CommandRegistry {
 
         // MARK: edit
 
-        register("edit.undo", summary: "Undoes the last gesture.", undo: .handled) { _ in
+        register("edit.undo", summary: "Undoes the last gesture, through the door of ⌘Z. An open consolidated object stays open; "
+                                     + "the step that opened it closes it. While its closing is being rendered: stops that.", undo: .handled) { _ in
             let vm = try CommandContext.shared.requireViewModel()
             // The recording counts on the stack not moving under it (@see EditViewModel+Recording).
             guard !vm.isRecording else {
                 throw CommandError(code: .invalid_state, message: "a recording is under way: nothing is undone until it ends")
             }
+            vm.settleIdleUndoPoints()
             guard vm.canUndo else {
                 throw CommandError(code: .invalid_state, message: "nothing to undo")
             }
-            vm.undo()
+            vm.performUndoShortcut(redo: false)
             return .object(["can_undo": .bool(vm.canUndo), "can_redo": .bool(vm.canRedo)])
         }
 
-        register("edit.redo", summary: "Redoes the undone gesture.", undo: .handled) { _ in
+        register("edit.redo", summary: "Redoes the undone gesture, through the door of ⇧⌘Z.", undo: .handled) { _ in
             let vm = try CommandContext.shared.requireViewModel()
             // The recording counts on the stack not moving under it (@see EditViewModel+Recording).
             guard !vm.isRecording else {
                 throw CommandError(code: .invalid_state, message: "a recording is under way: nothing is undone until it ends")
             }
+            vm.settleIdleUndoPoints()
             guard vm.canRedo else {
                 throw CommandError(code: .invalid_state, message: "nothing to redo")
             }
-            vm.redo()
+            vm.performUndoShortcut(redo: true)
             return .object(["can_undo": .bool(vm.canUndo), "can_redo": .bool(vm.canRedo)])
         }
 

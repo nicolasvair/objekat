@@ -75,13 +75,6 @@ extension EditViewModel {
                 let pieces = isolateTimeSelection(sel)
                 setObjectColor(ids: Set(pieces), value: value)
             }
-        case .createFXLink:
-            singleUndoStep {
-                let known = Set(fxLinks.map(\.id))
-                let pieces = isolateTimeSelection(sel)
-                // A cut gives its pieces an automatic bin each: they must leave it to join the common one.
-                _ = createFXLinkFromCutPieces(pieces, knownLinks: known)
-            }
         case .consolidateGroup:
             let pieces = isolateTimeSelectionAsOneStep(sel)
             if let id = piece(of: pieces) { consolidate(groupID: id) }
@@ -94,7 +87,7 @@ extension EditViewModel {
         case .runExtension(let pluginID, let entryIndex):
             let pieces = isolateTimeSelectionAsOneStep(sel)
             runObjectExtension(pluginID: pluginID, entryIndex: entryIndex, objectIDs: pieces)
-        case .baking, .consolidateLinked, .groupSelection, .healGroups, .setInfinite, .createAux, .createMidiClip:
+        case .baking, .consolidateLinked, .groupSelection, .healGroups, .createAux, .createMidiClip:
             break   // handled above, or objects scope only
         }
     }

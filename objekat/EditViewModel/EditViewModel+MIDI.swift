@@ -31,6 +31,9 @@ extension EditViewModel {
     /// The heart of creation: materialises the `.midiClip` SoundObject, places it (model + syncAdd →
     /// engineAddMidiClip) and selects it. The musical length (in beats) is derived from the tempo.
     private func createMidiClip(startTime: Double, duration: Double, displayLane: Int) {
+        let probe = SoundObject(startTime: startTime, duration: duration, lane: displayLane,
+                                kind: .midiClip(notes: [], lengthBeats: 1))
+        if refusesPlacing([probe], snapshot: laneEntries) { return }
         pushUndo()
         let bpm = engine?.getTempo() ?? 120
         let lengthBeats = max(1.0, duration * bpm / 60.0)

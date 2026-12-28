@@ -42,10 +42,11 @@ Exit: 0 if every assertion passes, 1 otherwise. A step that cannot be played (no
 `lame`...) says so and counts neither as a pass nor as a failure.
 """
 
-import array, json, math, os, plistlib, shutil, subprocess, sys, tempfile, time, wave
+import array, json, math, os, shutil, subprocess, sys, tempfile, time, wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import volume_image
 from objekat_cli import ObjekatClient, ObjekatError
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -100,49 +101,10 @@ def wait_until(fn, timeout=10.0, step=0.25):
 # The disk image
 # ---------------------------------------------------------------------------------------------
 
-class Image:
-    """A throw-away APFS image. Attached WITHOUT -nobrowse (a hidden volume sends no notification)."""
-
-    def __init__(self, folder):
-        self.dmg = os.path.join(folder, "objtest.dmg")
-        self.mount = None
-        self.dev = None
-        self.last_output = ""
-        subprocess.run(["hdiutil", "create", "-size", "512m", "-fs", "APFS", "-volname", VOLNAME,
-                        "-o", self.dmg], check=True, capture_output=True)
-        cleanup["images"].append(self)
-
-    def attach(self):
-        out = subprocess.run(["hdiutil", "attach", "-plist", self.dmg], check=True,
-                             capture_output=True).stdout
-        for ent in plistlib.loads(out).get("system-entities", []):
-            if ent.get("mount-point"):
-                self.mount = os.path.realpath(ent["mount-point"])
-                self.dev = ent.get("dev-entry")
-        if not self.mount:
-            raise RuntimeError("the image did not mount")
-        return self.mount
-
-    def detach(self, force=False):
-        """Returns hdiutil's return code (0 = the volume went)."""
-        if not self.mount:
-            return 0
-        cmd = ["hdiutil", "detach", self.mount] + (["-force"] if force else [])
-        done = subprocess.run(cmd, capture_output=True, text=True)
-        rc = done.returncode
-        self.last_output = (done.stdout + done.stderr).strip()
-        if rc != 0:
-            # Who is keeping the image? Printed, so that a refusal can be read without a second run.
-            who = subprocess.run(["lsof", "+D", self.mount], capture_output=True, text=True).stdout.strip()
-            print("      hdiutil said: %s\n      holders of %s:\n%s" % (
-                self.last_output, self.mount, "\n".join("        " + l for l in who.splitlines()) or "        (none)"))
-        if rc == 0:
-            # the mount point disappears with the volume; wait for it to be certain
-            wait_until(lambda: not os.path.ismount(self.mount), timeout=10)
-        return rc
-
-    def mounted(self):
-        return bool(self.mount) and os.path.ismount(self.mount)
+def Image(folder):
+    image = volume_image.Image(folder, VOLNAME)
+    cleanup["images"].append(image)
+    return image
 
 
 # ---------------------------------------------------------------------------------------------

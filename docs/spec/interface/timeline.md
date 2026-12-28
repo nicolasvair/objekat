@@ -8,7 +8,7 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 - **I-TIM-02** ⌘ tenu ou lâché pendant un glisser prend effet dès que la souris bouge.
 - **I-TIM-03** Ce qu'on voit et ce qu'on attrape est la même géométrie : une poignée affichée est toujours saisissable.
 - **I-TIM-04** Une valeur posée à la main est arrondie à son cran ; l'aimant du temps ne joue pas sur les valeurs.
-- **I-TIM-05** Un geste refusé ne fait rien à moitié, et dit pourquoi (I-SYS-25). **[écart E-TIM-01]**
+- **I-TIM-05** Un geste refusé ne fait rien à moitié, et dit pourquoi (I-SYS-25).
 
 ## Cliquer et sélectionner
 
@@ -19,7 +19,7 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 - **I-TIM-10** Glisser dans le vide ou sur la moitié haute d'un bloc trace une zone : une plage de temps sur une ou plusieurs lignes.
 - **I-TIM-11** Une zone sélectionne les objets qu'elle contient en entier.
 - **I-TIM-12** ↑ et ↓ déplacent la zone, ou à défaut le point d'insertion, d'une ligne. Rien d'autre ne bouge. Avec des objets sélectionnés et sans zone, une zone de leur taille apparaît sur la ligne voisine et les objets ne sont plus sélectionnés.
-- **I-TIM-13** Échap, dans l'ordre : quitte un choix en cours ; abandonne l'édition d'un consolidé, après une question s'il a été modifié **[écart E-GRP-10]** ; ferme les fenêtres de plugins en gardant la sélection ; sinon, ou s'il y a un solo, quitte le solo et désélectionne. Dans les deux premiers cas, il ne fait que ça ; dans les autres, il rend aussi l'outil de sélection et désarme les zones d'enregistrement.
+- **I-TIM-13** Échap, dans l'ordre : quitte un choix en cours ; abandonne l'édition d'un consolidé, après une question s'il a été modifié ; ferme les fenêtres de plugins en gardant la sélection ; sinon, ou s'il y a un solo, quitte le solo et désélectionne. Dans les deux premiers cas, il ne fait que ça ; dans les autres, il rend aussi l'outil de sélection et désarme les zones d'enregistrement.
 - **I-TIM-14** ⌘R renomme ce qui est sélectionné : objet (ou plusieurs d'un coup), marqueur, commentaire, stem, bac FX link ou entrée.
 
 ## Zones d'un bloc
@@ -41,13 +41,13 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 
 ## Aimant
 
-- **I-TIM-26** Le début de l'objet accroche en priorité, puis sa fin. Un bord voisin attire à moins de 5 px et passe avant la grille. Un marqueur ou le point d'insertion attire aussi à moins de 5 px, sauf si une ligne de la grille est aussi proche. Sinon, c'est la grille. Les bords des enfants visibles d'un groupe ouvert attirent comme les autres. **[écart E-TIM-02]**
+- **I-TIM-26** Le début de l'objet accroche en priorité, puis sa fin. Un bord voisin attire à moins de 5 px et passe avant la grille. Un marqueur ou le point d'insertion attire aussi à moins de 5 px, sauf si une ligne de la grille est aussi proche. Sinon, c'est la grille. Les bords des enfants visibles d'un groupe ouvert attirent comme les autres.
 - **I-TIM-27** Les objets déplacés et leurs enfants ne servent jamais de cible. Un bord avant zéro non plus.
 - **I-TIM-28** À plusieurs, l'aimant décide d'un seul déplacement, celui de l'objet tenu.
 
 ## Ouvrir
 
-- **I-TIM-29** Double-clic : ouvre ou ferme un groupe, un consolidé, un clip MIDI (piano-roll). Sur un clip audio ou un aux : ses automations. Il agit pareil sur les deux moitiés du bloc. **[écart E-TIM-03]**
+- **I-TIM-29** Double-clic : ouvre ou ferme un groupe, un consolidé, un clip MIDI (piano-roll). Sur un clip audio ou un aux : ses automations. Il agit pareil sur les deux moitiés du bloc.
 - **I-TIM-30** ⌥ double-clic : ouvre ou ferme les automations de n'importe quel objet.
 - **I-TIM-31** Contenu et automations se remplacent : un seul des deux est ouvert à la fois.
 - **I-TIM-32** Un seul groupe est ouvert par ligne d'un même conteneur : en ouvrir un ferme son voisin de ligne.
@@ -62,7 +62,7 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 
 ## Zoom et navigation
 
-- **I-TIM-38** R et T dézooment et zooment dans le temps ; ⌥R et ⌥T en hauteur. ⌘ molette fait les deux, l'axe étant fixé au début du geste. En largeur, le zoom se centre sur le curseur, même hors de l'écran, à défaut au milieu de l'écran. **[écart E-TIM-04]** En hauteur, sur la sélection, à défaut le point d'insertion, à défaut le milieu.
+- **I-TIM-38** R et T dézooment et zooment dans le temps ; ⌥R et ⌥T en hauteur. ⌘ molette fait les deux, l'axe étant fixé au début du geste. En largeur, le zoom se centre sur le curseur, même hors de l'écran, à défaut au milieu de l'écran. En hauteur, sur la sélection, à défaut le point d'insertion, à défaut le milieu.
 - **I-TIM-39** Une grille par projet : secondes, ou mesures et temps.
 - **I-TIM-40** ⌥ clic dans la règle : la lecture saute à cet endroit.
 
@@ -81,5 +81,5 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 ## Clavier
 
 - **I-TIM-47** Tenir une touche affiche, après un court délai, les raccourcis de cette touche.
-- **I-TIM-48** La dernière case de valeur touchée garde les flèches, les chiffres et ⌫ jusqu'à Échap ou un clic dans la timeline. ⌫ y remet la valeur neutre et n'efface jamais l'objet. Les flèches avec ⇧ ou ⌘ lui restent aussi. **[écart E-TIM-05]**
+- **I-TIM-48** La dernière case de valeur touchée garde les flèches, les chiffres et ⌫ jusqu'à Échap ou un clic dans la timeline. ⌫ y remet la valeur neutre et n'efface jamais l'objet. Les flèches avec ⇧ ou ⌘ lui restent aussi.
 - **I-TIM-49** Outils : E sélection, C coupe, V volume, P pan, A aux, F effets, 1 à 9 stem.

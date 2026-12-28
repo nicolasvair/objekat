@@ -219,6 +219,19 @@ final class VideoThumbnailCache {
         }
     }
 
+    /// Ends the readers of some movies; the images already made stay. A movie that could not be opened
+    /// while its disk was away is asked for again.
+    func letGo(where leaves: (String) -> Bool) {
+        for (sk, g) in generators where leaves(sk.path) {
+            g.cancelAllCGImageGeneration()
+            generators[sk] = nil
+            wanted[sk] = nil
+            inFlight[sk] = nil
+        }
+        broken = broken.filter { !leaves($0) }
+        revision &+= 1
+    }
+
     /// Drops everything (a relinked or replaced movie, or the perf door's `clear`).
     func removeAll() {
         for g in generators.values { g.cancelAllCGImageGeneration() }

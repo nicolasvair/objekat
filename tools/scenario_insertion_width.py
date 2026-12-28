@@ -2,11 +2,9 @@
 # -*- coding: utf-8 -*-
 """The channel width DECIDED ONCE, at a plugin's insertion (EditViewModel+InsertionWidth), through the API.
 
-The rule (user decision of 27 November 2026): the plugin is put in the width of the signal that ARRIVES at its
-place in the chain — mono arrives -> 1 -> 1, stereo arrives -> 2 -> 2, never an automatic 1 -> 2; a plugin that
-refuses the width keeps its own; groups, auxes and consolidated objects are stereo; if one member of an FX link
-is stereo all its instances are; the decision is part of the insertion's undo step; during playback it is applied
-at once (a brief cut) and the transport goes on.
+The rule (M-LIE-08): a plugin is put in STEREO (2 -> 2), whatever sound arrives, a mono one included; a plugin that
+refuses it keeps its own width; going mono is the hand's choice and nothing changes it afterwards; the decision is part
+of the insertion's undo step; during playback it is applied at once (a brief cut) and the transport goes on.
 
 Asserted with Apple's own AudioUnits (AULowpass: mono + stereo; AUMatrixReverb: 1->2 + 2->2 only; AUReverb2:
 all three). Headless, its own instance on its own socket.
@@ -109,17 +107,19 @@ try:
             send("project.save_as", {"path": os.path.join(WORK, name + ".objekat")})
 
         # ---------------------------------------------------------------- a mono file
-        section("a mono file: the plugin is put in mono (1 -> 1), never 1 -> 2 on its own")
+        section("a mono file: the plugin is put in stereo (2 -> 2)")
         fresh("mono")
         m = send("object.add", {"path": MONO, "lane": 0, "start": 0.0})["id"]
         lp = add(m, AU_LOWPASS)
-        check("AULowpass on a mono file is 1 -> 1", shape(layouts(m, lp)) == (1, 1), layouts(m, lp))
+        check("AULowpass on a mono file is 2 -> 2", shape(layouts(m, lp)) == (2, 2), layouts(m, lp))
         rv = add(m, AU_REVERB2)
-        check("AUReverb2 (takes all three) on a mono file is 1 -> 1, not 1 -> 2",
-              shape(layouts(m, rv)) == (1, 1), layouts(m, rv))
+        check("AUReverb2 (takes all three) on a mono file is 2 -> 2, not 1 -> 2",
+              shape(layouts(m, rv)) == (2, 2), layouts(m, rv))
         mr = add(m, AU_MATRIX_REVERB)
-        check("AUMatrixReverb (no mono) refuses the width: it keeps its own (1 -> 2 or 2 -> 2)",
-              layouts(m, mr)["outputs"] == 2, layouts(m, mr))
+        check("AUMatrixReverb (no mono) is 2 -> 2 too", shape(layouts(m, mr)) == (2, 2), layouts(m, mr))
+        send("plugin.set_channel_layout", {"host": m, "plugin": lp, "variant": "mono"}); idle()
+        add(m, AU_LOWPASS)
+        check("put in mono by hand, it stays mono when another plugin comes", shape(layouts(m, lp)) == (1, 1), layouts(m, lp))
 
         # ---------------------------------------------------------------- one undo step
         section("the decision belongs to the insertion's undo step")
@@ -127,7 +127,7 @@ try:
         m = send("object.add", {"path": MONO, "lane": 0, "start": 0.0})["id"]
         n_before = len(send("plugin.list", {"host": m})["plugins"])
         lp = add(m, AU_LOWPASS)
-        check("mono after the insertion", shape(layouts(m, lp)) == (1, 1))
+        check("stereo after the insertion", shape(layouts(m, lp)) == (2, 2))
         send("edit.undo")
         check("ONE edit.undo removes the plugin (and its width with it)",
               len(send("plugin.list", {"host": m})["plugins"]) == n_before)
@@ -140,7 +140,7 @@ try:
             if layouts(m, back).get("loaded"):
                 break
             time.sleep(0.25)
-        check("redo: still mono", shape(layouts(m, back)) == (1, 1), layouts(m, back))
+        check("redo: still stereo", shape(layouts(m, back)) == (2, 2), layouts(m, back))
 
         # ---------------------------------------------------------------- a stereo file
         section("a stereo file: stereo (2 -> 2)")
@@ -160,12 +160,12 @@ try:
         check("AULowpass on a group of one mono object is 2 -> 2", shape(layouts(g, gp)) == (2, 2), layouts(g, gp))
 
         # ---------------------------------------------------------------- an FX link
-        section("an FX link: one stereo member makes ALL the instances stereo")
+        section("an FX link: stereo on every member")
         fresh("link")
         a = send("object.add", {"path": MONO, "lane": 0, "start": 0.0})["id"]
         b = send("object.add", {"path": STEREO, "lane": 1, "start": 0.0})["id"]
         pa = add(a, AU_LOWPASS)
-        check("(the source plugin on the mono object is mono)", shape(layouts(a, pa)) == (1, 1))
+        check("(the source plugin on the mono object is stereo)", shape(layouts(a, pa)) == (2, 2))
         lid = send("fxlink.create", {"host": a, "plugins": [pa]})["id"]
         send("fxlink.attach", {"link": lid, "host": b})
         idle()
@@ -186,7 +186,7 @@ try:
                     if layouts(host, i).get("loaded"):
                         break
                     time.sleep(0.25)
-        check("the new bin plugin is stereo on the MONO host too (the other member is stereo)",
+        check("the new bin plugin is stereo on the MONO host too",
               shape(layouts(a, ia[0])) == (2, 2) and shape(layouts(b, ib[0])) == (2, 2),
               (layouts(a, ia[0]), layouts(b, ib[0])))
 
@@ -206,12 +206,12 @@ try:
                   layouts(sh, sp))
 
         # ---------------------------------------------------------------- a channel choice on the cable
-        section("a channel choice (L / R / C) on the cable that enters the plugin: mono")
+        section("a channel choice (L / R / C) on the cable that enters the plugin: stereo all the same")
         fresh("pick")
         s = send("object.add", {"path": STEREO, "lane": 0, "start": 0.0})["id"]
         send("chain.set_cable", {"host": s, "index": 0, "choice": "left"})     # the file's own choice, at the head
         p1 = add(s, AU_LOWPASS)
-        check("head of a stereo clip set to Left: the plugin is 1 -> 1", shape(layouts(s, p1)) == (1, 1),
+        check("head of a stereo clip set to Left: the plugin is 2 -> 2", shape(layouts(s, p1)) == (2, 2),
               layouts(s, p1))
         fresh("pick2")
         s = send("object.add", {"path": STEREO, "lane": 0, "start": 0.0})["id"]
@@ -219,25 +219,24 @@ try:
         check("(control: no choice, the first plugin is 2 -> 2)", shape(layouts(s, p1)) == (2, 2))
         send("chain.set_cable", {"host": s, "index": 1, "choice": "sum"})      # a pick on the cable after it
         p2 = add(s, AU_REVERB2)
-        check("a Sum pick before the next plugin: it is 1 -> 1", shape(layouts(s, p2)) == (1, 1),
+        check("a Sum pick before the next plugin: it is 2 -> 2", shape(layouts(s, p2)) == (2, 2),
               layouts(s, p2))
 
         # ---------------------------------------------------------------- an input chain
-        section("a card input's chain follows the input: mono input -> mono, pair -> stereo")
+        section("a card input's chain: stereo, on a mono input too")
         fresh("inputs")
         try:
             send("input.enable")
             hm = send("input.host", {"first": 0, "count": 1})["host_id"]
             pm = add(hm, AU_LOWPASS)
-            check("AULowpass on a MONO card input is 1 -> 1", shape(layouts(hm, pm)) == (1, 1), layouts(hm, pm))
+            check("AULowpass on a MONO card input is 2 -> 2", shape(layouts(hm, pm)) == (2, 2), layouts(hm, pm))
             fresh("inputs2")   # the pair on its own (a mono and a pair on the same channels exclude each other)
             send("input.enable")
             hr = send("input.host", {"first": 0, "count": 2})
             print("       (input.host pair: %s)" % {k: hr.get(k) for k in ("mounted", "live", "kind")})
             if not hr.get("live"):
                 # The virtual card does not bring a PAIR live (input.host answers live: false): the plugin
-                # would never be instantiated. Said, not failed — the mono half above is the proof that the
-                # chain follows the input; the pair is the same code path with count 2.
+                # would never be instantiated. Said, not failed: the pair is the same code path with count 2.
                 print("       (skipped: the virtual card's input pair is not live; stereo input NOT exercised)")
             else:
                 ps = add(hr["host_id"], AU_LOWPASS)
@@ -255,7 +254,7 @@ try:
         check("the transport plays", send("transport.state").get("playing") is True)
         lp = send("plugin.add", {"host": m, "identifier": AU_LOWPASS})["plugin"]["id"]
         idle()
-        check("the width was decided while playing: mono", shape(layouts(m, lp)) == (1, 1), layouts(m, lp))
+        check("the width was decided while playing: stereo", shape(layouts(m, lp)) == (2, 2), layouts(m, lp))
         time.sleep(0.4)
         check("the transport is still playing", send("transport.state").get("playing") is True,
               send("transport.state"))
@@ -263,12 +262,12 @@ try:
         # the hand's own door goes through during playback too (brief cut, the transport resumes)
         send("transport.play")
         time.sleep(0.3)
-        r = send("plugin.set_channel_layout", {"host": m, "plugin": lp, "variant": "stereo"})
+        r = send("plugin.set_channel_layout", {"host": m, "plugin": lp, "variant": "mono"})
         check("plugin.set_channel_layout goes through while playing", r.get("changed") is True, r)
         time.sleep(0.4)
         check("... and the transport is still playing", send("transport.state").get("playing") is True,
               send("transport.state"))
-        check("... in the new width", shape(layouts(m, lp)) == (2, 2), layouts(m, lp))
+        check("... in the new width", shape(layouts(m, lp)) == (1, 1), layouts(m, lp))
         send("transport.stop")
 finally:
     proc.terminate()

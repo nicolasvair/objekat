@@ -24,6 +24,8 @@ final class ControlRuntime {
 
     var router = ControlRouter()
     var undo = ControlUndoCoalescer()
+    /// The same rule for a bound of a mapping being swept by a hand (key: the mapping and the bound).
+    var mappingUndo = UndoCoalescer<String>()
     var busToken: Int? = nil
 
     // The routing table.

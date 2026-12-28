@@ -155,16 +155,10 @@ extension EditViewModel {
         if D < fi { fi = D; fo = 0 }
         else if D < fi + fo { fo = D - fi }
         // The RIGHT edge moves: played forwards the source range does not move, but in reverse
-        // it is that edge which commands it (@see WaveformShaping.retrimmedSourceOffset).
-        if case .clip(let fp, let so, let fd, let sr, let rev) = obj.kind, rev {
-            obj.kind = .clip(filePath: fp,
-                             sourceOffset: WaveformShaping.retrimmedSourceOffset(
-                                so, oldStart: obj.startTime, oldDuration: obj.duration,
-                                newStart: obj.startTime, newDuration: D,
-                                speedRatio: sr, warp: obj.speedCurveWarp, isReversed: rev),
-                             fileDuration: fd, speedRatio: sr, isReversed: rev)
-        }
+        // it is that edge which commands it (@see ClipReading.window).
+        let whole = obj.reading
         obj.duration = D
+        obj.takeMatter(of: whole, from: 0)
         obj.fadeIn   = fi
         obj.fadeOut  = fo
         // A take of a recording through a loop looks at its sequence through a window: the end moved, so
@@ -236,14 +230,9 @@ extension EditViewModel {
     /// What `updateTrim` does to ONE object's value (@see `applyDuration`).
     func applyTrim(to obj: inout SoundObject, newStart: Double, newDuration: Double) {
         let delta = newStart - obj.startTime
-        let oldStart = obj.startTime
-        let oldDuration = obj.duration
         let D = max(0.01, newDuration)
-        let warpBefore = obj.speedCurveWarp   // read BEFORE the curve is rebased on the new edge
-        // A LOOPING clip: the pattern is anchored (in the file and on the timeline), the edge only
-        // moves the window over it. Read BEFORE the start changes — it needs the old frame
-        // (@see loopAnchoredRetrim, LoopRetrim).
-        let loopWindow = loopAnchoredRetrim(obj, newStart: newStart)
+        // What the clip reads BEFORE the start changes and the curve is rebased on the new edge.
+        let whole = obj.reading
         // A LOOPING group: the same rule, in its own terms — its window is a porthole onto a pattern, so
         // moving the left edge CROPS INTO the loop (cycles go, or come) instead of sliding the pattern
         // along. The content and the bounds are laid on the repeat that starts at or before the new
@@ -279,21 +268,9 @@ extension EditViewModel {
             obj.loopRangeStart = porthole.loopStart
             obj.loopRangeEnd   = porthole.loopEnd
         }
-        if let loopWindow {
-            // The offset AND the IN/OUT bounds move together (the bounds are local to the edge, which
-            // has just moved): what is heard at an instant that stays in the window is unchanged.
-            adopt(loopWindow, in: &obj)
-        } else if case .clip(let fp, let so, let fd, let sr, let rev) = obj.kind {
-            // The left edge moves by `delta` on the timeline → the source advances by delta×speed.
-            // In reverse it is the right edge that commands the source range: trimming the entry
-            // does not touch the offset (@see WaveformShaping.retrimmedSourceOffset).
-            obj.kind = .clip(filePath: fp,
-                             sourceOffset: WaveformShaping.retrimmedSourceOffset(
-                                so, oldStart: oldStart, oldDuration: oldDuration,
-                                newStart: newStart, newDuration: D,
-                                speedRatio: sr, warp: warpBefore, isReversed: rev),
-                             fileDuration: fd, speedRatio: sr, isReversed: rev)
-        }
+        // The matter does not move under the edges: what is heard at an instant that stays in the window is unchanged,
+        // a loop's laps included (@see ClipReading.window).
+        obj.takeMatter(of: whole, from: delta)
         if obj.isMIDI {
             // The same gesture as for an audio clip, in beats: the edge moves, the CONTENT does
             // not. The notes keep their absolute place, so their position relative to the start

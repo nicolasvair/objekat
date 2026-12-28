@@ -283,7 +283,7 @@ def t3_normal_exits():
     open(script, "w").write('{"cmd":"app.info"}\n')
     sock2 = new_sock()
     p2 = subprocess.Popen([BIN, "--headless", "--no-audio", "--no-recent", "--exec=" + script,
-                           "--diag-dir=" + d, "--diag-log", "-pref.apiEnabled", "NO"],
+                           "--diag-dir=" + d, "--diag-log"],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     procs.append(p2)
     try:

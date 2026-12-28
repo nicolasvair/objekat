@@ -23,15 +23,14 @@ extension EditViewModel {
         if textInputHasKeyboard { NSApp.sendAction(selector, to: nil, from: nil) } else { action() }
     }
 
-    /// ⌘Z / ⇧⌘Z. An open consolidated object: ⌘Z cancels the opening (a clean rollback of the preview
-    /// machinery plus popping the session), like Esc — the generic ⌘Z would restore the items without
-    /// undoing the session. While a recording runs the stack is not ours to move: the recording's own
-    /// bookkeeping (@see `RecordingMuteLog.undoDepthAfterPush`) counts on it, so ⌘Z is refused.
+    /// ⌘Z / ⇧⌘Z, for `edit.undo` / `edit.redo` too: one step, an open consolidated object included — it stays open, and the
+    /// step that opened it closes it (@see EditSnapshot.sessions). While its closing is being rendered, ⌘Z takes THAT back. While a
+    /// recording runs the stack is not ours to move: the recording's own bookkeeping (@see `RecordingMuteLog.undoDepthAfterPush`)
+    /// counts on it, so ⌘Z is refused.
     func performUndoShortcut(redo: Bool) {
         guard !isRecording else { refuse(L("refusal.undo.recording")); return }
-        if !redo, isEditingConsolidate { cancelConsolidateEdit() }
-        else if redo { self.redo() }
-        else { undo() }
+        let stopped = !directExportIsRunning && stopClosingRender()
+        if redo { self.redo() } else if !stopped { undo() }
     }
 
     /// ⌘A. The Inputs tab's list when it holds the keyboard (@see KeyboardClaim); the piano-roll context:

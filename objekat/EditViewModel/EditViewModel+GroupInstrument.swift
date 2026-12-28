@@ -28,6 +28,7 @@ extension EditViewModel {
         case .consolidatedChild:      return L("groupInstrument.refused.consolidatedChild")
         case .audioInput:             return L("groupInstrument.refused.audioInput")
         case .insideInstrumentGroup:  return L("groupInstrument.refused.insideInstrumentGroup")
+        case .infiniteRow:            return L("infinite.row.taken")
         }
     }
 
@@ -59,7 +60,15 @@ extension EditViewModel {
         var byGroup: [UUID: [SoundObject]] = [:]
         for t in targets { if let g = t.groupID { byGroup[g, default: []].append(t.object) } }
         for (gid, objects) in byGroup where refusesAdding(objects, toGroup: gid) { return true }
-        return false
+        return refusesInfiniteRow(targets.filter { $0.groupID == nil && !$0.object.isInfiniteBus }.map(\.object.lane))
+    }
+
+    /// Would laying finite objects on these ROOT rows (model lanes) put one on the row of an infinite bus (M-GRP-14)?
+    /// Refuses (and says so) if it would. `leaving`: the objects the gesture takes away from their row.
+    func refusesInfiniteRow(_ rows: [Int], leaving: Set<UUID> = []) -> Bool {
+        guard !rows.isEmpty else { return false }
+        let taken = Set(items.filter { $0.isInfiniteBus && !leaving.contains($0.id) }.map(\.lane))
+        return refuseGroupInstrument(rows.contains { taken.contains(max(0, $0)) } ? .infiniteRow : nil)
     }
 
     /// Would putting an instrument on `objectID` (a group, or a MIDI clip) break the rule? Refuses (and says so) if it would.
@@ -120,15 +129,19 @@ extension EditViewModel {
     }
 
     /// Would laying `clips` (display lanes) down through `placeClip` break the rule? Each is asked at the group it lands in.
-    func refusesPlacing(_ clips: [SoundObject], snapshot: [LaneEntry], excludingGroups: Set<UUID> = []) -> Bool {
+    func refusesPlacing(_ clips: [SoundObject], snapshot: [LaneEntry], excludingGroups: Set<UUID> = [],
+                        leaving: Set<UUID> = []) -> Bool {
         var byGroup: [UUID: [SoundObject]] = [:]
+        var rootRows: [Int] = []
         for clip in clips {
             if let gid = placementGroupID(forDisplayLane: clip.lane, snapshot: snapshot, excludingGroups: excludingGroups) {
                 byGroup[gid, default: []].append(clip)
+            } else if !clip.isInfiniteBus {
+                rootRows.append(baseLaneForDisplay(clip.lane))
             }
         }
         for (gid, objects) in byGroup where refusesAdding(objects, toGroup: gid) { return true }
-        return false
+        return refusesInfiniteRow(rootRows, leaving: leaving)
     }
 
     /// Is `id` an empty clip or a sub-group living under an instrument group? Consolidating it would bake the host's

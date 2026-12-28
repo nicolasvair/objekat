@@ -32,6 +32,7 @@ B._write24(os.path.join(DIR, "x.wav"), [0.2 if i == SR else 0.0 for i in range(3
 B._write24(os.path.join(DIR, "y.wav"), [0.1 if i == SR + SR // 2 else 0.0 for i in range(3 * SR)])
 
 with ObjekatClient(SOCK) as c:
+    c.send("debug.export_keeps_solo", {"on": True})   # a file ignores the solo (S-EXP-04): this is how it is heard
     c.send("project.new")
     c.send("project.save_as", {"path": PROJ})
     x = c.send("object.add", {"path": os.path.join(DIR, "x.wav"), "lane": 0, "start": 0.0})["id"]

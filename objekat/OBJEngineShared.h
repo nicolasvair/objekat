@@ -27,6 +27,13 @@ NSArray<NSDictionary*>* objExternalCatalogue(juce::KnownPluginList& known);
 /// Finds the AUs and VST3s installed, no binary loaded. Any thread.
 void objScanPlugins(juce::KnownPluginList& known);
 
+/// The same, telling as it goes the plugin being read, how many are done and how many there are (the count is known before
+/// the first is read). Called on the scan's own thread: `objOnMain` carries it to the main one.
+using OBJScanProgress = std::function<void(const juce::String& name, int done, int total)>;
+void objScanPlugins(juce::KnownPluginList& known, const OBJScanProgress& progress);
+/// A block the scan's window can follow, called on the main thread at most 25 times a second.
+OBJScanProgress objScanOnMain(void (^_Nullable progress)(NSString* _Nonnull name, NSInteger done, NSInteger total));
+
 /// "mono", "mono_stereo", "stereo" <-> the main buses' channel counts (@see -pluginChannelInfo:probeVariants:).
 const char* _Nullable objWidthVariantID(int nin, int nout);
 bool objWidthVariantCounts(NSString* variant, int& nin, int& nout);

@@ -2,6 +2,29 @@
   "sourceLanguage": "en",
   "strings": {
     "": {},
+    "ara.partial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melodyne keeps the speed, direction and loop of its clips: only the others change."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melodyne conserva la velocidad, el sentido y el bucle de sus clips: solo cambian los demás."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melodyne garde la vitesse, le sens et la boucle de ses clips : seuls les autres changent."
+          }
+        }
+      }
+    },
     "ara.refusal.alreadySource": {
       "extractionState": "manual",
       "localizations": {
@@ -90,6 +113,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le fichier audio de cet objet est introuvable."
+          }
+        }
+      }
+    },
+    "ara.refusal.groupLoop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group holds a Melodyne clip: it cannot loop."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este grupo contiene un clip Melodyne: no puede repetirse en bucle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce groupe contient un clip Melodyne : il ne peut pas boucler."
           }
         }
       }
@@ -209,6 +255,29 @@
         }
       }
     },
+    "ara.refusal.speedCurve": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An ARA source needs a constant speed of 1: it does not go with a speed curve."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una fuente ARA exige una velocidad constante de 1: no es compatible con una curva de velocidad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une source ARA exige une vitesse constante de 1 : elle ne va pas avec une courbe de vitesse."
+          }
+        }
+      }
+    },
     "ara.refusal.speedNotOne": {
       "extractionState": "manual",
       "localizations": {
@@ -274,6 +343,282 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aucune carte son"
+          }
+        }
+      }
+    },
+    "audio.lock.absent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (not there)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (ausente)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (absente)"
+          }
+        }
+      }
+    },
+    "audio.lock.absent.input.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input locked to the project is not there: no other one is opened. It is taken again as soon as it is back. Open the padlock to choose another."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La entrada bloqueada en el proyecto no está: no se abre ninguna otra. Se retoma en cuanto vuelve. Abre el candado para elegir otra."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’entrée verrouillée au projet n’est pas là : aucune autre n’est ouverte. Elle sera reprise dès son retour. Ouvrez le cadenas pour en choisir une autre."
+          }
+        }
+      }
+    },
+    "audio.lock.absent.output.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The card locked to the project is not there: the project does not play. It is taken again as soon as it is back. Open the padlock to choose another."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarjeta bloqueada en el proyecto no está: el proyecto no suena. Se retoma en cuanto vuelve. Abre el candado para elegir otra."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte verrouillée au projet n’est pas là : le projet ne joue pas. Elle sera reprise dès son retour. Ouvrez le cadenas pour en choisir une autre."
+          }
+        }
+      }
+    },
+    "audio.lock.help.closed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locked to the project: taken again each time it opens. Click to go back to the computer’s setting."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueado en el proyecto: se retoma cada vez que se abre. Haz clic para volver al ajuste del ordenador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouillé au projet : repris à chaque ouverture. Cliquez pour revenir au réglage de l’ordinateur."
+          }
+        }
+      }
+    },
+    "audio.lock.help.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock this setting to the project: it is saved in the file and taken again when it opens."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquear este ajuste en el proyecto: se guarda en el archivo y se retoma al abrirlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouiller ce réglage au projet : il sera enregistré dans le fichier et repris à l’ouverture."
+          }
+        }
+      }
+    },
+    "audio.lock.input.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The input locked to the project, “%@”, is not there. It can be unlocked in the audio menu."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La entrada bloqueada en el proyecto, «%@», no está. Se puede desbloquear en el menú de audio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’entrée verrouillée au projet, « %@ », n’est pas là. Le menu audio permet de la déverrouiller."
+          }
+        }
+      }
+    },
+    "audio.lock.lost.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is locked to the project: playback has stopped, and no other card is taken. It is taken again as soon as it is back."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» está bloqueada en el proyecto: la reproducción se ha detenido y no se usa ninguna otra tarjeta. Se retoma en cuanto vuelve."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » est verrouillée au projet : la lecture s’est arrêtée, et aucune autre carte n’est prise. Elle sera reprise dès son retour."
+          }
+        }
+      }
+    },
+    "audio.lock.lost.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The audio device is gone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarjeta de sonido ha desaparecido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte son a disparu"
+          }
+        }
+      }
+    },
+    "audio.lock.nothing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No audio device is open: nothing to lock."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay ninguna tarjeta de sonido abierta: nada que bloquear."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune carte son n’est ouverte : rien à verrouiller."
+          }
+        }
+      }
+    },
+    "audio.lock.play.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The card locked to the project, “%@”, is not there. Plug it in, or unlock it in the audio menu."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tarjeta bloqueada en el proyecto, «%@», no está. Conéctala o desbloquéala en el menú de audio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte verrouillée au projet, « %@ », n’est pas là. Branchez-la, ou déverrouillez-la dans le menu audio."
+          }
+        }
+      }
+    },
+    "audio.lock.row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locked to the project: open the padlock to change it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueado en el proyecto: abre el candado para cambiarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouillé au projet : ouvrez le cadenas pour changer."
+          }
+        }
+      }
+    },
+    "audio.lock.unmet.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locked to %@, which this card does not offer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueado en %@, que esta tarjeta no ofrece."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouillé à %@, que cette carte ne propose pas."
           }
         }
       }
@@ -439,6 +784,29 @@
         }
       }
     },
+    "audio.menu.locked.recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not possible while recording."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No es posible durante una grabación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible pendant un enregistrement."
+          }
+        }
+      }
+    },
     "audio.menu.noDevice": {
       "extractionState": "manual",
       "localizations": {
@@ -458,6 +826,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aucune carte son disponible"
+          }
+        }
+      }
+    },
+    "audio.menu.overload": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sound cut for a moment: the computer is overloaded. A larger buffer helps."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonido cortado un instante: el ordenador está sobrecargado. Un búfer más grande lo alivia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son coupé un instant : l’ordinateur est surchargé. Un tampon plus grand le soulage."
           }
         }
       }
@@ -531,6 +922,29 @@
         }
       }
     },
+    "audio.status.absent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — not there, the project waits for it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — ausente, el proyecto la espera"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ — absente, le projet l’attend"
+          }
+        }
+      }
+    },
     "audio.status.stopped": {
       "extractionState": "manual",
       "localizations": {
@@ -577,6 +991,75 @@
         }
       }
     },
+    "automation.label.chainInGain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trim in"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trim in"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trim in"
+          }
+        }
+      }
+    },
+    "automation.label.chainOutGain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trim out"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trim out"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trim out"
+          }
+        }
+      }
+    },
+    "automation.label.pan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pan"
+          }
+        }
+      }
+    },
     "automation.label.send": {
       "extractionState": "manual",
       "localizations": {
@@ -596,6 +1079,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "envoi → %@"
+          }
+        }
+      }
+    },
+    "automation.label.speed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "speed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "velocidad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vitesse"
           }
         }
       }
@@ -642,6 +1148,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "plugin ?"
+          }
+        }
+      }
+    },
+    "automation.label.volume": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "volume"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "volumen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "volume"
           }
         }
       }
@@ -1589,6 +2118,75 @@
         }
       }
     },
+    "cheatsheet.edit.arrows": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "change row, raise or lower a value or a note"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cambiar de fila, subir o bajar un valor o una nota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "changer de ligne, monter ou descendre une valeur ou une note"
+          }
+        }
+      }
+    },
+    "cheatsheet.edit.escape": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "deselect, cancel, leave the solo, then close the plugins"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "deseleccionar, cancelar, salir del solo y luego cerrar los plugins"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "désélectionner, annuler, sortir du solo, puis fermer les plugins"
+          }
+        }
+      }
+    },
+    "cheatsheet.edit.lockTool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "keep the tool without holding the key"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mantener la herramienta sin pulsar la tecla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "garder l'outil sans tenir la touche"
+          }
+        }
+      }
+    },
     "cheatsheet.fade.sCurve": {
       "extractionState": "manual",
       "localizations": {
@@ -1704,29 +2302,6 @@
         }
       }
     },
-    "cheatsheet.fx.toggle": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turns the plugin on / off"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Activa / desactiva el plugin"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Active / coupe le plugin"
-          }
-        }
-      }
-    },
     "cheatsheet.group": {
       "extractionState": "manual",
       "localizations": {
@@ -1769,29 +2344,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "inverse « snap sur grille temporelle »"
-          }
-        }
-      }
-    },
-    "cheatsheet.keys.clickPower": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "click ⏻"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "clic en ⏻"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "clic sur ⏻"
           }
         }
       }
@@ -2045,6 +2597,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "⇧ (maintenu)"
+          }
+        }
+      }
+    },
+    "cheatsheet.keys.shiftTool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⇧ + key"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⇧ + tecla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⇧ + touche"
+          }
+        }
+      }
+    },
+    "cheatsheet.keys.soloHeld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "S (held)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "S (pulsada)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "S (maintenu)"
           }
         }
       }
@@ -2371,6 +2969,52 @@
         }
       }
     },
+    "cheatsheet.section.solo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo"
+          }
+        }
+      }
+    },
+    "cheatsheet.section.tools": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tools (key held)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herramientas (tecla pulsada)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outils (touche tenue)"
+          }
+        }
+      }
+    },
     "cheatsheet.slip": {
       "extractionState": "manual",
       "localizations": {
@@ -2390,6 +3034,98 @@
           "stringUnit": {
             "state": "translated",
             "value": "faire glisser le contenu (slip)"
+          }
+        }
+      }
+    },
+    "cheatsheet.solo.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "leave the solo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "salir del solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "quitter le solo"
+          }
+        }
+      }
+    },
+    "cheatsheet.solo.held": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hear the selection too; a click adds or removes an object"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oír también la selección; un clic añade o quita un objeto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "entendre aussi la sélection ; un clic ajoute ou retire un objet"
+          }
+        }
+      }
+    },
+    "cheatsheet.solo.keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "keep this solo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mantener este solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "garder ce solo"
+          }
+        }
+      }
+    },
+    "cheatsheet.solo.stem": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hear the stem too"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oír también el stem"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "entendre aussi le stem"
           }
         }
       }
@@ -2459,6 +3195,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "piano-roll (midi) : transposer d'un demi-ton"
+          }
+        }
+      }
+    },
+    "cheatsheet.undo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "undo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "deshacer"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "annuler"
           }
         }
       }
@@ -2762,6 +3521,75 @@
         }
       }
     },
+    "consolidate.abandon.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abandonner"
+          }
+        }
+      }
+    },
+    "consolidate.abandon.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The consolidated object will go back to what it was before it was opened."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El objeto consolidado volverá a como estaba antes de abrirlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'objet consolidé reviendra à ce qu'il était avant son ouverture."
+          }
+        }
+      }
+    },
+    "consolidate.abandon.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard the changes?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Descartar los cambios?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abandonner les modifications ?"
+          }
+        }
+      }
+    },
     "consolidate.cancelled.changed.info": {
       "extractionState": "manual",
       "localizations": {
@@ -2942,6 +3770,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Appliquer les modifications de « %@ » ?"
+          }
+        }
+      }
+    },
+    "consolidate.detachSpeed.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unconsolidate"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconsolidar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dé-consolider"
+          }
+        }
+      }
+    },
+    "consolidate.detachSpeed.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The speed of “%@” was changed. Its content will come back at normal speed, so at another pitch."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La velocidad de «%@» se cambió. Su contenido volverá a velocidad normal, es decir, con otra altura."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La vitesse de « %@ » a été changée. Son contenu reviendra à vitesse normale, donc à une autre hauteur."
+          }
+        }
+      }
+    },
+    "consolidate.detachSpeed.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unconsolidate at normal speed?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Desconsolidar a velocidad normal?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dé-consolider à vitesse normale ?"
           }
         }
       }
@@ -3245,6 +4142,259 @@
         }
       }
     },
+    "consolidate.refused.twin.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another tab holds a version of this project, and this object is being consolidated there. Wait for the end, then try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra pestaña contiene una versión de este proyecto, y este objeto se está consolidando allí. Espera a que termine y vuelve a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un autre onglet contient une version de ce projet, et cet objet y est en cours de consolidation. Attendez la fin, puis recommencez."
+          }
+        }
+      }
+    },
+    "consolidate.refused.twin.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Object already being consolidated"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Objeto ya en consolidación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Objet déjà en cours de consolidation"
+          }
+        }
+      }
+    },
+    "consolidatedVideo.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video of consolidated objects"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vídeo de los consolidados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vidéo des consolidés"
+          }
+        }
+      }
+    },
+    "copiedPlugins.ask": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preguntar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demander"
+          }
+        }
+      }
+    },
+    "copiedPlugins.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy the plugins"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar los plugins"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier les plugins"
+          }
+        }
+      }
+    },
+    "copiedPlugins.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link: the original and the copy share an FX link. Copy: the copy has its own plugins, with the same settings. Nothing: the copy has no plugin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlazar: el original y la copia comparten un FX link. Copiar: la copia tiene sus propios plugins, con los mismos ajustes. Nada: la copia no tiene ningún plugin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lier : l’original et la copie partagent un FX link. Copier : la copie a ses propres plugins, avec les mêmes réglages. Rien : la copie n’a aucun plugin."
+          }
+        }
+      }
+    },
+    "copiedPlugins.link": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlazar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lier"
+          }
+        }
+      }
+    },
+    "copiedPlugins.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugins of a Copy"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugins de una copia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugins d’une copie"
+          }
+        }
+      }
+    },
+    "copiedPlugins.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien"
+          }
+        }
+      }
+    },
+    "copiedPlugins.remember": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don’t ask again"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No volver a preguntar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus demander"
+          }
+        }
+      }
+    },
+    "copiedPlugins.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What about the plugins of the copy?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Qué hacer con los plugins de la copia?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Que faire des plugins de la copie ?"
+          }
+        }
+      }
+    },
     "customScript.failed": {
       "extractionState": "manual",
       "localizations": {
@@ -3418,13 +4568,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ningún custom script. Crea uno aquí o deja una carpeta en «Custom Scripts»."
+            "value": "Ningún custom script. Cree uno aquí o deje una carpeta en «Custom Scripts»."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun custom script. Crée-en un ici ou dépose un dossier dans « Custom Scripts »."
+            "value": "Aucun custom script. Créez-en un ici ou déposez un dossier dans « Custom Scripts »."
           }
         }
       }
@@ -3763,13 +4913,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "falló — desactiva / activa para relanzar"
+            "value": "falló — desactive / active para relanzar"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "planté — désactive / réactive pour relancer"
+            "value": "planté — désactivez / réactivez pour relancer"
           }
         }
       }
@@ -3908,6 +5058,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "non lié"
+          }
+        }
+      }
+    },
+    "cut.refused.nothingAtBounds": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The edges of the time selection cross no object to cut"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los bordes de la zona no cruzan ningún objeto que cortar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les bords de la zone ne traversent aucun objet à couper"
+          }
+        }
+      }
+    },
+    "cut.refused.nothingAtCaret": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The cursor crosses no object to cut"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El cursor no cruza ningún objeto que cortar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le curseur ne traverse aucun objet à couper"
           }
         }
       }
@@ -6235,6 +7431,75 @@
         }
       }
     },
+    "export.error.sameFile.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another export is already going to write “%@”. Choose another name."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otra exportación ya va a escribir «%@». Elija otro nombre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un autre export doit déjà écrire « %@ ». Choisissez un autre nom."
+          }
+        }
+      }
+    },
+    "export.error.sameFile.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two exports can't write the same file"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dos exportaciones no pueden escribir el mismo archivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deux exports ne peuvent pas écrire le même fichier"
+          }
+        }
+      }
+    },
+    "export.error.sameRegionName.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Several ticked regions would write the file “%@”. Rename one, or add the number to the file names."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varias regiones marcadas escribirían el archivo «%@». Cambie el nombre de una o añada el número al nombre de los archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plusieurs régions cochées donneraient le fichier « %@ ». Renommez-en une, ou ajoutez le numéro au nom des fichiers."
+          }
+        }
+      }
+    },
     "export.error.unreadableSource": {
       "extractionState": "manual",
       "localizations": {
@@ -6396,6 +7661,29 @@
         }
       }
     },
+    "export.format.mov": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ProRes %@ + 24-bit PCM"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ProRes %@ + PCM 24 bits"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ProRes %@ + PCM 24 bits"
+          }
+        }
+      }
+    },
     "export.format.mp3Stereo": {
       "extractionState": "manual",
       "localizations": {
@@ -6425,19 +7713,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "H.264 + AAC, picture of the first video"
+            "value": "%@ + AAC"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "H.264 + AAC, imagen del primer vídeo"
+            "value": "%@ + AAC"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "H.264 + AAC, image de la première vidéo"
+            "value": "%@ + AAC"
           }
         }
       }
@@ -6484,6 +7772,98 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sonie EBU R128 : M = momentanée (400 ms), S = court terme (3 s), I = intégrée (avec portes), LRA = plage de sonie, TP = crête vraie (dBTP). Survolez la forme d'onde pour lire les valeurs."
+          }
+        }
+      }
+    },
+    "export.missing.anyway": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export anyway"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportar de todos modos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exporter quand même"
+          }
+        }
+      }
+    },
+    "export.missing.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They may be missing from the file:\n%@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pueden faltar en el archivo:\n%@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ils risquent de manquer dans le fichier :\n%@"
+          }
+        }
+      }
+    },
+    "export.missing.title.one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d sound can't be found. Export anyway?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encuentra %d sonido. ¿Exportar de todos modos?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d son est introuvable. Exporter quand même ?"
+          }
+        }
+      }
+    },
+    "export.missing.title.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d sounds can't be found. Export anyway?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encuentran %d sonidos. ¿Exportar de todos modos?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d sons sont introuvables. Exporter quand même ?"
           }
         }
       }
@@ -7105,29 +8485,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fichier source manquant : %@"
-          }
-        }
-      }
-    },
-    "export.queue.error.video": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "An MP4 export cannot be queued: export it directly."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Una exportación MP4 no puede ir a la cola: expórtela directamente."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un export MP4 ne peut pas aller dans la file : exportez-le directement."
           }
         }
       }
@@ -8035,19 +9392,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Another exported region has the same name: a number is added to this file's name."
+            "value": "Another ticked region gives the same file name: the export will be refused."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Otra región exportada tiene el mismo nombre: se añade un número al nombre de este archivo."
+            "value": "Otra región marcada da el mismo nombre de archivo: la exportación se rechazará."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une autre région exportée porte le même nom : un numéro est ajouté au nom de ce fichier."
+            "value": "Une autre région cochée donne le même nom de fichier : l’export sera refusé."
           }
         }
       }
@@ -8163,6 +9520,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Taille estimée %@ au plus (FLAC)"
+          }
+        }
+      }
+    },
+    "export.size.gigabytes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "≈ %.1f GB"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "≈ %.1f GB"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "≈ %.1f Go"
           }
         }
       }
@@ -8443,25 +9823,301 @@
         }
       }
     },
+    "export.video.quality.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picture quality: the higher it is, the bigger the file"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calidad de la imagen: cuanto más alta, más grande el archivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qualité de l'image : plus elle est haute, plus le fichier est gros"
+          }
+        }
+      }
+    },
+    "export.video.quality.high": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "High"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haute"
+          }
+        }
+      }
+    },
+    "export.video.quality.light": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligera"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Légère"
+          }
+        }
+      }
+    },
+    "export.video.quality.normal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normale"
+          }
+        }
+      }
+    },
+    "export.video.rate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ fps"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ fps"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ i/s"
+          }
+        }
+      }
+    },
+    "export.video.rate.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frames per second"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes por segundo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nombre d'images par seconde"
+          }
+        }
+      }
+    },
+    "export.video.size.firstPicture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As the first picture"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como la primera imagen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comme la première image"
+          }
+        }
+      }
+    },
+    "export.video.size.firstPicture.value": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First picture (%@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primera imagen (%@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Première image (%@)"
+          }
+        }
+      }
+    },
+    "export.video.size.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Size of the video. A picture of another shape is fitted without distortion, with black around it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamaño del vídeo. Una imagen de otra forma se ajusta sin deformarse, con negro alrededor."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taille de la vidéo. Une image d'une autre forme est ajustée sans déformation, avec du noir autour."
+          }
+        }
+      }
+    },
+    "export.video.size.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other size…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otro tamaño…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autre taille…"
+          }
+        }
+      }
+    },
+    "extension.absent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is not installed. What it keeps in the project stays there."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» no está instalada. Lo que guarda en el proyecto se conserva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » n’est pas installée. Ce qu’elle garde dans le projet y reste."
+          }
+        }
+      }
+    },
+    "extension.absent.menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (not installed)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (no instalada)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (non installée)"
+          }
+        }
+      }
+    },
     "extension.error.apiDisabled": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "the command API is off (Settings ▸ Command API)"
+            "value": "the command API could not start"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "la API de comandos no está activada (Ajustes ▸ API de comandos)"
+            "value": "la API de comandos no se ha podido iniciar"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "l'API de commandes n'est pas activée (Réglages ▸ API de commandes)"
+            "value": "l'API de commandes n'a pas pu démarrer"
           }
         }
       }
@@ -8604,6 +10260,144 @@
         }
       }
     },
+    "extension.key.app": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The key %@ is already used: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tecla %@ ya se usa: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La touche %@ est déjà prise : %@"
+          }
+        }
+      }
+    },
+    "extension.key.invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” cannot be a tool’s key: one letter is needed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» no puede ser la tecla de una herramienta: hace falta una letra"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » ne peut pas être la touche d’un outil : il faut une lettre"
+          }
+        }
+      }
+    },
+    "extension.key.mapped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The key %@ drives one of this project’s controls"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tecla %@ controla un ajuste de este proyecto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La touche %@ pilote un réglage de ce projet"
+          }
+        }
+      }
+    },
+    "extension.key.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The key %@ goes to “%@”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tecla %@ es de «%@»"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La touche %@ va à « %@ »"
+          }
+        }
+      }
+    },
+    "extension.panel.ended": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The extension has ended. Close the panel and open it again to restart it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La extensión ha terminado. Cierra el panel y vuelve a abrirlo para reiniciarla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’extension s’est terminée. Fermez le panneau et rouvrez-le pour la relancer."
+          }
+        }
+      }
+    },
+    "extension.panel.starting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is starting…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» se está iniciando…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » démarre…"
+          }
+        }
+      }
+    },
     "extension.run.failed": {
       "extractionState": "manual",
       "localizations": {
@@ -8623,6 +10417,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Extension « %@ »"
+          }
+        }
+      }
+    },
+    "extension.tool.busy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is still working. Esc stops it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» sigue trabajando. Esc la detiene."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » travaille encore. Échap l’arrête."
           }
         }
       }
@@ -10122,29 +11939,6 @@
         }
       }
     },
-    "fxlink.menu.create": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create an FX link"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Crear un FX link"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Créer un FX link"
-          }
-        }
-      }
-    },
     "fxlink.menu.delete": {
       "extractionState": "manual",
       "localizations": {
@@ -10164,29 +11958,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dissoudre le FX link partout…"
-          }
-        }
-      }
-    },
-    "fxlink.menu.detach": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Detach from this FX link"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desvincular de este FX link"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Détacher de ce FX link"
           }
         }
       }
@@ -10256,29 +12027,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couleur suivante"
-          }
-        }
-      }
-    },
-    "fxlink.menu.reattach": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reattach to the FX link"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Volver a vincular al FX link"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rattacher au FX link"
           }
         }
       }
@@ -10835,25 +12583,94 @@
         }
       }
     },
-    "hud.crossfade.seamEmpty": {
+    "hud.crossfade.refused.mixedMedia": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "no material on either side"
+            "value": "No crossfade between a sound and a picture"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "sin materia por ninguno de los dos lados"
+            "value": "No hay crossfade entre un sonido y una imagen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "aucune matière des deux côtés"
+            "value": "Pas de crossfade entre un son et une image"
+          }
+        }
+      }
+    },
+    "hud.crossfade.refused.noMaterial": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hidden material left on this side"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No queda materia oculta de este lado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus de matière cachée de ce côté"
+          }
+        }
+      }
+    },
+    "hud.crossfade.refused.porthole": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No crossfade on a looping object"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay crossfade en un objeto en bucle"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de crossfade sur un objet en boucle"
+          }
+        }
+      }
+    },
+    "hud.crossfade.refused.tooWide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A crossfade cannot cover the whole object or its other fade"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un crossfade no puede cubrir todo el objeto ni su otro fundido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un crossfade ne peut pas couvrir tout l’objet ni l’autre fondu"
           }
         }
       }
@@ -11364,6 +13181,351 @@
         }
       }
     },
+    "hud.pluginDrop.refused.audioInput": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An audio input takes no instrument"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una entrada de audio no admite instrumento"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une entrée audio ne reçoit pas d’instrument"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.image": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An image effect stays on its object"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un efecto de imagen se queda en su objeto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un effet image reste sur son objet"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.inputMissing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This input is not connected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta entrada no está conectada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette entrée n’est pas branchée"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.instrumentPlace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An instrument goes into a MIDI object's instrument slot"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un instrumento va en el lugar de instrumento de un objeto MIDI"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un instrument va dans la place d’instrument d’un objet MIDI"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkAlone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An FX link moves on its own"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un FX link se mueve solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un FX link se déplace seul"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkAlready": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This FX link is already there"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este FX link ya está ahí"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce FX link y est déjà"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkInLink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An FX link cannot hold another one"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un FX link no contiene otro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un FX link n’en contient pas un autre"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkOnInput": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An input takes no FX link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una entrada no admite un FX link"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une entrée ne reçoit pas de FX link"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkToLink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A plugin does not move from one FX link to another"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin no pasa de un FX link a otro"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin ne passe pas d’un FX link à un autre"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkedIntoLink": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A plugin already linked cannot join an FX link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin ya enlazado no entra en un FX link"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin déjà lié n’entre pas dans un FX link"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkedToHost": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An FX link's plugin cannot move elsewhere, but ⌥ copies it there"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin de FX link no va a otro lugar, pero ⌥ lo copia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin de FX link ne va pas ailleurs, mais ⌥ l’y copie"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.linkedToSend": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An FX link's plugin cannot move to a send, but ⌥ copies it there"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin de FX link no pasa a un envío, pero ⌥ lo copia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin de FX link ne va pas sur un envoi, mais ⌥ l’y copie"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.mixed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These plugins cannot move together: they are not in the same FX link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos plugins no se mueven juntos: no son del mismo FX link"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces plugins ne se déplacent pas ensemble : ils ne sont pas du même FX link"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.notInstrument": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This slot takes an instrument"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este lugar espera un instrumento"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette place attend un instrument"
+          }
+        }
+      }
+    },
+    "hud.pluginDrop.refused.recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An input's chain does not change during a take"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La cadena de una entrada no cambia durante una toma"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La chaîne d’une entrée ne change pas pendant une prise"
+          }
+        }
+      }
+    },
     "hud.pluginDrop.send.full": {
       "extractionState": "manual",
       "localizations": {
@@ -11452,6 +13614,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "SÉLECTION"
+          }
+        }
+      }
+    },
+    "hud.sendDrop.end": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send taken at the end of the chain"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envío tomado al final de la cadena"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoi pris en fin de chaîne"
           }
         }
       }
@@ -11567,52 +13752,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Un envoi ne se dépose pas sur un autre envoi"
-          }
-        }
-      }
-    },
-    "hud.sendDrop.postFader": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send taken after the fader"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envío tomado después del fader"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoi pris après le fader"
-          }
-        }
-      }
-    },
-    "hud.sendDrop.preFader": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send taken before the fader"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envío tomado antes del fader"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoi pris avant le fader"
           }
         }
       }
@@ -12353,6 +14492,29 @@
         }
       }
     },
+    "infinite.row.taken": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An infinite bus has its row to itself: choose an empty row."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un infinito tiene su propia fila: elija una fila vacía."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un infini a sa ligne à lui : choisissez une ligne vide."
+          }
+        }
+      }
+    },
     "inputCard.lost.info": {
       "extractionState": "manual",
       "localizations": {
@@ -12813,6 +14975,52 @@
         }
       }
     },
+    "inputs.pair.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose two neighbouring mono inputs."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elija dos entradas mono contiguas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez deux entrées mono voisines."
+          }
+        }
+      }
+    },
+    "inputs.pair.refused.recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not while recording."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No durante una grabación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas pendant un enregistrement."
+          }
+        }
+      }
+    },
     "inputs.rename.help": {
       "extractionState": "manual",
       "localizations": {
@@ -12993,6 +15201,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Supprimer la paire"
+          }
+        }
+      }
+    },
+    "inputs.unpair.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No pair chosen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ningún par elegido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune paire choisie."
           }
         }
       }
@@ -13637,6 +15868,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retirer"
+          }
+        }
+      }
+    },
+    "load.sends57.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sends now follow the volume, pan, fades and edges of the groups that hold their object, and their plugins come before the volume. On these objects, what is sent may change:\n\n%@\n\nThe “Follow volume and pan” button of each send turns off following the volume and pan."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los envíos siguen ahora el volumen, el paneo, los fundidos y los bordes de los grupos que contienen su objeto, y sus plugins pasan antes del volumen. En estos objetos, el sonido enviado puede cambiar:\n\n%@\n\nEl botón «Seguir el volumen y el paneo» de cada envío permite dejar de seguir el volumen y el paneo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les envois suivent maintenant le volume, le pan, les fondus et les bords des groupes qui contiennent leur objet, et leurs plugins passent avant le volume. Sur ces objets, le son envoyé peut changer :\n\n%@\n\nLe bouton « Suivre le volume et le pan » de chaque envoi permet de couper le suivi du volume et du pan."
+          }
+        }
+      }
+    },
+    "load.sends57.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some sends may sound different"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunos envíos pueden sonar distinto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des envois peuvent sonner autrement"
           }
         }
       }
@@ -14492,6 +16769,29 @@
         }
       }
     },
+    "mapping.target.solo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo"
+          }
+        }
+      }
+    },
     "mapping.target.volume": {
       "extractionState": "manual",
       "localizations": {
@@ -14912,19 +17212,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows each mapping's advanced settings: invert, min / max, mode (continuous, toggle, momentary), send back to the controller."
+            "value": "Shows the advanced settings of each mapping: invert, min / max, mode (continuous, toggle, momentary), takeover, send back to the controller."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra los ajustes avanzados de cada mapeo: invertir, mín / máx, modo (continuo, alternar, momentáneo), devolver al controlador."
+            "value": "Muestra los ajustes avanzados de cada mapeo: invertir, mín / máx, modo (continuo, alternar, momentáneo), recuperación, devolver al controlador."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche les réglages avancés de chaque mapping : inverser, min / max, mode (continu, bascule, momentané), renvoi au contrôleur."
+            "value": "Affiche les réglages avancés de chaque mapping : inverser, min / max, mode (continu, bascule, momentané), reprise, renvoi au contrôleur."
           }
         }
       }
@@ -16378,6 +18678,121 @@
         }
       }
     },
+    "menu.context.consolidate.refused.baking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One of these objects is being rendered."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uno de estos objetos se está renderizando."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un de ces objets est en cours de rendu."
+          }
+        }
+      }
+    },
+    "menu.context.consolidate.refused.notCopies": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These objects are not identical copies of one sound, without plugins."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos objetos no son copias idénticas de un mismo sonido, sin plugins."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces objets ne sont pas des copies identiques d'un même son, sans plugin."
+          }
+        }
+      }
+    },
+    "menu.context.consolidate.refused.tooFew": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fewer than two of these objects can be consolidated."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menos de dos de estos objetos se pueden consolidar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moins de deux de ces objets peuvent être consolidés."
+          }
+        }
+      }
+    },
+    "menu.context.consolidate.refused.unsaved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save the project first: the renders go into its folder."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarde primero el proyecto: los renderizados van a su carpeta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez d'abord le projet : les rendus vont dans son dossier."
+          }
+        }
+      }
+    },
+    "menu.context.consolidate.refused.zone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only on whole objects, not on a time zone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo sobre objetos enteros, no sobre una zona de tiempo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seulement sur des objets entiers, pas sur une zone de temps."
+          }
+        }
+      }
+    },
     "menu.context.consolidateEach": {
       "extractionState": "manual",
       "localizations": {
@@ -16788,29 +19203,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Impossible avec un objet en boucle, un bus infini, un groupe consolidé, une source ARA ou un rendu en cours."
-          }
-        }
-      }
-    },
-    "menu.context.infinite": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Infinite"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Infinito"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Infini"
           }
         }
       }
@@ -18122,6 +20514,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sustain (CC 64)"
+          }
+        }
+      }
+    },
+    "midi.expression.velocity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velocity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velocidad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vélocité"
           }
         }
       }
@@ -19506,6 +21921,29 @@
         }
       }
     },
+    "plugins.absent.reason": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This plugin isn't installed on this computer. Its settings stay in the project; it will come back once installed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este plugin no está instalado en este ordenador. Sus ajustes se quedan en el proyecto; volverá cuando se instale."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce plugin n'est pas installé sur cet ordinateur. Ses réglages restent dans le projet ; il reviendra une fois installé."
+          }
+        }
+      }
+    },
     "plugins.ara.help": {
       "extractionState": "manual",
       "localizations": {
@@ -19696,19 +22134,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ uses plugins that aren't installed on this computer:\n\n%2$@\n\nIf you open it, you'll hear the sound WITHOUT those effects (raw audio): they will be removed from the content, and saving it that way would lose them for good."
+            "value": "%1$@ uses plugins that aren't installed on this computer:\n\n%2$@\n\nIf you open it, you'll hear the sound WITHOUT those effects. Their settings stay in the content, but closing it after a change renders the sound again without them."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ usa plugins que no están instalados en este ordenador:\n\n%2$@\n\nSi lo abres, oirás el sonido SIN esos efectos (audio en bruto): serán retirados del contenido, y guardarlo así los perdería definitivamente."
+            "value": "%1$@ usa plugins que no están instalados en este ordenador:\n\n%2$@\n\nSi lo abres, oirás el sonido SIN esos efectos. Sus ajustes se quedan en el contenido, pero cerrarlo después de un cambio vuelve a calcular el sonido sin ellos."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ utilise des plugins qui ne sont pas installés sur cet ordinateur :\n\n%2$@\n\nSi vous l'ouvrez, vous entendrez le son SANS ces effets (audio brut) : ils seront retirés du contenu, et les enregistrer ainsi les perdrait définitivement."
+            "value": "%1$@ utilise des plugins qui ne sont pas installés sur cet ordinateur :\n\n%2$@\n\nSi vous l'ouvrez, vous entendrez le son SANS ces effets. Leurs réglages restent dans le contenu, mais le refermer après une modification refait le son sans eux."
           }
         }
       }
@@ -19719,19 +22157,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The project “%1$@” uses plugins that aren't installed on this computer. They were removed from the objects concerned; the rest of the project opens normally.\n\n%2$@"
+            "value": "The project “%1$@” uses plugins that aren't installed on this computer. They stay in place, off, with their settings, and will come back once installed.\n\n%2$@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El proyecto «%1$@» usa plugins que no están instalados en este ordenador. Han sido retirados de los objetos afectados; el resto del proyecto se abre con normalidad.\n\n%2$@"
+            "value": "El proyecto «%1$@» usa plugins que no están instalados en este ordenador. Se quedan en su sitio, apagados, con sus ajustes, y volverán cuando se instalen.\n\n%2$@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le projet « %1$@ » utilise des plugins qui ne sont pas installés sur cet ordinateur. Ils ont été retirés des objets concernés ; le reste du projet s'ouvre normalement.\n\n%2$@"
+            "value": "Le projet « %1$@ » utilise des plugins qui ne sont pas installés sur cet ordinateur. Ils restent à leur place, éteints, avec leurs réglages, et reviendront une fois installés.\n\n%2$@"
           }
         }
       }
@@ -19893,6 +22331,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scan en cours…"
+          }
+        }
+      }
+    },
+    "plugins.scanningNamed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanning: %1$d / %2$d — %3$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escaneo: %1$d / %2$d — %3$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan : %1$d / %2$d — %3$@"
           }
         }
       }
@@ -20472,94 +22933,94 @@
         }
       }
     },
-    "prefs.api.description": {
+    "prefs.engine.info": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opens a UNIX socket taking JSON-lines commands (scripts, automated tests). Nothing listens while the box is unchecked."
+            "value": "When off, Objekat uses Tracktion. The change takes effect at the next launch."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abre un socket UNIX que acepta comandos en JSON-lines (scripts, pruebas automatizadas). Nada escucha mientras la casilla esté desmarcada."
+            "value": "Desactivado, Objekat usa Tracktion. El cambio se aplica en el próximo inicio."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvre une socket UNIX acceptant des commandes en JSON-lines (scripts, tests automatisés). Rien n'écoute tant que la case est décochée."
+            "value": "Éteint, Objekat utilise Tracktion. Le changement se fait au prochain lancement."
           }
         }
       }
     },
-    "prefs.api.enable": {
+    "prefs.engine.restart": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enable the command API"
+            "value": "Quit and reopen Objekat to change engines."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activar la API de comandos"
+            "value": "Cierre y vuelva a abrir Objekat para cambiar de motor."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activer l'API de commandes"
+            "value": "Quittez puis rouvrez Objekat pour changer de moteur."
           }
         }
       }
     },
-    "prefs.api.listening": {
+    "prefs.engine.rust": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Listening on %@"
+            "value": "Rust engine"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escuchando en %@"
+            "value": "Motor Rust"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "À l'écoute sur %@"
+            "value": "Moteur Rust"
           }
         }
       }
     },
-    "prefs.api.section": {
+    "prefs.engine.section": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Command API"
+            "value": "Audio engine"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "API de comandos"
+            "value": "Motor de audio"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "API de commandes"
+            "value": "Moteur audio"
           }
         }
       }
@@ -21139,6 +23600,98 @@
         }
       }
     },
+    "project.newerFormat.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” was saved by a newer version of Objekat. Some things may be missing here.\n\nIts file will not be changed: ⌘S will ask where to save."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» se guardó con una versión más reciente de Objekat. Aquí pueden faltar algunas cosas.\n\nSu archivo no se modificará: ⌘S preguntará dónde guardar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » a été enregistré par une version plus récente d'Objekat. Certaines choses peuvent manquer ici.\n\nSon fichier ne sera pas modifié : ⌘S demandera où enregistrer."
+          }
+        }
+      }
+    },
+    "project.newerFormat.noOverwrite": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” comes from a newer version of Objekat: its file cannot be replaced. Choose another name."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» viene de una versión más reciente de Objekat: su archivo no se puede reemplazar. Elija otro nombre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » vient d'une version plus récente d'Objekat : son fichier ne peut pas être remplacé. Choisissez un autre nom."
+          }
+        }
+      }
+    },
+    "project.newerFormat.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project from a newer version"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proyecto de una versión más reciente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Projet d'une version plus récente"
+          }
+        }
+      }
+    },
+    "project.newerFormat.unreadable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” was saved by a newer version of Objekat, which this one cannot read."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» se guardó con una versión más reciente de Objekat, que esta no puede leer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » a été enregistré par une version plus récente d'Objekat, que celle-ci ne sait pas lire."
+          }
+        }
+      }
+    },
     "project.notFound.info": {
       "extractionState": "manual",
       "localizations": {
@@ -21576,6 +24129,29 @@
         }
       }
     },
+    "project.tooOld.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” was saved by a version of Objekat too old for this one to open."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» se guardó con una versión de Objekat demasiado antigua, que esta ya no abre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » a été enregistré par une version trop ancienne d'Objekat, que celle-ci n'ouvre plus."
+          }
+        }
+      }
+    },
     "project.untitled": {
       "extractionState": "manual",
       "localizations": {
@@ -21733,6 +24309,121 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ — %d/%d"
+          }
+        }
+      }
+    },
+    "recordDrop.refused.notRecordable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An infinite, looping or consolidated group cannot record."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un grupo infinito, en bucle o consolidado no puede grabar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un groupe infini, en boucle ou consolidé ne peut pas enregistrer."
+          }
+        }
+      }
+    },
+    "recordDrop.refused.onObject": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop an input on a group or on an empty row."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una entrada se suelta sobre un grupo o una fila vacía."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une entrée se pose sur un groupe ou sur une ligne vide."
+          }
+        }
+      }
+    },
+    "recordDrop.refused.overlap": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An object already takes up the start of the selection."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objeto ya ocupa el inicio de la selección."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objet occupe déjà le début de la sélection."
+          }
+        }
+      }
+    },
+    "recordDrop.refused.parentNotRecordable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No recording inside an infinite, looping or consolidated group."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede grabar dentro de un grupo infinito, en bucle o consolidado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas d'enregistrement dans un groupe infini, en boucle ou consolidé."
+          }
+        }
+      }
+    },
+    "recordDrop.refused.tooShort": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough room before the next object."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay suficiente espacio antes del objeto siguiente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas assez de place avant l'objet suivant."
           }
         }
       }
@@ -21944,6 +24635,29 @@
         }
       }
     },
+    "refusal.group.parents": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These objects are not in the same group."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos objetos no están en el mismo grupo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces objets ne sont pas dans le même groupe."
+          }
+        }
+      }
+    },
     "refusal.insertTime.loop": {
       "extractionState": "manual",
       "localizations": {
@@ -22032,6 +24746,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ce plugin ne peut pas recevoir ce sidechain."
+          }
+        }
+      }
+    },
+    "refusal.stem.child": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An object in a group follows its group's stem."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objeto dentro de un grupo sigue el stem de su grupo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objet dans un groupe suit le stem de son groupe."
+          }
+        }
+      }
+    },
+    "refusal.stem.muteMain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Main cannot be muted."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Main no se puede silenciar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le Main ne se mute pas."
+          }
+        }
+      }
+    },
+    "refusal.stem.picture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A picture has no stem."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una imagen no tiene stem."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une image n'a pas de stem."
           }
         }
       }
@@ -22699,6 +25482,213 @@
           "stringUnit": {
             "state": "translated",
             "value": "Renommer %lld objets"
+          }
+        }
+      }
+    },
+    "routes.line.key": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Key: %1$@ → %2$@, on %3$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clave: %1$@ → %2$@, en %3$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clé : %1$@ → %2$@, sur %3$@"
+          }
+        }
+      }
+    },
+    "routes.line.send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send: %1$@ → %2$@ (%3$@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envío: %1$@ → %2$@ (%3$@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoi : %1$@ → %2$@ (%3$@)"
+          }
+        }
+      }
+    },
+    "routes.loop.cut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cut"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cortar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couper"
+          }
+        }
+      }
+    },
+    "routes.loop.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cutting a send turns it off without deleting it. Cutting a key removes it. Taking the gesture back restores everything."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cortar un envío lo apaga sin eliminarlo. Cortar una clave la quita. Anular el gesto lo deja todo como estaba."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couper un envoi l’éteint sans le supprimer. Couper une clé la retire. Annuler le geste remet tout en place."
+          }
+        }
+      }
+    },
+    "routes.loop.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This gesture closes a loop"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este gesto cierra un bucle"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce geste ferme une boucle"
+          }
+        }
+      }
+    },
+    "routes.lost.go": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer"
+          }
+        }
+      }
+    },
+    "routes.lost.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The send will stay in the project, turned off. It will not turn back on by itself."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El envío se quedará en el proyecto, apagado. No se volverá a encender solo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’envoi restera dans le projet, éteint. Il ne se rallumera pas tout seul."
+          }
+        }
+      }
+    },
+    "routes.lost.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This gesture makes a send impossible"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este gesto hace imposible un envío"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce geste rend un envoi impossible"
+          }
+        }
+      }
+    },
+    "routes.takeBack": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take the gesture back"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anular el gesto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler le geste"
           }
         }
       }
@@ -23692,25 +26682,25 @@
         }
       }
     },
-    "sendBake.at.preFader": {
+    "sendBake.at.unfollowed": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "before the fader"
+            "value": "without following the volume"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "antes del fader"
+            "value": "sin seguir el volumen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "avant le fader"
+            "value": "sans suivre le volume"
           }
         }
       }
@@ -23721,19 +26711,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fold back to post-fader"
+            "value": "Take at the end of the chain, following the volume"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volver a post-fader"
+            "value": "Tomar al final de la cadena, siguiendo el volumen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Replacer après le fader"
+            "value": "Prendre en fin de chaîne, en suivant le volume"
           }
         }
       }
@@ -23744,19 +26734,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidating bakes the chain into the wave: these sends can no longer tap where they are.\n\n%@\n\nFolding them back to post-fader keeps the send (its level and its curve); deleting removes it."
+            "value": "Consolidating bakes the chain and the volume into the wave: these sends can no longer tap where they are.\n\n%@\n\nTaking them at the end of the chain, following the volume, keeps the send (its level and its curve); deleting removes it."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidar fija la cadena en la onda: estos envíos ya no pueden tomar su señal donde están.\n\n%@\n\nVolver a colocarlos después del fader conserva el envío (su nivel y su curva); eliminarlos lo quita."
+            "value": "Consolidar fija la cadena y el volumen en la onda: estos envíos ya no pueden tomar su señal donde están.\n\n%@\n\nTomarlos al final de la cadena, siguiendo el volumen, conserva el envío (su nivel y su curva); eliminarlos lo quita."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolider fige la chaîne dans l'onde : ces envois ne peuvent plus prendre leur signal là où ils sont.\n\n%@\n\nLes replacer après le fader garde l'envoi (son niveau et sa courbe) ; les supprimer le retire."
+            "value": "Consolider fige la chaîne et le volume dans l'onde : ces envois ne peuvent plus prendre leur signal là où ils sont.\n\n%@\n\nLes prendre en fin de chaîne, en suivant le volume, garde l'envoi (son niveau et sa courbe) ; les supprimer le retire."
           }
         }
       }
@@ -23784,48 +26774,94 @@
         }
       }
     },
-    "sendBake.preFader.info": {
+    "sendBake.line.plain": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidation is not possible for now: the object has a pre-fader send.\n\n%@\n\nMove the send to post-fader or delete it, then try again."
+            "value": "%@ → %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La consolidación no es posible por ahora: el objeto tiene un envío pre-fader.\n\n%@\n\nColocar el envío después del fader o eliminarlo, y volver a intentarlo."
+            "value": "%@ → %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La consolidation n'est pas possible pour le moment : l'objet a un envoi pré-fader.\n\n%@\n\nReplacer cet envoi après le fader ou le supprimer, puis recommencer."
+            "value": "%@ → %@"
           }
         }
       }
     },
-    "sendBake.preFader.title": {
+    "sendBake.lost.go": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidation not possible"
+            "value": "Consolidate anyway"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidación no posible"
+            "value": "Consolidar de todos modos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consolidation impossible"
+            "value": "Consolider quand même"
+          }
+        }
+      }
+    },
+    "sendBake.lost.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These sends of the group's children go to an aux outside the group. Once consolidated, the group has no children left to carry them: they will be lost.\n\n%@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos envíos de hijos del grupo van a un aux que no está en el grupo. Una vez consolidado, el grupo ya no tiene hijos que los lleven: se perderán.\n\n%@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces envois d'enfants du groupe vont vers un aux qui n'est pas dans le groupe. Une fois consolidé, le groupe n'a plus d'enfants pour les porter : ils seront perdus.\n\n%@"
+          }
+        }
+      }
+    },
+    "sendBake.lost.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some sends will be lost"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se perderán envíos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des envois seront perdus"
           }
         }
       }
@@ -23859,19 +26895,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Some sends tap inside the chain"
+            "value": "Some sends cannot stay as they are"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hay envíos que toman su señal dentro de la cadena"
+            "value": "Algunos envíos no pueden quedarse como están"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Des envois prennent leur signal dans la chaîne"
+            "value": "Des envois ne survivent pas tels quels"
           }
         }
       }
@@ -26751,29 +29787,6 @@
         }
       }
     },
-    "synoptic.loop.unavailableReversed": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loop unavailable in reverse playback"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loop no disponible en reproducción invertida"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Boucle indisponible en lecture inversée"
-          }
-        }
-      }
-    },
     "synoptic.menu.channels": {
       "extractionState": "manual",
       "localizations": {
@@ -26954,6 +29967,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Créer une branche parallèle"
+          }
+        }
+      }
+    },
+    "synoptic.menu.createBranch.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A plugin of an FX link stays in its block: the whole block goes parallel."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin de un FX link se queda en su bloque: es el bloque entero el que pasa en paralelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un plugin d'un FX link reste dans son bloc : c'est le bloc entier qui passe en parallèle."
           }
         }
       }
@@ -27648,6 +30684,52 @@
         }
       }
     },
+    "synoptic.send.follow.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Does not follow the volume or pan. Click to follow those of the object and its groups."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No sigue el volumen ni el paneo. Haga clic para seguir los del objeto y de sus grupos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne suit pas le volume ni le pan. Cliquez pour suivre ceux de l'objet et de ses groupes."
+          }
+        }
+      }
+    },
+    "synoptic.send.follow.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follows the volume and pan of the object and its groups. Click to stop following them."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sigue el volumen y el paneo del objeto y de sus grupos. Haga clic para dejar de seguirlos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suit le volume et le pan de l'objet et de ses groupes. Cliquez pour ne plus les suivre."
+          }
+        }
+      }
+    },
     "synoptic.send.hasPlugins.help": {
       "extractionState": "manual",
       "localizations": {
@@ -27769,19 +30851,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fold to post-fader"
+            "value": "Move to the end of the chain"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Llevar después del fader"
+            "value": "Llevar al final de la cadena"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ramener après le fader"
+            "value": "Ramener en fin de chaîne"
           }
         }
       }
@@ -27878,6 +30960,29 @@
         }
       }
     },
+    "synoptic.send.pos.end": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taken at the end of the chain"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomado al final de la cadena"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pris en fin de chaîne"
+          }
+        }
+      }
+    },
     "synoptic.send.pos.input": {
       "extractionState": "manual",
       "localizations": {
@@ -27897,52 +31002,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pris à l'entrée, avant la chaîne"
-          }
-        }
-      }
-    },
-    "synoptic.send.pos.postFader": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Taken after the fader"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tomado después del fader"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pris après le fader"
-          }
-        }
-      }
-    },
-    "synoptic.send.pos.preFader": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Taken before the fader"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tomado antes del fader"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pris avant le fader"
           }
         }
       }
@@ -27989,29 +31048,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ent."
-          }
-        }
-      }
-    },
-    "synoptic.send.pos.short.preFader": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "pre"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "pre"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "pré"
           }
         }
       }
@@ -28219,6 +31255,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Source"
+          }
+        }
+      }
+    },
+    "synoptic.videoFile": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "video file"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "archivo de vídeo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fichier vidéo"
           }
         }
       }
@@ -28522,6 +31581,98 @@
         }
       }
     },
+    "tabs.close.refused.consolidateEdit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A consolidated object is open in this project. Close it or discard its changes before closing the tab."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay un objeto consolidado abierto en este proyecto. Ciérralo o descarta sus cambios antes de cerrar la pestaña."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objet consolidé est ouvert dans ce projet. Refermez-le ou abandonnez ses modifications avant de fermer l'onglet."
+          }
+        }
+      }
+    },
+    "tabs.close.refused.render": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An object of this project is being consolidated. The result would be lost: go back to this tab and wait for the end."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se está consolidando un objeto de este proyecto. El resultado se perdería: vuelve a esta pestaña y espera a que termine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un objet de ce projet est en cours de consolidation. Le résultat serait perdu : revenez dans cet onglet et attendez la fin."
+          }
+        }
+      }
+    },
+    "tabs.close.refused.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This tab can't be closed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pestaña no se puede cerrar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet onglet ne peut pas se fermer"
+          }
+        }
+      }
+    },
+    "tabs.close.refused.videoImport": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A video is being imported into this project. Go back to this tab to wait for the end or cancel the import."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se está importando un vídeo en este proyecto. Vuelve a esta pestaña para esperar a que termine o cancelar la importación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une vidéo est en cours d'import dans ce projet. Revenez dans cet onglet pour attendre la fin ou annuler l'import."
+          }
+        }
+      }
+    },
     "tabs.new.help": {
       "extractionState": "manual",
       "localizations": {
@@ -28541,6 +31692,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ouvrir un nouvel onglet avec un projet vide."
+          }
+        }
+      }
+    },
+    "tabs.paste.droppedSends.info.one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One send aimed at an aux that is not in the copy: it was removed, with its plugins and its curve."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un envío apuntaba a un aux que no está en la copia: se quitó, con sus plugins y su curva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un envoi visait un aux qui n'est pas dans la copie : il a été retiré, avec ses plugins et sa courbe."
+          }
+        }
+      }
+    },
+    "tabs.paste.droppedSends.info.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d sends aimed at an aux that is not in the copy: they were removed, with their plugins and their curves."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d envíos apuntaban a un aux que no está en la copia: se quitaron, con sus plugins y sus curvas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d envois visaient un aux qui n'est pas dans la copie : ils ont été retirés, avec leurs plugins et leurs courbes."
+          }
+        }
+      }
+    },
+    "tabs.paste.droppedSends.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sends removed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envíos quitados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envois retirés"
           }
         }
       }
@@ -28610,29 +31830,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Échec de l'enregistrement"
-          }
-        }
-      }
-    },
-    "tabs.switch.refused.consolidateEdit": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can't switch tabs while editing a consolidated object."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se puede cambiar de pestaña: se está editando un objeto consolidado."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de changer d'onglet : un objet consolidé est en cours d'édition."
           }
         }
       }
@@ -28729,29 +31926,6 @@
         }
       }
     },
-    "tabs.switch.refused.render": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can't switch tabs while a consolidated object is rendering."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se puede cambiar de pestaña: se está renderizando un objeto consolidado."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de changer d'onglet : le rendu d'un objet consolidé est en cours."
-          }
-        }
-      }
-    },
     "tabs.switch.refused.title": {
       "extractionState": "manual",
       "localizations": {
@@ -28771,29 +31945,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Changement d'onglet refusé"
-          }
-        }
-      }
-    },
-    "tabs.switch.refused.videoImport": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can't switch tabs while a video is being imported."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se puede cambiar de pestaña: se está importando un vídeo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de changer d'onglet : une vidéo est en cours d'import."
           }
         }
       }
@@ -29327,6 +32478,52 @@
         }
       }
     },
+    "transport.record.diskFull.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording has stopped. What was recorded is kept."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La grabación se detuvo. Lo grabado se conserva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'enregistrement s'est arrêté. Ce qui a été enregistré est gardé."
+          }
+        }
+      }
+    },
+    "transport.record.diskFull.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk full"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disco lleno"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disque plein"
+          }
+        }
+      }
+    },
     "transport.record.failed": {
       "extractionState": "manual",
       "localizations": {
@@ -29350,6 +32547,29 @@
         }
       }
     },
+    "transport.record.failed.absentInput": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This zone's input is not there."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La entrada de esta zona no está."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'entrée de cette zone n'est pas là."
+          }
+        }
+      }
+    },
     "transport.record.failed.already": {
       "extractionState": "manual",
       "localizations": {
@@ -29369,6 +32589,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Un enregistrement est déjà en cours."
+          }
+        }
+      }
+    },
+    "transport.record.failed.diskFull": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The project's disk is full."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El disco del proyecto está lleno."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le disque du projet est plein."
           }
         }
       }
@@ -29724,19 +32967,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0.1 · ⌘ ±10"
+            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0.1 · ⌘ ±10\nDrag or scroll: whole numbers, ⇧ tenths"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0,1 · ⌘ ±10"
+            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0,1 · ⌘ ±10\nArrastrar o rueda: enteros, ⇧ décimas"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0,1 · ⌘ ±10"
+            "value": "Tempo — ↑/↓ ±1 · ⇧ ±0,1 · ⌘ ±10\nGlisser ou molette : nombres entiers, ⇧ dixièmes"
           }
         }
       }
@@ -33279,6 +36522,236 @@
           "stringUnit": {
             "state": "translated",
             "value": "Niveau"
+          }
+        }
+      }
+    },
+    "video.fx.transform": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transform"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transformación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transformation"
+          }
+        }
+      }
+    },
+    "video.fx.transform.angle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angle"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ángulo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angle"
+          }
+        }
+      }
+    },
+    "video.fx.transform.height": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Height"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altura"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hauteur"
+          }
+        }
+      }
+    },
+    "video.fx.transform.lock": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep proportions"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener las proporciones"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder les proportions"
+          }
+        }
+      }
+    },
+    "video.fx.transform.lock.help.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Width and height are set separately. Click to link them."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La anchura y la altura se ajustan por separado. Haz clic para vincularlas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Largeur et hauteur se règlent séparément. Cliquez pour les lier."
+          }
+        }
+      }
+    },
+    "video.fx.transform.lock.help.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Height follows width. Click to set them separately."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La altura sigue a la anchura. Haz clic para ajustarlas por separado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La hauteur suit la largeur. Cliquez pour les régler séparément."
+          }
+        }
+      }
+    },
+    "video.fx.transform.width": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Width"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anchura"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Largeur"
+          }
+        }
+      }
+    },
+    "video.fx.transform.x": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal position"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posición horizontal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position horizontale"
+          }
+        }
+      }
+    },
+    "video.fx.transform.y": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vertical position"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posición vertical"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position verticale"
+          }
+        }
+      }
+    },
+    "video.fx.transform.zoom": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoom"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoom"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoom"
           }
         }
       }

@@ -188,6 +188,15 @@ nonisolated enum DiskUsageScanner {
     }
 }
 
+extension ConsolidateEditSession {
+    /// What a cancel would bring back.
+    var fileUsageRefs: [ProjectFileUsage.Ref] {
+        var refs = [ProjectFileUsage.Ref(consolidateID: defID)]
+        if let o = originalPlacement { refs.append(o.fileUsageRef) }
+        return refs + mirrorSnapshots.values.map(\.fileUsageRef)
+    }
+}
+
 // MARK: - The view-model's side (main thread)
 
 extension EditViewModel {
@@ -207,6 +216,8 @@ extension EditViewModel {
         if !bakingIDs.isEmpty || !recomputingConsolidateIDs.isEmpty || isCascadingRebake {
             return "diskUsage.busy.render"
         }
+        // Another tab may be a version of this very project, writing in the same folder.
+        if parkedWorkHook?().contains(where: { $0.closeBlocker != nil }) ?? false { return "diskUsage.busy.render" }
         // The export queue renders copies of projects frozen earlier: the files they read may be ones the
         // project no longer names, which a clean-up would take away from under them.
         if exportQueue.hasUnfinished { return "diskUsage.busy.render" }
@@ -236,11 +247,7 @@ extension EditViewModel {
     func diskUsageLocalProtectedRoots() -> DiskUsageRoots {
         var refs: [ProjectFileUsage.Ref] = []
         if let clipboard { refs += clipboard.clips.map(\.fileUsageRef) }
-        for session in consolidateEditStack {
-            refs.append(ProjectFileUsage.Ref(consolidateID: session.defID))
-            if let o = session.originalPlacement { refs.append(o.fileUsageRef) }
-            refs += session.mirrorSnapshots.values.map(\.fileUsageRef)
-        }
+        refs += consolidateEditStack.flatMap(\.fileUsageRefs)
         return DiskUsageRoots(name: "clipboard", folder: projectFolder, items: refs,
                               defs: consolidateDefinitions.mapValues {
                                   ProjectFileUsage.DefInfo(id: $0.id, wave: $0.wave)

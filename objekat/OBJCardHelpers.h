@@ -37,6 +37,19 @@ struct OBJAggState {
 };
 static OBJAggState& objAgg() { static OBJAggState s; return s; }
 
+/// Stands before JUCE on the list of cards: when the card LOCKED to the project goes away (M-AUD-08), it is closed here, so
+/// that JUCE finds nothing open and takes no other card in its place (it would open one, and play on it, at once).
+struct OBJLockedCardGuard : public juce::AudioIODeviceType::Listener {
+    juce::AudioDeviceManager* cards = nullptr;
+    juce::AudioIODeviceType*  type = nullptr;
+    juce::String              name;               // empty = no lock: JUCE's own behaviour (M-AUD-04)
+    void audioDeviceListChanged() override {
+        if (name.isEmpty() || cards == nullptr || cards->getCurrentAudioDevice() == nullptr) return;
+        if (cards->getCurrentAudioDevice()->getName() == name && !type->getDeviceNames(false).contains(name))
+            cards->closeAudioDevice();
+    }
+};
+
 static bool objIsAggregateName(const juce::String& n) { return objaggregate::isOurs(n.toStdString()); }
 
 /// The output card's name as the USER knows it: the setup's own, unless the setup names our aggregate.

@@ -20,23 +20,46 @@ nonisolated enum VideoEffectsRender {
     }
 
     /// The function to apply, nil when no effect is active.
-    static func processor(_ layer: VideoLayer, mosh: VideoMoshStore.Pass? = nil) -> (@Sendable (CIImage) -> CIImage)? {
+    static func processor(_ layer: VideoLayer, mosh: VideoMoshStore.Pass? = nil) -> (@Sendable (CIImage, CGRect) -> CIImage)? {
         let chain = layer.effects
         guard isActive(chain) else { return nil }
         let t = layer.time
         let memory = mosh.map { Memory(pass: $0, layer: layer) }
-        // Kept INSIDE the picture by its own alpha (source-in), not by a crop alone: CoreImage folds a crop
-        // into the colour kernels it follows, and a table that maps black to white (an inverted curve, an
-        // inverting LUT) then painted the whole canvas — the letterbox around the picture came out white.
-        // A group that is one image has no such edge: what its cards draw covers the whole frame.
-        if layer.children != nil {
-            return { image in apply(chain, to: image, at: t, mosh: memory).cropped(to: image.extent) }
-        }
-        return { image in
-            apply(chain, to: image, at: t, mosh: memory).cropped(to: image.extent)
-                .applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: image])
+        let isGroup = layer.children != nil
+        return { image, canvas in
+            let place = Place(picture: image, canvas: canvas, isGroup: isGroup)
+            let out = apply(chain, to: Flow(image: image), at: t, in: place, mosh: memory)
+            return out.isPlaced ? out.image.cropped(to: canvas) : place.kept(out.image)
         }
     }
+
+    /// Where a layer stands. Its effects draw in its own frame, until a Transform puts the picture somewhere in
+    /// the canvas: those after it draw in the whole canvas, around it included.
+    struct Place {
+        var picture: CIImage
+        var canvas: CGRect
+        var isGroup: Bool
+
+        /// Kept INSIDE the picture by its own alpha (source-in), not by a crop alone: CoreImage folds a crop
+        /// into the colour kernels it follows, and a table that maps black to white (an inverted curve, an
+        /// inverting LUT) then painted the whole canvas — the letterbox around the picture came out white.
+        /// A group that is one image has no such edge: what its cards draw covers the whole frame.
+        func kept(_ image: CIImage) -> CIImage {
+            let inside = image.cropped(to: picture.extent)
+            return isGroup ? inside
+                : inside.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: picture])
+        }
+    }
+
+    /// The picture on its way through the chain.
+    struct Flow {
+        var image: CIImage
+        /// A Transform has put it in the canvas.
+        var isPlaced = false
+    }
+
+    /// Those that recolour what is there, and never what is around it.
+    private static let recolours: Set<VideoEffect.Kind> = [.color, .curves, .lut, .threshold, .grain]
 
     /// Where a datamosh finds its memory (@see VideoMoshStore). Without one it lets the picture through: the
     /// histogram of an effect placed after it reads the clean picture.
@@ -77,46 +100,73 @@ nonisolated enum VideoEffectsRender {
     // MARK: The tree
 
     /// A series: its entries in order.
-    static func apply(_ chain: [VideoEffect], to image: CIImage, at t: Double, mosh: Memory? = nil) -> CIImage {
+    static func apply(_ chain: [VideoEffect], to flow: Flow, at t: Double, in place: Place, mosh: Memory? = nil) -> Flow {
         let cards = mosh.map { m in VideoHydra.joined(chain) { m.pass.canDraw($0) } } ?? chain
-        return cards.reduce(image) { img, e in
-            if let r = e.rack { return mix(r, input: img, at: t, mosh: mosh) }
-            return e.isActive ? draw(e, img, at: t, mosh: mosh) : img
+        return cards.reduce(flow) { step($1, $0, at: t, in: place, mosh: mosh) }
+    }
+
+    private static func step(_ e: VideoEffect, _ flow: Flow, at t: Double, in place: Place, mosh: Memory?) -> Flow {
+        if let r = e.rack { return mix(r, input: flow, at: t, in: place, mosh: mosh) }
+        guard e.isActive else { return flow }
+        if e.kind == .transform { return transform(e, flow, in: place) }
+        var out = flow
+        out.image = draw(e, flow.image, at: t, mosh: mosh)
+        if flow.isPlaced, recolours.contains(e.kind) {
+            out.image = out.image.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: flow.image])
+                .cropped(to: place.canvas)
         }
+        return out
+    }
+
+    /// Moved, turned and resized about the centre of the picture's own frame, wherever an earlier one put it.
+    private static func transform(_ e: VideoEffect, _ flow: Flow, in place: Place) -> Flow {
+        let t = VideoTransform(e)
+        let image = flow.isPlaced ? flow.image : place.kept(flow.image)
+        let moved = t.isIdentity ? image : t.width < 1e-4 || t.height < 1e-4 ? nil
+            : image.transformed(by: t.affine(in: place.picture.extent))
+        // Laid on a clear canvas: what follows works in the canvas whatever the picture covers of it.
+        let clear = CIImage(color: .clear).cropped(to: place.canvas)
+        return Flow(image: (moved?.composited(over: clear) ?? clear).cropped(to: place.canvas), isPlaced: true)
     }
 
     /// The picture that ENTERS the effect `id` (what the curve editor draws its histogram from): the entries
     /// before it in its series, and in every series that leads to it. nil when the chain does not hold it.
     static func input(to id: UUID, in chain: [VideoEffect], from image: CIImage, at t: Double) -> CIImage? {
-        var img = image
+        entering(id, chain, Flow(image: image), at: t,
+                 in: Place(picture: image, canvas: image.extent, isGroup: true))?.cropped(to: image.extent)
+    }
+
+    private static func entering(_ id: UUID, _ chain: [VideoEffect], _ flow: Flow, at t: Double, in place: Place) -> CIImage? {
+        var flow = flow
         for e in chain {
-            if e.id == id { return img }
-            if let r = e.rack {
-                for v in r.voices {
-                    if let found = input(to: id, in: v, from: img, at: t) { return found.cropped(to: image.extent) }
-                }
-                img = mix(r, input: img, at: t, mosh: nil)
-            } else if e.isActive {
-                img = draw(e, img, at: t, mosh: nil)
+            if e.id == id { return flow.image }
+            for v in e.rack?.voices ?? [] {
+                if let found = entering(id, v, flow, at: t, in: place) { return found }
             }
+            flow = step(e, flow, at: t, in: place, mosh: nil)
         }
         return nil
     }
 
     /// A parallel block: every branch from the same picture, then their weighted average.
-    private static func mix(_ r: VideoEffectRack, input: CIImage, at t: Double, mosh: Memory?) -> CIImage {
+    private static func mix(_ r: VideoEffectRack, input: Flow, at t: Double, in place: Place, mosh: Memory?) -> Flow {
         let gains = ParallelVoices.paddedGains(r.wetDb, count: r.voices.count)
         let mutes = ParallelVoices.paddedMutes(r.voiceMutes, count: r.voices.count)
         let weights = r.voices.indices.map { i in mutes[i] ? 0 : pow(10, Double(gains[i]) / 20) }
         let total = weights.reduce(0, +)
         guard total > 0 else { return input }
+        let parts = r.voices.indices.filter { weights[$0] > 0 }
+            .map { ($0, apply(r.voices[$0], to: input, at: t, in: place, mosh: mosh)) }
+        // One branch in the canvas, and the block is.
+        let isPlaced = parts.contains { $0.1.isPlaced }
         var acc: CIImage? = nil
-        for (i, voice) in r.voices.enumerated() where weights[i] > 0 {
-            let part = scaled(apply(voice, to: input, at: t, mosh: mosh), by: weights[i] / total)
+        for (i, flow) in parts {
+            let image = isPlaced && !flow.isPlaced ? place.kept(flow.image) : flow.image
+            let part = scaled(image, by: weights[i] / total)
             acc = acc.map { part.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: $0]) }
                 ?? part
         }
-        return (acc ?? input).cropped(to: input.extent)
+        return Flow(image: (acc ?? input.image).cropped(to: isPlaced ? place.canvas : input.image.extent), isPlaced: isPlaced)
     }
 
     /// The picture at a share `k` of itself: its premultiplied values, alpha included, times `k`.
@@ -149,6 +199,7 @@ nonisolated enum VideoEffectsRender {
         case .curves:    return curves(img, e)
         case .lut:       return lut(img, e)
         case .vignette:  return vignette(img, e)
+        case .transform: return img       // @see step
         case .datamosh, .hydra: return mosh.map { $0.pass.draw(e, img, layer: $0.layer) } ?? img
         }
     }

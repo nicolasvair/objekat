@@ -58,7 +58,7 @@ struct PluginStripDropDelegate: DropDelegate {
             PluginDropHint.shared.leave(hintKey)
             return DropProposal(operation: .forbidden)
         }
-        onHover(true)
+        onHover(!o.isRefusal)
         PluginDropHint.shared.present(hintKey, context: ctx)
         return DropProposal(operation: o.operation)
     }

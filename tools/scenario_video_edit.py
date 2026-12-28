@@ -11,7 +11,9 @@
   * a plugin and a send are REFUSED on the picture object (and accepted on the audio child);
   * the picture object can be cut and trimmed alone, undone and redone, and the sound is not touched.
 
-Not in V1 (no thumbnails, reverse, `Reunir`): not tested here. The fades and the silence of the picture
+  * a picture plays faster, backwards and in a loop, as a sound does (I-VID-10), and each is undone.
+
+Not tested here: the thumbnails, `Reunir`. The fades and the silence of the picture
 (mute, stem mute, solo) are in `scenario_video_fade_mute.py`.
 
 Exit: 0 if every assertion passes, 1 otherwise.
@@ -144,5 +146,29 @@ with ObjekatClient(SOCK) as c:
     if n_pic > n_before:
         S("edit.undo"); S("wait_idle", {"timeout_ms": 5000})
         check("silent video: undo of the cut keeps ONE picture there", frame(24.1) == int(4.1 * FPS))
+
+    # ------------------------------------------------------------------ speed, reversal and loop of a picture
+    solo = r2["id"]
+    def undo():
+        S("edit.undo"); S("wait_idle", {"timeout_ms": 5000})
+    def about(t, wanted):
+        got = frame(t)
+        return got is not None and abs(got - wanted) <= 1, str(got)
+    long = S("object.get", {"id": solo})["duration"]
+    S("object.set_speed", {"id": solo, "ratio": 2.0}); S("wait_idle", {"timeout_ms": 5000})
+    ok, got = about(21.5, 3.0 * FPS)
+    check("at twice the speed, 1.5 s in shows 3 s of the file", ok, got)
+    check("... and it lasts half as long", abs(S("object.get", {"id": solo})["duration"] - long / 2) < 0.05)
+    undo()
+    S("object.set_reversed", {"id": solo, "reversed": True}); S("wait_idle", {"timeout_ms": 5000})
+    ok, got = about(21.0, (long - 1.0) * FPS)
+    check("backwards, 1 s in shows the file 1 s before its end", ok, got)
+    undo()
+    S("object.set_loop", {"id": solo, "enabled": True})
+    S("object.set_loop_range", {"id": solo, "start": 1.0, "end": 2.0}); S("wait_idle", {"timeout_ms": 5000})
+    ok, got = about(22.25, 1.25 * FPS)
+    check("looped over 1 to 2 s, 2.25 s in shows 1.25 s", ok, got)
+    undo(); undo()
+    check("the three undone", frame(24.1) == int(4.1 * FPS))
 
 sys.exit(K.finish())

@@ -51,6 +51,11 @@ extension CommandRegistry {
             let o = try p.optionalDouble("output").map(Float.init) ?? cur.output
             let c = try p.optionalDouble("compensation").map(Float.init)
             do { try vm.setPluginTrims(pluginID: id, input: i, output: o, compensation: c) } catch { throw self.trimError(error) }
+            if let now = vm.pluginTrims(id) {
+                CommandQuestion.noteLimit("input", asked: Double(i), kept: Double(now.input))
+                CommandQuestion.noteLimit("output", asked: Double(o), kept: Double(now.output))
+            }
+            if let c { CommandQuestion.noteLimit("compensation", asked: Double(c), kept: Double(EditViewModel.clampTrim(c))) }
             return try self.trimsJSON(vm, id)
         }
 

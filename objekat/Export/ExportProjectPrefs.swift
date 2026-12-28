@@ -26,11 +26,19 @@ struct ExportProjectPrefs: Codable, Equatable {
     /// `EditViewModel.exportRegionsDeselected`). Sorted by id when written: a file does not change
     /// from one save to the next.
     var deselectedRegions: [UUID]?
-    /// `ExportSettings.FileFormat`'s raw value ("wav", "flac", "mp3").
+    /// `ExportSettings.FileFormat`'s raw value ("wav", "flac", "mp3", "mp4", "mov").
     var format: String?
     var sampleRate: Double?
     var bitDepth: Int?
     var dithering: Bool?
+    /// A video's codec, quality and ProRes flavour (`VideoEncoding`'s raw values), then its size and rate: absent =
+    /// those of the first picture of the range.
+    var videoCodec: String?
+    var videoQuality: String?
+    var proRes: String?
+    var videoWidth: Int?
+    var videoHeight: Int?
+    var videoFPS: Double?
     /// The name templates, in their CANONICAL (English) keys — `{project}`, `{region}`, `{n:02}`…
     /// A file is read back identically whichever language the app runs in.
     /// @see ExportNameTemplate

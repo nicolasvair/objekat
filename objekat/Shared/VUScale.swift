@@ -17,10 +17,11 @@ enum VUScale {
         floorDB + fraction * (ceilingDB - floorDB)
     }
 
-    /// The colour zones, in bar positions: green up to -18 dBFS, yellow to -6, orange to 0, red past it.
+    /// The colour zones, in bar positions, at the stems' own thresholds (I-MIX-11): green up to -12 dBFS, yellow on the way
+    /// to the orange of -6, red from 0.
     static let zones: [(from: Double, to: Double, color: Color)] = [
-        (0, fraction(-18), .green),
-        (fraction(-18), fraction(-6), .yellow),
+        (0, fraction(-12), .green),
+        (fraction(-12), fraction(-6), .yellow),
         (fraction(-6), fraction(0), .orange),
         (fraction(0), 1, .red),
     ]

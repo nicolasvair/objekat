@@ -36,9 +36,9 @@ enum VideoThumbnailDrawing {
               fadeIn fi: Double? = nil, fadeOut fo: Double? = nil,
               curveIn ci: FadeCurve? = nil, curveOut co: FadeCurve? = nil,
               loop: (start: Double, end: Double)?? = nil, isMuted: Bool? = nil) {
-            guard case .clip(let p, let offset, let fileDuration, let speed, let reversed) = o.kind,
+            guard case .clip(_, let offset, let fileDuration, let speed, let reversed) = o.kind,
                   let facet = o.video else { return nil }
-            path = p
+            path = o.pictureFilePath
             aspect = facet.pixelSize.height > 0
                 ? Double(facet.pixelSize.width) / Double(facet.pixelSize.height) : 16.0 / 9.0
             duration = d ?? o.duration
@@ -57,7 +57,7 @@ enum VideoThumbnailDrawing {
 
         /// Local time (0 = the picture's start) → source time, nil past the file (no frozen frame).
         func sourceTime(_ u: Double) -> Double? {
-            let folded = VideoResolver.foldPicture(localTime: u, loop: loop, isReversed: isReversed)
+            let folded = VideoResolver.foldPicture(localTime: u, loop: loop)
             let s = WaveformShaping.sourceTime(localTime: folded, sourceOffset: sourceOffset,
                                                duration: duration, speedRatio: speed, isReversed: isReversed)
             guard s >= 0, fileDuration <= 0 || s < fileDuration else { return nil }
@@ -67,6 +67,11 @@ enum VideoThumbnailDrawing {
 
     /// The top of a block left to its name (the thumbnails start below it).
     static let nameBand: Double = 19
+    /// The band of thumbnails of a block that has a sound as well, and where its waveform starts.
+    static func band(blockHeight h: Double) -> (y: Double, height: Double, waveY: Double) {
+        let height = max(0, (h - nameBand) * 0.45)
+        return (nameBand, height, nameBand + height + 1)
+    }
     /// The opacity a muted picture is drawn at.
     static let mutedOpacity = 0.3
 

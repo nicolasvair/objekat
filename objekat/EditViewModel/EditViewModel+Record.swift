@@ -114,7 +114,9 @@ extension EditViewModel {
     /// Opens the card's inputs. nil on success, otherwise why not.
     func enableRecordInputs() -> String? {
         guard let engine else { return "no engine" }
-        return engine.openAudioInputs()
+        let why = engine.openAudioInputs()
+        AudioDeviceStatus.shared.inputAttempt(why)
+        return why
     }
 
     /// Hears (or stops hearing) an input in the mix. nil on success, otherwise why not.

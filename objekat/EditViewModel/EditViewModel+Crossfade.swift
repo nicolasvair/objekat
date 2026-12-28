@@ -49,7 +49,7 @@ extension EditViewModel {
 
     /// The shortest object the overwrite policy will leave standing (@see EditViewModel+Overlaps).
     /// A crossfade uses the same floor: it must not produce what an overwrite would have deleted.
-    private static let crossfadeMinDuration: Double = 0.05
+    private static let crossfadeMinDuration: Double = shortestRemnant
 
     // MARK: - Reading the geometry
 
@@ -71,13 +71,13 @@ extension EditViewModel {
     /// which is a real answer and not an error: the seam was opened where it was asked for.
     func windowHeadroom(_ o: SoundObject) -> (left: Double, right: Double) {
         guard case .clip = o.kind, o.fileDuration > 0 else { return (.infinity, .infinity) }
-        // Under a speed curve the two margins are what `contentRoomBefore/After` integrate.
-        if o.hasSpeedCurve { return (o.contentRoomBefore, o.contentRoomAfter) }
+        // Under a speed curve the two margins are what `contentRoomBefore/After` integrate; a looping clip has none to reach.
+        if o.hasSpeedCurve || o.loopEnabled { return (o.contentRoomBefore, o.contentRoomAfter) }
         let speed = max(1e-6, o.speedRatio)
         let usedEnd = o.sourceOffset + o.duration * speed
         let beforeWindow = max(0, o.sourceOffset) / speed
         let afterWindow  = max(0, o.fileDuration - usedEnd) / speed
-        // Reversed, `sourceOffset` is anchored to the RIGHT edge (@see retrimmedSourceOffset): the
+        // Reversed, `sourceOffset` is anchored to the RIGHT edge (@see ClipReading.entry): the
         // file material sitting BEFORE the window is what lets the right edge travel, and the
         // material after it is what lets the left edge travel. An exact mirror, hence one swap.
         return o.isReversed ? (left: afterWindow, right: beforeWindow)
@@ -439,6 +439,9 @@ extension EditViewModel {
         /// The material the two files have between them: nil of it is a seam that cannot open at
         /// all, as opposed to one that merely cannot go this far.
         let byMaterial: Double
+        /// Whether each of the two bounds is the end of a file (else it is what an object keeps for itself).
+        let floorIsFile: Bool
+        let ceilingIsFile: Bool
 
         var centre: Double { (leftEnd + rightStart) / 2 }
         /// The widest zone whose START stays exactly where it is.
@@ -579,7 +582,9 @@ extension EditViewModel {
                                             rightStart: rightStart, rightEnd: rightEnd,
                                             headLRight: headL.right, headRLeft: headR.left,
                                             keepLeft: keepLeft, keepRight: keepRight),
-            byMaterial: currentOverlap + headL.right + headR.left))
+            byMaterial: currentOverlap + headL.right + headR.left,
+            floorIsFile: rightStart - headR.left >= left.startTime + keepLeft,
+            ceilingIsFile: leftEnd + headL.right <= rightEnd - keepRight))
     }
 
     func plannedCrossfade(leftID: UUID, rightID: UUID, width: Double,

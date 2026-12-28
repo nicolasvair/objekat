@@ -65,6 +65,14 @@ pub fn ticks_in(runs: &[Run], g: i64, phase: i64, block: i64, out: &mut [OPTick]
     k
 }
 
+/// Une coupure va vite, sa réouverture aussi (S-MIX-08) ; un mouvement de fader est lissé.
+pub fn gain_to(r: &mut [Ramp; 2], a: f32, b: f32, sr: f64) {
+    let cut = a == 0.0 && b == 0.0 || r[0].target() == 0.0 && r[1].target() == 0.0;
+    let n = (if cut { 0.005 } else { 0.05 } * sr) as i32;
+    r[0].set(a, n);
+    r[1].set(b, n);
+}
+
 pub struct Auto {
     curves: Vec<(usize, Vec<OPPoint>)>,
     base: [f32; PARAMS],
@@ -98,18 +106,15 @@ impl Auto {
 
     fn aim(&self, r: &mut [Ramp; 2], t: i64) {
         let v = self.read(t);
-        let steps = |s: f64| (s * self.sr) as i32;
         if self.send {
+            let steps = |s: f64| (s * self.sr) as i32;
             let g = if v[DB] <= -60.0 { 0.0 } else { db_gain(v[DB]) };
             for r in r { r.set(g, steps(0.05)); }
             return;
         }
         let db = if v[MUTE] >= 0.5 { -96.0 } else { v[DB] };
         let (a, b) = pan_gains(db, v[PAN]);
-        // Une coupure va vite, un mouvement de fader est lissé.
-        let n = steps(if db_gain(db) == 0.0 { 0.005 } else { 0.05 });
-        r[0].set(a, n);
-        r[1].set(b, n);
+        gain_to(r, a, b, self.sr);
     }
 
     /// Le lissage part de la valeur exacte à l'ouverture de l'objet. Reprise en cours de route : le même que si on avait lu

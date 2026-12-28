@@ -92,7 +92,7 @@ def stems(b):
     ids = []
     for n, nm in enumerate("ABC"):
         r = b("stem.add", name=nm); s = r.get("id") or r["stem"]["id"]; ids.append(s); b("stem.assign", stem=s, ids=[b.add("tone" if n else "burst", n, n * .5)])
-    b("stem.set_gain", id=ids[0], db=-5); b.par(b.fx(ids[0], LOWPASS), "cut", .2); b("stem.mute", id=ids[2], muted=True)
+    b("plugin.add_gain_stage", host=ids[0], face="gain", gain_db=-5); b.par(b.fx(ids[0], LOWPASS), "cut", .2); b("stem.mute", id=ids[2], muted=True)
 def sidechain(b): i = b.add("tone", 0, 0); p = b.comp(i); k = b.add("burst", 1, .3, 2.5); b("plugin.set_sidechain", host=i, plugin=p, source=k)
 def parallele(b, lat=False):
     i = b.add("burst", 0, 0); b.par(b.fx(i, LOWPASS), "cut", .3); b("plugin.branch", host=i)
@@ -266,7 +266,7 @@ def cle_croisee(b):     # d'un groupe à l'autre, latence des deux côtés, effe
 def cle_stems(b):       # un stem poussé par un autre, une piste par un stem
     ids = []
     for n, nm in enumerate("AB"): r = b("stem.add", name=nm); ids.append(r.get("id") or r["stem"]["id"])
-    x = b.add("burst", 0, .2, 2.4); y = b.add("tone", 1, 0); b("stem.assign", stem=ids[0], ids=[x]); b("stem.assign", stem=ids[1], ids=[y]); b("stem.set_gain", id=ids[0], db=5)
+    x = b.add("burst", 0, .2, 2.4); y = b.add("tone", 1, 0); b("stem.assign", stem=ids[0], ids=[x]); b("stem.assign", stem=ids[1], ids=[y]); b("plugin.add_gain_stage", host=ids[0], face="gain", gain_db=5)
     b.fx(ids[0], LIMITER); cle(b, ids[1], b.comp(ids[1]), ids[0]); z = b.add("tone", 2, 0, 2.4); cle(b, z, b.comp(z), ids[1])
     b.group(b.add("click", 3, .05, 2.5), b.add("burst", 4, .6, 1))
 def cle_rack(b):        # dans une voix de rack, après une latence
@@ -319,7 +319,7 @@ class App:
                 for x in os.listdir(H + d):
                     if x.lower().startswith(V): subprocess.run(["cp", "-Rc", H + d + "/" + x, s.w + "/h/Library/" + d + "/"], stderr=subprocess.DEVNULL)
         env = dict(os.environ, HOME=s.w + "/h", CFFIXED_USER_HOME=s.w + "/h", LLVM_PROFILE_FILE="/dev/null")
-        s.p = subprocess.Popen([o.app + "/Contents/MacOS/objekat", "--headless", "--api", os.environ.get("OREF_AUDIO", "--no-audio"), "--no-recent", "--language=en", *os.environ.get("OREF_ARGS", "").split(),
+        s.p = subprocess.Popen([o.app + "/Contents/MacOS/objekat", "--headless", "--api", os.environ.get("OREF_AUDIO", "--no-audio"), "--no-recent", "--language=en", *(os.environ.get("OREF_ARGS", "") + ("" if "--engine=" in os.environ.get("OREF_ARGS", "") else " --engine=tracktion")).split(),
             "--socket=" + s.w + "/s"], env=env, stdout=open(s.w + "/log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
     def __enter__(s):
         t = time.time()

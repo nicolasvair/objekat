@@ -22,6 +22,14 @@ extension CommandRegistry {
             return try await Quiescence.waitIdle(timeoutMs: timeout, settleMs: settle)
         }
 
+        register("debug.empty_gesture",
+                 summary: "DEBUG. A gesture of the hand that changes nothing: takes an undo point and leaves everything as it is.",
+                 undo: .handled) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.pushUndo()
+            return .object(["undo_depth": .int(vm.undoStack.count)])
+        }
+
         // MARK: batch
 
         register("batch",
@@ -96,11 +104,20 @@ extension CommandRegistry {
             // `scanPlugins` takes no completion: it flips `isScanning`. We follow that flag — it is
             // the only end-of-scan observable without touching the view-model.
             Task { @MainActor in
+                var last: PluginScanProgress?, told = 0, ordered = true
                 while vm.isScanning {
-                    try? await Task.compatSleep(.milliseconds(100))
+                    if let p = vm.scanProgress, p != last {
+                        ordered = ordered && p.done >= (last?.done ?? 0) && p.total == (last?.total ?? p.total)
+                        last = p; told += 1
+                    }
+                    try? await Task.compatSleep(.milliseconds(5))
                 }
                 JobRegistry.shared.finish(jobID, result: .object([
-                    "plugin_count": .int(vm.availablePlugins.count)
+                    "plugin_count": .int(vm.availablePlugins.count),
+                    // What the browser's bar was told while the scan ran.
+                    "scanned": .int(last?.total ?? 0),
+                    "progress": .object(["told": .int(told), "ordered": .bool(ordered),
+                                         "last_name": last.map { .string($0.name) } ?? .null])
                 ]))
             }
             return .object(["job_id": .string(jobID)])
@@ -374,6 +391,15 @@ extension CommandRegistry {
 
         #if DEBUG
         // MARK: debug (spike, @see plan_titlebar_audio_device.md §4a)
+
+        register("debug.export_keeps_solo",
+                 summary: "A file ignores the solo. `on: true` makes this instance's exports keep it: what a solo "
+                        + "makes HEARD can then be read back from a file. Tests only.",
+                 params: [ParamSpec("on", "bool", "")]) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            vm.exportsKeepSolo = try p.bool("on")
+            return .object(["on": .bool(vm.exportsKeepSolo)])
+        }
 
         register("debug.main_menu",
                  summary: """

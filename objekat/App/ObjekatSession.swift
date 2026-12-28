@@ -86,7 +86,7 @@ final class ObjekatSession {
     /// is evaluated AT THE CALL SITE, hence outside the class's `@MainActor`, while those two
     /// initialisers are isolated to it. Built in the body, we really are isolated.
     init(engine: OBJEngineCore? = nil, viewModel: EditViewModel? = nil) {
-        self.engine = engine ?? (LaunchArguments.process.rustEngine ? OBJRustEngine.makeStandingIn() : OBJEngineCore())
+        self.engine = engine ?? (AudioEngineChoice.current == .rust ? OBJRustEngine.makeStandingIn() : OBJEngineCore())
         self.viewModel = viewModel ?? EditViewModel()
     }
 
@@ -94,6 +94,7 @@ final class ObjekatSession {
     /// the view's `.onAppear` as from a windowless launch.
     func start() {
         viewModel.engine = engine
+        engine.onExportLiftsSolo = { [weak self] lifted in MainActor.assumeIsolated { self?.viewModel.liftSoloForExport(lifted) } }
         viewModel.sendDocumentToRustEngine()   // the empty project counts too; nothing at all under the usual engine
         // The volume watch belongs to the APP, not to a loaded document: a session that starts on an empty
         // project (`project.new`, the first launch) must see a volume go before it has opened anything.
@@ -102,6 +103,7 @@ final class ObjekatSession {
         viewModel.installARAHooks()
         viewModel.installMidiHooks()
         installControlHooks()
+        viewModel.onRecordDiskFull = { [weak self] in self?.stopRecordingOnly() }
         // An ARA plugin (Melodyne's own play button, a click in its ruler) asks the HOST to move the
         // transport: the session stays master. Loop requests are ignored in v1.
         engine.onARATransportRequest = { [weak self] kind, a, _ in
@@ -162,7 +164,8 @@ final class ObjekatSession {
         engine.onInputCardLost = { [weak self] kind, name, interrupted in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if kind == 0 { AudioInputDevice.shared.uid = nil }
+                // The project's own card is waited for, and the machine's choice left alone (M-AUD-08).
+                if kind == 0, !AudioLockKeeper.shared.locks.holds(.input) { AudioInputDevice.shared.uid = nil }
                 AudioDeviceStatus.shared.refresh()
                 guard interrupted else { return }
                 self.viewModel.notify(L(kind == 0 ? "inputCard.lost.title" : "outputCard.lost.title"),
@@ -190,7 +193,19 @@ final class ObjekatSession {
         // it too, to cover the startup device (restored from Settings.xml) with no extra call.
         // Runs for the windowed AND the headless launch; `attach` is idempotent.
         AudioDeviceStatus.shared.onChange = { [weak viewModel] in viewModel?.updateWindowSubtitle() }
+        let keeper = AudioLockKeeper.shared
+        keeper.stopTransport = { [weak self] in
+            guard let self, self.isPlaying || self.viewModel.isRecording else { return false }
+            self.stop()
+            return true
+        }
+        keeper.onCardLost = { [weak self] name in
+            self?.viewModel.notify(L("audio.lock.lost.title"), L("audio.lock.lost.info", name))
+        }
+        keeper.onChange = { [weak viewModel] in viewModel?.updateWindowSubtitle() }
+        keeper.attach(engine)
         AudioDeviceStatus.shared.attach(engine)
+        keeper.apply(viewModel.audioLocks)
         if viewModel.hasInterface {
             VideoPreviewWindow.shared.install(for: videoPreview)
             videoPreview.startWatching()
@@ -216,6 +231,7 @@ final class ObjekatSession {
     /// One tick: advances the playhead and arms the Tracktion loop when the playhead enters the
     /// region.
     func tickPlayhead() {
+        AudioDeviceStatus.shared.readOverloads()
         guard isPlaying else { return }
         playheadPosition = engine.currentPlaybackPosition()
         // An automated parameter moves on its own during playback: the inspector has to show that,
@@ -301,6 +317,7 @@ final class ObjekatSession {
         // its whole duration — starting playback mid-load would race `applyProjectDocument`'s own
         // `engine?.stop()`/rebuild.
         guard !viewModel.isLoadingProject, !viewModel.isRecording else { return }
+        if let why = viewModel.playBlocker { viewModel.refuse(why); return }
         if !isPlaying { willStartRolling() }   // (a play while already playing is a seek: nothing starts)
         pausedAt = nil   // a plain playback starts from the cursor, not from the pause
         playheadPosition = viewModel.cursorPosition
@@ -336,6 +353,7 @@ final class ObjekatSession {
     func startRecording() -> String? {
         guard !viewModel.isLoadingProject else { return "a project is loading" }
         guard !viewModel.isRecording else { return "already recording" }
+        if viewModel.playBlocker != nil { return "the card locked to the project is not there" }
         // The loop is KEPT under the recording (engine patch 0050), except a loop too short for the recorder.
         if tracktionLoopActive, let r = viewModel.loopRegion, !Self.loopIsLongEnoughToRecord(r) {
             engine.deactivateTracktionLoop()
@@ -377,8 +395,7 @@ final class ObjekatSession {
     /// The record button and ⌘⇧R: ends a recording (playback goes on), or starts one when a zone is armed (and tells why not).
     func toggleRecording() {
         if viewModel.isRecording { stopRecordingOnly(); return }
-        guard viewModel.canRecord else { return }
-        if let why = startRecording() { viewModel.reportRecordingNotStarted(why) }
+        if let why = viewModel.recordBlocker ?? startRecording() { viewModel.reportRecordingNotStarted(why) }
     }
 
     /// ⌥space: suspends playback WITHOUT moving the playhead, and resumes exactly there. Touches
@@ -400,6 +417,7 @@ final class ObjekatSession {
                 tracktionLoopActive = false
             }
         } else {
+            if let why = viewModel.playBlocker { viewModel.refuse(why); return }
             let t = pausedAt ?? playheadPosition
             pausedAt = nil
             playheadPosition = t

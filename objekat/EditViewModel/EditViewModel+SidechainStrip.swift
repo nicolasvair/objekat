@@ -39,15 +39,20 @@ extension EditViewModel {
     // MARK: - The editor's Sidechain strip
 
     /// True if this plugin's editor gets a Sidechain strip: its live instance has a sidechain input
-    /// and it sits in an FX chain (instruments have no strip yet).
+    /// and it sits in a chain, or is one of the object's instruments.
     func showsSidechainStrip(host: UUID, plugin: UUID) -> Bool {
         guard let engine, engine.pluginCanSidechain(plugin.uuidString) else { return false }
-        return Self.flattenLeaves(chainPlugins(host) ?? []).contains { $0.id == plugin }
+        return keyableLeaves(host).contains { $0.id == plugin }
+    }
+
+    /// What a key can be set on in this host: the plugins of its chain, then its instruments.
+    func keyableLeaves(_ host: UUID) -> [ObjectPlugin] {
+        Self.flattenLeaves(chainPlugins(host) ?? []) + chainInstruments(host)
     }
 
     /// The plugin's current key, as the strip says it. nil = none.
     func sidechainCurrent(host: UUID, plugin: UUID) -> SidechainCurrent? {
-        guard let leaf = Self.flattenLeaves(chainPlugins(host) ?? []).first(where: { $0.id == plugin }),
+        guard let leaf = keyableLeaves(host).first(where: { $0.id == plugin }),
               let key = leaf.sidechain else { return nil }
         let name: String
         if let s = stems.first(where: { $0.id == key.sourceID }) { name = s.id == mainStemID ? L("stem.main.name") : s.name }
@@ -63,7 +68,7 @@ extension EditViewModel {
     /// is already ABSOLUTE (@see SoundListRow.absStart).
     func sidechainSourceTree(host: UUID, plugin: UUID) -> SidechainSourceTree? {
         guard showsSidechainStrip(host: host, plugin: plugin) else { return nil }
-        let current = Self.flattenLeaves(chainPlugins(host) ?? []).first { $0.id == plugin }?.sidechain?.sourceID
+        let current = keyableLeaves(host).first { $0.id == plugin }?.sidechain?.sourceID
 
         // The host's span. nil = the whole timeline (a stem, an infinite bus).
         var span: (lo: Double, hi: Double)? = nil
@@ -107,9 +112,9 @@ extension EditViewModel {
         return SidechainSourceTree(current: current, stems: stemNodes, objects: nodes(raw))
     }
 
-    /// The object or stem whose FX chain holds this plugin (a built-in's editor knows only the plugin).
+    /// The object or stem whose chain (or instruments) holds this plugin (a built-in's editor knows only the plugin).
     func chainHost(ofPlugin id: UUID) -> UUID? {
-        func holds(_ host: UUID) -> Bool { Self.flattenLeaves(chainPlugins(host) ?? []).contains { $0.id == id } }
+        func holds(_ host: UUID) -> Bool { keyableLeaves(host).contains { $0.id == id } }
         func walk(_ array: [SoundObject]) -> UUID? {
             for o in array {
                 if holds(o.id) { return o.id }
@@ -177,6 +182,6 @@ extension EditViewModel {
 
     /// The plugin's display name, for the pick's HUD and veil.
     func sidechainPickPluginName(_ pick: SidechainPick) -> String {
-        Self.flattenLeaves(chainPlugins(pick.host) ?? []).first { $0.id == pick.plugin }?.name ?? ""
+        keyableLeaves(pick.host).first { $0.id == pick.plugin }?.name ?? ""
     }
 }

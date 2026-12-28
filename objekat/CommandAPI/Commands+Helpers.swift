@@ -104,7 +104,7 @@ extension CommandAdapters {
         if let i = after { return .chain(i + 1) }
         guard let named else {
             if let fallback { return fallback }
-            throw CommandError(code: .bad_params, message: "parameter 'position' required (input, chain, pre_fader, post_fader)")
+            throw CommandError(code: .bad_params, message: "parameter 'position' required (input, chain, end)")
         }
         let index = try p.optionalInt("index")
         if named == "chain" && index == nil {
@@ -112,18 +112,26 @@ extension CommandAdapters {
         }
         guard let position = SendPosition.named(named, index: index) else {
             throw CommandError(code: .bad_params,
-                               message: "unknown position '\(named)' (input, chain, pre_fader, post_fader)")
+                               message: "unknown position '\(named)' (input, chain, end)")
         }
         return position
     }
 
+    /// `follows_mix`, or what the two names of before format 57 meant: `pre_fader` = the end of the chain without following.
+    static func parseSendFollow(_ p: CommandParams) throws -> Bool? {
+        if p.raw["follows_mix"] != nil { return try p.bool("follows_mix") }
+        switch try p.optionalString("position") {
+        case "pre_fader"?:  return false
+        case "post_fader"?: return true
+        default:            return nil
+        }
+    }
+
     /// The position fields of a send, as `send.list` / `send.set_position` / `send.create` answer them.
     static func sendPositionFields(of object: SoundObject, send: AuxSend) -> [String: JSONValue] {
-        let position = object.sendPosition(auxID: send.auxID) ?? .postFader
+        let position = object.sendPosition(auxID: send.auxID) ?? .end
         var out: [String: JSONValue] = ["position": .string(position.name),
-                                        // A send that is not post-fader follows the object's fades and
-                                        // window but not its volume / pan (Q-U5).
-                                        "follows_window": .bool(position != .postFader),
+                                        "follows_mix": .bool(send.followsMix),
                                         "index": .null, "after_plugin": .null, "before_plugin": .null]
         if case .chain(let i) = position {
             out["index"] = .int(i)
@@ -151,6 +159,12 @@ extension CommandAdapters {
             throw CommandError(code: .not_found, message: "unknown plugin: \(pluginID.uuidString)")
         }
         return plugin
+    }
+
+    /// What can receive a key: a plugin of the host's chain, or one of its instruments.
+    static func requireKeyable(_ pluginID: UUID, on hostID: UUID, in vm: EditViewModel) throws -> ObjectPlugin {
+        if let instrument = vm.chainInstruments(hostID).first(where: { $0.id == pluginID }) { return instrument }
+        return try requirePlugin(pluginID, on: hostID, in: vm)
     }
 
     /// A SEND's mini-chain as a host (INC 3): plain plugins only, up to its own limit, never linked.
@@ -357,6 +371,8 @@ extension CommandAdapters {
             "linked": .bool(plugin.isLinked),
             "color_index": .int(plugin.colorIndex),
         ]
+        // Not installed on this machine: in the project with all its settings, off (M-PLG-12).
+        if CommandContext.shared.viewModel?.absentPluginIDs.contains(plugin.id) == true { payload["absent"] = .bool(true) }
         // A parallel block is not a plugin: saying so keeps a script from trying to read its
         // parameters (it has no engine instance of its own).
         if let rack = plugin.rack {
@@ -439,13 +455,12 @@ extension CommandAdapters {
     /// `wait_idle` already reads — rather than instrumenting the view-model for the API alone.
     static func followBake(_ jobID: String, in vm: EditViewModel,
                            result: @escaping @MainActor () -> JSONValue) {
+        let work = vm.work   // the document it was asked in, even once its tab is away
         Task { @MainActor in
             // Let the lock arm itself first: the render starts on a round trip through the engine,
             // and concluding "nothing in flight" on the first pass would end the job before it began.
             try? await Task.compatSleep(.milliseconds(50))
-            while !vm.bakingIDs.isEmpty
-                    || !vm.recomputingConsolidateIDs.isEmpty
-                    || vm.isCascadingRebake {
+            while work.isRendering {
                 try? await Task.compatSleep(.milliseconds(50))
             }
             JobRegistry.shared.finish(jobID, result: result())
@@ -486,7 +501,45 @@ extension CommandAdapters {
         guard depth == 16 || depth == 24 else {
             throw CommandError(code: .bad_params, message: "expected bit depth: 16 or 24")
         }
-        settings.bitDepth = depth
+        settings.bitDepth = settings.format.isIntegerPCM && !settings.format.bitDepths.contains(depth) ? 24 : depth
+        try exportVideo(p, into: &settings)
+    }
+
+    /// The parameters of a video's picture: `video_codec` + `video_quality` (mp4), `prores` (mov), `width` +
+    /// `height`, `fps`. A size or a rate beyond the limits is brought back, and said (`limited`).
+    static func exportVideo(_ p: CommandParams, into settings: inout ExportSettings) throws {
+        func choice<T: RawRepresentable & CaseIterable>(_ key: String, _ fallback: T, for format: ExportSettings.FileFormat) throws -> T
+        where T.RawValue == String {
+            guard let raw = try p.optionalString(key) else { return fallback }
+            guard settings.format == format else {
+                throw CommandError(code: .bad_params, message: "'\(key)' only applies to \(format.rawValue)")
+            }
+            guard let v = T(rawValue: raw.lowercased()) else {
+                throw CommandError(code: .bad_params, message: "'\(key)' expected: "
+                                   + T.allCases.map(\.rawValue).joined(separator: ", "))
+            }
+            return v
+        }
+        settings.video.codec = try choice("video_codec", settings.video.codec, for: .mp4)
+        settings.video.quality = try choice("video_quality", settings.video.quality, for: .mp4)
+        settings.video.proRes = try choice("prores", settings.video.proRes, for: .mov)
+        let w = try p.optionalInt("width"), h = try p.optionalInt("height"), fps = try p.optionalDouble("fps")
+        if w != nil || h != nil || fps != nil, !settings.format.isVideo {
+            throw CommandError(code: .bad_params, message: "'width', 'height' and 'fps' only apply to mp4 and mov")
+        }
+        guard (w == nil) == (h == nil) else {
+            throw CommandError(code: .bad_params, message: "'width' and 'height' come as a pair")
+        }
+        if let w, let h {
+            settings.videoFrame.width = VideoFrameChoice.side(w)
+            settings.videoFrame.height = VideoFrameChoice.side(h)
+            CommandQuestion.noteLimit("width", asked: Double(w), kept: Double(VideoFrameChoice.side(w)))
+            CommandQuestion.noteLimit("height", asked: Double(h), kept: Double(VideoFrameChoice.side(h)))
+        }
+        if let fps {
+            settings.videoFrame.fps = VideoFrameChoice.rate(fps)
+            CommandQuestion.noteLimit("fps", asked: fps, kept: VideoFrameChoice.rate(fps))
+        }
     }
 
     /// An `ExportProjectPrefs` as the API shows it (snake_case, only the fields that are set).
@@ -498,6 +551,12 @@ extension CommandAdapters {
         if let v = p.sampleRate { o["sample_rate"] = .number(v) }
         if let v = p.bitDepth { o["bit_depth"] = .int(v) }
         if let v = p.dithering { o["dithering"] = .bool(v) }
+        if let v = p.videoCodec { o["video_codec"] = .string(v) }
+        if let v = p.videoQuality { o["video_quality"] = .string(v) }
+        if let v = p.proRes { o["prores"] = .string(v) }
+        if let v = p.videoWidth { o["width"] = .int(v) }
+        if let v = p.videoHeight { o["height"] = .int(v) }
+        if let v = p.videoFPS { o["fps"] = .number(v) }
         if let v = p.projectNameTemplate { o["project_name_template"] = .string(v) }
         if let v = p.regionsNameTemplate { o["regions_name_template"] = .string(v) }
         if let v = p.folder { o["folder"] = .string(v) }
@@ -512,6 +571,8 @@ extension CommandAdapters {
         let effective = ExportProjectPrefs(
             scope: e.rangeMode.rawValue, deselectedRegions: nil, format: e.format.rawValue,
             sampleRate: e.sampleRate, bitDepth: e.bitDepth, dithering: e.dithering,
+            videoCodec: e.video.codec.rawValue, videoQuality: e.video.quality.rawValue, proRes: e.video.proRes.rawValue,
+            videoWidth: e.videoFrame.width, videoHeight: e.videoFrame.height, videoFPS: e.videoFrame.fps,
             projectNameTemplate: e.projectNameTemplate, regionsNameTemplate: e.regionsNameTemplate,
             folder: e.folder.path, renderInBackground: e.renderInBackground,
             timeFieldUnit: e.timeFieldMode.rawValue)
@@ -674,5 +735,23 @@ extension CommandAdapters {
                                       + "Expected: seconds, 'm:ss,cc' or 'bar:beat:tick'")
         }
         return value
+    }
+}
+
+extension CommandRegistry {
+    /// The stem of a group made of objects that are on several stems (M-APP-10): the interface asks, a command is told.
+    static let newGroupStemParam = ParamSpec("stem", "uuid", required: false,
+        "The new group's stem. Required when the objects are on several stems; the error lists them.")
+
+    /// A file with plugin ids carried twice asks whether to repair them: a command must be told (M-APP-10).
+    @MainActor static func requirePluginIDAnswer(_ p: CommandParams, url: URL, in vm: EditViewModel) throws {
+        guard p.raw["repair_plugin_ids"] == nil, vm.dialogPolicy == .ask,
+              let doc = try? vm.decodeProjectDocument(at: url) else { return }
+        let count = PluginIDUniqueness.duplicateDetails(items: doc.items, stems: doc.stems ?? [],
+                                                        fxLinks: doc.fxLinks ?? []).count
+        guard count > 0 else { return }
+        throw CommandError(code: .invalid_state,
+                           message: "\(count) plugin id(s) of this file are carried twice: "
+                                  + "pass repair_plugin_ids: true (repair) or false (open it as it is)")
     }
 }

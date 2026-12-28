@@ -268,7 +268,7 @@ extension EditViewModel {
         // shifts the display lanes of the items below it, so comparing obj.lane (a base
         // lane) to sel.lanes would be wrong. An object overlapping a bound is split first
         // (audio, MIDI note-aware, aux, a group cut like the scissors cut it — a LOOPING one
-        // rotated, @see loopedGroupRightHalf); only the part entirely inside the selection comes in.
+        // gives another porthole onto its pattern, @see loopedGroupRightHalf); only the part entirely inside the selection comes in.
         // Groups used to be left out: a zone laid over groups only gave an EMPTY group, born on top
         // of them (bug "group écrase objets", 2026-12-15).
         func topLevelClipIDsInSelection() -> [UUID] {
@@ -431,6 +431,17 @@ extension EditViewModel {
         }
     }
 
+    /// The row a group covering [lo, hi] takes: its own, or the nearest one it covers nothing on (I-GRP-01),
+    /// below before above.
+    private func freeGroupLane(near lane: Int, lo: Double, hi: Double, among siblings: [SoundObject]) -> Int {
+        var d = 0
+        while true {
+            for l in [lane + d, lane - d] where l >= 0
+                && !emptyGroupWouldOverlap(lane: l, lo: lo, hi: hi, among: siblings) { return l }
+            d += 1
+        }
+    }
+
     func createGroup(from ids: Set<UUID>) {
         if refusedBySession(.regroup, ids: ids) { return }
         // The selected top-level items: clips AND groups.
@@ -445,7 +456,8 @@ extension EditViewModel {
 
         let groupStart   = members.map(\.startTime).min()!
         let groupEnd     = members.map { $0.startTime + $0.duration }.max()!
-        let groupLane    = members.min(by: { $0.startTime < $1.startTime })?.lane ?? 0
+        let groupLane    = freeGroupLane(near: members.min(by: { $0.startTime < $1.startTime })?.lane ?? 0,
+                                         lo: groupStart, hi: groupEnd, among: items.filter { !ids.contains($0.id) })
 
         // Children: their lane relative to the new group, their startTime kept (absolute), their bus aligned on
         // the group's (a child has no bus of its own). The groups included keep their
@@ -484,7 +496,8 @@ extension EditViewModel {
     }
 
     /// The cmd+G entry point on an item selection (outside a TimeSelection).
-    /// Routes: a sub-group inside a common parent, otherwise a top-level group (the existing one).
+    /// Routes: a sub-group inside a common parent, a top-level group at the root. Objects of different
+    /// parents are refused, and it is said (I-GRP-01).
     func createGroupFromSelection(_ ids: Set<UUID>) {
         // An item one of whose ANCESTORS is itself selected already leaves with that ancestor:
         // keeping it would make two different parents count (the group and the root) and would send
@@ -500,15 +513,16 @@ extension EditViewModel {
         }
         guard !members.isEmpty else { return }
         let parentIDs = Set(members.map { parentGroup(for: $0)?.id })
+        guard parentIDs.count == 1 else { refuse(L("refusal.group.parents")); return }
         // A MIXED selection (objects + comments): the comments laid in the frame the new group is
         // born into come with it (Q-D3). Read BEFORE the grouping, which resets the selection.
-        let frame: UUID? = (parentIDs.count == 1 ? parentIDs.first : nil) ?? nil
+        let frame: UUID? = parentIDs.first ?? nil
         let notes = selectedCommentIDs(inFrame: frame)
         let memberLanes = Set(members.compactMap { find(id: $0)?.lane })
-        if parentIDs.count == 1, let common = parentIDs.first, let commonParent = common {
+        if let commonParent = frame {
             createGroup(from: members, in: commonParent)   // all children of ONE SAME group
         } else {
-            createGroup(from: members)                     // top-level or a mixture → unchanged
+            createGroup(from: members)
         }
         // The grouping leaves the new group alone selected; anything else means it was refused.
         if !notes.isEmpty, selectedIDs.count == 1, let newID = selectedIDs.first,
@@ -546,7 +560,8 @@ extension EditViewModel {
         // Children in absolute startTime: the sub-group's bounds.
         let groupStart = bounds?.lowerBound ?? selected.map(\.startTime).min()!
         let groupEnd   = bounds?.upperBound ?? selected.map { $0.startTime + $0.duration }.max()!
-        let minLane    = selected.map(\.lane).min() ?? fallbackLane   // lanes relative to the parent
+        let minLane    = freeGroupLane(near: selected.map(\.lane).min() ?? fallbackLane,   // lanes relative to the parent
+                                       lo: groupStart, hi: groupEnd, among: parentChildren.filter { !ids.contains($0.id) })
 
         // The sub-group's children: their lane relative to the sub-group, their startTime kept (absolute).
         // Captures the plugin state BEFORE removeFromEngine (a re-sync through addChild otherwise defaults).
@@ -581,13 +596,54 @@ extension EditViewModel {
 
     // MARK: - Dissolving a group
 
+    /// What the group's frame hid goes with it (I-GRP-03): its children keep the part that was heard, those wholly
+    /// outside are deleted. A LOOPING group shows its pattern once, between its IN and its OUT. An infinite one
+    /// frames nothing. Pushes no undo.
+    private func cropChildrenToWindow(of id: UUID) {
+        // The right half of a cut keeps what precedes its edge, hidden (M-GRP-08): cropped there, the head of the pattern
+        // would be lost although every following repeat plays it. The content goes to the first whole repeat shown.
+        if let g = find(id: id), !g.isInfiniteBus, let r = g.loopMarkerLocalRange, let f = g.loopMarkerFrame,
+           f.shift > 0, r.end + f.shift <= g.duration + SliverFloor.duration {
+            update(id: id) { o in
+                o.shiftContent(by: f.shift)
+                o.loopRangeStart = r.start + f.shift
+                o.loopRangeEnd = r.end + f.shift
+            }
+            if let g = find(id: id) { syncPosition(g) }
+        }
+        guard let group = find(id: id), !group.isInfiniteBus, case .group(let children, _) = group.kind else { return }
+        var lo = group.startTime, hi = lo + group.duration
+        if let (a, b) = group.loopMarkerLocalRange {
+            (lo, hi) = (max(lo, group.startTime + a), min(hi, group.startTime + b))
+        }
+        for child in children where !child.isInfiniteBus {
+            let s = child.startTime, e = s + child.duration
+            guard e > lo + SliverFloor.duration, s < hi - SliverFloor.duration else {
+                remove(id: child.id); forgetSolo([child.id]); continue
+            }
+            // Cropped as the hand crops: nothing is cut (M-GRP-02). Its fades lose what was hidden of them.
+            let from = max(s, lo), to = min(e, hi)
+            guard to - from < child.duration - SliverFloor.duration else { continue }
+            if from > s {
+                updateTrim(id: child.id, newStart: from, newDuration: to - from)
+            } else {
+                updateDuration(id: child.id, duration: to - from)
+            }
+            updateFadeIn(id: child.id, fadeIn: Self.fadeInAnchoredAtEnd(oldStart: s, oldFadeIn: child.fadeIn, newStart: from))
+            updateFadeOut(id: child.id, fadeOut: Self.fadeOutAnchoredAtStart(oldDuration: child.duration, oldFadeOut: child.fadeOut,
+                                                                              newDuration: to - s))
+        }
+    }
+
     func disbandGroup(id: UUID) {
         if refusedBySession(.ungroup, ids: [id]) { return }
         if isRecording, recordingZones.contains(where: { $0.id == id }) { refuseDeletingRecordingZone(); return }
-        guard let group = find(id: id),
-              case .group(let children, _) = group.kind else { return }
+        guard find(id: id)?.isGroup == true else { return }
         guard !isBaking(id) else { return }   // a bake under way: the sub-tree is locked
         pushUndo()
+        cropChildrenToWindow(of: id)
+        guard let group = find(id: id),
+              case .group(let children, _) = group.kind else { return }
 
         // The children's tracks PERSIST: disbandGroupFolder brings the direct members up
         // to the folder's parent (the enclosing folder, the stem, or the root) and deletes the folder.

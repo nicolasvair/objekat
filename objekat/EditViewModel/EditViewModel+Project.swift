@@ -141,7 +141,8 @@ extension EditViewModel {
     /// Saves into the active version if there is one, otherwise "Save as".
     /// It writes where it read, and does not rename a file under the user's feet.
     func save() {
-        if let url = projectURL {
+        // A file of a newer format is never written over: ⌘S asks where to write (M-PRJ-09).
+        if let url = projectURL, newerFormatVersion == nil {
             if !writeSession(to: url) { announceSaveFailure() }
         } else {
             saveAs()
@@ -289,7 +290,9 @@ extension EditViewModel {
                         exportPrefs: exportPrefsForDocument(),
                         osc: oscSettings == OSCSettings() ? nil : oscSettings,
                         customScripts: customScriptBindings.isEmpty ? nil : customScriptBindings,
-                        editorLocks: editorLocksForDocument())
+                        extensions: extensionsForDocument(),
+                        editorLocks: editorLocksForDocument(),
+                        audioLocks: audioLocks.isEmpty ? nil : audioLocks)
     }
 
     /// What the document keeps of the export window's settings: the stored prefs, with the boxes the
@@ -389,9 +392,15 @@ extension EditViewModel {
     /// false = nothing was written, and `saveFailure` says why: the caller owes the user that answer
     /// (`announceSaveFailure`), or the script (its error message).
     func writeSession(to requested: URL, asNew: Bool = false) -> Bool {
+        settlePluginHands()      // or its step would come after, and call the file out of date
         saveFailure = nil
         HydraWriting.flushAll()   // a code being typed is saved as it stands
         let isCurrent = requested == projectURL
+        if let v = newerFormatVersion, let origin = projectURL, isCurrent || FolderIdentity.same(origin, requested) {
+            Diag.log(.proj, "enregistrement refusé : fichier d'un format plus récent (\(v))")
+            saveFailure = .newerFormat(v)
+            return false
+        }
         let state = followProjectFolder()
         if !asNew {
             if state == .missing {
@@ -419,6 +428,7 @@ extension EditViewModel {
             try Self.createProjectTree(in: folder)
             try encodedSession(projectFolder: folder).write(to: fileURL, options: .atomic)
             projectURL = fileURL
+            newerFormatVersion = nil   // a file of this build's own from here on
             projectName = displayName(for: fileURL)
             isDirty = false
             recordRecentProject(fileURL)
@@ -531,7 +541,9 @@ extension EditViewModel {
         setControlMappings([])                  // ... and no controller drives anything (format 40)
         oscSettings = OSCSettings()             // ... and no OSC listened to (format 46)
         customScriptBindings = [:]              // ... and no custom script on (format 47)
+        takeExtensions(from: nil)               // ... and no extension keeps anything
         setEditorLocks(nil)                     // ... and no window locked (format 52)
+        showAudioLocks(AudioLocks())            // ... and the machine's own audio settings (format 57)
         consolidateEditStack.removeAll()
         resetTransientSessionState(preservingClipboard: preservingClipboard)
         // The selections of the objects just emptied (plugin cards, send, crossfade…) name nothing
@@ -553,6 +565,7 @@ extension EditViewModel {
         snapEnabled = true          // a fresh project is on the grid — @see ProjectDocument.snapEnabled
         timeLocked = false          // and free in time — @see ProjectDocument.timeLocked
         projectURL = nil
+        newerFormatVersion = nil
         projectName = L("project.untitled")
         isDirty = false
         projectLoadToken &+= 1   // the canvas rearmed on emptiness (@see projectLoadToken)
@@ -619,14 +632,16 @@ extension EditViewModel {
     /// never touches the tab already open). See `ProjectPaths.resolved`.
     func decodeProjectDocument(at url: URL) throws -> ProjectDocument {
         let data = try Data(contentsOf: url)
-        var doc = try JSONDecoder().decode(ProjectDocument.self, from: data)
-        // The old trims and FX link outputs become gain stages, BEFORE anything reads the chains
-        // (the plugin-id detection included: the stages carry fresh ids). @see LegacyGainMigration.
-        let migration = LegacyGainMigration.migrate(&doc)
-        doc.legacyGainMigration = migration
-        if !migration.isEmpty {
-            NSLog("[LOAD] legacy gains → gain stages: %d trim(s), %d FX output(s), %d curve(s), %d clamped",
-                  migration.trims, migration.fxOutputs, migration.automationLanes, migration.clamped)
+        // The format first: a file too old, or too new, may not decode at all (@see SessionFormatGate).
+        let verdict = SessionFormatGate.version(of: data)
+            .map { SessionFormatGate.verdict(version: $0, current: SessionSchema.formatVersion) } ?? .current
+        if case .tooOld(let v) = verdict { throw SessionFormatError.tooOld(v) }
+        var doc: ProjectDocument
+        do {
+            doc = try JSONDecoder().decode(ProjectDocument.self, from: data)
+        } catch {
+            if case .newer(let v) = verdict { throw SessionFormatError.newerUnreadable(v) }
+            throw error
         }
         doc.items = resolvedItems(doc.items, projectFolder: url.deletingLastPathComponent())
         // The export window's folder is written relative to the project folder when it lies inside it: absolute in memory.
@@ -645,6 +660,7 @@ extension EditViewModel {
         do {
             let doc = try decodeProjectDocument(at: url)
             applyProjectDocument(doc, displayName: Self.projectDisplayName(for: url))
+            warnNewerFormat(doc, name: displayName(for: url))
             lastProjectLoad?.path = url.path
             projectURL = url
             projectName = displayName(for: url)
@@ -677,6 +693,7 @@ extension EditViewModel {
         Diag.log(.proj, "ouverture début (async) \(url.path)")
         do {
             let doc = try decodeProjectDocument(at: url)
+            warnNewerFormat(doc, name: displayName(for: url))
             let repair = resolvePluginIDRepair(pluginIDRepair, doc: doc, url: url)
             let ok = await applyProjectDocumentAsync(doc, displayName: Self.projectDisplayName(for: url),
                                                      repairPluginIDs: repair)
@@ -703,6 +720,7 @@ extension EditViewModel {
             loadState = nil
             lastProjectLoad = ProjectLoadOutcome(path: url.path, success: false,
                                                  errorMessage: String(describing: error), durationMs: 0)
+            if pluginIDRepair == .ask { announceUnreadable(error, url: url) }   // a hand's opening
             return false
         }
     }
@@ -735,9 +753,12 @@ extension EditViewModel {
         }
         selectedMidiNoteIDs = []
         focusedMidiClipID = nil
-        bakingIDs = []
-        bakeLaunchModelPrints = [:]
-        cancelledBakes = [:]
+        // What was under way belongs to the document replaced. (A parked tab has already taken its own along.)
+        let left = work
+        for id in Array(left.engineCopies.keys) { dropEngineCopy(id, of: left) }
+        left.abandon()
+        work = DocumentWork()
+        updateRenderProgressPolling()
         // The audio bridge's cache goes with the engine's: a new document or a tab switch must never
         // start from the previous one's topology, plan or "the engine holds taps" belief.
         bridgeLastTopology = nil
@@ -752,6 +773,7 @@ extension EditViewModel {
         soloedIDs = []
         soloedStemIDs = []
         tempSoloRoots = nil
+        tempSoloStemIDs = []
         heldSoloActive = false
         soloKeyHeld = false
         soloAudibleObjectIDs = []
@@ -849,7 +871,7 @@ extension EditViewModel {
             var p = plug
             if plug.isContainer {
                 p = plug.mappingChildSeries { capturingPluginStates($0) }
-            } else {
+            } else if !absentPluginIDs.contains(plug.id) {   // absent: what the file said stays (M-PLG-12)
                 pluginStateCaptureCount += 1
                 // The undo snapshot reads through the engine's cache (@see currentSnapshot);
                 // every other capture (save, copy, consolidation) reads the plugin itself.
@@ -911,8 +933,7 @@ extension EditViewModel {
     }
 
     /// Shows a confirmation listing the plugins the engine could not load during
-    /// the opening (the user has not installed them). They have already been removed from the objects
-    /// concerned by `compileRack` — the rest of the project opens normally.
+    /// the opening (the user has not installed them). They stay in the project, off (M-PLG-12).
     func reportMissingPlugins(_ names: Set<String>) {
         let sorted = names.sorted()
         // Deferred: lets the project's window refresh before the modal (loading is often

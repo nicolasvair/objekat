@@ -81,7 +81,7 @@ with ObjekatClient(SOCK) as c:
     X2 = cmd("aux.create", start=0, end=5, lane=2)["id"]
 
     # ── A: two sends, the first one rich (position, plugin, curve) ────────────
-    cmd("send.create", id=A, aux=X1, position="pre_fader")
+    cmd("send.create", id=A, aux=X1, position="input", follows_mix=False)
     cmd("send.set_level", id=A, aux=X1, db=-6)
     host = sends(A)[X1]["chain_host"]
     cmd("plugin.add", host=host, identifier="chorus", format="TracktionInternal")
@@ -91,8 +91,8 @@ with ObjekatClient(SOCK) as c:
     cmd("send.set_level", id=A, aux=X2, db=-3)
     idle()
     sa = sends(A)
-    check("setup: A sends to both auxes, the first pre-fader with one plugin",
-          sa[X1]["position"] == "pre_fader" and len(sa[X1]["plugins"]) == 1 and abs(sa[X2]["level_db"] + 3) < 1e-3,
+    check("setup: A sends to both auxes, the first at the input, not following with one plugin",
+          sa[X1]["position"] == "input" and not sa[X1]["follows_mix"] and len(sa[X1]["plugins"]) == 1 and abs(sa[X2]["level_db"] + 3) < 1e-3,
           str(sa))
 
     # ── selection ────────────────────────────────────────────────────────────
@@ -128,8 +128,8 @@ with ObjekatClient(SOCK) as c:
     r = cmd("edit.paste"); idle()
     check("⌘V over two selected objects: branch sends", r["branch"] == "sends", str(r))
     sb, sc = sends(B), sends(C)
-    check("both objects now send to X1, at -6 dB, pre-fader, with the plugin",
-          all(X1 in s and abs(s[X1]["level_db"] + 6) < 1e-3 and s[X1]["enabled"] and s[X1]["position"] == "pre_fader"
+    check("both objects now send to X1, at -6 dB, at the input, not following, with the plugin",
+          all(X1 in s and abs(s[X1]["level_db"] + 6) < 1e-3 and s[X1]["enabled"] and s[X1]["position"] == "input" and not s[X1]["follows_mix"]
               and len(s[X1]["plugins"]) == 1 for s in (sb, sc)), str((sb, sc)))
     check("...and not to X2 (only the copied send travels)", X2 not in sb and X2 not in sc)
     pa = sa[X1]["plugins"][0]["id"]
@@ -146,13 +146,13 @@ with ObjekatClient(SOCK) as c:
 
     # ── overwrite ────────────────────────────────────────────────────────────
     cmd("send.set_level", id=B, aux=X1, db=-20)
-    cmd("send.set_position", id=B, aux=X1, position="post_fader")
+    cmd("send.set_position", id=B, aux=X1, position="end", follows_mix=True)
     cmd("send.set_enabled" if False else "send.enable", id=B, aux=X1, enabled=False)
     r = cmd("send.paste", ids=[B]); idle()
     sb = sends(B)
     check("pasting onto an existing send OVERWRITES it (level, switch, position, plugins)",
           r["laid"] == 1 and abs(sb[X1]["level_db"] + 6) < 1e-3 and sb[X1]["enabled"]
-          and sb[X1]["position"] == "pre_fader" and len(sb[X1]["plugins"]) == 1
+          and sb[X1]["position"] == "input" and not sb[X1]["follows_mix"] and len(sb[X1]["plugins"]) == 1
           and sb[X1]["plugins"][0]["id"] != pb, str((r, sb)))
 
     # ── refused / unknown targets ────────────────────────────────────────────
@@ -245,7 +245,7 @@ with ObjekatClient(SOCK) as c:
     def rich_on(oid):
         s = sends(oid).get(X1)
         return (s is not None and abs(s["level_db"] + 6) < 1e-3 and s["enabled"]
-                and s["position"] == "pre_fader" and len(s["plugins"]) == 1
+                and s["position"] == "input" and not s["follows_mix"] and len(s["plugins"]) == 1
                 and curve(oid, X1) == crv_a)
 
     def undone(label):
@@ -259,7 +259,7 @@ with ObjekatClient(SOCK) as c:
     cmd("plugin.select", host=T, plugins=[])
     r = cmd("edit.paste"); idle()
     check("(a) click in the signal view's empty space, then ⌘V: branch sends", r["branch"] == "sends", str(r))
-    check("(a) X1 laid on T whole: -6 dB, pre-fader, plugin, curve", rich_on(T), str((sends(T), curve(T, X1))))
+    check("(a) X1 laid on T whole: -6 dB, at the input, not following, plugin, curve", rich_on(T), str((sends(T), curve(T, X1))))
     check("(a) T's own chain is left alone", chain_t() == [CARD], str(chain_t()))
     undone("(a)")
 

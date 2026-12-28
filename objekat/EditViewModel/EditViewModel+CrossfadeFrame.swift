@@ -239,6 +239,15 @@ extension EditViewModel {
                 t.rightID = zone.rightID
             }
         }
+        t.refusal = nil
+        switch result {
+        case .failure(let why) where f.moved && why.titleKey != nil: t.refusal = why
+        case .success where t.requestedWidth > max(t.anchorWidth, t.obtainedWidth) + Self.seamEpsilon:
+            // Wider was asked, wider was not given. Read on the objects as the hand found them (nothing is written
+            // before the release): the bounds of a seam do not depend on how wide it stands.
+            if case .success(let hem) = seamHem(leftID: t.leftID, rightID: t.rightID) { t.refusal = hem.stop(pin: f.pin) }
+        default: break
+        }
         let curves = state.curves(for: t)
         store.frameCurve(id: t.leftID,  fadeIn: nil, fadeOut: curves.left)
         store.frameCurve(id: t.rightID, fadeIn: curves.right, fadeOut: nil)

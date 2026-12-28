@@ -46,6 +46,8 @@ Refaire : `essais/passage_app.patch` (commande de mesure, jamais commitée dans 
 
 ## L'interrupteur
 
+**Depuis le 27 décembre 2026, Rust est le moteur par défaut** (voir la fin du document). Ce qui suit décrit l'étape 10.
+
 - Argument `--engine=rust`, lu une fois à la création de la session. Absent : `OBJEngineCore` d'aujourd'hui, sans une ligne de différence en route.
 - Pas de réglage dans l'interface à cette étape. Les deux moteurs ne tournent jamais ensemble dans un même lancement.
 - Une méthode pas encore branchée écrit son nom au journal, une fois, et rend une valeur neutre. Le compte de ces noms est l'avancement.
@@ -512,3 +514,12 @@ Relations, 22 graines de plus dont 10 tout sur disque : un écart, le reste de p
 Rouges sous les deux, tous connus d'avant : video_export, consolidate, export_background, group_heal, midi_record, zone_menu. `export_regions` et `export_queue` ont été rouges sous Tracktion seul (avancement qui recule ; projet encore en chargement).
 `late_document` cherchait un réglage par son nom anglais : corrigé, 7 sur 7. `volume_eject` : vert sous Tracktion ; sous Rust son témoin cherche un fichier mappé, qui n'existe pas (`stress/unplug.py` le remplace).
 **Pas vérifié** : l'écran, l'écoute, et un build Intel.
+
+## Moteur par défaut (27 décembre 2026)
+
+- À la demande de l'utilisateur, **avant l'écoute** : Rust joue par défaut, un interrupteur « Moteur Rust » dans Réglages… (⌘,) rend Tracktion. Pris au lancement suivant.
+- Ordre : `--engine=rust|tracktion`, puis le réglage (`pref.audioEngine`), puis Rust. Code : `Shared/AudioEngineChoice.swift`. `app.info` répond `audio_engine`.
+- Les outils d'essai nomment toujours leur moteur. Un scénario lancé à la main sans `--engine=` suit le réglage ; `ENGINE=rust|tracktion` choisit pour ceux qui le lisent, Tracktion sinon.
+- Essai : `tools/scenario_engine_choice.py`.
+- **À surveiller** : si l'app se fige au départ d'une prise, la prise perd environ 0,3 s ; petit trou possible au départ d'un objet en boucle ; vraie carte et vrais plugins peu essayés.
+- La taille du tampon choisie sous Tracktion vit dans `Settings.xml`, que ce moteur ne lit pas : la première fois, il prend celle de la carte, jusqu'à ce qu'on la choisisse dans le menu.

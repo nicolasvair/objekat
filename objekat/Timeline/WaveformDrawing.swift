@@ -12,33 +12,14 @@ import SwiftUI
 /// of objects on screen moves it from one regime to the other. Everything else is one waveform.
 enum WaveformDrawing {
 
-    /// Folding a display position back onto the looped slice. A single rule, shared by the batched
-    /// fill and the rich drawing: the local time `u` (0 = the block's left edge) reads the content
-    /// at `start + ((u − origin) mod period)`, `origin = min(0, start)` — the engine's folding.
-    ///
-    /// The ORIGIN of the repeats is where one starts: with IN INSIDE the block (`start > 0`) the left
-    /// edge plays the IN point and the slice repeats from there (origin 0); with IN at or before the
-    /// edge (`start ≤ 0`, what a left trim leaves, @see LoopRetrim) a repeat began at `start` and is
-    /// already running at the edge — the pattern is anchored, the grid does not move with the edge.
-    /// The same origin as a looping group's (@see GroupWaveformView, `min(0, r.start)`).
-    /// @see [[loop-item-plan]]
-    struct LoopFold {
-        let start: Double
-        let period: Double
-        /// Where the repeats begin, local to the block: `min(0, start)`.
-        var origin: Double { min(0, start) }
-        func sourceLocalTime(at u: Double) -> Double {
-            var r = (u - origin).truncatingRemainder(dividingBy: period)
-            if r < 0 { r += period }
-            return start + r
-        }
-    }
-
-    /// `nil` (= no folding) if the loop is off, the range empty, or the clip reversed
-    /// (`canLoop` already rules reverse out on the model's side).
-    static func loopFold(_ range: (start: Double, end: Double)?, isReversed: Bool) -> LoopFold? {
-        guard !isReversed, let r = range, r.end - r.start > 0.0001 else { return nil }
-        return LoopFold(start: r.start, period: r.end - r.start)
+    /// What the block reads of its file, column after column — loop, reversal and speed curve together
+    /// (@see ClipReading). `loopRange` is in seconds LOCAL to the block.
+    static func reader(sourceOffset: Double, clipDuration: Double, fileDuration: Double, speedRatio: Double,
+                       speedWarp: SpeedWarp?, isReversed: Bool,
+                       loopRange: (start: Double, end: Double)?) -> ClipReading.Reader {
+        ClipReading.Reader(ClipReading(sourceOffset: sourceOffset, duration: clipDuration, fileDuration: fileDuration,
+                                       warp: speedWarp ?? SpeedWarp(staticRate: speedRatio), isReversed: isReversed,
+                                       loopStart: loopRange?.start, loopEnd: loopRange?.end))
     }
 
     /// What ONE pixel column of a file looks like, read from whichever source the zoom calls for:
@@ -245,51 +226,28 @@ enum WaveformDrawing {
         scrollOffsetX: CGFloat, viewportWidth: CGFloat,
         clipDuration: Double, speedRatio: Double, isReversed: Bool,
         speedWarp: SpeedWarp? = nil,
-        volumeDb: Float, fadeIn: Double, fadeOut: Double,
+        gain: DrawnGain, fadeIn: Double, fadeOut: Double,
         curveIn: FadeCurve = .linear, curveOut: FadeCurve = .linear,
         waveformDisplayDB: Double,
         loopRange: (start: Double, end: Double)? = nil,
         channelMode: ChannelMode = .lr
     ) -> Bool {
-        guard (waveformCache.duration(for: filePath) ?? 0) > 0 else { return true }
+        guard let fileDuration = waveformCache.duration(for: filePath), fileDuration > 0 else { return true }
         if pixelsPerSecond >= WaveformCache.sampleModeThreshold { return false }   // samples mode → drawn individually
         guard let source = envelopeSource(waveformCache: waveformCache, filePath: filePath,
                                           pixelsPerSecond: pixelsPerSecond, window: nil,
                                           channelMode: channelMode) else { return true }
 
-        let gainLin = WaveformShaping.linearGain(dB: volumeDb)
         let displayGain = WaveformShaping.linearGain(dB: Float(waveformDisplayDB))
         let h = size.height
         func mul(_ i: Int) -> Double {
-            gainLin * WaveformShaping.fadeEnvelope(localTime: Double(i) / pixelsPerSecond,
+            gain.at(Double(i) / pixelsPerSecond) * WaveformShaping.fadeEnvelope(localTime: Double(i) / pixelsPerSecond,
                                                    duration: clipDuration, fadeIn: fadeIn, fadeOut: fadeOut,
                                                    curveIn: curveIn, curveOut: curveOut)
         }
-        func src(_ i: Int) -> Double {
-            // A speed CURVE (@see SpeedWarp): the source heard is the integral of the speed.
-            if let w = speedWarp {
-                return WaveformShaping.sourceTime(localTime: Double(i) / pixelsPerSecond,
-                                                  sourceOffset: sourceOffset, duration: clipDuration,
-                                                  warp: w, isReversed: isReversed)
-            }
-            return WaveformShaping.sourceTime(localTime: Double(i) / pixelsPerSecond,
-                                       sourceOffset: sourceOffset, duration: clipDuration,
-                                       speedRatio: speedRatio, isReversed: isReversed)
-        }
-        // Looping: the [IN,OUT] slice (in seconds LOCAL to the block) repeats FROM THE BLOCK'S LEFT
-        // EDGE — which is what the engine does, folding the playback position onto the range and
-        // therefore making the block start on the IN point (@see OBJEngineCore.mm, updatePosition:,
-        // [[loop-item-plan]]). The folding applies to the WHOLE block, not only beyond the content:
-        // with the IN moved in, the first period is already offset.
-        // Not handled in reverse (`canLoop` already rules it out on the model's side).
-        let loop = WaveformDrawing.loopFold(loopRange, isReversed: isReversed)
-        func loopedSrc(_ i: Int) -> Double {
-            guard let loop else { return src(i) }
-            return sourceOffset + loop.sourceLocalTime(at: Double(i) / pixelsPerSecond) * speedRatio
-        }
-        // A column's file span, UNFOLDED: the next column's own position would jump back across a
-        // loop's repeat point and take the whole slice for one pixel.
-        let srcStep = (isReversed ? -speedRatio : speedRatio) / pixelsPerSecond
+        let reader = WaveformDrawing.reader(sourceOffset: sourceOffset, clipDuration: clipDuration,
+                                            fileDuration: fileDuration, speedRatio: speedRatio,
+                                            speedWarp: speedWarp, isReversed: isReversed, loopRange: loopRange)
 
         let margin: CGFloat = 2
         let visStart = max(0, scrollOffsetX - CGFloat(originX) - margin)
@@ -301,9 +259,8 @@ enum WaveformDrawing {
         appendLanesFill(to: &path, from: startI, through: endI,
                         x: { originX + Double($0) }, y0: originY, h: h, displayGain: displayGain,
                         laneCount: source.laneCount, multiplier: mul) { lane, i in
-            let a = loopedSrc(i)
-            // Under a curve a column spans what the speed makes it span there.
-            return source.envelope(lane: lane, fileA: a, fileB: speedWarp != nil ? src(i + 1) : a + srcStep)
+            let c = reader.span(from: Double(i) / pixelsPerSecond, to: Double(i + 1) / pixelsPerSecond)
+            return source.envelope(lane: lane, fileA: c.0, fileB: c.1)
         }
         appendLaneSeparators(to: &separators, x0: originX + Double(startI), x1: originX + Double(endI),
                              y0: originY, h: h, laneCount: source.laneCount)
@@ -314,35 +271,24 @@ enum WaveformDrawing {
     /// coordinates LOCAL to the block (like `draw`: 0 = the block's left edge — it is up to the
     /// caller to translate the context if it draws on a shared canvas). `blockOriginX` serves ONLY
     /// to compute the visible portion (the same formula as `visStart`/`visEnd` in `draw`), never to
-    /// offset the points on the way out. Empty if the loop is not active, if the clip is reversed
-    /// (not handled yet on the loop's side, @see SoundObject.canLoop) or if the period is zero.
+    /// offset the points on the way out. Empty if the loop is not active or if the period is too fine to read.
+    /// The laps are those the sound makes (@see ClipReading.lapStarts): under a speed curve they are not evenly spaced.
     static func appendLoopMarkers(
         to path: inout Path,
         blockOriginX: Double, size: CGSize,
         pixelsPerSecond: Double,
         scrollOffsetX: CGFloat, viewportWidth: CGFloat,
-        clipDuration: Double, isReversed: Bool,
-        loopRange: (start: Double, end: Double)?
+        clip: ClipReading
     ) {
-        guard !isReversed, let r = loopRange else { return }
-        let period = r.end - r.start              // LOCAL seconds (the block's window)
-        guard period > 0.02 else { return }   // the period is too fine to read on screen
+        guard let a = clip.loopStart, let b = clip.loopEnd, b - a > 0.02 else { return }
 
         let margin: CGFloat = 2
         let visStart = max(0, scrollOffsetX - CGFloat(blockOriginX) - margin)
         let visEnd   = min(size.width, scrollOffsetX + viewportWidth - CGFloat(blockOriginX) + margin)
         guard visEnd > visStart else { return }
 
-        // The repeats begin at the loop's ORIGIN (@see LoopFold): the block's left edge, or the IN
-        // point when it lies before it — the grid stays put when the edge is trimmed.
-        let origin = min(0, r.start)
-        let tStart = Double(visStart) / pixelsPerSecond
-        let tEnd   = Double(visEnd) / pixelsPerSecond
-        var k = Int(((tStart - origin) / period).rounded(.down))
-        while origin + Double(k) * period <= tEnd {
-            let t = origin + Double(k) * period
-            k += 1
-            guard t > 0.02, t < clipDuration - 0.02 else { continue }   // not on the block's edges
+        for t in clip.lapStarts(in: Double(visStart) / pixelsPerSecond ... Double(visEnd) / pixelsPerSecond) {
+            guard t > 0.02, t < clip.duration - 0.02 else { continue }   // not on the block's edges
             let x = t * pixelsPerSecond
             path.move(to: CGPoint(x: x, y: 0))
             path.addLine(to: CGPoint(x: x, y: size.height))
@@ -365,7 +311,7 @@ enum WaveformDrawing {
         speedRatio: Double,
         isReversed: Bool,
         speedWarp: SpeedWarp? = nil,
-        volumeDb: Float,
+        gain: DrawnGain,
         fadeIn: Double,
         fadeOut: Double,
         curveIn: FadeCurve = .linear,
@@ -375,9 +321,8 @@ enum WaveformDrawing {
         loopRange: (start: Double, end: Double)? = nil,
         channelMode: ChannelMode = .lr
     ) {
-        guard (waveformCache.duration(for: filePath) ?? 0) > 0 else { return }
+        guard let fileDuration = waveformCache.duration(for: filePath), fileDuration > 0 else { return }
 
-        let gainLin = WaveformShaping.linearGain(dB: volumeDb)
         let displayGain = WaveformShaping.linearGain(dB: Float(waveformDisplayDB))
 
         let h = size.height
@@ -387,30 +332,14 @@ enum WaveformDrawing {
             : stemColor.opacity(isSelected ? 1.0 : 0.95)
 
         func mulT(_ localT: Double) -> Double {
-            gainLin * WaveformShaping.fadeEnvelope(
+            gain.at(localT) * WaveformShaping.fadeEnvelope(
                 localTime: localT, duration: clipDuration, fadeIn: fadeIn, fadeOut: fadeOut,
                 curveIn: curveIn, curveOut: curveOut)
         }
         func mul(_ i: Int) -> Double { mulT(Double(i) / pixelsPerSecond) }
-        func src(_ i: Int) -> Double {
-            // A speed CURVE (@see SpeedWarp): the source heard is the integral of the speed.
-            if let w = speedWarp {
-                return WaveformShaping.sourceTime(localTime: Double(i) / pixelsPerSecond,
-                                                  sourceOffset: sourceOffset, duration: clipDuration,
-                                                  warp: w, isReversed: isReversed)
-            }
-            return WaveformShaping.sourceTime(localTime: Double(i) / pixelsPerSecond,
-                                       sourceOffset: sourceOffset, duration: clipDuration,
-                                       speedRatio: speedRatio, isReversed: isReversed)
-        }
-        // @see appendPeaksFill: the same looping rule (folding onto the [IN,OUT] slice).
-        let loop = WaveformDrawing.loopFold(loopRange, isReversed: isReversed)
-        func loopedSrc(_ i: Int) -> Double {
-            guard let loop else { return src(i) }
-            return sourceOffset + loop.sourceLocalTime(at: Double(i) / pixelsPerSecond) * speedRatio
-        }
-        // A column's file span, unfolded — @see appendPeaksFill.
-        let srcStep = (isReversed ? -speedRatio : speedRatio) / pixelsPerSecond
+        let reader = WaveformDrawing.reader(sourceOffset: sourceOffset, clipDuration: clipDuration,
+                                            fileDuration: fileDuration, speedRatio: speedRatio,
+                                            speedWarp: speedWarp, isReversed: isReversed, loopRange: loopRange)
 
         let margin: CGFloat = 2
         let visStart = max(0, scrollOffsetX - CGFloat(xPos) - margin)
@@ -423,13 +352,9 @@ enum WaveformDrawing {
         // longer monotonic: we load the whole looped SLICE rather than the raw range of the visible
         // edges, which ran past the end of the file and left a brief silence exactly at the repeat
         // points. @see [[loop-item-plan]]
-        let srcA = src(startI), srcB = src(endI)
-        var winStart = min(srcA, srcB)
-        var winEnd   = max(srcA, srcB)
-        if let loop {
-            winStart = sourceOffset + loop.start * speedRatio
-            winEnd   = sourceOffset + (loop.start + loop.period) * speedRatio
-        }
+        let tStart = Double(startI) / pixelsPerSecond, tEnd = Double(endI) / pixelsPerSecond
+        var (winStart, winEnd) = reader.visited(from: tStart, to: tEnd)
+        if reader.lap != nil, let slice = reader.clip.fileSlice { (winStart, winEnd) = slice }
         let region = pixelsPerSecond >= WaveformCache.sampleModeThreshold
             ? waveformCache.samplesRegion(for: filePath, fileStart: winStart, fileEnd: winEnd)
             : nil
@@ -450,7 +375,7 @@ enum WaveformDrawing {
             // pixel, @see WaveformPeaks.sampleEnvelope): above that it is a line of the fill's own
             // colour drawn INSIDE the fill — invisible, and a stroke of a jagged polyline is the
             // dearest thing CoreGraphics is asked for here, once per block per frame.
-            let needsStroke = sr * abs(srcStep) < 2
+            let needsStroke = sr * speedRatio / pixelsPerSecond < 2
             // The gain × fade chain is the same for every lane (@see appendLanesFill): computed once
             // per column for a stereo file rather than once per lane. A mono file reads `mul`
             // directly and allocates nothing for it.
@@ -477,7 +402,8 @@ enum WaveformDrawing {
                 loValues.removeAll(keepingCapacity: true)
                 for i in startI...endI {
                     let m = laneCount > 1 ? laneMultipliers[i - startI] : mul(i)
-                    let sIdx = (loopedSrc(i) - region.startTime) * sr
+                    let span = reader.span(from: Double(i) / pixelsPerSecond, to: Double(i + 1) / pixelsPerSecond)
+                    let sIdx = (span.0 - region.startTime) * sr
                     if needsStroke {
                         // The stroke and the per-sample dots below read a single interpolated value:
                         // they only draw where the envelope is degenerate anyway, where the point they
@@ -498,12 +424,11 @@ enum WaveformDrawing {
                     // The FILL reads the true (lo, hi) spread of every sample this pixel covers —
                     // what keeps the envelope from THINNING at the samples-mode threshold: a pixel
                     // spanning several samples showed one aliased point among them before this commit
-                    // (@see PLAN-WAVEFORM.md section A2). The span is taken UNFOLDED (@see `srcStep`):
+                    // (@see PLAN-WAVEFORM.md section A2). The span is taken UNFOLDED (@see ClipReading.Reader.span):
                     // the next pixel's own position jumps back across a loop's repeat point and made
                     // one pixel the envelope of the whole slice.
                     let idxA = sIdx
-                    let idxB = speedWarp != nil ? (src(i + 1) - region.startTime) * sr
-                                                : idxA + srcStep * sr
+                    let idxB = (span.1 - region.startTime) * sr
                     let envelope = WaveformPeaks.sampleEnvelope(samples, from: min(idxA, idxB), to: max(idxA, idxB))
                     let hiVal = Double(envelope.hi) * m
                     loValues.append(Double(envelope.lo) * m)
@@ -516,21 +441,17 @@ enum WaveformDrawing {
                 filled.closeSubpath()
 
                 if pixelsPerSecond >= sr * 3 {
-                    let firstJ = max(0, Int(((winStart - region.startTime) * sr).rounded(.down)))
-                    let lastJ  = min(n - 1, Int(((winEnd - region.startTime) * sr).rounded(.up)))
-                    if lastJ > firstJ {
+                    // Every lap on screen draws its own dots.
+                    for run in reader.runs(from: tStart, to: tEnd) {
+                        let a = reader.file(run.from), b = reader.file(run.to)
+                        let firstJ = max(0, Int(((min(a, b) - region.startTime) * sr).rounded(.up)))
+                        let lastJ  = min(n - 1, Int(((max(a, b) - region.startTime) * sr).rounded(.down)))
+                        guard lastJ >= firstJ else { continue }
                         for j in firstJ...lastJ {
                             let st = region.startTime + Double(j) / sr
-                            let localT: Double
-                            if let w = speedWarp {
-                                // W⁻¹: the local time at which this sample is heard.
-                                localT = isReversed
-                                    ? w.time(atSource: w.source(at: clipDuration) - (st - sourceOffset))
-                                    : w.time(atSource: st - sourceOffset)
-                            } else {
-                                let localT0 = speedRatio != 0 ? (st - sourceOffset) / speedRatio : 0
-                                localT = isReversed ? (clipDuration - localT0) : localT0
-                            }
+                            let p = isReversed ? reader.entry - st : st - reader.entry
+                            // W⁻¹: the local time at which this sample is heard.
+                            let localT = reader.clip.warp.time(atSource: p + run.shift)
                             let x = localT * pixelsPerSecond
                             if x < Double(startI) || x > Double(endI) { continue }
                             let y = laneY(Double(samples[j]) * mulT(localT))
@@ -554,8 +475,8 @@ enum WaveformDrawing {
             appendLanesFill(to: &path, from: startI, through: endI,
                             x: { Double($0) }, y0: 0, h: h, displayGain: displayGain,
                             laneCount: source.laneCount, multiplier: mul) { lane, i in
-                let a = loopedSrc(i)
-                return source.envelope(lane: lane, fileA: a, fileB: speedWarp != nil ? src(i + 1) : a + srcStep)
+                let c = reader.span(from: Double(i) / pixelsPerSecond, to: Double(i + 1) / pixelsPerSecond)
+                return source.envelope(lane: lane, fileA: c.0, fileB: c.1)
             }
             ctx.fill(path, with: .color(fillColor))
             drawnLanes = source.laneCount
@@ -568,13 +489,12 @@ enum WaveformDrawing {
             ctx.stroke(separators, with: .color(strokeColor.opacity(laneSeparatorOpacity)), lineWidth: 1)
         }
 
-        if loop != nil {
+        if reader.lap != nil {
             var markers = Path()
             appendLoopMarkers(to: &markers, blockOriginX: xPos, size: size,
                               pixelsPerSecond: pixelsPerSecond,
                               scrollOffsetX: scrollOffsetX, viewportWidth: viewportWidth,
-                              clipDuration: clipDuration, isReversed: isReversed,
-                              loopRange: loopRange)
+                              clip: reader.clip)
             ctx.stroke(markers, with: .color(strokeColor.opacity(0.6)),
                        style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
         }

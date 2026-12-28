@@ -1116,6 +1116,9 @@ struct TimelineView: View {
                     .zIndex(2.7)
                 }
 
+                crossfadeRefusalLine
+                    .zIndex(3)
+
                 // The row an infinite bus is being carried to used to be drawn HERE, as an empty
                 // rectangle, while the band itself stayed behind at its own row. It is the band
                 // that travels now — the gesture reads like every other move of the canvas
@@ -1612,6 +1615,8 @@ struct TimelineView: View {
             TimelineCursorKeeper.set(NSCursor.resizeUpDown)   // pan is set vertically (see handlePanDrag)
         case .toolFX:
             TimelineCursorKeeper.set(NSCursor.arrow)          // the mini signal view's boxes are buttons
+        case .toolExtension:
+            TimelineCursorKeeper.set(NSCursor.pointingHand)   // a click, and nothing else
         case .toolAux:
             if let hit = sendRowHit(at: pos), (pos.y - hit.by) >= blockHeight - sendToggleZoneHeight - 4 {
                 TimelineCursorKeeper.set(NSCursor.pointingHand)
@@ -2978,7 +2983,7 @@ struct TimelineView: View {
             viewportWidth: cullViewportWidth,
             liveScroll: liveScroll,
             waveformDisplayDB: waveformDisplayDB,
-            waveformGainDb: object.waveformDisplayGainDb(offBins: viewModel.offFXLinkIDs),
+            waveformGain: object.drawnGain(offBins: viewModel.offFXLinkIDs),
             displayLane: dLane,
             stemColor: viewModel.stemColor(for: object.id),
             isMutedInMix:     viewModel.isShownMuted(object),
@@ -3081,6 +3086,8 @@ struct TimelineView: View {
         var trimDX: Double
         /// Where a MIDI clip's notes are drawn from (@see BlockPreviewGeometry.midiContentDX).
         var midiContentDX: Double = 0
+        /// The speed curve, nil when the static speed rules — told from the edge a trim is pulling.
+        var speedWarp: SpeedWarp? = nil
         var w: Double { rect.width }
     }
 
@@ -3489,14 +3496,16 @@ struct TimelineView: View {
                             fadeIn: g.effectiveFadeIn, fadeOut: g.effectiveFadeOut,
                             curveIn: g.effectiveFadeInCurve, curveOut: g.effectiveFadeOutCurve,
                             loopRange: g.effectiveLoopRange, loopMarkers: g.loopMarkerRange,
-                            trimDX: g.trimDX, midiContentDX: g.midiContentDX)
+                            trimDX: g.trimDX, midiContentDX: g.midiContentDX,
+                            speedWarp: g.effectiveSpeedWarp)
                     }
                     return CanvasBlockLook(
                         rect: rectFor(entry), sourceOffset: item.sourceOffset, duration: item.duration,
                         fadeIn: item.fadeIn, fadeOut: item.fadeOut,
                         curveIn: item.fadeInCurve, curveOut: item.fadeOutCurve,
                         loopRange: item.loopMarkerLocalRange,
-                        loopMarkers: item.loopMarkerDisplay.map { ($0.start, $0.end) }, trimDX: 0)
+                        loopMarkers: item.loopMarkerDisplay.map { ($0.start, $0.end) }, trimDX: 0,
+                        speedWarp: item.speedCurveWarp)
                 }
 
                 // ── The names (declared ahead of phase 1: the STICKY pass below needs them) ──
@@ -3787,9 +3796,13 @@ struct TimelineView: View {
                             visibleX: (Double(cullScrollX) - x - 1)...(Double(cullScrollX) + Double(cullViewportWidth) - x + 1))
                         continue
                     }
-                    if item.isPicture {
-                        // No waveform: the movie's thumbnails, below the name band, bounded to the
+                    // Where the waveform starts in the block: below the thumbnails of a consolidated object with an image.
+                    var waveTop = 0.0
+                    if item.showsPicture {
+                        // A picture has no waveform: the movie's thumbnails, below the name band, bounded to the
                         // viewport's columns and rows (@see VideoThumbnailDrawing).
+                        let band = VideoThumbnailDrawing.band(blockHeight: blockHeight)
+                        if !item.isPicture { waveTop = band.waveY }
                         guard w >= 3, rect.maxY >= rows.y0, rect.minY <= rows.y1,
                               let pic = VideoThumbnailDrawing.Picture(
                                 item, sourceOffset: blockLook.sourceOffset, duration: blockLook.duration,
@@ -3802,26 +3815,27 @@ struct TimelineView: View {
                         VideoThumbnailDrawing.draw(
                             into: vc, picture: pic, originX: x,
                             bandY: y + VideoThumbnailDrawing.nameBand,
-                            bandH: blockHeight - VideoThumbnailDrawing.nameBand - 2,
+                            bandH: item.isPicture ? blockHeight - VideoThumbnailDrawing.nameBand - 2 : band.height,
                             clipLo: x, clipHi: x + w,
                             visibleLo: Double(cullScrollX) - 1,
                             visibleHi: Double(cullScrollX) + Double(cullViewportWidth) + 1,
                             pixelsPerSecond: pixelsPerSecond, opacity: isDim(item) ? 0.25 : 1)
-                        continue
+                        if item.isPicture { continue }
                     }
                     guard w >= 3 else { continue }
+                    let drawnGain = item.drawnGain(offBins: offBins).from(blockLook.trimDX / pixelsPerSecond)
 
                     if isDim(item) {
                         // Filtered: an individual opacity → drawn directly.
-                        var wc = ctx; wc.opacity = 0.25; wc.translateBy(x: x, y: y)
+                        var wc = ctx; wc.opacity = 0.25; wc.translateBy(x: x, y: y + waveTop)
                         WaveformDrawing.draw(
-                            into: wc, size: CGSize(width: w, height: blockHeight),
+                            into: wc, size: CGSize(width: w, height: blockHeight - waveTop),
                             waveformCache: waveformCache, filePath: item.filePath,
                             sourceOffset: blockLook.sourceOffset, pixelsPerSecond: pixelsPerSecond,
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth, xPos: x,
                             stemColor: stem, isSelected: selected,
                             clipDuration: blockLook.duration, speedRatio: item.speedRatio,
-                            isReversed: item.isReversed, speedWarp: item.speedCurveWarp, volumeDb: item.waveformDisplayGainDb(offBins: offBins),
+                            isReversed: item.isReversed, speedWarp: blockLook.speedWarp, gain: drawnGain,
                             fadeIn: blockLook.fadeIn, fadeOut: blockLook.fadeOut,
                             curveIn: blockLook.curveIn, curveOut: blockLook.curveOut,
                             isMuted: isMutedItem(item), waveformDisplayDB: waveformDisplayDB,
@@ -3838,27 +3852,27 @@ struct TimelineView: View {
                     let handled = WaveformDrawing.appendPeaksFill(
                         to: &waveFills[fillColor, default: Path()],
                         separators: &laneSeparators[separatorColor, default: Path()],
-                        originX: x, originY: y, size: CGSize(width: w, height: blockHeight),
+                        originX: x, originY: y + waveTop, size: CGSize(width: w, height: blockHeight - waveTop),
                         waveformCache: waveformCache, filePath: item.filePath,
                         sourceOffset: blockLook.sourceOffset, pixelsPerSecond: pixelsPerSecond,
                         scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth,
                         clipDuration: blockLook.duration, speedRatio: item.speedRatio,
-                        isReversed: item.isReversed, speedWarp: item.speedCurveWarp, volumeDb: item.waveformDisplayGainDb(offBins: offBins),
+                        isReversed: item.isReversed, speedWarp: blockLook.speedWarp, gain: drawnGain,
                         fadeIn: blockLook.fadeIn, fadeOut: blockLook.fadeOut,
                         curveIn: blockLook.curveIn, curveOut: blockLook.curveOut,
                         waveformDisplayDB: waveformDisplayDB, loopRange: blockLook.loopRange,
                         channelMode: item.channelMode)
                     if !handled {
                         // Samples mode (extreme zoom, few blocks) → drawn individually and in full.
-                        var wc = ctx; wc.translateBy(x: x, y: y)
+                        var wc = ctx; wc.translateBy(x: x, y: y + waveTop)
                         WaveformDrawing.draw(
-                            into: wc, size: CGSize(width: w, height: blockHeight),
+                            into: wc, size: CGSize(width: w, height: blockHeight - waveTop),
                             waveformCache: waveformCache, filePath: item.filePath,
                             sourceOffset: blockLook.sourceOffset, pixelsPerSecond: pixelsPerSecond,
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth, xPos: x,
                             stemColor: stem, isSelected: selected,
                             clipDuration: blockLook.duration, speedRatio: item.speedRatio,
-                            isReversed: item.isReversed, speedWarp: item.speedCurveWarp, volumeDb: item.waveformDisplayGainDb(offBins: offBins),
+                            isReversed: item.isReversed, speedWarp: blockLook.speedWarp, gain: drawnGain,
                             fadeIn: blockLook.fadeIn, fadeOut: blockLook.fadeOut,
                             curveIn: blockLook.curveIn, curveOut: blockLook.curveOut,
                             isMuted: isMutedItem(item), waveformDisplayDB: waveformDisplayDB,
@@ -3870,12 +3884,15 @@ struct TimelineView: View {
                         // 'samples' drawing already does.
                         var block = Path()
                         WaveformDrawing.appendLoopMarkers(
-                            to: &block, blockOriginX: x, size: CGSize(width: w, height: blockHeight),
+                            to: &block, blockOriginX: x, size: CGSize(width: w, height: blockHeight - waveTop),
                             pixelsPerSecond: pixelsPerSecond,
                             scrollOffsetX: cullScrollX, viewportWidth: cullViewportWidth,
-                            clipDuration: blockLook.duration, isReversed: item.isReversed,
-                            loopRange: loopLocal)
-                        let placed = block.applying(CGAffineTransform(translationX: x, y: y))
+                            clip: WaveformDrawing.reader(
+                                sourceOffset: blockLook.sourceOffset, clipDuration: blockLook.duration,
+                                fileDuration: item.fileDuration, speedRatio: item.speedRatio,
+                                speedWarp: blockLook.speedWarp, isReversed: item.isReversed,
+                                loopRange: loopLocal).clip)
+                        let placed = block.applying(CGAffineTransform(translationX: x, y: y + waveTop))
                         if selected { loopMarkersSel[separatorColor, default: Path()].addPath(placed) }
                         else        { loopMarkers.addPath(placed) }
                     }
@@ -3926,7 +3943,7 @@ struct TimelineView: View {
                     // The loop's grips (a bar and a flag at each bound) belong to a SELECTED clip, as
                     // they do in its rich view: they are what one takes hold of to move IN / OUT.
                     // A MIDI clip shows them whether selected or not, as its rich view always did.
-                    let loopGrips = (selectedIDs.contains(item.id) || item.isMIDI) && !item.isReversed
+                    let loopGrips = (selectedIDs.contains(item.id) || item.isMIDI)
                         ? blockLook.loopMarkers : nil
                     let consolidatedBadge = consolidated[item.id]
                     guard needsLabel || needsFade || needsMute || loopGrips != nil || toolOverlay != nil
@@ -4287,16 +4304,6 @@ struct TimelineView: View {
                     Text(L("hud.crossfade.title"))
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Color.accentColor)
-                } else if fd.seamNeighbours[fd.grabbedID] != nil,
-                          fd.edgeRoom <= EditViewModel.seamEpsilon,
-                          fd.finalFade <= EditViewModel.seamEpsilon {
-                    // The edge touches a neighbour, so pulling further would open a crossfade —
-                    // and there is nothing behind either edge to open it with. Left mute, the
-                    // gesture would look broken; it is the seam that is empty.
-                    Text(verbatim: "·").foregroundStyle(.secondary)
-                    Text(L("hud.crossfade.seamEmpty"))
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.orange)
                 }
                 Text(verbatim: "·")
                     .foregroundStyle(.secondary)
@@ -4314,6 +4321,24 @@ struct TimelineView: View {
                 .strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 1))
             .padding(.bottom, 12)
             .allowsHitTesting(false)
+        }
+    }
+
+    /// Why a crossfade does not open, or goes no wider, while the hand is pulling it: an orange line by the pointer
+    /// (I-CRB-16). In the canvas, so it follows the hand without covering what it holds.
+    @ViewBuilder
+    var crossfadeRefusalLine: some View {
+        if let (why, at) = fadeDrag.flatMap({ fd in fd.refusal.map { ($0, fd.pointer) } })
+            ?? crossfadeDrag.flatMap({ cd in cd.refusal.map { ($0, cd.pointer) } }), let key = why.titleKey {
+            Text(L(key))
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.orange)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.orange.opacity(0.4), lineWidth: 1))
+                .fixedSize()
+                .offset(x: at.x + 14, y: at.y + 18)
+                .allowsHitTesting(false)
         }
     }
 
@@ -4376,7 +4401,7 @@ struct TimelineView: View {
             .padding(.bottom, 12)
             .allowsHitTesting(false)
         } else if let s = PluginDropHint.shared.state, case .refusal(let key) = s.context {
-            // A plugin a send's box refuses: why (the same orange line as a refused send).
+            // A plugin that cannot go there: why (the same orange line as a refused send).
             HStack(spacing: 7) {
                 Image(systemName: "nosign")
                     .font(.system(size: 10, weight: .semibold))
@@ -4850,10 +4875,10 @@ struct TimelineView: View {
     private var heldSoloHUD: some View {
         if viewModel.soloKeyHeld || viewModel.heldSoloActive {
             let roots = viewModel.heldSoloActive ? (viewModel.tempSoloRoots ?? []) : []
-            let n = roots.count
+            let n = roots.count + viewModel.tempSoloStemIDs.count
             // The same collective convention as the ⏎ key: everything one is hearing is already
             // committed → the gesture UNcommits it. The button announces that rather than lie about its effect.
-            let undo = n > 0 && roots.allSatisfy { viewModel.soloedIDs.contains($0) }
+            let undo = n > 0 && roots.isSubset(of: viewModel.soloedIDs) && viewModel.tempSoloStemIDs.isSubset(of: viewModel.soloedStemIDs)
             HStack(spacing: 7) {
                 Image(systemName: "headphones").font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
@@ -4891,8 +4916,8 @@ struct TimelineView: View {
     @ViewBuilder
     private var soloHUD: some View {
         if viewModel.soloActive {
-            let objCount  = viewModel.soloedIDs.count
-            let stemCount = viewModel.soloedStemIDs.count
+            let objCount  = viewModel.soloedObjectCount
+            let stemCount = viewModel.soloedStemCount
             let parts: [String] = [
                 objCount  > 0 ? Ln("hud.solo.objectCount", objCount, objCount) : nil,
                 stemCount > 0 ? Ln("hud.solo.stemCount", stemCount, stemCount) : nil,
@@ -4926,6 +4951,7 @@ struct TimelineView: View {
         case .toolAux:      return FeatureIcons.auxSend
         case .toolStemAssign: return "paintbrush.pointed"
         case .toolFX:        return "fx"
+        case .toolExtension: return "puzzlepiece.extension"
         }
     }
 
@@ -4938,6 +4964,9 @@ struct TimelineView: View {
         case .toolPan:       return permanent ? "P⊙" : "P"
         case .toolAux:      return permanent ? "A⊙" : "A"
         case .toolFX:       return permanent ? "F⊙" : "F"
+        case .toolExtension(let folder):
+            guard let tool = viewModel.extensionTools.first(where: { $0.folder == folder }) else { return "" }
+            return (tool.letter?.uppercased() ?? tool.title) + (permanent ? "⊙" : "")
         case .toolStemAssign:
             let n = viewModel.stemAssignIndex ?? 0
             return permanent ? "\(n)⊙" : "\(n)"
@@ -5074,19 +5103,18 @@ struct TimelineView: View {
             || now - vZoomLastEventTime < Self.zoomSessionIdleGap
     }
 
-    /// The horizontal zoom's fixed point: the BLACK CURSOR (the editing caret), which coincides
-    /// with the start of the time selection when there is one (every piece of code that lays a
-    /// selection calls `onMoveCursor` on its left bound). When it is off screen it cannot serve as
-    /// a visual reference — we then zoom on the centre of the window, which keeps what one is
-    /// looking at in view. That choice is only made when a session OPENS, never during it.
+    /// The horizontal zoom's fixed point: the BLACK CURSOR (the insertion point), which coincides with the start of
+    /// the time selection when there is one (every piece of code that lays a selection calls `onMoveCursor` on its
+    /// left bound). Chosen when a session OPENS, never during it (@see ZoomAnchor).
     private func openHorizontalZoomSession() {
-        let pps = pixelsPerSecond
-        let cursorX = CGFloat(currentSelectionCursor * pps)
-        let isCursorVisible = cursorX >= scrollOffsetX && cursorX <= scrollOffsetX + viewportWidth
-        hZoomAnchorTime = isCursorVisible
-            ? currentSelectionCursor
-            : Double((scrollOffsetX + viewportWidth / 2) / CGFloat(pps))
-        hZoomAnchorViewportX = CGFloat(hZoomAnchorTime * pps) - scrollOffsetX
+        let laid = viewModel.caretLane != nil || viewModel.timeSelection != nil || !viewModel.selectedIDs.isEmpty
+        let x = CGFloat(currentSelectionCursor * pixelsPerSecond) - scrollOffsetX
+        let onScreen = x >= 0 && x <= viewportWidth
+        let anchor = ZoomAnchor.horizontal(cursor: laid || onScreen ? currentSelectionCursor : nil,
+                                           pixelsPerSecond: pixelsPerSecond, scrollX: scrollOffsetX,
+                                           viewportWidth: viewportWidth)
+        hZoomAnchorTime = anchor.time
+        hZoomAnchorViewportX = anchor.viewportX
         hZoomLockedY = scrollOffsetY
     }
 

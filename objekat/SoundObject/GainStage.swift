@@ -53,7 +53,7 @@ nonisolated struct GainStageValues: Equatable, Sendable {
 
     /// The stage's ENGINE range of the gain, in dB, for the hand as for the engine (user decision of
     /// 12 October 2026: ±24 dB everywhere). Every legacy trim fits exactly.
-    static let gainRange: ClosedRange<Float> = -24...24
+    static let gainRange: ClosedRange<Float> = DrawnGain.stageRange
     static let panRange: ClosedRange<Float> = -1...1
 
     /// The parameter indices of the engine class (one list for both faces).
@@ -186,45 +186,45 @@ extension ObjectPlugin {
 // (not a gain: an object's own mute greys its block, it does not flatten its waveform).
 //
 // The value is the model's STORED one (`gainStageStoredValues`), kept in step with the instance by
-// every write of the hand or the API (@see EditViewModel.mirrorGainStageValues). An automated stage is
-// drawn at that static value, as an automated fader is drawn at `volume`: the drawing ignores curves.
+// every write of the hand or the API (@see EditViewModel.mirrorGainStageValues). Under a CURVE, the fader's or a
+// stage's, the drawing follows the curve, as the sound does (@see DrawnGain).
 enum GainStageDisplay {
 
-    /// The sum (dB) of the gains of the stages of `plugins`' main serial chain. `offBins`: the ids of
+    /// The stages of `plugins`' main serial chain that count, in order. `offBins`: the ids of
     /// the ATTACHED FX links whose common on/off is off (@see EditViewModel.offFXLinkIDs).
-    static func serialStagesGainDb(_ plugins: [ObjectPlugin], offBins: Set<UUID>) -> Float {
-        var sum: Float = 0
-        for p in plugins {
+    static func serialStages(_ plugins: [ObjectPlugin], offBins: Set<UUID>) -> [(id: UUID, gainDb: Float)] {
+        plugins.flatMap { p -> [(id: UUID, gainDb: Float)] in
             if let fb = p.fxBlock {
                 let on = fb.isDetached ? (fb.local?.isEnabled ?? true) : !offBins.contains(fb.linkID)
-                if on { sum += serialStagesGainDb(fb.plugins, offBins: offBins) }
-                continue
+                return on ? serialStages(fb.plugins, offBins: offBins) : []
             }
             // A parallel block (`rack`) or a send's place on the trunk: not the object's serial level.
-            guard !p.isContainer, p.isEnabled, let v = p.gainStageStoredValues else { continue }
-            sum += v.clamped.gainDb
+            guard !p.isContainer, p.isEnabled, let v = p.gainStageStoredValues else { return [] }
+            return [(p.id, v.clamped.gainDb)]
         }
-        return sum
-    }
-
-    /// The gain (dB) the drawn waveform follows: the fader plus the serial stages. A fader at -96 dB
-    /// (silence) stays silence whatever the stages add — a muted-by-fader object does not come back on
-    /// the screen because of a +12 (the rule the trims followed until format 24).
-    static func effectiveDisplayGainDb(volume: Float, plugins: [ObjectPlugin], offBins: Set<UUID>) -> Float {
-        if volume <= -96 { return volume }
-        return volume + serialStagesGainDb(plugins, offBins: offBins)
     }
 }
 
 extension SoundObject {
-    /// The gain the DRAWN waveform follows: the fader plus the gain stages of its main serial chain
-    /// (@see GainStageDisplay). A clip's own drawing, a group's composite (each child's contribution, then
-    /// the group's own, a product) and an infinite bus's band all read it.
+    /// The gain the DRAWN waveform follows: the fader and the gain stages of its main serial chain, each under its curve
+    /// when it has one (@see GainStageDisplay). A clip's own drawing, a group's composite (each child's contribution,
+    /// then the group's own, a product) and an infinite bus's band all read it.
     ///
     /// A DISPLAY approximation, on purpose. What is heard is `volume` then the chain, and the other
     /// plugins in between (a compressor, an EQ) can change the level by any amount the drawing cannot
     /// know without rendering; a stage is dB in a straight line, so it is counted exactly.
-    func waveformDisplayGainDb(offBins: Set<UUID>) -> Float {
-        GainStageDisplay.effectiveDisplayGainDb(volume: volume, plugins: plugins, offBins: offBins)
+    func drawnGain(offBins: Set<UUID>) -> DrawnGain {
+        func curve(_ param: ParamRef) -> [AutomationPoint]? {
+            guard !automation.isEmpty, let lane = automation.first(where: { $0.param == param }), !lane.points.isEmpty else { return nil }
+            return lane.sortedPoints
+        }
+        var fixed: Float = 0, curves: [DrawnGain.Curve] = []
+        if let c = curve(.volume) { curves.append(.init(points: c, ofStage: false)) } else { fixed = volume }
+        guard fixed > -96 else { return DrawnGain(base: 0) }
+        for stage in GainStageDisplay.serialStages(plugins, offBins: offBins) {
+            if let c = curve(.plugin(pluginKey: stage.id, paramID: GainStageValues.gainParamID)) { curves.append(.init(points: c, ofStage: true)) }
+            else { fixed += stage.gainDb }
+        }
+        return DrawnGain(base: DrawnGain.linear(fixed), curves: curves)
     }
 }

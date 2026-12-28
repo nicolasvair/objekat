@@ -27,6 +27,12 @@ extension CommandRegistry {
                     "revision": .int(def.revision),
                     "was_group": .bool(def.wasGroup),
                     "wave": .string(def.wave),
+                    // The image of the content (M-VID-08): the movie beside the wave, null when it shows none.
+                    "picture": def.picture.map { v in
+                        .object(["file": .string(ProjectFileUsage.pictureName(forWave: def.wave)),
+                                 "width": .int(v.pixelSize.width), "height": .int(v.pixelSize.height),
+                                 "fps": .number(v.nominalFPS)])
+                    } ?? .null,
                     // What closing an edit session does to the other instances: ask | propagate | variant.
                     "close_mode": .string(def.closeMode.rawValue),
                     // Placements + definitions whose content holds this one (nested instances).
@@ -46,6 +52,19 @@ extension CommandRegistry {
                 ])
             }
             return .object(["definitions": .array(definitions), "count": .int(definitions.count)])
+        }
+
+        register("consolidate.video_format",
+                 summary: "The ProRes a consolidated object's image is written in, for every project (a preference): lt, "
+                        + "422 or hq. ProRes 4444 is used instead when the content has holes or fades. Without `format`, reads it.",
+                 params: [ParamSpec("format", "string", required: false, "lt, 422 or hq.")]) { p in
+            if let name = try p.optionalString("format") {
+                guard let choice = VideoEncoding.ProRes(rawValue: name) else {
+                    throw CommandError(code: .bad_params, message: "format: lt, 422 or hq (got '\(name)')")
+                }
+                ObjekatPreferences.shared.consolidatedProRes = choice
+            }
+            return .object(["format": .string(ObjekatPreferences.shared.consolidatedProRes.rawValue)])
         }
 
         register("consolidate.set_close_mode",
@@ -76,14 +95,12 @@ extension CommandRegistry {
                           ParamSpec("also_link", "array<uuid>", required: false,
                                     "Other objects to replace with a linked instance."),
                           ParamSpec("mid_chain_sends", "string", required: false,
-                                    "What to do with the sends that tap INSIDE the chain being baked "
-                                  + "(`input` or `chain` position; `post_fader` is not concerned): "
-                                  + "`refuse` (default) fails with invalid_state and "
-                                  + "lists them, nothing changed; `fold` puts them back to post-fader; "
-                                  + "`remove` deletes them. Both other choices are one undo point of "
-                                  + "their own, taken before the bake. A `pre_fader` send is NOT a "
-                                  + "choice: whatever this parameter says, an object that carries one "
-                                  + "is refused (invalid_state, nothing changed), for now.")],
+                                    "What to do with the sends the bake breaks: the object's own that do not follow "
+                                  + "its fader (`input`, `chain`, or `end` without `follows_mix`), and, for a group, those of its children "
+                                  + "towards an aux outside it (`lost`: they go with the child, whatever the choice). "
+                                  + "`refuse` (default) fails with invalid_state and lists them, nothing changed; "
+                                  + "`fold` puts the object's own back to post-fader; `remove` deletes them. Both "
+                                  + "are one undo point of their own, taken before the bake.")],
                  // The bake pushes its own undo when it commits (`finishConsolidate`).
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -108,6 +125,10 @@ extension CommandRegistry {
             guard !vm.isBaking(id) else {
                 throw CommandError(code: .invalid_state, message: "a render is already running on this object")
             }
+            guard !vm.isBakingInAnotherTab(id) else {
+                throw CommandError(code: .invalid_state,
+                                   message: "another tab holds a version of this project where this object is being rendered")
+            }
             let alsoLink = p.raw["also_link"] == nil ? [] : try p.uuids("also_link")
             // The sends that tap inside the chain (docs/plan_sends_rework.md, Q-U6): no alert is ever
             // possible from here, so the caller says what to do, and the safe default is to refuse.
@@ -116,34 +137,19 @@ extension CommandRegistry {
                 throw CommandError(code: .bad_params,
                                    message: "mid_chain_sends: refuse, fold or remove (got '\(policyName)')")
             }
-            // A pre-fader send forbids the bake whatever `mid_chain_sends` says (decided 10 Oct 2026,
-            // "for the moment"); it comes first when the object has both kinds.
-            let blockers = vm.preFaderBlockers(of: [id] + alsoLink)
-            if !blockers.isEmpty {
-                throw CommandError(
-                    code: .invalid_state,
-                    message: "pre_fader_send: consolidation is not possible for now, \(blockers.count) send(s) "
-                           + "tap before the fader (the bake renders the fader into the wave); move them to "
-                           + "post_fader or delete them first",
-                    details: .array(blockers.map { b in
-                        .object(["object": .string(b.objectID.uuidString),
-                                 "aux": .string(b.auxID.uuidString),
-                                 "position": .string(b.position.name)])
-                    }))
-            }
             let concerned = vm.midChainSends(of: [id] + alsoLink)
             if policy == .refuse, !concerned.isEmpty {
                 throw CommandError(
                     code: .invalid_state,
-                    message: "mid_chain_sends: \(concerned.count) send(s) tap inside the chain that the bake "
-                           + "would destroy; pass mid_chain_sends = fold or remove, or move them first",
+                    message: "mid_chain_sends: \(concerned.count) send(s) would not survive the bake (`lost`: a group's child "
+                           + "sending outside it); pass mid_chain_sends = fold or remove, or move them first",
                     details: .array(concerned.map { c in
                         .object(["object": .string(c.objectID.uuidString),
                                  "aux": .string(c.auxID.uuidString),
-                                 "position": .string(c.position.name)])
+                                 "position": .string(c.position.name), "lost": .bool(c.isLost)])
                     }))
             }
-            let jobID = JobRegistry.shared.begin(command: "consolidate.make")
+            let jobID = JobRegistry.shared.begin(command: "consolidate.make", work: vm.work)
             if object.isGroup {
                 vm.consolidate(groupID: id, alsoLinkIDs: alsoLink, midChainSends: policy)
             } else {
@@ -206,7 +212,10 @@ extension CommandRegistry {
                  summary: "Opens an instance for editing: the instance becomes a STAGE (a group holding its "
                         + "own FX, mix, window and sends) with ONE child, the content root, and the other "
                         + "instances become its live mirror (see consolidate.state content_root_id).",
-                 params: [ParamSpec("placement", "uuid", "Instance to open.")],
+                 params: [ParamSpec("placement", "uuid", "Instance to open."),
+                          ParamSpec("missing_plugins", "bool", required: false,
+                                    "Required (true) when plugins of the content are not on this machine: closing "
+                                  + "the edit renders the sound without them.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let placementID = try p.uuid("placement")
@@ -250,6 +259,10 @@ extension CommandRegistry {
             guard vm.isEditingConsolidate, let defID = vm.editingConsolidateID else {
                 throw CommandError(code: .invalid_state, message: "no edit in progress")
             }
+            if let placement = vm.editingPlacementID, vm.isBakingInAnotherTab(placement) {
+                throw CommandError(code: .invalid_state,
+                                   message: "another tab holds a version of this project where this object is being rendered")
+            }
             var mode: ConsolidateCloseMode? = nil
             let remember = try p.bool("remember", or: false)
             if remember, p.raw["mode"] == nil {
@@ -272,7 +285,7 @@ extension CommandRegistry {
             let forked = (force || vm.consolidateContentModifiedSinceOpening)
                 && vm.effectiveCloseMode(requested: mode, defID: defID,
                                          placementID: vm.editingPlacementID) == .variant
-            let jobID = JobRegistry.shared.begin(command: "consolidate.edit_commit")
+            let jobID = JobRegistry.shared.begin(command: "consolidate.edit_commit", work: vm.work)
             // Decided now as well: only a closing that changes something writes the setting.
             let remembered = remember && (force || vm.consolidateContentModifiedSinceOpening)
             vm.closeConsolidate(mode: mode, remember: remember, force: force)
@@ -285,11 +298,19 @@ extension CommandRegistry {
         }
 
         register("consolidate.edit_cancel",
-                 summary: "Abandons the edit in progress and puts the instance back as it was.",
-                 undo: .handled) { _ in
+                 summary: "Abandons the edit in progress and puts the instance back as it was. Refused "
+                        + "(invalid_state) when the content was changed, unless 'discard' is true.",
+                 params: [ParamSpec("discard", "bool", required: false,
+                                    "true = the changes made to the content are thrown away.")],
+                 undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             guard vm.isEditingConsolidate else {
                 throw CommandError(code: .invalid_state, message: "no edit in progress")
+            }
+            guard try p.bool("discard", or: false) || !vm.consolidateContentModifiedSinceOpening else {
+                throw CommandError(code: .invalid_state,
+                                   message: "the content was changed — pass discard: true to abandon the changes, "
+                                          + "or call consolidate.edit_commit")
             }
             vm.cancelConsolidateEdit()
             return .object(["editing": .bool(vm.isEditingConsolidate),
@@ -299,7 +320,13 @@ extension CommandRegistry {
         register("consolidate.unmake",
                  summary: "Detaches an instance: it becomes an ordinary object again, with its "
                         + "content restored, and stops following the definition.",
-                 params: [ParamSpec("placement", "uuid", "Instance to detach.")],
+                 params: [ParamSpec("placement", "uuid", "Instance to detach."),
+                          ParamSpec("normal_speed", "bool", required: false,
+                                    "Required (true) for an instance whose speed was changed: its content comes "
+                                  + "back at normal speed, hence at another pitch."),
+                          ParamSpec("missing_plugins", "bool", required: false,
+                                    "Required (true) when plugins of the content are not on this machine: closing "
+                                  + "the edit renders the sound without them.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let placementID = try p.uuid("placement")
@@ -308,7 +335,13 @@ extension CommandRegistry {
                                    message: "unknown instance: \(placementID.uuidString)")
             }
             if let why = vm.sessionRefusal(.deconsolidate, ids: [placementID]) { throw CommandError(code: .invalid_state, message: why) }
-            vm.deconsolidate(placementID: placementID)
+            let accepted = try p.bool("normal_speed", or: false)
+            guard accepted || !vm.detachingChangesPitch(placement) else {
+                throw CommandError(code: .invalid_state,
+                                   message: "the instance's speed was changed: its content would come back at normal "
+                                          + "speed — pass normal_speed: true to accept it")
+            }
+            vm.deconsolidate(placementID: placementID, acceptingNormalSpeed: accepted)
             return .object(["placement": .string(placementID.uuidString),
                             "still_linked": .bool(vm.find(id: placementID)?.isConsolidateInstance ?? false)])
         }

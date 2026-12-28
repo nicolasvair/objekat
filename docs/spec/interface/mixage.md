@@ -8,23 +8,23 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 - **I-MIX-02** Clic sur une bande : ouvre la vue du signal du stem, avec sa case « vers le Main » (absente pour le Main).
 - **I-MIX-03** « + » crée un stem, sans ouvrir sa vue.
 - **I-MIX-04** Glisser une bande la réordonne. Le Main ne bouge pas et rien ne passe devant lui.
-- **I-MIX-05** Clic droit : renommer, supprimer, couleur (9, et « + » pour une couleur libre, comme sur les objets). Le Main n'a que la couleur. Supprimer demande confirmation et dit ce qui est perdu. **[écart E-MIX-10]**
+- **I-MIX-05** Clic droit : renommer, supprimer, couleur (9, et « + » pour une couleur libre, comme sur les objets). Le Main n'a que la couleur. Supprimer demande confirmation et dit ce qui est perdu.
 - **I-MIX-06** ⌘R renomme quand la vue du stem est ouverte. Échap annule, quitter le champ valide.
 - **I-MIX-07** Déposer un plugin sur une bande l'ajoute au stem : il est déplacé, ou copié avec ⌥.
-- **I-MIX-08** Fenêtre étroite : bandes réduites au numéro et au VU, barre défilante.
+- **I-MIX-08** Fenêtre étroite : le numéro et le VU restent toujours. Le nom se raccourcit à quatre lettres, puis trois, et ne disparaît que si ça ne suffit pas ; la barre défile alors.
 - **I-MIX-09** Stem muet : bande à moitié effacée, nom barré, haut-parleur barré à la place du VU.
 - **I-MIX-10** Ni un stem ni le Main n'ont de réglage de volume (M-MIX-11).
 
 ## VU
 
-- **I-MIX-11** Couleur selon le niveau : gris sous -40 dB, bleu vers -30, vert de -18 à -12, orange à -6, rouge à 0 dBFS. Les VU des plugins et des entrées changent de couleur aux mêmes niveaux : vert jusqu'à -12, orange vers -6, rouge à 0. **[écart E-MIX-11]**
+- **I-MIX-11** Couleur selon le niveau : gris sous -40 dB, bleu vers -30, vert de -18 à -12, orange à -6, rouge à 0 dBFS. Les VU des plugins et des entrées changent de couleur aux mêmes niveaux : vert jusqu'à -12, orange vers -6, rouge à 0.
 - **I-MIX-12** Montée immédiate, retour en une seconde environ.
 - **I-MIX-13** Voyant de saturation mémorisé dès 0 dBFS, seulement sur le Main et les stems détachés. Un clic l'éteint.
 
 ## Touches
 
 - **I-MIX-14** Chiffre N tenu (1 = Main) : outil Stem, le temps de la touche.
-- **I-MIX-15** N+⏎ met la sélection dans le stem N. N+M mute le stem N (sauf le Main). Mettre un enfant de groupe dans un stem, ou muter le Main, est refusé et dit pourquoi. **[écart E-MIX-12]** N+S bascule le solo du stem N et le garde ; S+N ne le tient que le temps de S. **[écart E-MIX-13]**
+- **I-MIX-15** N+⏎ met la sélection dans le stem N. N+M mute le stem N (sauf le Main). Mettre un enfant de groupe dans un stem, ou muter le Main, est refusé et dit pourquoi. N+S bascule le solo du stem N et le garde ; S+N ne le tient que le temps de S.
 - **I-MIX-16** Outil Volume : M, ou un clic sur la zone mute d'un objet, mute la sélection. Avec un autre outil, M ne mute pas.
 - **I-MIX-17** Sélection en partie muette : M mute tout. Un second M rouvre tout.
 
@@ -46,7 +46,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 - **I-MIX-28** ⌫ met à -∞ tous les envois de la sélection, sauf ceux tenus par une courbe.
 - **I-MIX-29** Un envoi tenu par une courbe ne se règle pas à la main.
 - **I-MIX-30** Un aux n'a de colonnes que s'il envoie déjà ailleurs.
-- **I-MIX-31** Vue du signal : un envoi est une carte à droite de la chaîne, reliée à son point de prise. Glisser la carte change ce point ; une branche parallèle ou un bac FX link la refuse. La carte porte le bouton « Suivre le volume et le pan » (M-MIX-14). **[écart E-MIX-18]**
+- **I-MIX-31** Vue du signal : un envoi est une carte à droite de la chaîne, reliée à son point de prise. Glisser la carte change ce point ; une branche parallèle ou un bac FX link la refuse. La carte porte le bouton « Suivre le volume et le pan » (M-MIX-14).
 - **I-MIX-32** « Envoyer vers… » (clic droit sur un « + ») range les aux par proximité : même groupe, stem, Main. Un aux refusé reste visible, grisé, avec sa raison. On peut aussi désigner l'aux sur la timeline.
 - **I-MIX-33** « Changer de cible » garde niveau, marche/arrêt, point de prise, courbe et plugins.
 - **I-MIX-34** Une carte dont l'aux ne chevauche plus l'objet, ou dont l'envoi est refusé, est grisée avec sa raison.
@@ -57,7 +57,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 - **I-MIX-36** Barre en bas de la fenêtre du plugin : un viseur pour désigner un objet sur la timeline, et un menu (aucune, stems, objets simultanés).
 - **I-MIX-37** Viseur : Échap ou un clic dans le vide annule. Une source refusée dit pourquoi et le viseur reste armé.
 - **I-MIX-38** Clé inactive : en orange, avec sa raison.
-- **I-MIX-39** Un instrument qui a une entrée sidechain a la même barre qu'un effet. **[écart E-MIX-06]**
+- **I-MIX-39** Un instrument qui a une entrée sidechain a la même barre qu'un effet.
 
 ## Volume et pan
 

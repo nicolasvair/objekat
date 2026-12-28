@@ -92,7 +92,7 @@ extension EditViewModel {
 extension EditViewModel {
 
     /// Removes a mapping the way the window's ✕ and ⌫ do: the router forgets what it knew of it and mapping mode lets go of it
-    /// if it was the one just made. Outside the undo (@see `removeControlMapping`).
+    /// if it was the one just made. One undo point (@see `removeControlMapping`).
     @discardableResult
     func deleteControlMapping(id: UUID) -> Bool {
         guard removeControlMapping(id: id) != nil else { return false }

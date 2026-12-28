@@ -13,61 +13,12 @@
 //
 // Same compile line as `test_consolidate_content_root.swift`, plus the two files under test:
 //
-//     swiftc -parse-as-library \
-//         ../objekat/App/LaunchArguments.swift \
-//         ../objekat/ControlMapping/ControlMapping.swift \
-//         ../objekat/ControlMapping/MappableAction.swift \
-//         ../objekat/ControlMapping/ControlTargetLaw.swift \
-//         ../objekat/EditViewModel/EditViewModel+Types.swift \
-//         ../objekat/Export/ExportProjectPrefs.swift \
-//         ../objekat/Export/ExportNameTemplate.swift \
-//         ../objekat/Export/RegionExportNaming.swift \
-//         ../objekat/EditViewModel/ProjectPaths.swift \
-//         ../objekat/SoundObject/ConsolidateFolders.swift \
-//         ../objekat/EditViewModel/SessionSchema.swift \
-//         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
-//         ../objekat/Inspector/Synoptic/SynopticWidthFlow.swift \
-//         ../objekat/Shared/BridgeScope.swift \
-//         ../objekat/Shared/LaneEntryIndex.swift \
-//         ../objekat/Shared/Localization.swift \
-//         ../objekat/Shared/LoopRetrim.swift \
-//         ../objekat/Shared/ObjectColorChoice.swift \
-//         ../objekat/Shared/ObjekatPalette.swift \
-//         ../objekat/Shared/ExtensionCanvasMemory.swift \
-//         ../objekat/Shared/SendChain.swift \
-//         ../objekat/SoundObject/Automation.swift \
-//         ../objekat/SoundObject/AutomationCurveMath.swift \
-//         ../objekat/SoundObject/AutomationCurveShape.swift \
-//         ../objekat/SoundObject/ChannelMode.swift \
-//         ../objekat/SoundObject/ChannelPick.swift \
-//         ../objekat/SoundObject/ComposedName.swift \
+//     swiftc -parse-as-library @sound_object.files \
 //         ../objekat/SoundObject/ConsolidateContentRoot.swift \
-//         ../objekat/SoundObject/ConsolidateDefinition.swift \
 //         ../objekat/SoundObject/ConsolidateInstanceStage.swift \
-//         ../objekat/SoundObject/ConsolidateRealign.swift \
-//         ../objekat/SoundObject/CrossProjectImport.swift \
-//         ../objekat/SoundObject/FXLink.swift \
-//         ../objekat/SoundObject/FadeCurve.swift \
-//         ../objekat/SoundObject/GainStage.swift \
-//         ../objekat/SoundObject/LegacyGainMigration.swift \
-//         ../objekat/SoundObject/Marker.swift \
-//         ../objekat/SoundObject/MidiExpressions.swift ../objekat/SoundObject/MidiSequenceWindow.swift \
-//         ../objekat/SoundObject/PluginIDReport.swift \
-//         ../objekat/SoundObject/PluginIDUniqueness.swift \
-//         ../objekat/SoundObject/RecordInputs.swift \
-//         ../objekat/SoundObject/SendMarkerAudit.swift \
-//         ../objekat/SoundObject/SendPosition.swift \
-//         ../objekat/SoundObject/SoundObject.swift \
-//         ../objekat/Video/VideoFacet.swift \
-//         ../objekat/Timeline/ClipEditZonesOverlay.swift \
-//         ../objekat/Shared/Compat/CompatPolicy.swift \
-//         ../objekat/SoundObject/InputChains.swift \
-//         ../objekat/Shared/ClipEditZone.swift \
-//         ../objekat/Shared/LeftPanelLayout.swift \
-//         ../objekat/ControlMapping/MappingCutPlanner.swift \
-//         ../objekat/SoundObject/GroupComments.swift \
-//         test_consolidate_realign.swift \
-//         -o /tmp/ccra && /tmp/ccra
+//         ../objekat/SoundObject/ConsolidateRealign.swift ../objekat/SoundObject/CrossProjectImport.swift \
+//         ../objekat/SoundObject/PluginIDReport.swift ../objekat/SoundObject/PluginIDUniqueness.swift \
+//         ../objekat/SoundObject/GroupComments.swift test_consolidate_realign.swift -o /tmp/ccra && /tmp/ccra
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -376,6 +327,31 @@ enum ConsolidateRealignTest {
         let otherFast = inst(spd: 2).realignedInstance(delta: 3, wavePath: "n.wav", waveLength: 20)
         check("another instance at speed 2 keeps its speed through a realignment",
               near(spd(otherFast), 2) && near(otherFast.startTime, 10.5))
+
+        // ── An instance that LOOPS: longer than its wave on purpose, each lap where it was ─────────
+        for reversed in [false, true] {
+            let what = reversed ? "looping, reversed" : "looping"
+            // 14 s of laps [2, 4.5] of a wave of 10 s, entered at 3 (forwards) / 4 (backwards).
+            var l = inst(start: 10, dur: 14, so: reversed ? 4 - 14 : 3, rev: reversed)
+            l.loopEnabled = true
+            l.loopRangeStart = reversed ? -0.5 : -1
+            l.loopRangeEnd   = l.loopRangeStart! + 2.5
+            func same(_ o: SoundObject, by d: Double) -> Bool {
+                stride(from: 0.1, to: 13.9, by: 0.37).allSatisfy {
+                    let p = o.reading!.source(at: $0) + d, q = l.reading!.source(at: $0)
+                    return min(abs(p - q), abs(abs(p - q) - 2.5)) < 1e-9
+                }
+            }
+            let moved = l.realignedInstance(delta: 1.5, wavePath: "n.wav", waveLength: 5)
+            check("\(what): onto a shorter wave that still holds the pattern, not one lap is cut",
+                  near(moved.duration, 14) && near(moved.startTime, 10) && same(moved, by: 1.5), "\(moved.duration)")
+            let gone = l.realignedInstance(delta: 6, wavePath: "n.wav", waveLength: 4)
+            check("\(what): nothing of the pattern left: place and length kept, silence",
+                  near(gone.duration, 14) && near(gone.startTime, 10) && near(so(gone), 4), "\(so(gone))")
+            let back = roundTrip(l)
+            check("\(what): open then close gives it back", rv(back) == reversed && near(back.duration, 14) && same(back, by: 0),
+                  "\(back.duration) \(so(back)) \(back.loopRangeStart ?? .nan)")
+        }
 
         // A stage with no history (the loading guard): speed 1, forwards — unchanged behaviour.
         let noHistory = SoundObject.closedInstance(fromStage: stage, wavePath: "n.wav", waveLength: L,

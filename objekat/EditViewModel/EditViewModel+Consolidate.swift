@@ -1,61 +1,5 @@
 import Foundation
 
-/// A consolidated editing session (an element of `EditViewModel.consolidateEditStack`). Opening a
-/// nested consolidated object stacks a child session; closing/cancelling pops it and picks the parent up again.
-struct ConsolidateEditSession: Identifiable {
-    /// The definition being edited.
-    let defID: UUID
-    /// The materialised placement (its content replaces this placement in `items` for the length of the session).
-    let placementID: UUID
-    /// The CONTENT ROOT inside the stage: the one child of the open placement, and the only thing a
-    /// closing renders. The placement itself (`placementID`) is the STAGE — the instance level
-    /// (@see SoundObject.consolidateStage).
-    ///
-    /// A `var`: a content that is a lone clip (or MIDI clip, aux) is ENVELOPED in a new neutral group
-    /// the first time a sound is added to it (@see `wrapSessionContentInGroup`), and that group is
-    /// the content root from then on.
-    var contentRootID: UUID
-    /// The edit-time instant of the position 0 of the wave the instance read when it was opened:
-    /// `startTime − sourceOffset` of the closed placement. The content root was laid to start exactly
-    /// there, and a new wave's own zero is measured against it (@see SoundObject.realignedInstance).
-    let oldWaveZero: Double
-    /// A snapshot of the baked instance BEFORE materialisation (restored as it is by a cancel; also
-    /// the undo point of a commit — the instance as it was opened).
-    var originalPlacement: SoundObject?
-    /// A snapshot of the CONTENT ROOT as laid at opening (its plugin state coming from the sidecar).
-    /// Used to detect "no modification" at closing → the re-bake is skipped.
-    var openedSubtree: SoundObject?
-    /// The OTHER instances, turned into live mirrors for the length of the session: for each, the
-    /// `.clip` placement from BEFORE (restored on closing as on cancelling). It is also what
-    /// serves as the alignment reference on every re-mirroring — the current mirror is a group, it
-    /// no longer has a sourceOffset or a speedRatio to question.
-    var mirrorSnapshots: [UUID: SoundObject] = [:]
-    /// Where each mirror's content root started when the mirror was laid: a mirror MOVED since carries its
-    /// content with it, a mirror TRIMMED does not — the difference is how far its wave's zero travelled.
-    var mirrorRootStarts: [UUID: Double] = [:]
-    /// The content's signature at the last mirror laid: laying an identical mirror again would cost an
-    /// engine rebuild (hence a re-instantiation of plugins) for nothing.
-    var lastMirrorSignature: Data?
-    /// The depth of the undo stack BEFORE the opening's own undo point. Every point pushed above it
-    /// belongs to the session: snapshots of the MATERIALISED content, which mean nothing once the
-    /// session is gone (restoring one gives back the content as a plain group, unlinked — the
-    /// "undo detaches the instance" bug). Closing and cancelling cut the stack back to this depth.
-    /// Kept in step by `pushUndo` when the stack's cap drops its oldest entry.
-    var undoDepthAtOpen: Int = 0
-    /// The project's items as they were just BEFORE the opening (the stage's placement still a closed
-    /// clip). What crosses the content's boundary during the session is read against it: an object that
-    /// lies inside the content now and was somewhere else here ENTERED, and goes back there on a cancel
-    /// or a ⌘Z of the commit (@see `sessionTraffic`). A value copy: the arrays share their storage.
-    var itemsAtOpen: [SoundObject] = []
-    /// The speed the instance had when it was opened (1 for a clip on its wave at speed 1). The session
-    /// plays the content at speed 1 and forwards; what the closing builds goes back to this speed
-    /// (@see SoundObject.closedInstance).
-    var instanceSpeed: Double { originalPlacement?.speedRatio ?? 1.0 }
-    /// Whether the instance played backwards when it was opened.
-    var instanceReversed: Bool { originalPlacement?.isReversed ?? false }
-    var id: UUID { placementID }
-}
-
 extension EditViewModel {
 
     // MARK: - Consolidated objects (content reusable in N places)
@@ -94,8 +38,20 @@ extension EditViewModel {
     /// may be a `.flac` (the FLAC renders of 18 October 2026, or a project archived by "convert to
     /// FLAC"): the definition records its wave by NAME and the engine reads either.
     func consolidateRenderURL(base: String, in folder: URL) -> URL {
-        folder.appendingPathComponent("\(base).\(ConsolidateFolders.renderExtension)")
+        // Two versions of a project share their folder and their definitions' ids: the revision each writes would have
+        // the same name, and the second would take the first one's sound.
+        var name = base, n = 2
+        func taken(_ name: String) -> Bool {
+            let path = folder.appendingPathComponent("\(name).\(ConsolidateFolders.renderExtension)").path
+            return Self.givenRenderPaths.contains(path) || FileManager.default.fileExists(atPath: path)
+        }
+        while taken(name) { name = "\(base)_\(n)"; n += 1 }
+        let url = folder.appendingPathComponent("\(name).\(ConsolidateFolders.renderExtension)")
+        Self.givenRenderPaths.insert(url.path)
+        return url
     }
+    /// The names given since the launch: a render's file only exists once it has begun to be written.
+    private static var givenRenderPaths: Set<String> = []
 
     /// The path of the sidecar (the original editable sub-tree) associated with a definition's current wave.
     func consolidateSidecarURL(forWave wave: String, in folder: URL) -> URL {
@@ -247,11 +203,15 @@ extension EditViewModel {
     /// (the very test a closing uses to skip the re-bake). Such a closing forks and re-bakes nothing,
     /// so there is no question to put to anybody about it.
     var consolidateContentModifiedSinceOpening: Bool {
-        guard let contentID = editingContentRootID, let content = find(id: contentID),
-              let opened = consolidateEditStack.last?.openedSubtree,
+        guard let contentID = editingContentRootID, let content = find(id: contentID) else { return true }
+        return !isContentAsOpened(content)
+    }
+
+    private func isContentAsOpened(_ content: SoundObject) -> Bool {
+        guard let session = consolidateEditStack.last, let opened = session.openedSubtree,
               let sigOpen = subtreeSignature(opened),
-              let sigNow = subtreeSignature(withCapturedPluginStates(content)) else { return true }
-        return sigOpen != sigNow
+              let sigNow = subtreeSignature(withCapturedPluginStates(content)) else { return false }
+        return sigNow == sigOpen || sigNow == session.openedAgainSignature
     }
 
     /// The name of a variant: the object's name with its trailing number incremented ("Kick" →
@@ -346,6 +306,7 @@ extension EditViewModel {
             let waveLen = audioFileDuration(wav) ?? 0
             o.kind = .clip(filePath: wav.path, sourceOffset: so, fileDuration: waveLen,
                            speedRatio: sr, isReversed: rev)
+            o.video = def.picture
         }
         if case .group(let children, let isExpanded) = o.kind {
             o.kind = .group(children: children.map { refreshConsolidateReferences(in: $0) }, isExpanded: isExpanded)
@@ -483,9 +444,12 @@ extension EditViewModel {
         // position 0 of the wave about to be written, which is the one of the wave it replaces —
         // the realignment of the instances is therefore the identity (δ = 0).
         let content = refreshConsolidateReferences(in: SoundObject.contentRoot(fromSidecar: original, def: def))
-        let restored = deepFreshCopy(content)
+        // Laid from zero on when it starts before (@see bakeShift): the wave is the same.
+        let restored = deepFreshCopy(Self.shiftingStarts(content, by: bakeShift(from: content.bakeSpan.start)))
 
         // Instantiates in the engine ALONE (not in `items`) and mutes so as to stay silent live.
+        let work = self.work
+        work.engineCopies[restored.id] = restored
         syncAdd(restored)
         engine.updateVolume(-96, pan: restored.pan, forID: restored.id.uuidString)
         // The circle on the instances is keyed by the DEFINITION; the engine renders the
@@ -500,7 +464,7 @@ extension EditViewModel {
         let renderEnd   = restored.startTime + restored.duration
         guard renderEnd > renderStart else {
             recomputeRenderKeys[defID] = nil
-            removeFromEngine(restored)
+            dropEngineCopy(restored.id, of: work)
             NSLog("[OBJECT] headless rebake \(defID): empty content — skipped")
             completion(false); return
         }
@@ -508,7 +472,7 @@ extension EditViewModel {
         let finish: (Bool) -> Void = { [weak self] ok in
             guard let self else { completion(false); return }
             self.recomputeRenderKeys[defID] = nil
-            self.removeFromEngine(restored)   // takes the engine temporary down
+            self.dropEngineCopy(restored.id, of: work)
             // The project was closed/changed during the render → give up (do not write into another registry).
             guard self.consolidateFolder == folder, self.consolidateDefinitions[defID] != nil else {
                 completion(false); return
@@ -525,7 +489,7 @@ extension EditViewModel {
                     .write(to: newSidecar, options: .atomic)
             } catch {
                 NSLog("[OBJECT] headless rebake \(defID): sidecar write failed — \(error.localizedDescription)")
-                try? FileManager.default.removeItem(at: wav)
+                discardBake(wav)
                 completion(false); return
             }
             let waveLen = self.audioFileDuration(wav) ?? (renderEnd - renderStart)
@@ -533,6 +497,7 @@ extension EditViewModel {
             self.consolidateDefinitions[defID] = ConsolidateDefinition(
                 id: defID, name: prev?.name ?? restored.displayName, wave: wav.lastPathComponent,
                 revision: nextRevision, wasGroup: prev?.wasGroup ?? restored.isGroup, rootIsContent: true,
+                picture: self.takeBakedPicture(for: wav),
                 dependsOn: self.collectConsolidateDependencies(restored),
                 closeMode: prev?.closeMode ?? .ask)
             // Propagates the new wave to ALL the placements of this definition (model + engine).
@@ -545,7 +510,9 @@ extension EditViewModel {
         if OBJRustEngine.current() != nil { rustRenderContent[restored.id] = restored }
         engine.renderConsolidateContent(toFileAsync: restored.id.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
-                                        faders: contentRenderFaders(of: restored), completion: finish)
+                                        faders: contentRenderFaders(of: restored),
+                                        completion: withBakedPicture(of: restored, key: defID, wav: wav,
+                                                                     start: renderStart, end: renderEnd, then: finish))
     }
 
     // MARK: - Creating a consolidated object ("make object")
@@ -563,7 +530,7 @@ extension EditViewModel {
                      midChainSends: SendBakePolicy.Choice? = nil) {
         guard let engine, let group = find(id: groupID), group.isGroup,
               !group.isConsolidateInstance else { return }
-        guard !isBaking(groupID) else { return }
+        guard !isBaking(groupID), !refusesTwinBake(groupID) else { return }
         if refusedBySession(.consolidate, ids: [groupID]) { return }
         if refusesConsolidating(groupID) { return }
         guard let folder = consolidateFolder else {
@@ -599,19 +566,25 @@ extension EditViewModel {
         let sourceOffset = max(0, group.startTime - renderStart)
         // What the content looks like as the render starts: compared at the end, a content edited in
         // the meantime is not baked into an instance that would hide the edit (@see RenderLaunchPrint).
-        let launchPrints = renderLaunchPrints(of: [groupID] + alsoLinkIDs)
+        work.launchPrints.merge(renderLaunchPrints(of: [groupID] + alsoLinkIDs)) { $1 }
 
         bakingIDs.insert(groupID)
         watchBakeContent(groupID)   // a content edit stops the render at once
-        engine.renderGroup(toFileAsync: groupID.uuidString, filePath: wav.path,
-                           start: renderStart, end: renderEnd) { [weak self] ok in
+        let completion = withBakedPicture(of: original, key: groupID, wav: wav, start: renderStart, end: renderEnd) { [weak self] ok in
             guard let self else { return }
             self.bakingIDs.remove(groupID)
             self.finishConsolidate(objectID: groupID, ok: ok, wav: wav, folder: folder,
                                             defID: defID, original: original,
                                             sourceOffset: sourceOffset,
                                             renderStart: renderStart, renderEnd: renderEnd,
-                                            alsoLinkIDs: alsoLinkIDs, launchPrints: launchPrints)
+                                            alsoLinkIDs: alsoLinkIDs)
+        }
+        if renderStart < 0, let live = find(id: groupID) {
+            renderShiftedCopy(of: live, liveID: groupID, asContent: false, to: wav,
+                              start: renderStart, end: renderEnd, completion: completion)
+        } else {
+            engine.renderGroup(toFileAsync: groupID.uuidString, filePath: wav.path,
+                               start: renderStart, end: renderEnd, completion: completion)
         }
     }
 
@@ -626,7 +599,7 @@ extension EditViewModel {
     func consolidateClip(clipID: UUID, alsoLinkIDs: [UUID] = [],
                          midChainSends: SendBakePolicy.Choice? = nil) {
         guard let engine, let firstRead = find(id: clipID), (firstRead.isClip || firstRead.isMIDI),
-              !firstRead.isConsolidateInstance, !isBaking(clipID) else { return }
+              !firstRead.isConsolidateInstance, !isBaking(clipID), !refusesTwinBake(clipID) else { return }
         if refusedBySession(.consolidate, ids: [clipID]) { return }
         if refusesConsolidating(clipID) { return }
         guard let folder = consolidateFolder else {
@@ -660,20 +633,25 @@ extension EditViewModel {
         // The render clones the Edit with the clip's fades as they are in the engine: they are the
         // instance's, so they are taken off the live clip for the length of the render and put back
         // after it (the model never changes — the placement takes them from it).
-        let launchPrints = renderLaunchPrints(of: [clipID] + alsoLinkIDs)   // @see RenderLaunchPrint
+        work.launchPrints.merge(renderLaunchPrints(of: [clipID] + alsoLinkIDs)) { $1 }   // @see RenderLaunchPrint
         let fadeIn = clip.fadeIn, fadeOut = clip.fadeOut
         let hasFades = fadeIn > 0 || fadeOut > 0
         if hasFades { engine.updateFade(in: 0, fadeOut: 0, forID: clipID.uuidString) }
         bakingIDs.insert(clipID)
         watchBakeContent(clipID)
-        let completion: (Bool) -> Void = { [weak self] ok in
+        let completion = withBakedPicture(of: content, key: clipID, wav: wav, start: renderStart, end: renderEnd) { [weak self] ok in
             guard let self else { return }
             self.bakingIDs.remove(clipID)
             if hasFades { self.engine?.updateFade(in: fadeIn, fadeOut: fadeOut, forID: clipID.uuidString) }
             self.finishConsolidate(objectID: clipID, ok: ok, wav: wav, folder: folder,
                                    defID: defID, original: content, sourceOffset: 0,
                                    renderStart: renderStart, renderEnd: renderEnd,
-                                   alsoLinkIDs: alsoLinkIDs, launchPrints: launchPrints)
+                                   alsoLinkIDs: alsoLinkIDs)
+        }
+        if renderStart < 0 {
+            renderShiftedCopy(of: content, liveID: clipID, asContent: true, to: wav,
+                              start: renderStart, end: renderEnd, completion: completion)
+            return
         }
         if OBJRustEngine.current() != nil { rustRenderContent[clipID] = content }
         engine.renderConsolidateContent(toFileAsync: clipID.uuidString, filePath: wav.path,
@@ -715,28 +693,31 @@ extension EditViewModel {
                         L("consolidate.error.saveFirst.info"))
             return
         }
-        // Q-U6: ONE question for the whole selection, asked before the first render starts (the
-        // per-object hooks below then find nothing left to ask about).
+        // Q-U6: ONE question for the whole selection, asked before the first render starts (hence
+        // `.fold` below: what could be put right already is, only the lost sends of children remain).
         guard resolveMidChainSends(for: consolidateTargets()) else { return }
+        let work = self.work   // the rest of the selection waits for this document to be in front
         for id in consolidateTargets() {
+            guard await work.inFront() else { return }
             // Re-resolved on each round: the previous round may have moved/wrapped the element.
             guard let o = find(id: id), !o.isConsolidateInstance, !isBaking(id) else { continue }
             if o.isGroup {
-                consolidate(groupID: id)
+                consolidate(groupID: id, midChainSends: .fold)
             } else if o.isClip || o.isMIDI {
-                consolidateClip(clipID: id)
+                consolidateClip(clipID: id, midChainSends: .fold)
             } else {
                 continue
             }
-            await waitForBakesToSettle()
+            await waitForBakesToSettle(of: work)
         }
     }
 
     /// Waits until no object render is under way any more. Bounded in time: a render that
     /// fails without calling its completion back must not block the queue for ever.
-    private func waitForBakesToSettle(timeout: Double = 300) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !bakingIDs.isEmpty, Date() < deadline {
+    private func waitForBakesToSettle(of work: DocumentWork, timeout: Double = 300) async {
+        var deadline = Date().addingTimeInterval(timeout)
+        while !work.bakingIDs.isEmpty, Date() < deadline {
+            if work.place == .away { deadline = Date().addingTimeInterval(timeout) }   // laid at the tab's return only
             try? await Task.sleep(nanoseconds: 40_000_000)
         }
     }
@@ -796,8 +777,9 @@ extension EditViewModel {
     private func finishConsolidate(objectID: UUID, ok: Bool, wav: URL, folder: URL,
                                             defID: UUID, original: SoundObject,
                                             sourceOffset: Double, renderStart: Double, renderEnd: Double,
-                                            alsoLinkIDs: [UUID] = [],
-                                            launchPrints: [UUID: RenderLaunchPrint] = [:]) {
+                                            alsoLinkIDs: [UUID] = []) {
+        let launchPrints = work.launchPrints
+        for id in [objectID] + alsoLinkIDs { work.launchPrints[id] = nil }
         // Stopped by the watch (content edited, object gone): no "render failed", nothing swapped.
         if endCancelledBake(objectID, wav: wav, name: find(id: objectID)?.displayName) { return }
         guard let engine else { return }
@@ -807,7 +789,7 @@ extension EditViewModel {
         }
         guard let live = find(id: objectID), !live.isConsolidateInstance else {
             NSLog("[OBJECT] object \(objectID) gone during the render — orphan wave")
-            try? FileManager.default.removeItem(at: wav)
+            discardBake(wav)
             return
         }
         // The content was edited WHILE it rendered (a child moved, a volume, a plugin, a trim…): the wave
@@ -817,7 +799,7 @@ extension EditViewModel {
         // lane), renaming or recolouring it are not content and do not cancel.
         if let print = launchPrints[objectID], print != renderLaunchPrint(of: live) {
             NSLog("[OBJECT] object \(objectID) edited during its consolidation render — cancelled, wave removed")
-            try? FileManager.default.removeItem(at: wav)
+            discardBake(wav)
             bakeAlert(L("consolidate.cancelled.changed.title"),
                       L("consolidate.cancelled.changed.info", live.displayName))
             return
@@ -829,7 +811,7 @@ extension EditViewModel {
         } catch {
             bakeAlert(L("consolidate.error.failed2.title"),
                         L("consolidate.error.sidecarWrite.info", error.localizedDescription))
-            try? FileManager.default.removeItem(at: wav)
+            discardBake(wav)
             return
         }
 
@@ -842,7 +824,7 @@ extension EditViewModel {
         let waveLen = audioFileDuration(wav) ?? (renderEnd - renderStart)
         consolidateDefinitions[defID] = ConsolidateDefinition(
             id: defID, name: live.displayName, wave: wav.lastPathComponent,
-            revision: 0, wasGroup: live.isGroup, rootIsContent: true,
+            revision: 0, wasGroup: live.isGroup, rootIsContent: true, picture: takeBakedPicture(for: wav),
             dependsOn: collectConsolidateDependencies(original))
 
         // Automation: what the render has BAKED IN goes with the content (the children's curves
@@ -861,6 +843,7 @@ extension EditViewModel {
             automationTouchOrder: live.automationTouchOrder,
             kind: .clip(filePath: wav.path, sourceOffset: sourceOffset, fileDuration: waveLen,
                         speedRatio: 1.0, isReversed: false))
+        placement = withConsolidatePicture(placement)
         placement.automation     = live.automationSurvivingBake
         placement.automationOpen = live.automationOpen && !placement.automation.isEmpty
 
@@ -900,6 +883,7 @@ extension EditViewModel {
             // Those objects are NOT rendered (their content is deemed identical to the baked one):
             // they go through the same sharing all the same, their internal FX disappearing with
             // the content they replace.
+            inst = withConsolidatePicture(inst)
             inst.automation     = other.automationSurvivingBake
             inst.automationOpen = other.automationOpen && !inst.automation.isEmpty
             update(id: other.id) { $0 = inst }
@@ -998,7 +982,6 @@ extension EditViewModel {
         // below already journals itself and counts towards this total.
         let tOpen = CFAbsoluteTimeGetCurrent()
 
-        let undoDepthAtOpen = undoStack.count
         pushUndo()
 
         // Suspends the tracking of the PARENT session (if there is one) before stacking the child:
@@ -1013,7 +996,7 @@ extension EditViewModel {
                                                  contentRootID: contentRoot.id, oldWaveZero: waveZero,
                                                  originalPlacement: instance,
                                                  openedSubtree: contentRoot,
-                                                 undoDepthAtOpen: undoDepthAtOpen,
+                                                 openingPoint: undoStack.last,
                                                  itemsAtOpen: items))
 
         removeFromEngine(placement)
@@ -1092,7 +1075,7 @@ extension EditViewModel {
               let engine, find(id: placementID) != nil, let content = find(id: contentID),
               let def = consolidateDefinitions[defID] else { return }
         guard let folder = consolidateFolder else { return }
-        guard !isBaking(placementID) else { return }
+        guard !isBaking(placementID), !refusesTwinBake(placementID) else { return }
         // Cas E3: an old project may never have had samples/consolidate/ — create it before the
         // render about to write the new revision's wave there. Cas E17: a read-only volume stops
         // the commit HERE, with the reason; the session stays open (nothing has been torn down yet),
@@ -1116,9 +1099,7 @@ extension EditViewModel {
         // No point re-rendering → it closes like a cancel that KEEPS the instance level (the stage's FX,
         // fader, window, sends… as they are now), on the current wave, with no new revision and no render.
         if !force, let opened = consolidateEditStack.last?.openedSubtree,
-           let sigOpen = subtreeSignature(opened),
-           let sigNow = subtreeSignature(withCapturedPluginStates(content)),
-           sigOpen == sigNow {
+           isContentAsOpened(content) {
             NSLog("[OBJECT] closed with no modification (def \(defID)) — re-bake avoided")
             // The notes are not part of the signature (a note is not heard), but they are part of the
             // content: an edit that touched only them is kept by rewriting the sidecar in place — same
@@ -1169,15 +1150,25 @@ extension EditViewModel {
 
         bakingIDs.insert(placementID)
         bakeRenderKeys[placementID] = contentID   // the veil is the stage's, the render the root's
-        let completion: (Bool) -> Void = { [weak self] ok in
+        let completion = withBakedPicture(of: content, key: placementID, wav: wav, start: renderStart, end: renderEnd) { [weak self] ok in
             guard let self else { return }
             self.bakingIDs.remove(placementID)
             self.bakeRenderKeys[placementID] = nil
+            // Stopped by the hand (@see stopClosingRender): the object is still open, or went back already.
+            if self.endCancelledBake(placementID, wav: wav, name: nil) {
+                if self.isEditingConsolidate { self.armConsolidateEditParamWatch(); self.scheduleLiveMirror() }
+                return
+            }
             self.finishCloseConsolidate(defID: defID, placementID: placementID, ok: ok,
                                         wav: wav, folder: folder, original: original,
                                         nextRevision: nextRevision, oldWaveZero: oldWaveZero,
                                         renderStart: renderStart, renderEnd: renderEnd, variant: variant,
                                         remembered: remembered)
+        }
+        if renderStart < 0 {
+            renderShiftedCopy(of: content, liveID: placementID, asContent: true, to: wav,
+                              start: renderStart, end: renderEnd, completion: completion)
+            return
         }
         if OBJRustEngine.current() != nil { rustRenderContent[contentID] = content }
         engine.renderConsolidateContent(toFileAsync: contentID.uuidString, filePath: wav.path,
@@ -1240,11 +1231,11 @@ extension EditViewModel {
                                 instanceSpeed: Double = 1.0, instanceReversed: Bool = false) -> SoundObject {
         var source = withCapturedPluginStates(stage)
         source.sends = sendsWithLiveStates(of: stage)
-        return SoundObject
+        return withConsolidatePicture(SoundObject
             .closedInstance(fromStage: source, wavePath: wavePath, waveLength: waveLength,
                             waveZero: oldWaveZero, definitionID: defID, automationOpen: automationOpen,
                             instanceSpeed: instanceSpeed, instanceReversed: instanceReversed)
-            .realignedInstance(delta: delta, wavePath: wavePath, waveLength: waveLength)
+            .realignedInstance(delta: delta, wavePath: wavePath, waveLength: waveLength))
     }
 
     /// Replaces the open stage by `placement` — a closed instance — in the model and in the engine,
@@ -1278,7 +1269,7 @@ extension EditViewModel {
         }
         guard let stage = find(id: placementID) else {
             NSLog("[OBJECT] placement \(placementID) gone during the render — orphan wave")
-            try? FileManager.default.removeItem(at: wav)
+            discardBake(wav)
             return
         }
 
@@ -1290,7 +1281,7 @@ extension EditViewModel {
         } catch {
             bakeAlert(L("consolidate.error.closeFailed.title"),
                         L("consolidate.error.sidecarWrite.info", error.localizedDescription))
-            try? FileManager.default.removeItem(at: wav)
+            discardBake(wav)
             armConsolidateEditParamWatch()   // the same: the session is still open
             return
         }
@@ -1320,19 +1311,20 @@ extension EditViewModel {
         // The definition's old wave/sidecar: no longer referenced, left on disk (no GC).
         let waveLen = audioFileDuration(wav) ?? (renderEnd - renderStart)
         // The definition carries no mix: volume/pan/mute belong to each instance.
+        let bakedPicture = takeBakedPicture(for: wav)
         // A variant is a definition of its own: the old one stays exactly as it was, and what is
         // laid back below points at the new one.
         let resultDefID = variant?.id ?? defID
         if let variant {
             consolidateDefinitions[variant.id] = ConsolidateDefinition(
                 id: variant.id, name: variant.name, wave: wav.lastPathComponent,
-                revision: 1, wasGroup: original.isGroup, rootIsContent: true,
+                revision: 1, wasGroup: original.isGroup, rootIsContent: true, picture: bakedPicture,
                 dependsOn: collectConsolidateDependencies(original),
                 closeMode: consolidateDefinitions[defID]?.closeMode ?? .ask)
         } else {
             consolidateDefinitions[defID] = ConsolidateDefinition(
                 id: defID, name: stage.displayName, wave: wav.lastPathComponent,
-                revision: nextRevision, wasGroup: original.isGroup, rootIsContent: true,
+                revision: nextRevision, wasGroup: original.isGroup, rootIsContent: true, picture: bakedPicture,
                 dependsOn: collectConsolidateDependencies(original),
                 closeMode: consolidateDefinitions[defID]?.closeMode ?? .ask)
         }
@@ -1371,6 +1363,14 @@ extension EditViewModel {
         }
     }
 
+    /// The hand's cancel (Esc, ↩︎): asks first when the content was changed (I-GRP-11).
+    func askThenCancelConsolidateEdit() {
+        guard !consolidateContentModifiedSinceOpening
+                || confirm(L("consolidate.abandon.title"), L("consolidate.abandon.info"),
+                           yes: L("consolidate.abandon.confirm"), no: L("common.cancel")) else { return }
+        cancelConsolidateEdit()
+    }
+
     /// Cancels the edit under way: restores the open stage to its linked state from BEFORE
     /// the edit (the exact snapshot taken at opening), whatever was modified during
     /// the session. Writes nothing (no new revision).
@@ -1381,6 +1381,7 @@ extension EditViewModel {
     /// re-bake: the stage is where the instance could be edited meanwhile, and giving it back its
     /// opening state would undo exactly what a closing is meant to keep.
     func cancelConsolidateEdit(keepingInstanceLevel: Bool = false) {
+        stopClosingRender()
         // Cuts the listening and the pending re-mirroring, then gives the other instances back their
         // baked clip: their snapshot IS the state from before the session, there is nothing to recompute.
         let defID = editingConsolidateID
@@ -1455,10 +1456,10 @@ extension EditViewModel {
         // kept the INSTANCE's side leaves one point, the instance as it was opened, when that side did
         // move (otherwise its edits could no longer be undone).
         var before: EditSnapshot? = nil
-        if keepingInstanceLevel, let depth = consolidateEditStack.last?.undoDepthAtOpen, depth < undoStack.count,
-           restored != originalPlacement || undoStack.count > depth + 1 {
+        if keepingInstanceLevel, let session = consolidateEditStack.last, let point = openingPoint(of: session),
+           restored != originalPlacement || undoStack.count > sessionUndoDepth(session) + 1 {
             // The state at opening, whole: the same rule as a commit's undo (@see snapshotWithSessionCancelled).
-            before = undoStack[depth]
+            before = point
         } else if keepingInstanceLevel, restored != originalPlacement {
             let snap = currentSnapshot()
             before = EditSnapshot(items: Self.replacingSubtree(placementID, with: originalPlacement,
@@ -1466,7 +1467,8 @@ extension EditViewModel {
                                   stems: snap.stems, consolidateDefinitions: snap.consolidateDefinitions,
                                   tempo: snap.tempo, timeSigNumerator: snap.timeSigNumerator,
                                   timeSigDenominator: snap.timeSigDenominator,
-                                  markerLanes: snap.markerLanes, comments: snap.comments)
+                                  markerLanes: snap.markerLanes, comments: snap.comments, extensionData: snap.extensionData,
+                                  sessions: Array(consolidateEditStack.dropLast()))
         }
         closeSessionUndo(pushing: before)
 
@@ -1490,9 +1492,7 @@ extension EditViewModel {
         // the session lose their own points and fold into the closing's (@see closeSessionUndo), so undoing
         // the closing undoes them too. Rebuilding "the instance as opened, in the world as it is NOW" put the
         // instance back on a lane or a span its neighbours had taken meanwhile.
-        if let depth = consolidateEditStack.last?.undoDepthAtOpen, depth < undoStack.count {
-            return undoStack[depth]
-        }
+        if let session = consolidateEditStack.last, let point = openingPoint(of: session) { return point }
         guard let placementID = editingPlacementID, let original = editingOriginalPlacement else { return nil }
         let snap = currentSnapshot()
         // What crossed the content's boundary goes back where it came from: the sounds that entered
@@ -1504,7 +1504,26 @@ extension EditViewModel {
                             stems: snap.stems, consolidateDefinitions: snap.consolidateDefinitions,
                             tempo: snap.tempo, timeSigNumerator: snap.timeSigNumerator,
                             timeSigDenominator: snap.timeSigDenominator,
-                            markerLanes: snap.markerLanes, comments: snap.comments)
+                            markerLanes: snap.markerLanes, comments: snap.comments, extensionData: snap.extensionData,
+                            sessions: Array(consolidateEditStack.dropLast()))
+    }
+
+    /// The depth of the undo stack before the opening of `session`: the points above it hold its MATERIALISED content and
+    /// go when it closes, folded into one. READ on the stack, whose cap drops the oldest points and which an undo shortens:
+    /// a point taken while it was open carries it, the opening's own point is the one below the first of them.
+    func sessionUndoDepth(_ session: ConsolidateEditSession) -> Int {
+        let first = undoStack.firstIndex { point in point.sessions.contains { $0.token == session.token } }
+        return max(0, (first ?? undoStack.count) - 1)
+    }
+
+    /// The point below the session's own. It is the opening's, or the one a batch folded it into; past the stack's cap it
+    /// is gone, and the session still holds it.
+    func openingPoint(of session: ConsolidateEditSession) -> EditSnapshot? {
+        let depth = sessionUndoDepth(session)
+        if undoStack.indices.contains(depth), !undoStack[depth].sessions.contains(where: { $0.token == session.token }) {
+            return undoStack[depth]
+        }
+        return session.openingPoint
     }
 
     /// Ends the CURRENT session on the undo stack: cuts it back to its depth at opening (dropping
@@ -1517,23 +1536,33 @@ extension EditViewModel {
         // What a cut did to the mappings inside the session moves onto the closing's point with the rest (no kept entry
         // would be the right home for it: the closing's is the one whose transition leads to the live state).
         var droppedCuts: [MappingCutEffect] = []
-        if let depth = consolidateEditStack.last?.undoDepthAtOpen, depth < undoStack.count {
-            droppedCuts = truncateUndoStack(to: max(0, depth), foldingInto: false)
+        if let depth = consolidateEditStack.last.map(sessionUndoDepth), depth < undoStack.count {
+            droppedCuts = truncateUndoStack(to: depth, foldingInto: false)
         }
         if var before {
             before.mappingCuts += droppedCuts
             undoStack.append(before)
-            if undoStack.count > 50 { undoStack.removeFirst(); shiftSessionUndoDepths() }
+            if undoStack.count > 50 { undoStack.removeFirst() }
         }
         redoStack = []
         isDirty = true
     }
 
-    /// The undo stack dropped its OLDEST entry (the cap): every open session's depth moves down one.
-    func shiftSessionUndoDepths() {
-        for i in consolidateEditStack.indices {
-            consolidateEditStack[i].undoDepthAtOpen = max(0, consolidateEditStack[i].undoDepthAtOpen - 1)
+    /// After a step of the history: the engine listening and the mirrors of whatever is open now (`consolidateEditStack`
+    /// was restored with the items). `before`: what was open until then. The mirrors are laid again by the usual wait, and
+    /// only if the content differs from the one they hold: a point taken right after a gesture carries mirrors one step late.
+    func resumeSessionsAfterHistoryStep(from before: [ConsolidateEditSession]) {
+        guard !before.isEmpty || isEditingConsolidate else { return }
+        // An opening or a closing was crossed: its instance is selected, as the hand's own opening and closing leave it.
+        if before.map(\.token) != consolidateEditStack.map(\.token) {
+            let crossed = before.count > consolidateEditStack.count ? before.last : consolidateEditStack.last
+            if let id = crossed?.placementID, find(id: id) != nil { selectedIDs = [id] }
         }
+        if let session = consolidateEditStack.last, let content = find(id: session.contentRootID),
+           let opened = session.openedSubtree, let sigOpen = subtreeSignature(opened), subtreeSignature(content) == sigOpen {
+            consolidateEditStack[consolidateEditStack.count - 1].openedAgainSignature = subtreeSignature(withCapturedPluginStates(content))
+        }
+        resumeParentObjectEditAfterPop()
     }
 
     /// `items` with the object `id` (at any depth) replaced by `replacement`.
@@ -1615,7 +1644,8 @@ extension EditViewModel {
         for tid in placementIDs(forConsolidate: defID, excluding: excluding) {
             guard let obj = find(id: tid), case .clip = obj.kind else { continue }
             removeFromEngine(obj)
-            let refreshed = obj.realignedInstance(delta: delta, wavePath: waveURL.path, waveLength: waveLen)
+            let refreshed = withConsolidatePicture(
+                obj.realignedInstance(delta: delta, wavePath: waveURL.path, waveLength: waveLen))
             update(id: tid) { $0 = refreshed }
             engineAddClip(refreshed, lane: carrierLane(for: tid, fallback: refreshed.lane))
             if let parent = parentGroup(for: tid) {
@@ -1907,7 +1937,7 @@ extension EditViewModel {
 
     /// Cuts the parameter listening and the pending re-mirroring. Does NOT touch the mirrors already laid:
     /// it is `restoreLiveMirrors` that decides when they become baked clips again.
-    private func teardownLiveMirroring() {
+    func teardownLiveMirroring() {
         liveMirrorSuppressed = true
         liveMirrorWorkItem?.cancel(); liveMirrorWorkItem = nil
         engine?.onConsolidateEditParamChanged = nil
@@ -1944,7 +1974,8 @@ extension EditViewModel {
     ///
     /// Limit: the content plays at speed 1 under G, whose window is scaled by the instance's speed (as
     /// for a session).
-    func deconsolidate(placementID: UUID) {
+    /// `acceptingNormalSpeed`: the answer to the question an instance played at another speed raises (M-GRP-25).
+    func deconsolidate(placementID: UUID, acceptingNormalSpeed: Bool = false) {
         guard let engine, let placement = find(id: placementID), placement.isConsolidateInstance,
               let defID = placement.consolidateID, let def = consolidateDefinitions[defID],
               case .clip = placement.kind else { return }
@@ -1972,10 +2003,14 @@ extension EditViewModel {
         let content = refreshConsolidateReferences(
             in: deepFreshCopy(SoundObject.contentRoot(fromSidecar: original, def: def)))
 
-        // The same warning as at opening for editing: detaching materialises the content, hence
-        // loses the plugins this machine has not got (see confirmMissingPluginsBeforeOpening).
+        // The same warning as at opening for editing: detaching materialises the content, where the
+        // plugins this machine has not got are off (see confirmMissingPluginsBeforeOpening).
         guard confirmMissingPluginsBeforeOpening(
             content, what: L("consolidate.missingPlugins.what", placement.displayName)) else { return }
+        guard acceptingNormalSpeed || !detachingChangesPitch(placement)
+                || confirm(L("consolidate.detachSpeed.title"),
+                           L("consolidate.detachSpeed.info", placement.displayName),
+                           yes: L("consolidate.detachSpeed.confirm"), no: L("common.cancel")) else { return }
 
         pushUndo()
         // The instance as it is now, the states of its plugins and of the plugins its sends carry live.

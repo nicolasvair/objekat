@@ -72,8 +72,10 @@ extension EditViewModel {
     func sendStatus(from objectID: UUID, to auxID: UUID,
                     using status: [SendKey: BridgeScope.Refusal]? = nil) -> SendStatus {
         guard let obj = find(id: objectID),
-              let send = obj.sends.first(where: { $0.auxID == auxID }),
-              isSendAlive(send, on: obj) else { return .off }
+              let send = obj.sends.first(where: { $0.auxID == auxID }) else { return .off }
+        guard isSendAlive(send, on: obj) else {
+            return send.refusal.flatMap(BridgeScope.Refusal.init(rawValue:)).map { .refused($0) } ?? .off      // put off by a gesture
+        }
         if let why = sendScopeIndex.staticRefusal(sender: objectID, aux: auxID) { return .refused(why) }
         if let why = (status ?? sendRouteStatus)[SendKey(sender: objectID, aux: auxID)] { return .refused(why) }
         return .active
