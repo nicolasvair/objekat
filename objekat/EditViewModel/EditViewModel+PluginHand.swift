@@ -148,10 +148,12 @@ extension EditViewModel {
     }
 
     /// The same once a value has moved. A state that does not say so belongs to a plugin nothing plays, which has not heard the
-    /// value yet (@see objhand::hear): it is told, and read again.
+    /// value yet (@see objhand::hear): it is told, and read again. The head stopped, it is told in any case: of a gesture that
+    /// moves several values (a band of an equaliser laid with one drag) the state may hold the first ones only.
     private func movedPluginHandStates(_ plugin: UUID, was: String?) -> [UUID: String] {
         let now = pluginHandStates(plugin)
-        guard let was, now[plugin] == was, let engine, engine.hearPluginValues(plugin.uuidString) else { return now }
+        guard let was, let engine, now[plugin] == was || !engine.isCurrentlyPlaying(),
+              engine.hearPluginValues(plugin.uuidString) else { return now }
         for id in now.keys where id != plugin { engine.hearPluginValues(id.uuidString) }
         engine.flushLinkedStateSync()
         return pluginHandStates(plugin)

@@ -12,7 +12,7 @@ struct Held : juce::AudioProcessorListener {
     juce::var born;                                           // sa largeur quand personne ne l'a choisie
     juce::String error, xml; std::vector<Param> params;
     double unsure = 0; std::atomic<bool> dirty { true }, turned { false }, reshaped { false }, hand { false }, moved { false }, stirred { false }; std::atomic<int> grabbed { -1 };      // grabbed : le réglage que la main vient de saisir
-    juce::String group; juce::MemoryBlock base, seen; bool shaky = false; long pushes = 0;      // un FX link : l'état connu de tous, et un plugin qui ne rend jamais deux fois le même
+    juce::String group; juce::MemoryBlock base, seen; std::vector<float> was; bool shaky = false; long pushes = 0;      // un FX link : l'état connu de tous, et un plugin qui ne rend jamais deux fois le même
     std::function<void (int event, int parameter)> told; std::atomic<bool> heard { false };      // une main dans la fenêtre du plugin, telle qu'il la dit (OBJPluginHand.h) ; `told` est posé une fois, avant `heard`, et n'en bouge plus
     double until = 0; juce::String tag;                       // en réserve : jusqu'à quand, ou pour quel onglet
     void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { dirty.store (true); turned.store (true); moved.store (true); stirred.store (true); if (watched) grabbed.store (i); if (heard) told (2, i); }
@@ -228,24 +228,28 @@ struct Rack {
     }
 
     // ---- les FX links : ce qu'une main change sur l'un va aux autres
-    void seed (Held& h) { h.seen.reset(); h.base = h.chunk(); h.shaky = h.chunk() != h.base; h.hand.store (false); }
+    void seed (Held& h) { h.seen.reset(); h.base = h.chunk(); h.shaky = h.chunk() != h.base; h.hand.store (false); h.was = now (h); }
+    static std::vector<float> now (const Held& h) { std::vector<float> v; if (h.p) for (auto* q : h.p->getParameters()) v.push_back (q->getValue()); return v; }
     // Le geste en cours, réglage par réglage ; `spread` dira le reste une fois la main posée.
-    // Vrai si un autre a changé : c'est elle, désormais, qui fait foi du lien, même si `spread` ne trouve plus rien à porter.
+    // Vrai si un réglage a changé : c'est elle, désormais, qui fait foi du lien, même si `spread` ne trouve plus rien à porter, et même SEULE dans son
+    // bac : personne à qui le porter, mais la définition doit le savoir (28 décembre 2026).
     bool follow (Held& h, const std::set<int>& driven) {
         const double t = nowMs(); bool any = false; if (! h.p || ! h.moved.exchange (false) || t - h.laid < 300) return false; const auto& a = h.p->getParameters();
         for (auto& o : kin (h)) if (o->p) { const auto& b = o->p->getParameters(); for (int i = 0; i < std::min (a.size(), b.size()); ++i) if (a[i]->isAutomatable() && ! driven.count (i) && a[i]->getValue() != b[i]->getValue()) { b[i]->setValue (a[i]->getValue()); ++carried; any = true; o->dirty.store (true); o->laid = t; } }
-        return any;
+        auto is = now (h); if (is.size() == h.was.size()) for (int i = 0; i < (int) is.size(); ++i) any |= a[i]->isAutomatable() && ! driven.count (i) && is[(size_t) i] != h.was[(size_t) i];
+        h.was = std::move (is); return any;
     }
     std::vector<Ref> kin (const Held& h) const { std::vector<Ref> out; if (h.group.isNotEmpty()) for (auto& [k, o] : all) if (o.get() != &h && o->group == h.group && o->identifier == h.identifier) out.push_back (o); return out; }
     // Tick : un état changé doit être vu deux fois le même avant de partir. Flush : il part s'il a changé. Force : il part.
     enum Push { Tick, Flush, Force };
-    std::vector<juce::String> spread (Held& h, Push how) {
+    // `spoke` : son état n'est plus celui que tous connaissaient, qu'il y ait quelqu'un pour le recevoir ou non.
+    std::vector<juce::String> spread (Held& h, Push how, bool& spoke) {
         const bool force = how == Force;
         std::vector<juce::String> out;
         if (h.internal) { if (force) for (auto& o : kin (h)) { apply (*o, h.tree.createCopy()); out.push_back (o->key); } return out; }
         if (! h.p || h.group.isEmpty()) return out; const auto now = h.chunk(); if (now.getSize() == 0 || (! force && (h.shaky || now == h.base))) { h.seen.reset(); return out; }
         if (how == Tick && now != h.seen) { h.seen = now; return out; }
-        h.seen.reset();
+        h.seen.reset(); spoke = now != h.base;
         for (auto& o : kin (h)) if (o->p && o->chunk() != now) { o->p->setStateInformation (now.getData(), (int) now.getSize()); o->base = o->chunk(); o->dirty.store (true); o->laid = nowMs(); out.push_back (o->key); }
         if (! out.empty()) ++h.pushes; h.base = now; h.hand.store (false); return out;
     }
