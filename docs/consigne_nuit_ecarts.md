@@ -34,7 +34,6 @@ Après chaque lot : compiler en Debug et en Release, `tools/check_macos12_compat
 
 ## Ne pas coder
 
-- E-MID-07 (groupes d'entrées), tant que Q-MID-02 est ouverte dans `questions.md`.
 - La partie « Mis de côté » de `questions.md`.
 
 ## Lots
@@ -45,7 +44,7 @@ Après chaque lot : compiler en Debug et en Release, `tools/check_macos12_compat
 | 2. Exports | E-EXP-01 à E-EXP-07, E-MIX-03 (déjà corrigé : le prouver), E-MIX-04 |
 | 3. Mixage | E-MIX-01, 02, 05 à 17, 20, 21 |
 | 4. Édition | E-EDI-01, 02, 03, 05, E-GRP-03, 04, 05, 08, 09, 11, 12, E-TIM-01 à 05, E-CRB-01, 02 |
-| 5. MIDI, audio, plugins | E-MID-01, 02, 04, E-AUD-01 à 04, E-PLG-02 à 04, E-LIE-01 à 05 |
+| 5. MIDI, audio, plugins | E-MID-01, 02, 04, 07, E-AUD-01 à 04, E-PLG-02 à 04, E-LIE-01 à 05 |
 | 6. Interface, API, contrôle | E-SYS-01 à 04, E-APP-01, 03 (après E-APP-04), E-CTL-01, 02, 03, 06, 07, restes de `ecarts_design.md` |
 | 7. Vidéo | E-VID-01, 02, 04 à 08 |
 | 8. Tests cassés | ceux que `questions.md` cite dans « Vérifications à faire » : les réparer, et faire les vérifications possibles sans écran ni oreille |

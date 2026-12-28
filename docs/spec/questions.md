@@ -115,7 +115,7 @@ Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
 ## Questions : à trancher
 
-- **Q-MID-02** (M-MID-24) Couper, déplacer, rogner ou changer de prise sur un micro d'un groupe vaut-il pour tous les autres, avec un bouton pour suspendre le lien ?
+Aucune.
 
 ## Mis de côté
 
