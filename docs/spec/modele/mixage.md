@@ -4,7 +4,7 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 
 ## Stems
 
-- **M-MIX-01** Un stem porte : nom, couleur, format, plugins, sortie vers le Main (oui par défaut), mute.
+- **M-MIX-01** Un stem porte : nom, couleur, format, plugins, sortie vers le Main (oui par défaut), sortie sur la carte s'il est détaché (M-AUD-11), mute.
 - **M-MIX-02** Le Main est le premier stem. On ne peut ni le supprimer, ni le déplacer, ni le muter ; il s'affiche toujours « Main ».
 - **M-MIX-03** Un nom par défaut « Stem N » suit le rang du stem. Un nom tapé ne change jamais tout seul, sauf s'il a lui-même la forme « Stem N ».
 - **M-MIX-04** Le bac FX link d'un stem suit son nom par défaut, sauf s'il est nommé à la main. **[écart E-MIX-02]**

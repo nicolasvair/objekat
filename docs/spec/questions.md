@@ -87,7 +87,7 @@
 | E-AUD-04 | M-AUD-05 | ⌘Z remet le tempo et les objets, pas la boucle (`tempo`, `isRestoringTransport`). |
 | E-AUD-05 | M-AUD-07 | Changer la sortie, la fréquence ou la taille de bloc arrête la prise, qui est gardée ; seule l'entrée est refusée (`setOutputDevice`, `setSampleRate`, `setBufferSize`). |
 | E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
-| E-AUD-07 | I-AUD-10 à 13, M-AUD-10, 11, S-AUD-07, 08 | Aucun réglage. Le moteur Rust sépare déjà les deux, avec une session fixe à 512 ou plus (`player.h`, `sessionBlock`) ; Tracktion n'a qu'une taille. L'essai `feat/low-latency-monitoring` (Tracktion, sans effets ni MIDI) n'est pas sur GitHub. |
+| E-AUD-07 | I-AUD-06, 10 à 14, M-MIX-01, S-MIX-05, M-AUD-10, 11, S-AUD-07, 08 | À faire dans le moteur Rust seulement. Aucun réglage, et un stem détaché n'a pas de sortie. Le moteur Rust sépare déjà les deux, avec une session fixe à 512 ou plus (`player.h`, `sessionBlock`) ; Tracktion n'a qu'une taille. L'essai `feat/low-latency-monitoring` (Tracktion, sans effets ni MIDI) n'est pas sur GitHub. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-EXP-03 | I-EXP-10 | Un son déjà introuvable au lancement est remplacé par du silence, sans rien dire. Seule la file refuse un fichier disparu après l'ajout (`checkExportSources`). |
@@ -115,7 +115,6 @@ Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
 ## Questions : à trancher
 
-- **Q-AUD-03** (M-AUD-11) Un stem détaché ne s'entend nulle part : le son sort toujours par la paire 1-2 (I-AUD-06, S-MIX-05). Sa latence à lui ne sert donc que s'il a sa propre sortie sur la carte. Lui en donner une ?
 - **Q-MID-02** (M-MID-24) Couper, déplacer, rogner ou changer de prise sur un micro d'un groupe vaut-il pour tous les autres, avec un bouton pour suspendre le lien ?
 
 ## Mis de côté

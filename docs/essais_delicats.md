@@ -201,3 +201,20 @@ Suivi : ☐ pas essayé · ✅ bon · ❌ problème.
 - ☐ Le geste est-il celui que tu imaginais ? C'est le moment de le dire, avant d'en écrire d'autres.
 
 **Fait par la nuit** : —
+
+## 14. E-AUD-07 — Latence séparée (moteur Rust seulement)
+
+**Change** : la carte tourne à petite latence pour ce que tu joues, la session à une plus grande. Un stem détaché peut sortir sur sa propre paire, avec sa latence.
+**Danger** : prises mal calées, clic quand on allume ou coupe une écoute, stems décalés entre eux.
+**La nuit prouve**, sur carte simulée : option allumée ou éteinte, même son exporté et même place des prises ; retard de l'écoute égal à celui affiché ; option grisée avec l'autre moteur. À faire après E-MID-06.
+
+**Tes essais**, sur l'Apollo, avec `--engine=rust`
+- ☐ Projet lourd, carte à 32 ou 64, session à 1024 : la lecture ne craque pas et tu t'entends sans retard gênant.
+- ☐ Chanter à travers un groupe avec plugins, en lecture puis à l'arrêt. Allumer et couper l'écoute en lecture : pas de clic.
+- ☐ Survoler le haut-parleur : le retard annoncé correspond à ce que tu sens. Poser un limiteur sur le Main : il est désigné.
+- ☐ Enregistrer un clic par câble : la prise tombe sur le clic.
+- ☐ Stem détaché vers les sorties 3-4 (casque), avec une autre latence : il reste calé sur le Main.
+- ☐ Bouger un volume en lecture, session à 1024 : le petit retard est-il acceptable ?
+- ☐ Changer la latence de session en lecture.
+
+**Fait par la nuit** : —

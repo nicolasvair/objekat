@@ -4,7 +4,7 @@
 
 > Lis `CLAUDE.md`, `docs/spec/README.md`, `docs/spec/questions.md`, puis ce fichier. Code tous les écarts, dans l'ordre des lots, en autonomie. Les délicats en dernier.
 
-La spec fait autorité. Un écart = une règle à faire respecter, dans les deux moteurs si elle change le son.
+La spec fait autorité. Un écart = une règle à faire respecter, dans les deux moteurs si elle change le son. Seule exception : E-AUD-07, moteur Rust seulement.
 
 ## Avant de commencer
 
@@ -34,7 +34,7 @@ Après chaque lot : compiler en Debug et en Release, `tools/check_macos12_compat
 
 ## Ne pas coder
 
-- E-AUD-07 (latence séparée) et E-MID-07 (groupes d'entrées), tant que Q-AUD-03 et Q-MID-02 sont ouvertes dans `questions.md`.
+- E-MID-07 (groupes d'entrées), tant que Q-MID-02 est ouverte dans `questions.md`.
 - La partie « Mis de côté » de `questions.md`.
 
 ## Lots

@@ -21,7 +21,7 @@ Interface : [../interface/midi.md](../interface/midi.md) · Son : [../moteur/mid
 
 - **M-MID-10** Noms, paires, groupes et effets d'entrée appartiennent au projet. L'écoute et son niveau, non.
 - **M-MID-11** Poser une entrée qui crée une zone y copie sa chaîne, une fois ; ensuite les deux sont indépendantes. Sur un groupe existant, même vide, rien n'est copié : il change seulement d'entrée. **[écart E-MID-04]**
-- **M-MID-22** Une entrée est dans un seul groupe et dans une seule paire. Un groupe d'entrées n'en contient pas un autre. Ancien projet où deux paires partagent une entrée : la première reste, la seconde est séparée, et on le dit ; une zone déjà posée continue de lire les mêmes canaux. **[écart E-MID-07]**
+- **M-MID-22** La liste et chaque groupe d'entrées sont indépendants : chacun a ses paires, ses noms et ses effets. Une même entrée peut donc être dans la liste et dans plusieurs groupes, mais dans une seule paire à chaque endroit. Grouper copie les noms, paires et effets du moment. Un groupe d'entrées n'en contient pas un autre. Ancien projet où deux paires partagent une entrée : la première reste dans la liste, la seconde devient un groupe, avec ses effets ; rien n'est perdu. **[écart E-MID-07]**
 - **M-MID-23** Les effets se posent sur une entrée ou sur le groupe d'entrées. À la pose, ceux de l'entrée vont sur sa zone, ceux du groupe sur le groupe de la timeline (M-MID-11). **[écart E-MID-07]**
 - **M-MID-24** Chaque entrée d'un groupe enregistre son propre fichier ; une prise de tout le groupe est un seul pas d'annulation. **[écart E-MID-07]** **[question Q-MID-02]**
 

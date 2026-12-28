@@ -15,4 +15,4 @@ Interface : [../interface/audio.md](../interface/audio.md) · Son : [../moteur/a
 ## Latence séparée
 
 - **M-AUD-10** Deux latences : celle de la carte son, pour ce qu'on joue ou chante, et celle de la session, plus grande, pour tout le reste. La seconde n'est jamais plus petite que la première. Option éteinte, une seule taille sert à tout. **[écart E-AUD-07]**
-- **M-AUD-11** La latence de session appartient au Main ; les stems qui vont vers lui la suivent. Un stem détaché peut avoir la sienne. Elle est enregistrée dans le projet, avec le stem. **[écart E-AUD-07]** **[question Q-AUD-03]**
+- **M-AUD-11** La latence de session appartient au Main ; les stems qui vont vers lui la suivent. Un stem détaché qui a sa propre sortie peut avoir la sienne. Latence et sortie sont enregistrées dans le projet, avec le stem ; ouvert avec l'autre moteur, le projet les garde sans s'en servir. **[écart E-AUD-07]**
