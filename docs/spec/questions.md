@@ -80,12 +80,14 @@
 | E-MID-03 | I-MID-15 | Refus muets : ⌘⇧R sans zone armée ou projet non enregistré (`toggleRecording`), clic sur le [ o ] d'une entrée absente (`recordIconHit`), entrée posée où elle ne va pas (orange, sans raison). Aucun message trouvé si le disque se remplit. |
 | E-MID-04 | M-MID-11 | La chaîne est aussi copiée sur un groupe existant entièrement vide (`RecordDropInheritance.copiesChain`). |
 | E-MID-06 | S-MID-04 | La correction ne regarde pas par où l'on s'écoute. À étudier : écoute par l'entrée, écoute par le groupe (latence de ses plugins et du reste du projet), en audio et en MIDI. |
+| E-MID-07 | I-MID-07, 08, 16, 17, M-MID-10, 22 à 24, S-MID-06 | Pas de groupe d'entrées ; les paires ont leur section en haut et laissent leurs deux entrées dans la liste ; 1-2 et 2-3 peuvent exister ensemble (`InputPairing.visibleInputs`). |
 | E-AUD-01 | I-AUD-04 | Clavier seulement : ni glisser ni molette sur le tempo (`TransportView`). |
 | E-AUD-02 | I-AUD-08, S-AUD-06 | Fréquence changée et entrée refusée se lisent dans le menu, mais rien ne le signale sur le bouton (`AudioSettingsMenu`). La surcharge n'est dite nulle part. |
 | E-AUD-03 | M-AUD-02 | La taille de bloc posée par l'API est retrouvée au lancement suivant (`audio.set_buffer_size`, `Settings.xml`). |
 | E-AUD-04 | M-AUD-05 | ⌘Z remet le tempo et les objets, pas la boucle (`tempo`, `isRestoringTransport`). |
 | E-AUD-05 | M-AUD-07 | Changer la sortie, la fréquence ou la taille de bloc arrête la prise, qui est gardée ; seule l'entrée est refusée (`setOutputDevice`, `setSampleRate`, `setBufferSize`). |
 | E-AUD-06 | M-AUD-08, M-AUD-09, I-AUD-09 | Rien n'est verrouillable : tous les choix sont ceux de la machine. |
+| E-AUD-07 | I-AUD-10 à 13, M-AUD-10, 11, S-AUD-07, 08 | Aucun réglage. Le moteur Rust sépare déjà les deux, avec une session fixe à 512 ou plus (`player.h`, `sessionBlock`) ; Tracktion n'a qu'une taille. L'essai `feat/low-latency-monitoring` (Tracktion, sans effets ni MIDI) n'est pas sur GitHub. |
 | E-EXP-01 | S-EXP-03 | En direct, la qualité est un cran en dessous. |
 | E-EXP-02 | S-EXP-04 | Le solo en cours s'entend dans le fichier. |
 | E-EXP-03 | I-EXP-10 | Un son déjà introuvable au lancement est remplacé par du silence, sans rien dire. Seule la file refuse un fichier disparu après l'ajout (`checkExportSources`). |
@@ -113,8 +115,8 @@ Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
 ## Questions : à trancher
 
-- **Q-AUD-02** (I-AUD-06) Une taille de bloc pour la lecture et une plus petite pour l'écoute des entrées, réglable par entrée ? Et l'écoute à travers un groupe : latence de la lecture, ou rapide aussi ? Point de départ : `docs/prompt_monitoring_faible_latence.md`.
-- **Q-MID-01** (I-MID-08) Groupes d'entrées pour le multimicro : un groupe avec une zone par micro, ou un seul objet à plusieurs canaux ? Couper et déplacer valent-ils pour tous les micros ?
+- **Q-AUD-03** (M-AUD-11) Un stem détaché ne s'entend nulle part : le son sort toujours par la paire 1-2 (I-AUD-06, S-MIX-05). Sa latence à lui ne sert donc que s'il a sa propre sortie sur la carte. Lui en donner une ?
+- **Q-MID-02** (M-MID-24) Couper, déplacer, rogner ou changer de prise sur un micro d'un groupe vaut-il pour tous les autres, avec un bouton pour suspendre le lien ?
 
 ## Mis de côté
 

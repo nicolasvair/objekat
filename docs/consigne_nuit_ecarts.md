@@ -34,7 +34,7 @@ Après chaque lot : compiler en Debug et en Release, `tools/check_macos12_compat
 
 ## Ne pas coder
 
-- Q-AUD-02 (deux tailles de bloc) et Q-MID-01 (multimicro) : pas décidés.
+- E-AUD-07 (latence séparée) et E-MID-07 (groupes d'entrées), tant que Q-AUD-03 et Q-MID-02 sont ouvertes dans `questions.md`.
 - La partie « Mis de côté » de `questions.md`.
 
 ## Lots

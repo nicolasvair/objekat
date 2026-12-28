@@ -16,3 +16,10 @@ Modèle : [../modele/audio.md](../modele/audio.md) · Son : [../moteur/audio.md]
 - **I-AUD-07** L'entrée est par défaut « Même carte que la sortie ».
 - **I-AUD-08** La barre de titre dit quand la carte est absente ou arrêtée. Une fréquence changée d'office, une entrée refusée ou un son coupé par surcharge met une pastille orange sur le bouton du menu audio ; un clic ouvre le menu, qui donne le détail. **[écart E-AUD-02]**
 - **I-AUD-09** À droite de chaque réglage du menu audio, un cadenas le verrouille au projet (M-AUD-08). Ouvert, il est presque transparent et apparaît quand le pointeur approche ; fermé, il reste visible. Une info-bulle l'explique. **[écart E-AUD-06]**
+
+## Latence séparée
+
+- **I-AUD-10** Une option des préférences, éteinte par défaut, sépare la latence de la carte son de celle de la session (M-AUD-10). Son info-bulle dit pourquoi : s'entendre presque sans retard, même quand la session est lourde. **[écart E-AUD-07]**
+- **I-AUD-11** Option allumée, la taille de bloc du menu audio s'appelle « Latence de la carte son ». **[écart E-AUD-07]**
+- **I-AUD-12** La latence de session se lit et se règle dans la barre du haut du Main, en échantillons et en millisecondes. Un stem détaché a la sienne au même endroit ; un stem qui va vers le Main n'en montre pas. **[écart E-AUD-07]**
+- **I-AUD-13** Le haut-parleur d'une entrée ou d'un groupe dit, au survol, le retard réel de l'écoute, plugins compris, et le plugin qui en ajoute le plus. **[écart E-AUD-07]**

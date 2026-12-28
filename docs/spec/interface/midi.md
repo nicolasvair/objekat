@@ -13,10 +13,12 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 
 ## Entrées
 
-- **I-MID-07** L'onglet Entrées montre un rectangle par entrée de la carte et par clavier MIDI : nom, VU, écoute, effets. Une entrée MIDI s'écoute d'office dès qu'elle a un instrument ; une entrée de la carte, seulement si on le demande.
-- **I-MID-08** Deux entrées voisines de la carte se réunissent en paire stéréo, 1-2 comme 2-3. Une entrée MIDI n'a ni mono ni stéréo.
+- **I-MID-07** L'onglet Entrées montre les groupes d'entrées en haut, puis un rectangle par entrée de la carte et par clavier MIDI : nom, VU, écoute, effets. Un clic ouvre son synoptique. **[écart E-MID-07]** Une entrée MIDI s'écoute d'office dès qu'elle a un instrument ; une entrée de la carte, seulement si on le demande.
+- **I-MID-08** Clic droit : réunir deux entrées voisines de la carte en paire stéréo, 1-2 comme 2-3, ou séparer une paire, dans un groupe ou en dehors. La paire prend la place de ses deux entrées, sans changer d'endroit, et montre leurs deux noms. Une entrée MIDI n'a ni mono ni stéréo. **[écart E-MID-07]**
 - **I-MID-09** Glisser une entrée sur la timeline crée une zone d'enregistrement ; sur un groupe, elle la lui donne. Un fantôme montre le résultat, orange s'il est refusé (I-SYS-18).
 - **I-MID-10** Le clavier de l'ordinateur peut servir de clavier MIDI.
+- **I-MID-16** Plusieurs entrées sélectionnées se groupent avec ⌘G ou au clic droit, et se dégroupent au clic droit. Le groupe a un nom, un VU, une écoute et des effets ; il s'ouvre et se ferme pour montrer ses entrées. **[écart E-MID-07]**
+- **I-MID-17** Glisser un groupe d'entrées sur la timeline crée un groupe du même nom, avec une zone d'enregistrement par entrée, une par ligne, dans l'ordre de la liste. Son rond [ o ] arme toutes les zones, son haut-parleur les fait toutes entendre ; chaque zone garde les siens. **[écart E-MID-07]**
 
 ## Enregistrer
 
