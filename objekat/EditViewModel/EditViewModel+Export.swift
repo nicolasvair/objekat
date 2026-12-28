@@ -508,7 +508,10 @@ extension EditViewModel {
                         L("export.error.sameFile.info", settings.destinationURL.lastPathComponent))
             return
         }
-        if !fromSnapshot, !confirmedOverwrite, !confirmExportWithoutMissingSounds(in: [range]) { return }
+        if !fromSnapshot, !confirmedOverwrite {
+            guard confirmExportWithoutMissingSounds(in: [range]),
+                  confirmVideoExportWithoutLanguages(settings, in: [range]) else { return }
+        }
 
         let destination = settings.destinationURL
         if !confirmedOverwrite, fm.fileExists(atPath: destination.path), !confirmOverwrite(destination) { return }

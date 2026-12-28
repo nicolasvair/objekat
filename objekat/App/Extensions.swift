@@ -7,7 +7,8 @@ import Perception
 /// socket like any other client. That choice is structural, not a convenience — embedding an
 /// interpreter would put third-party code in the thread that drives the audio engine, where an
 /// exception, an infinite loop or an unlucky allocation would cost the sound. Here, the worst a
-/// script can do is die: the app only notices through the exit code.
+/// script can do is die: the app only notices through the exit code. The one exception is an image effect LANGUAGE
+/// (`image_effect`, M-CTL-17): no program, a compiler read by the app and shut in JavaScriptCore (@see ShaderLanguage).
 ///
 /// Location: `~/Library/Application Support/Objekat/Extensions/<name>/manifest.json` (`Plugins/` before 2026-12-11, moved
 /// once at launch). Controller scripts live apart: @see CustomScripts.
@@ -20,8 +21,8 @@ struct ExtensionManifest: Codable, Sendable {
 
     /// The executable to launch, a path RELATIVE to the script's folder. An absolute path, or one
     /// that climbs back up (`..`), is refused: the manifest describes its own folder, it has no
-    /// business naming a binary elsewhere on the machine.
-    var executable: String
+    /// business naming a binary elsewhere on the machine. Absent only when `image_effect` is there.
+    var executable: String?
 
     /// Arguments common to every menu entry.
     var arguments: [String]?
@@ -46,6 +47,17 @@ struct ExtensionManifest: Codable, Sendable {
     /// One tool in the timeline's bar, and one permanent panel (M-CTL-15). @see EditViewModel+ExtensionParts
     var tool: Tool?
     var panel: Panel?
+
+    /// A language of coded image effects.
+    var image_effect: ImageEffect?
+
+    struct ImageEffect: Codable, Sendable {
+        /// What the projects call it: never changes once published.
+        var language: String
+        /// Two files of the folder.
+        var compiler: String
+        var models: String?
+    }
 
     struct Tool: Codable, Sendable {
         var title: String
@@ -84,6 +96,7 @@ struct AppExtension: Identifiable, Sendable {
     var isAvailable: Bool { unavailableReason == nil }
 
     var entries: [ExtensionManifest.MenuEntry] {
+        if manifest.executable == nil { return [] }
         if let menu = manifest.menu, !menu.isEmpty { return menu }
         if manifest.tool != nil || manifest.panel != nil { return [] }
         return [.init(title: displayName, arguments: nil, context: nil)]
@@ -179,6 +192,7 @@ final class ExtensionRegistry {
 
     /// Rereads every manifest. Idempotent, callable from the menu.
     func reload() {
+        var languages: [ShaderLanguage] = []
         plugins = []
         loadErrors = []
 
@@ -200,7 +214,7 @@ final class ExtensionRegistry {
             do {
                 let data = try Data(contentsOf: manifestURL)
                 let manifest = try JSONDecoder().decode(ExtensionManifest.self, from: data)
-                plugins.append(validated(manifest, in: folder))
+                plugins.append(validated(manifest, in: folder, languages: &languages))
             } catch {
                 loadErrors.append("\(folder.lastPathComponent): \(error.localizedDescription)")
             }
@@ -217,30 +231,53 @@ final class ExtensionRegistry {
                   plugin.displayName, plugin.unavailableReason ?? "?")
         }
         for error in loadErrors { NSLog("[EXTENSIONS] unreadable manifest — %@", error) }
+        install(languages)
         onReload?()
+    }
+
+    /// The languages now there. One that did not change stays the same: its cards go on without a jump.
+    private func install(_ read: [ShaderLanguage]) {
+        let before = ShaderLanguage.installed
+        let after = read.map { new in before.first { $0.isSame(as: new) } ?? new }
+        guard before.map(ObjectIdentifier.init) != after.map(ObjectIdentifier.init) else { return }
+        ShaderLanguages.install(after)
+        ShaderLibrary.shared.languagesChanged()
+        languagesRevision &+= 1
+    }
+
+    /// Read by the views that show a coded effect, to follow the languages.
+    private(set) var languagesRevision = 0
+
+    /// nil = not a file of the folder.
+    private func file(_ path: String, in folder: URL) -> URL? {
+        let url = folder.appendingPathComponent(path).standardizedFileURL
+        return url.path.hasPrefix(folder.standardizedFileURL.path + "/") ? url : nil
     }
 
     /// Checks what can be checked WITHOUT launching the script: is the executable there, is it
     /// really inside the folder, is it executable, and does the API know how to do what it asks.
-    private func validated(_ manifest: ExtensionManifest, in folder: URL) -> AppExtension {
+    private func validated(_ manifest: ExtensionManifest, in folder: URL,
+                           languages: inout [ShaderLanguage]) -> AppExtension {
         var plugin = AppExtension(folder: folder, manifest: manifest)
         let fm = FileManager.default
 
-        let target = folder.appendingPathComponent(manifest.executable).standardizedFileURL
-        let root = folder.standardizedFileURL
-        guard target.path.hasPrefix(root.path + "/") else {
-            plugin.unavailableReason =
-                L("extension.error.executableOutsideFolder", manifest.executable)
+        guard manifest.executable != nil || manifest.image_effect != nil else {
+            plugin.unavailableReason = L("extension.error.nothing")
             return plugin
         }
-        guard fm.fileExists(atPath: target.path) else {
-            plugin.unavailableReason = L("extension.error.executableMissing", manifest.executable)
-            return plugin
-        }
-        guard fm.isExecutableFile(atPath: target.path) else {
-            plugin.unavailableReason =
-                L("extension.error.executableNotExecutable", manifest.executable)
-            return plugin
+        if let executable = manifest.executable {
+            guard let target = file(executable, in: folder) else {
+                plugin.unavailableReason = L("extension.error.executableOutsideFolder", executable)
+                return plugin
+            }
+            guard fm.fileExists(atPath: target.path) else {
+                plugin.unavailableReason = L("extension.error.executableMissing", executable)
+                return plugin
+            }
+            guard fm.isExecutableFile(atPath: target.path) else {
+                plugin.unavailableReason = L("extension.error.executableNotExecutable", executable)
+                return plugin
+            }
         }
 
         // The registry fills itself on demand: forcing it here avoids declaring 'unknown
@@ -252,6 +289,21 @@ final class ExtensionRegistry {
         if !missing.isEmpty {
             plugin.unavailableReason =
                 L("extension.error.missingCommands", missing.joined(separator: ", "))
+            return plugin
+        }
+        if let effect = manifest.image_effect {
+            if languages.contains(where: { $0.id == effect.language }) {
+                plugin.unavailableReason = L("extension.error.languageTaken", effect.language)
+            } else if let compiler = file(effect.compiler, in: folder), effect.models.map({ file($0, in: folder) != nil }) ?? true {
+                do {
+                    languages.append(try ShaderLanguage(id: effect.language, name: plugin.displayName, compiler: compiler,
+                                                        models: effect.models.flatMap { file($0, in: folder) }))
+                } catch {
+                    plugin.unavailableReason = L("extension.error.language", (error as? ShaderError)?.message ?? error.localizedDescription)
+                }
+            } else {
+                plugin.unavailableReason = L("extension.error.language", [effect.compiler, effect.models].compactMap { $0 }.joined(separator: ", "))
+            }
         }
         return plugin
     }
@@ -298,7 +350,8 @@ final class ExtensionRegistry {
             return (nil, L("extension.error.apiDisabled"))
         }
 
-        let executable = plugin.folder.appendingPathComponent(plugin.manifest.executable)
+        guard let program = plugin.manifest.executable else { return (nil, L("extension.error.nothing")) }
+        let executable = plugin.folder.appendingPathComponent(program)
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments

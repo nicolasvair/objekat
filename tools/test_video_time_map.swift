@@ -14,7 +14,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/LoopRetrim.swift ../objekat/Shared/ClipReading.swift ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
+//         ../objekat/Shared/LoopRetrim.swift ../objekat/Shared/ClipReading.swift ../objekat/Shared/VideoShader.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/FadeCurve.swift ../objekat/SoundObject/SpeedWarp.swift \
 //         ../objekat/SoundObject/Automation.swift ../objekat/SoundObject/AutomationCurveMath.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift shim_send_range.swift \
@@ -453,9 +453,19 @@ enum VideoTimeMapTest {
     check("one over another (sum above 1): each on its own",
           near(over[0].opacity, 1) && near(over[1].opacity, pow(0.5, k)))
 
-    // MARK: - A group that is ONE image (a Hydra card in its chain)
+    // MARK: - A group that is ONE image (a shader card in its chain)
 
-    func card(_ code: String) -> VideoEffect { var e = VideoEffect.fresh(.hydra); e.hydra = VideoHydra(code: code); return e }
+    final class Words: ShaderReader, @unchecked Sendable {
+        let id = "hydra", name = "Hydra", emptyCode = "src(s0).out()"
+        func reading(_ code: String) -> ShaderReading { ShaderReading(memory: code.contains("o0)"), chain: false, follows: false) }
+        func joined(_ codes: [String]) -> String? { nil }
+        func mixed(_ code: String, _ mix: VideoShader.Mix, knob: String) -> String? { nil }
+    }
+    let away = VideoObjectIndex(entries: [.stage(UUID(), path: [stage(9, start: 0, duration: 4)])])
+    check("its language away, the card does nothing", VideoResolver.layers(at: 1, in: away).allSatisfy { $0.effects.allSatisfy { !$0.isActive } })
+    ShaderLanguages.install([Words()])
+
+    func card(_ code: String) -> VideoEffect { var e = VideoEffect.fresh(.shader); e.shader = VideoShader(code: code); return e }
     func stage(_ n: Int, lane: Int = 0, start: Double, duration: Double, loop: VideoLoopRange? = nil, fadeIn: Double = 0,
                infinite: Bool = false, code: String = "osc().out()") -> VideoGroupWindow {
         var g = VideoGroupWindow(id: UUID(uuidString: String(format: "00000000-0000-0000-0001-%012d", n))!, lane: lane,
@@ -468,13 +478,13 @@ enum VideoTimeMapTest {
     let empty = VideoPictureEntry.stage(bare.id!, path: [bare])
     check("an empty group shows inside its window only",
           at(9.9, [empty]).isEmpty && at(14, [empty]).isEmpty && at(12, [empty]).first?.children == [])
-    check("its time is counted from its start", near(at(12, [empty])[0].hydraTime.values.first, 2))
+    check("its time is counted from its start", near(at(12, [empty])[0].shaderTime.values.first, 2))
     let turning = stage(2, start: 10, duration: 6, loop: VideoLoopRange(start: 0, end: 1.5))
     check("... and starts again at each turn of its loop",
-          near(at(12, [.stage(turning.id!, path: [turning])])[0].hydraTime.values.first, 0.5))
+          near(at(12, [.stage(turning.id!, path: [turning])])[0].shaderTime.values.first, 0.5))
     let endless = stage(3, start: 7, duration: 1, infinite: true)
     check("an infinite group counts from the timeline's zero",
-          near(at(30, [.stage(endless.id!, path: [endless])])[0].hydraTime.values.first, 30))
+          near(at(30, [.stage(endless.id!, path: [endless])])[0].shaderTime.values.first, 30))
     let faded = stage(4, start: 0, duration: 10, fadeIn: 2)
     let inside = [VideoPictureEntry.stage(faded.id!, path: [faded])] + (0..<3).map { pic(80 + $0, lane: $0, ancestors: [faded]) }
     let one = at(1, inside)
@@ -482,7 +492,7 @@ enum VideoTimeMapTest {
           one.count == 1 && ids(one[0].children ?? []) == ["/v82.mov", "/v81.mov", "/v80.mov"], "\(one)")
     check("the group's fade and chain are the image's, not its pictures'",
           near(one[0].opacity, pow(0.5, VideoResolver.perceptualExponent)) && one[0].effects.count == 1
-          && one[0].children!.allSatisfy { near($0.opacity, 1) && $0.effects.isEmpty && $0.hydraTime.isEmpty })
+          && one[0].children!.allSatisfy { near($0.opacity, 1) && $0.effects.isEmpty && $0.shaderTime.isEmpty })
     let shown = at(1, inside + [pic(90, lane: 1), pic(91, lane: 2)])
     check("it counts for one among the layers", ids(shown) == ["/v91.mov", "/v90.mov", ""], "\(ids(shown))")
     let around = stage(5, start: 0, duration: 10), within = stage(6, start: 2, duration: 4)

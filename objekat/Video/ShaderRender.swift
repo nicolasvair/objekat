@@ -2,7 +2,7 @@ import CoreImage
 import Foundation
 import Metal
 
-// MARK: - One Hydra card at work
+// MARK: - One shader card at work
 //
 // The state of one card of one picture: its own JavaScript world (two cards holding the same code share no
 // variable) and its four outputs, each a pair of textures drawn in turn — an output read by a shader is
@@ -14,14 +14,14 @@ import Metal
 //
 // Used under the lock of its store (@see VideoMoshStore), which decides WHEN a frame is drawn.
 
-nonisolated final class HydraInstance {
-    let program: HydraProgram
+nonisolated final class ShaderInstance {
+    let program: ShaderProgram
     let width: Int, height: Int
-    /// What the store notes of the last frame drawn (@see VideoMoshStore.drawHydra).
+    /// What the store notes of the last frame drawn (@see VideoMoshStore.drawShader).
     var origin = 0.0
     var step = 0
 
-    private let script: HydraScript
+    private let script: ShaderScript
     private let outputs: [[MTLTexture]]
     private var current = [0, 0, 0, 0]
     private let input: MTLTexture
@@ -38,8 +38,8 @@ nonisolated final class HydraInstance {
         return (max(8, Int((frame.width * k).rounded())), max(8, Int((frame.height * k).rounded())))
     }
 
-    init?(_ program: HydraProgram, width w: Int, height h: Int, composer: VideoComposer) {
-        guard let script = try? HydraScript(program.code, trial: false) else { return nil }
+    init?(_ program: ShaderProgram, width w: Int, height h: Int, composer: VideoComposer) {
+        guard let script = try? ShaderScript(program.code, program.language, trial: false) else { return nil }
         self.program = program; self.script = script; width = w; height = h
         func texture(_ w: Int, _ h: Int) -> MTLTexture? {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: w, height: h, mipmapped: false)
@@ -79,7 +79,7 @@ nonisolated final class HydraInstance {
         guard !failed, let cb = composer.queue.makeCommandBuffer() else { return }
         var sliders: [String: Double] = [:]
         for s in program.sliders { sliders[s.name] = s.real(values[s.name] ?? s.normalizedDefault) }
-        let request = HydraScript.Request(time: time, bpm: bpm, step: Int((time * VideoHydra.rate).rounded()),
+        let request = ShaderScript.Request(time: time, bpm: bpm, step: Int((time * VideoShader.rate).rounded()),
                                           width: width, height: height, sliders: sliders)
         guard let frame = try? script.frame(request) else { failed = true; return }
         if program.readsInput {

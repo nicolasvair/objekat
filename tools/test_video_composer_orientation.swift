@@ -11,8 +11,8 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library -swift-version 5 \
-//         ../objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift ../objekat/Video/Hydra{Script,Render}.swift \
-//         ../objekat/Shared/{VideoTimeMap,VideoExportFormat,VideoTransform,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         ../objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift ../objekat/Video/Shader{Language,Script,Render}.swift \
+//         ../objekat/Shared/{VideoTimeMap,VideoExportFormat,VideoTransform,VideoShader,VideoCurves,WaveformShaping,SeriesLocation}.swift \
 //         ../objekat/SoundObject/{FadeCurve,DrawnGain,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
 //         shim_send_range.swift shim_video_clock.swift test_video_composer_orientation.swift \
 //         -o /tmp/vorient && /tmp/vorient

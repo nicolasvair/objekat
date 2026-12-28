@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Writing a Hydra code (docs/spec/modele/video.md, I-HYD-06, -07, -10)
+// MARK: - Writing a shader code (docs/spec/modele/video.md, I-HYD-06, -07, -10)
 //
 // What stands between the keys and the document. A text is compiled apart (0.1 to 0.2 s, 1 s for a code that
 // never ends), once the hand pauses, one at a time, and then laid in the card: the picture follows the
@@ -8,9 +8,9 @@ import Foundation
 // text loses the keyboard — is ONE undo step, unless another gesture pushed its own in between.
 
 @MainActor
-final class HydraWriting {
+final class ShaderWriting {
     /// The sessions of the windows open now: a save takes the text as it stands (@see flushAll).
-    private static var open: [UUID: HydraWriting] = [:]
+    private static var open: [UUID: ShaderWriting] = [:]
 
     let viewModel: EditViewModel
     let objectID: UUID
@@ -32,7 +32,8 @@ final class HydraWriting {
         self.viewModel = viewModel; self.objectID = objectID; self.effectID = effectID
     }
 
-    private var code: String? { viewModel.videoEffect(effectID, of: objectID)?.hydra?.code }
+    private var shader: VideoShader? { viewModel.videoEffect(effectID, of: objectID)?.shader }
+    private var code: String? { shader?.code }
 
     func typed(_ text: String) {
         pending = text
@@ -43,7 +44,9 @@ final class HydraWriting {
             while let text = pending {
                 try? await Task.sleep(nanoseconds: Self.pause)
                 guard pending == text else { continue }
-                _ = await Task.detached(priority: .userInitiated) { HydraLibrary.shared.program(text) }.value
+                if let language = shader?.languageID {
+                    _ = await Task.detached(priority: .userInitiated) { ShaderLibrary.shared.program(text, language) }.value
+                }
                 // Something else was typed meanwhile: that one is next.
                 if pending == text { flush() }
             }
@@ -55,7 +58,7 @@ final class HydraWriting {
     func flush() {
         guard let text = pending else { return }
         pending = nil
-        guard let before = code, before != text else { return }
+        guard let before = code, before != text, shader?.reader != nil else { return }
         if !holdsStep {
             let wasDirty = viewModel.isDirty
             viewModel.pushUndo()

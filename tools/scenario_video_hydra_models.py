@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """The Hydra models: images made and treated without a line of code (docs/spec/modele/video.md, M-HYD-10, -11, -19 to -21).
 
-    objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
+    OBJEKAT_EXTENSIONS_DIR=<a folder holding a link to scripts/hydra> \
+        objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
     ./scenario_video_hydra_models.py /tmp/h.sock /path/to/scratch
 Leaves one still per model in <scratch>/hydra_models. Exit: 0 if every assertion passes, 1 otherwise.
 """
@@ -27,10 +28,10 @@ with wave.open(TONE, "wb") as f:
     f.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i * 0.05))) for i in range(48000 * 2)))
 K = Checker(); check = K.check
 
-cat = json.load(open(os.path.join(HERE, "../objekat/Resources/Localizable.xcstrings")))["strings"]
+cat = json.load(open(os.path.join(HERE, "scripts/hydra/models.json")))
 for lang in ("fr", "en", "es"):
-    for part in ("knob", "model"):
-        names = [v["localizations"][lang]["stringUnit"]["value"] for k, v in cat.items() if k.startswith("video.fx.hydra.%s." % part) and k.count(".") == 4]
+    for part, texts in (("knob", list(cat["knobs"].values())), ("model", [m["name"] for m in cat["models"]])):
+        names = [t if isinstance(t, str) else t[lang] for t in texts]
         check("%s: every %s has a name of its own" % (lang, part), len(set(names)) == len(names) and not any('"' in n for n in names))
 
 

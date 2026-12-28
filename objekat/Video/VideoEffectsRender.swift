@@ -77,10 +77,10 @@ nonisolated enum VideoEffectsRender {
             h.combine(layer.mosh)
             h.combine(VideoMosh.step(layer.time, rate: VideoMosh.rate(layer.matter.nominalFPS)))
         }
-        if !layer.hydraTime.isEmpty {
-            h.combine(layer.hydraTime)
+        if !layer.shaderTime.isEmpty {
+            h.combine(layer.shaderTime)
             h.combine(layer.tempo)
-            h.combine(HydraLibrary.shared.revision)
+            h.combine(ShaderLibrary.shared.revision)
         }
         return UInt64(bitPattern: Int64(h.finalize()))
     }
@@ -101,7 +101,7 @@ nonisolated enum VideoEffectsRender {
 
     /// A series: its entries in order.
     static func apply(_ chain: [VideoEffect], to flow: Flow, at t: Double, in place: Place, mosh: Memory? = nil) -> Flow {
-        let cards = mosh.map { m in VideoHydra.joined(chain) { m.pass.canDraw($0) } } ?? chain
+        let cards = mosh.map { m in VideoShader.joined(chain) { m.pass.canDraw($0) } } ?? chain
         return cards.reduce(flow) { step($1, $0, at: t, in: place, mosh: mosh) }
     }
 
@@ -200,7 +200,7 @@ nonisolated enum VideoEffectsRender {
         case .lut:       return lut(img, e)
         case .vignette:  return vignette(img, e)
         case .transform: return img       // @see step
-        case .datamosh, .hydra: return mosh.map { $0.pass.draw(e, img, layer: $0.layer) } ?? img
+        case .datamosh, .shader: return mosh.map { $0.pass.draw(e, img, layer: $0.layer) } ?? img
         }
     }
 

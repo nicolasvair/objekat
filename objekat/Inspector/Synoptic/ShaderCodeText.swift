@@ -1,22 +1,24 @@
 import SwiftUI
 import AppKit
 
-// MARK: - The text of a Hydra card's window (@see VideoHydraEditor)
+// MARK: - The text of a shader card's window (@see VideoShaderEditor)
 //
 // An AppKit text: it needs its own undo, a line that can be marked, and an Escape that gives the keyboard back to
 // the application (the next one closes the window, as for any editor).
 
-struct HydraCodeText: NSViewRepresentable {
+struct ShaderCodeText: NSViewRepresentable {
     let code: String
     let errorLine: Int?
-    let writing: HydraWriting
+    let writing: ShaderWriting
     let startsInCode: Bool
+    /// false = its language is not there: the code is read, not written.
+    let isEditable: Bool
 
-    func makeCoordinator() -> HydraCodeCoordinator { HydraCodeCoordinator(writing) }
+    func makeCoordinator() -> ShaderCodeCoordinator { ShaderCodeCoordinator(writing) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = HydraTextView.scrolling()
-        if let text = scroll.documentView as? HydraTextView {
+        let scroll = ShaderTextView.scrolling()
+        if let text = scroll.documentView as? ShaderTextView {
             context.coordinator.adopt(text, code: code)
             text.takesKeyboard = startsInCode
         }
@@ -25,22 +27,23 @@ struct HydraCodeText: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.show(code: code, errorLine: errorLine)
+        (scroll.documentView as? ShaderTextView)?.isEditable = isEditable
     }
 
-    static func dismantleNSView(_ scroll: NSScrollView, coordinator: HydraCodeCoordinator) { coordinator.leave() }
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: ShaderCodeCoordinator) { coordinator.leave() }
 }
 
 @MainActor
-final class HydraCodeCoordinator: NSObject, NSTextViewDelegate {
-    private let writing: HydraWriting
-    private weak var text: HydraTextView?
+final class ShaderCodeCoordinator: NSObject, NSTextViewDelegate {
+    private let writing: ShaderWriting
+    private weak var text: ShaderTextView?
     /// The document's code when it was last read here: another one means that someone else changed it.
     private var seen = ""
     private var observers: [NSObjectProtocol] = []
 
-    init(_ writing: HydraWriting) { self.writing = writing }
+    init(_ writing: ShaderWriting) { self.writing = writing }
 
-    func adopt(_ view: HydraTextView, code: String) {
+    func adopt(_ view: ShaderTextView, code: String) {
         text = view
         view.string = code
         seen = code
@@ -85,7 +88,7 @@ final class HydraCodeCoordinator: NSObject, NSTextViewDelegate {
 }
 
 /// Plain text, in a fixed-width font, with its own undo.
-final class HydraTextView: NSTextView {
+final class ShaderTextView: NSTextView {
     let history = UndoManager()
     /// Called when the text gives the keyboard away.
     var onLeave: () -> Void = {}
@@ -99,7 +102,7 @@ final class HydraTextView: NSTextView {
         container.widthTracksTextView = true
         storage.addLayoutManager(layout)
         layout.addTextContainer(container)
-        let view = HydraTextView(frame: .zero, textContainer: container)
+        let view = ShaderTextView(frame: .zero, textContainer: container)
         view.retainedStorage = storage
         view.isRichText = false
         view.importsGraphics = false

@@ -475,6 +475,7 @@ extension EditViewModel {
     /// Alerts about the plugins a load could not resolve, if any are still pending — a no-op the
     /// second time it is called (`ProjectLoadOverlay`'s own flush racing the 0.5 s fallback above).
     func flushPendingMissingPluginsReportIfAny() {
+        reportAbsentLanguages()
         guard let missing = pendingMissingPluginsReport, !missing.isEmpty else {
             pendingMissingPluginsReport = nil
             return

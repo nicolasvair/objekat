@@ -104,7 +104,7 @@ nonisolated struct VideoExportSource: Equatable, Sendable {
     var index: VideoObjectIndex
     var pictures: [UUID: Picture]
 
-    /// Without any picture (an image made by a Hydra card alone).
+    /// Without any picture (an image made by a shader card alone).
     static let defaultPicture = Picture(width: 1920, height: 1080, fps: 30)
 
     /// The first picture shown in `range`: at its start the front-most one, else the first that comes in. A fade

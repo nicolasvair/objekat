@@ -527,7 +527,7 @@ extension EditViewModel {
     /// `alsoLinkIDs`: other objects (a multiple selection with IDENTICAL CONTENT) to turn into
     /// instances of the SAME definition, without re-baking them (see `consolidateSelectionAsLinkedInstances`).
     func consolidate(groupID groupID: UUID, alsoLinkIDs: [UUID] = [],
-                     midChainSends: SendBakePolicy.Choice? = nil) {
+                     midChainSends: SendBakePolicy.Choice? = nil, asksAboutLanguages: Bool = true) {
         guard let engine, let group = find(id: groupID), group.isGroup,
               !group.isConsolidateInstance else { return }
         guard !isBaking(groupID), !refusesTwinBake(groupID) else { return }
@@ -546,7 +546,8 @@ extension EditViewModel {
             return
         }
         // Q-U6: the sends that tap inside this chain are settled BEFORE the chain is baked.
-        guard resolveMidChainSends(for: [groupID] + alsoLinkIDs, choice: midChainSends) else { return }
+        guard !asksAboutLanguages || confirmWithoutLanguages(absentLanguageNames(in: [group])),
+              resolveMidChainSends(for: [groupID] + alsoLinkIDs, choice: midChainSends) else { return }
 
         // Re-read: settling the sends may have rewritten the object.
         let defID = UUID()
@@ -597,7 +598,7 @@ extension EditViewModel {
     /// as long as the clip's window and its position 0 is the clip's start: the instance reads it from
     /// 0 over the clip's own place and length.
     func consolidateClip(clipID: UUID, alsoLinkIDs: [UUID] = [],
-                         midChainSends: SendBakePolicy.Choice? = nil) {
+                         midChainSends: SendBakePolicy.Choice? = nil, asksAboutLanguages: Bool = true) {
         guard let engine, let firstRead = find(id: clipID), (firstRead.isClip || firstRead.isMIDI),
               !firstRead.isConsolidateInstance, !isBaking(clipID), !refusesTwinBake(clipID) else { return }
         if refusedBySession(.consolidate, ids: [clipID]) { return }
@@ -615,7 +616,8 @@ extension EditViewModel {
             return
         }
         // Q-U6: BEFORE the chain is baked (a marker would be left behind on the baked clip otherwise).
-        guard resolveMidChainSends(for: [clipID] + alsoLinkIDs, choice: midChainSends) else { return }
+        guard !asksAboutLanguages || confirmWithoutLanguages(absentLanguageNames(in: [firstRead])),
+              resolveMidChainSends(for: [clipID] + alsoLinkIDs, choice: midChainSends) else { return }
         guard let clip = find(id: clipID) else { return }
 
         // The content, as the sidecar will hold it: the clip with its states captured, a neutral
@@ -695,16 +697,17 @@ extension EditViewModel {
         }
         // Q-U6: ONE question for the whole selection, asked before the first render starts (hence
         // `.fold` below: what could be put right already is, only the lost sends of children remain).
-        guard resolveMidChainSends(for: consolidateTargets()) else { return }
+        guard confirmWithoutLanguages(absentLanguageNames(in: consolidateTargets().compactMap { find(id: $0) })),
+              resolveMidChainSends(for: consolidateTargets()) else { return }
         let work = self.work   // the rest of the selection waits for this document to be in front
         for id in consolidateTargets() {
             guard await work.inFront() else { return }
             // Re-resolved on each round: the previous round may have moved/wrapped the element.
             guard let o = find(id: id), !o.isConsolidateInstance, !isBaking(id) else { continue }
             if o.isGroup {
-                consolidate(groupID: id, midChainSends: .fold)
+                consolidate(groupID: id, midChainSends: .fold, asksAboutLanguages: false)
             } else if o.isClip || o.isMIDI {
-                consolidateClip(clipID: id, midChainSends: .fold)
+                consolidateClip(clipID: id, midChainSends: .fold, asksAboutLanguages: false)
             } else {
                 continue
             }
@@ -1110,6 +1113,8 @@ extension EditViewModel {
             cancelConsolidateEdit(keepingInstanceLevel: true)
             return
         }
+
+        guard confirmWithoutLanguages(absentLanguageNames(in: [content])) else { return }   // the session stays open
 
         // The content changed. A setting of "ask" with other instances using it puts the question to the
         // hand — HERE, before anything is torn down: cancelling leaves the session open, no undo point.

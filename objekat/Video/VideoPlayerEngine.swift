@@ -412,7 +412,7 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
                  stage: Stage? = nil) -> Prepared {
         lock.lock(); defer { lock.unlock() }
         var pass: VideoMoshStore.Pass? = nil
-        if let stage, mosh?.isEmpty == false || layers.everyLayer.contains(where: { !$0.mosh.isEmpty || !$0.hydraTime.isEmpty }) {
+        if let stage, mosh?.isEmpty == false || layers.everyLayer.contains(where: { !$0.mosh.isEmpty || !$0.shaderTime.isEmpty }) {
             let store = mosh ?? VideoMoshStore(composer: stage.composer)
             mosh = store
             pass = store.beginLive(layers, at: stage.time, index: stage.index, advancing: reading.advancing,
@@ -526,9 +526,9 @@ nonisolated final class VideoPlayerEngine: @unchecked Sendable {
     static func renderStill(layers: [VideoLayer], size: CGSize, composer: VideoComposer,
                             index: VideoObjectIndex? = nil,
                             timeout: Double = 8) -> (image: CGImage?, shown: Int)? {
-        // A Hydra card needs a place for its state, even with no history to walk.
+        // A shader card needs a place for its state, even with no history to walk.
         let pass = index.flatMap { i in
-            i.hasHydra ? VideoMoshStore(composer: composer).begin(layers, at: layers.first?.time ?? 0, index: i) : nil
+            i.hasShader ? VideoMoshStore(composer: composer).begin(layers, at: layers.first?.time ?? 0, index: i) : nil
         }
         let (seen, read) = exactFrames(layers, canvas: size, timeout: timeout)
         let inputs = VideoComposer.inputs(seen, mosh: pass, read: read)

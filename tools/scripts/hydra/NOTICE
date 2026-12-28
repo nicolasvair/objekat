@@ -1,0 +1,11 @@
+This extension holds third-party work.
+
+Hydra (hydra-synth 1.4.0)
+    https://github.com/hydra-synth/hydra-synth
+    Copyright (c) Olivia Jack and the Hydra contributors
+    GNU Affero General Public License, version 3, the licence of OBJEKAT itself.
+    hydra.js holds eight of its modules, with the few changes marked in the file.
+
+easing-functions, inside it, comes from https://gist.github.com/gre/1650294.
+
+The complete text of the licence is in LICENSE, beside this file.

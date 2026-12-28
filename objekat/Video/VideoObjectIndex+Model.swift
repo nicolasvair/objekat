@@ -44,6 +44,6 @@ extension EditViewModel {
         return VideoExportSource(index: index, pictures: pictures)
     }
 
-    /// True when the project shows an image: a picture object, or a group drawn by a Hydra card.
+    /// True when the project shows an image: a picture object, or a group drawn by a shader card.
     var canExportVideo: Bool { !videoObjectIndex.isEmpty }
 }

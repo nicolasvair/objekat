@@ -16,6 +16,8 @@ Interface : [../interface/video.md](../interface/video.md) · Rendu : [../moteur
 
 [Hydra](https://hydra.ojack.xyz) est un langage court pour fabriquer et déformer des images, par exemple `osc(10).kaleid(5).out()`. C'est un effet image ; son code décide s'il est une source ou un effet.
 
+- **M-HYD-25** Hydra est une extension (M-CTL-17). Objekat dessine les images ; l'extension apporte le langage, ses modèles et leurs textes. Une autre extension peut apporter un autre langage.
+- **M-HYD-26** Sans l'extension, une carte Hydra garde sa place, son code, ses curseurs et leurs courbes, et laisse passer l'image. L'extension remise, l'effet est le même qu'avant. Les modèles de l'utilisateur ne sont jamais effacés.
 - **M-HYD-01** Hydra est un effet image comme les autres : dans la chaîne ou une branche, déplaçable, copiable, avec interrupteur.
 - **M-HYD-02** `s0` est l'image qui entre dans la carte. Dans une branche, c'est l'image qui entre dans la branche.
 - **M-HYD-03** Un code qui ne lit pas `s0` est une source : il remplace l'image entrante, sauf là où il est transparent.
@@ -31,7 +33,7 @@ Interface : [../interface/video.md](../interface/video.md) · Rendu : [../moteur
 
 ### Modèles
 
-- **M-HYD-10** Un modèle est un code tout prêt avec ses curseurs. Objekat en fournit de deux sortes : les fonctions de base d'Hydra (M-HYD-19) et 25 modèles tout prêts. Ceux de l'utilisateur sont communs à tous les projets (comme M-PLG-10).
+- **M-HYD-10** Un modèle est un code tout prêt avec ses curseurs. L'extension en fournit de deux sortes : les fonctions de base d'Hydra (M-HYD-19) et 25 modèles tout prêts. Ceux de l'utilisateur sont communs à tous les projets (comme M-PLG-10).
 - **M-HYD-11** Poser un modèle copie son code dans la carte : le modifier ensuite ne change pas le modèle.
 
 ### Construire sans code

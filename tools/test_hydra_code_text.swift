@@ -1,14 +1,14 @@
-// The text of a Hydra card's window (@see HydraCodeText), in a window that is never shown: the keys, its undo, the
+// The text of a shader card's window (@see ShaderCodeText), in a window that is never shown: the keys, its undo, the
 // line of a mistake, what it tells the writing session.
 //
-//     swiftc -parse-as-library -swift-version 5 objekat/Inspector/Synoptic/HydraCodeText.swift \
+//     swiftc -parse-as-library -swift-version 5 objekat/Inspector/Synoptic/ShaderCodeText.swift \
 //         tools/test_hydra_code_text.swift -o /tmp/hct && /tmp/hct
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 import AppKit
 
 /// The session, as the text sees it.
-@MainActor final class HydraWriting {
+@MainActor final class ShaderWriting {
     var texts: [String] = [], ends = 0, isAhead = false
     func typed(_ t: String) { texts.append(t) }
     func end() { ends += 1 }
@@ -23,10 +23,10 @@ final class KeyWindow: NSWindow { override var canBecomeKey: Bool { true } }
         func check(_ ok: Bool, _ what: String) { print((ok ? "ok    " : "FAIL  ") + what); if !ok { fails += 1 } }
         func turn() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
 
-        let writing = HydraWriting(), coordinator = HydraCodeCoordinator(writing)
+        let writing = ShaderWriting(), coordinator = ShaderCodeCoordinator(writing)
         let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        let scroll = HydraTextView.scrolling(), text = scroll.documentView as! HydraTextView
+        let scroll = ShaderTextView.scrolling(), text = scroll.documentView as! ShaderTextView
         coordinator.adopt(text, code: "osc(10)\n  .out()")
         scroll.frame = window.contentView!.bounds
         window.contentView!.addSubview(scroll)
@@ -67,8 +67,8 @@ final class KeyWindow: NSWindow { override var canBecomeKey: Bool { true } }
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window); turn()
         check(writing.ends == ends + 2, "a click in another window ends it too")
 
-        let fresh = HydraTextView.scrolling()
-        (fresh.documentView as! HydraTextView).takesKeyboard = true
+        let fresh = ShaderTextView.scrolling()
+        (fresh.documentView as! ShaderTextView).takesKeyboard = true
         window.contentView!.addSubview(fresh); turn()
         check(window.firstResponder === fresh.documentView, "a new card takes the keyboard")
         exit(fails == 0 ? 0 : 1)

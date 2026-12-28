@@ -1,13 +1,13 @@
-// The Hydra effect in the PREVIEW (@see VideoMoshStore.drawHydra), with no window: the display link's loop —
+// The Hydra effect in the PREVIEW (@see VideoMoshStore.drawShader), with no window: the display link's loop —
 // resolver, `VideoPlayerEngine.prepare`, the composer — at 60 Hz over a simulated clock. Then its cost.
 //
 // From the repository root, on a film made by `tools/make_mosh_fixtures.swift`:
 //
 //     swiftc -O -parse-as-library -swift-version 5 \
-//         objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift objekat/Video/Hydra{Script,Render}.swift \
-//         objekat/Shared/{VideoTimeMap,VideoExportFormat,VideoTransform,VideoHydra,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift objekat/Video/Shader{Language,Script,Render}.swift \
+//         objekat/Shared/{VideoTimeMap,VideoExportFormat,VideoTransform,VideoShader,VideoCurves,WaveformShaping,SeriesLocation}.swift \
 //         objekat/SoundObject/{FadeCurve,DrawnGain,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
-//         tools/shim_send_range.swift tools/test_video_hydra_live.swift -o /tmp/hl && /tmp/hl <folder>/slide.mov objekat/Resources/hydra.js
+//         tools/shim_send_range.swift tools/test_video_hydra_live.swift -o /tmp/hl && /tmp/hl <folder>/slide.mov tools/scripts/hydra
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 import AVFoundation
@@ -30,13 +30,15 @@ nonisolated func L(_ key: String, _ args: CVarArg...) -> String { key }
 
     static func main() async {
         let film = CommandLine.arguments[1]
-        HydraScript.compilerURL = URL(fileURLWithPath: CommandLine.arguments[2])
+        let folder = URL(fileURLWithPath: CommandLine.arguments[2])
+        ShaderLanguages.install([try! ShaderLanguage(id: "hydra", name: "Hydra", compiler: folder.appendingPathComponent("hydra.js"),
+                                                     models: folder.appendingPathComponent("models.json"))])
         let composer = VideoComposer()!, engine = VideoPlayerEngine()
         var size = CGSize(width: 320, height: 180)
-        var card = VideoEffect.fresh(.hydra)
+        var card = VideoEffect.fresh(.shader)
         var entry = VideoPictureEntry(id: UUID(), filePath: film, lane: 0, start: 0, duration: 5, fileDuration: 5, nominalFPS: 25)
         func index(_ code: String) -> VideoObjectIndex {
-            card.hydra = VideoHydra(code: code); entry.effects = [card]
+            card.shader = VideoShader(code: code); entry.effects = [card]
             return VideoObjectIndex(entries: [entry])
         }
         var last: [UInt64] = [], drawn = 0, image: CGImage?, isOpen = false
@@ -76,12 +78,12 @@ nonisolated func L(_ key: String, _ args: CVarArg...) -> String { key }
 
         // Two cards one after the other: the code written in one go, once it is compiled.
         let one = index("osc(20, .1, 1).rotate(.8).out()"), whole = await still(one, 1)
-        var turn = VideoEffect.fresh(.hydra); turn.hydra = VideoHydra(code: "src(s0).rotate(.8).out()")
+        var turn = VideoEffect.fresh(.shader); turn.shader = VideoShader(code: "src(s0).rotate(.8).out()")
         _ = index("osc(20, .1, 1).out()"); entry.effects = [card, turn]
         let pair = VideoObjectIndex(entries: [entry])
         await rest(pair, 1, 1.5)
         check(gap(bytes(image), whole) <= 1, "two cards: the image of the code in one go (\(gap(bytes(image), whole)))")
-        var other = turn; other.hydra = VideoHydra(code: "let k = .8; src(s0).rotate(k).out()"); entry.effects = [card, other]
+        var other = turn; other.shader = VideoShader(code: "let k = .8; src(s0).rotate(k).out()"); entry.effects = [card, other]
         await rest(VideoObjectIndex(entries: [entry]), 1, 1.5)
         check(gap(bytes(image), whole) > 20, "... which two drawn apart do not give")
 
@@ -101,8 +103,8 @@ nonisolated func L(_ key: String, _ args: CVarArg...) -> String { key }
             for (name, code) in [("osc.kaleid", "osc(10).kaleid(5).out()"), ("s0 modulated", "src(s0).modulate(noise(3), .1).out()"),
                                  ("feedback", "src(o0).modulate(noise(3), .01).blend(voronoi(8).diff(src(s0)), .1).out()")] {
                 guard let input = CIFilter(name: "CIConstantColorGenerator", parameters: [kCIInputColorKey: CIColor.gray])?.outputImage?.cropped(to: CGRect(origin: .zero, size: size)),
-                      case .success(let program) = HydraLibrary.shared.program(code),
-                      let inst = HydraInstance(program, width: w, height: h, composer: composer) else { check(false, name); continue }
+                      case .success(let program) = ShaderLibrary.shared.program(VideoShader(code: code)),
+                      let inst = ShaderInstance(program, width: w, height: h, composer: composer) else { check(false, name); continue }
                 let n = 60, t0 = CACurrentMediaTime()
                 for k in 0..<n { inst.draw(input, composer, time: Double(k) / 60, bpm: 120, values: [:]) }
                 let cpu = (CACurrentMediaTime() - t0) / Double(n) * 1000

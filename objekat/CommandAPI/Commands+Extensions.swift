@@ -31,6 +31,7 @@ extension CommandRegistry {
                     }),
                     "tool": plugin.manifest.tool.map { .object(["title": .string($0.title), "key": .stringOrNull($0.key)]) } ?? .null,
                     "panel": plugin.manifest.panel.map { .object(["title": .string($0.title)]) } ?? .null,
+                    "image_effect": plugin.manifest.image_effect.map { .object(["language": .string($0.language)]) } ?? .null,
                 ])
             })])
         }

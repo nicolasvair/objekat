@@ -20,7 +20,6 @@ Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 Voulu, à étudier avant de décider :
 
 - Effets audio ajoutés par une extension. Un programme à part est trop lent pour le son ; pistes : un petit langage audio exécuté par Objekat, ou un assemblage des plugins internes.
-- Effets image ajoutés par une extension. Piste : un programme graphique (shader) fourni par l'extension.
 - Images dans les stems : un stem pourrait recevoir des images en plus du son, pour exporter la vidéo par couches (change M-MIX-07). Pas prioritaire.
 - Changer la durée d'un son sans changer sa hauteur (S-EDI-05). Le moteur actuel n'a aucune bibliothèque pour cela ; il en faudrait une compatible AGPLv3.
 - Taille et cadence de l'image réglées par projet, comme pour l'audio, avec un choix « auto » selon les fichiers utilisés (I-VID-08).

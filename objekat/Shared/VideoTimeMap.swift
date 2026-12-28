@@ -68,12 +68,12 @@ nonisolated struct VideoGroupWindow: Equatable, Sendable {
     var effectCurves: [VideoEffectCurve] = []
     /// The group holds a picture, at any depth.
     var holdsPicture = false
-    /// A Hydra card at work in the chain makes ONE image of the group: its content is laid together, then the
+    /// A shader card at work in the chain makes ONE image of the group: its content is laid together, then the
     /// whole chain is applied once (@see VideoPictureEntry.isStage). So does a Transform, of a group that shows
     /// something: it moves the group, not each of its pictures about its own centre. Otherwise each picture
     /// gets the chain.
     var isStage: Bool {
-        !effects.isEmpty && (!VideoHydra.cards(effects).isEmpty
+        !effects.isEmpty && (!VideoShader.cards(effects).isEmpty
             || holdsPicture && VideoEffect.leaves(effects).contains { $0.kind == .transform && $0.isActive })
     }
 
@@ -247,12 +247,12 @@ nonisolated struct VideoLayer: Equatable, Sendable {
     /// frame still moves and a stopped transport shows a still picture.
     var time: Double = 0
     /// For each datamosh of `effects` (by effect id): whose memory it is, and since when (@see VideoMosh).
-    /// The Hydra cards with a memory are there too.
+    /// The shader cards with a memory are there too.
     var mosh: [UUID: VideoMosh.Anchor] = [:]
-    /// For each Hydra card of `effects` (by effect id): its `time`, in seconds since the start of the object
+    /// For each shader card of `effects` (by effect id): its `time`, in seconds since the start of the object
     /// carrying it — of its loop's turn, when it loops.
-    var hydraTime: [UUID: Double] = [:]
-    /// The project's tempo: a Hydra code's `bpm`.
+    var shaderTime: [UUID: Double] = [:]
+    /// The project's tempo: a shader code's `bpm`.
     var tempo: Double = 120
     /// Non-nil ⇒ not a picture but a GROUP that is one image (@see VideoGroupWindow.isStage): what it shows,
     /// bottom first, laid over nothing in a `frame`; the effects then apply to the whole.
@@ -371,7 +371,7 @@ nonisolated enum VideoMosh {
     }
 
     static func has(_ chain: [VideoEffect]) -> Bool {
-        chain.contains { e in e.rack.map { $0.voices.contains(where: has) } ?? (e.kind == .datamosh && e.isEnabled) || VideoHydra.hasMemory(e) }
+        chain.contains { e in e.rack.map { $0.voices.contains(where: has) } ?? (e.kind == .datamosh && e.isEnabled) || VideoShader.hasMemory(e) }
     }
 }
 
@@ -381,10 +381,10 @@ nonisolated extension VideoObjectIndex {
         entries.contains { VideoMosh.has($0.effects) || $0.ancestors.contains { VideoMosh.has($0.effects) } }
     }
 
-    /// A Hydra card draws somewhere: it needs a place to keep its state, memory or not.
-    var hasHydra: Bool {
+    /// A shader card draws somewhere: it needs a place to keep its state, memory or not.
+    var hasShader: Bool {
         entries.contains { e in
-            !VideoHydra.cards(e.effects).isEmpty || e.ancestors.contains { !VideoHydra.cards($0.effects).isEmpty }
+            !VideoShader.cards(e.effects).isEmpty || e.ancestors.contains { !VideoShader.cards($0.effects).isEmpty }
         }
     }
 
@@ -478,7 +478,7 @@ nonisolated enum VideoResolver {
         // Each group's effects with its curves read at ITS instant (its local time, before its own fold —
         // an object's automation is laid over its window, as the band draws it).
         var groupEffects: [[VideoEffect]] = []
-        var hydraTime: [UUID: Double] = [:]
+        var shaderTime: [UUID: Double] = [:]
         let depth = p.scopeDepth
         for (i, g) in p.ancestors.enumerated() {
             guard let o = Presence.group(g, at: T) else { return nil }
@@ -494,11 +494,11 @@ nonisolated enum VideoResolver {
             groupEffects.append(VideoEffectCurve.resolving(g.effects, g.effectCurves,
                                                            at: g.isInfinite ? T : T - g.start))
             if !g.isInfinite { T = foldGroup(T, group: g) }
-            for e in VideoHydra.cards(g.effects) { hydraTime[e.id] = g.isInfinite ? T : T - g.start }
+            for e in VideoShader.cards(g.effects) { shaderTime[e.id] = g.isInfinite ? T : T - g.start }
         }
         if p.isStage {
             return VideoLayer(objectID: p.id, filePath: "", sourceTime: T, rate: 1, nominalFPS: 0, opacity: opacity,
-                              effects: groupEffects.reversed().flatMap { $0 }, time: t, hydraTime: hydraTime, children: [])
+                              effects: groupEffects.reversed().flatMap { $0 }, time: t, shaderTime: shaderTime, children: [])
         }
         guard T >= p.start, T < p.start + p.duration else { return nil }
         guard let o = Presence.picture(p, at: T - p.start) else { return nil }
@@ -510,17 +510,17 @@ nonisolated enum VideoResolver {
         // Past the end of the file there is no picture (a sound would be silent): never the last
         // frame frozen.
         guard s >= 0, p.fileDuration <= 0 || s < p.fileDuration else { return nil }
-        for e in VideoHydra.cards(p.effects) {
+        for e in VideoShader.cards(p.effects) {
             // Counted on the MATTER, not on the window: trimming or cutting the picture leaves it as it was.
             let speed = max(1e-6, p.speedRatio)
-            hydraTime[e.id] = p.isReversed ? max(0, (p.fileDuration - s) / speed) : s / speed
+            shaderTime[e.id] = p.isReversed ? max(0, (p.fileDuration - s) / speed) : s / speed
         }
         return VideoLayer(objectID: p.id, filePath: p.filePath, sourceTime: s,
                           rate: p.speedRatio, nominalFPS: p.nominalFPS, opacity: opacity,
                           isReversed: p.isReversed,
                           effects: VideoEffectCurve.resolving(p.effects, p.effectCurves, at: T - p.start)
                                    + groupEffects.reversed().flatMap { $0 },
-                          time: t, hydraTime: hydraTime)
+                          time: t, shaderTime: shaderTime)
     }
 
     // MARK: The memories of the datamoshes
@@ -561,14 +561,14 @@ nonisolated enum VideoResolver {
                     tempo: tempo, beatsPerBar: beatsPerBar))
             }
         }
-        // A Hydra card remembers one picture, from the moment it comes in (its loop's turn included).
+        // A shader card remembers one picture, from the moment it comes in (its loop's turn included).
         if shows {
             let folded = foldPicture(localTime: T - p.start, loop: p.loop)
             let turn = p.loop.map { t - (folded - $0.start) } ?? cut
             // A group that is one image remembers from its own opening, whatever comes and goes inside.
             let origin = p.isStage ? (floor.isFinite ? floor : min(0, t)) : max(cut, turn)
             for e in VideoEffect.leaves(p.effects) + p.ancestors[depth...].flatMap({ VideoEffect.leaves($0.effects) })
-            where VideoHydra.hasMemory(e) {
+            where VideoShader.hasMemory(e) {
                 out[e.id] = VideoMosh.Anchor(owner: p.id, origin: (min(origin, t) * 1e6).rounded() / 1e6)
             }
         }
@@ -697,7 +697,9 @@ nonisolated enum VideoResolver {
 
 nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifiable {
     nonisolated enum Kind: String, Codable, CaseIterable, Sendable {
-        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette, transform, datamosh, hydra
+        case glitch, blur, color, pixelate, threshold, mirror, grain, curves, lut, vignette, transform, datamosh
+        /// A coded effect, whatever its language (@see VideoShader). The documents keep the name of the first one.
+        case shader = "hydra"
 
         /// The localisation key of its name.
         var labelKey: String { "video.fx.\(rawValue)" }
@@ -729,7 +731,7 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
             case .datamosh:  return [p("amount", 0.7), p("motion", 0.5), p("trail", 0.2), p("blocks", 0.3),
                                      p("noise", 0.15)]
             // Its knobs are declared by its code (@see VideoEffect.params).
-            case .hydra:     return []
+            case .shader:     return []
             }
         }
 
@@ -750,10 +752,14 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     var lut: VideoLUTRef? = nil
     /// The « Datamosh » effect's return to the clean picture (format 55). nil = never.
     var moshReset: VideoMosh.Reset? = nil
-    /// The « Hydra » effect's code and knobs (format 56).
-    var hydra: VideoHydra? = nil
+    /// A coded effect's code and knobs (format 56), « hydra » in the documents.
+    var shader: VideoShader? = nil
     /// The « Transform » effect's padlock (format 57). Non-nil = closed: the height is the width times this.
     var proportions: Double? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, isEnabled, values, rack, curves, lut, moshReset, shader = "hydra", proportions
+    }
 
     init(id: UUID = UUID(), kind: Kind, isEnabled: Bool = true, values: [String: Double] = [:],
          rack: VideoEffectRack? = nil, curves: VideoCurveSet? = nil, lut: VideoLUTRef? = nil) {
@@ -766,14 +772,14 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
     static func fresh(_ kind: Kind) -> VideoEffect {
         VideoEffect(kind: kind, lut: kind == .lut ? .look(VideoLUTLook.allCases[0]) : nil)
             .with {
-                if kind == .hydra { $0.hydra = .empty }
+                if kind == .shader { $0.shader = VideoShader.fresh() ?? VideoShader(code: "") }
                 if kind == .transform { $0.proportions = 1 }
             }
     }
 
     private func with(_ change: (inout VideoEffect) -> Void) -> VideoEffect { var e = self; change(&e); return e }
 
-    /// The knobs of THIS effect: those of its kind, or those its Hydra code declares (their key is then their name).
+    /// The knobs of THIS effect: those of its kind, or those its shader code declares (their key is then their name).
     var params: [VideoEffectParam] {
         if kind == .transform, proportions != nil {
             // One zoom for both dimensions.
@@ -781,9 +787,10 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
                 $0.key == "width" ? VideoEffectParam(key: $0.key, labelKey: "video.fx.transform.zoom", defaultValue: $0.defaultValue) : $0
             }
         }
-        guard let hydra, kind == .hydra else { return kind.params }
-        return hydra.sliders.map { VideoEffectParam(key: $0.name, labelKey: $0.name, defaultValue: $0.normalizedDefault, isNamed: true) }
-            + (hydra.canMix ? [VideoEffectParam(key: VideoHydra.mixKey, labelKey: "video.fx.hydra.mix", defaultValue: 1)] : [])
+        guard let shader, kind == .shader else { return kind.params }
+        return shader.sliders.map { VideoEffectParam(key: $0.name, labelKey: $0.name, defaultValue: $0.normalizedDefault, isNamed: true) }
+            // Its language away, the amount still shows if it was ever set.
+            + (shader.canMix || shader.reader == nil && (shader.mix != nil || values[VideoShader.mixKey] != nil) ? [VideoEffectParam(key: VideoShader.mixKey, labelKey: "video.fx.shader.mix", defaultValue: 1)] : [])
     }
 
     func value(_ key: String) -> Double {
@@ -832,8 +839,8 @@ nonisolated struct VideoEffect: Codable, Equatable, Hashable, Sendable, Identifi
         // Even where it does nothing: a curve passing there must not change the frame the next effects work in.
         case .transform:
             return true
-        case .hydra:
-            return !(hydra?.drawn ?? "").isEmpty
+        case .shader:
+            return shader.map { !$0.drawn.isEmpty && $0.reader != nil } ?? false
         default:
             return value("amount") > 0.001
         }
@@ -856,7 +863,7 @@ nonisolated struct VideoEffectParam: Equatable, Sendable {
     /// The localisation key of its label.
     var labelKey: String
     var defaultValue: Double
-    /// `labelKey` is the name itself (a knob of a Hydra code), not a key to translate.
+    /// `labelKey` is the name itself (a knob of a shader code), not a key to translate.
     var isNamed = false
 }
 

@@ -71,7 +71,7 @@ struct SynopticPlugin: Identifiable, Equatable {
     var trimOutDb: Float = 0
     /// The compensation after the output trim (the gain match's), said by the same tag.
     var trimCompDb: Float = 0
-    /// What is wrong with the card (a Hydra code that does not work): a sign above it, this text as its help.
+    /// What is wrong with the card (a shader code that does not work): a sign above it, this text as its help.
     var warning: String? = nil
 
     init(id: UUID = UUID(), name: String, category: PluginCategory,

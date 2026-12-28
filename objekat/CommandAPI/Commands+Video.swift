@@ -317,18 +317,20 @@ extension CommandRegistry {
                     o["lut"] = .object(["builtin": .stringOrNull(e.lut?.builtin), "path": .stringOrNull(e.lut?.path),
                                         "error": .stringOrNull(VideoLUTStore.shared.failure(e.lut))])
                 }
-                if e.kind == .hydra, let hydra = e.hydra {
-                    o["code"] = .string(hydra.code)
-                    o["name"] = .stringOrNull(hydra.name)
-                    o["mix"] = hydra.canMix ? .string((hydra.mix ?? .blend).rawValue) : .null
-                    o["sliders"] = .array(hydra.sliders.map {
+                if e.kind == .shader, let shader = e.shader {
+                    o["code"] = .string(shader.code)
+                    o["name"] = .stringOrNull(shader.name)
+                    o["mix"] = shader.canMix || shader.reader == nil && shader.mix != nil ? .string((shader.mix ?? .blend).rawValue) : .null
+                    o["sliders"] = .array(shader.sliders.map {
                         .object(["name": .string($0.name), "min": .number($0.min), "max": .number($0.max),
                                  "step": $0.step.map { .number($0) } ?? .null,
                                  "value": .number($0.real(e.value($0.name)))]) })
-                    let program = HydraLibrary.shared.program(hydra.drawn)
+                    o["language"] = .string(shader.languageID)
+                    o["available"] = .bool(shader.reader != nil)
+                    let program = ShaderLibrary.shared.program(shader)
                     if case .success(let p) = program { o["role"] = .string(p.readsInput ? "effect" : "source") }
-                    o["memory"] = .bool(VideoHydra.remembers(hydra.drawn))
-                    if case .failure(let f) = HydraLibrary.shared.program(hydra.code) {
+                    o["memory"] = .bool(shader.reader?.reading(shader.drawn).memory ?? false)
+                    if case .failure(let f) = ShaderLibrary.shared.program(shader.code, shader.languageID) {
                         o["error"] = .object(["message": .string(f.message), "line": f.line.map { .int($0) } ?? .null])
                     }
                 }
@@ -350,7 +352,7 @@ extension CommandRegistry {
         }
 
         /// The writing session `debug.hydra_typing` keeps between two calls.
-        var typing: HydraWriting?
+        var typing: ShaderWriting?
 
         func requireEffect(_ vm: EditViewModel, _ id: UUID, _ fx: UUID) throws -> VideoEffect {
             guard let e = vm.videoEffect(fx, of: id) else {
@@ -447,14 +449,16 @@ extension CommandRegistry {
             vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) { $0.transformLocked(false) } }
         }
 
-        /// `code` of a script: a Hydra card's code. A code that does not work is kept, and answered with its
+        /// `code` of a script: a shader card's code. A code that does not work is kept, and answered with its
         /// error; the last one that worked goes on being drawn.
         func applyCode(_ vm: EditViewModel, _ id: UUID, _ fx: UUID, _ raw: JSONValue?) throws {
             guard let code = raw?.stringValue else { return }
-            guard vm.videoEffect(fx, of: id)?.kind == .hydra else {
+            guard vm.videoEffect(fx, of: id)?.kind == .shader else {
                 throw CommandError(code: .bad_params, message: "code: only a hydra effect has one")
             }
-            vm.setVideoEffectCode(fx, of: id, code)
+            if let e = vm.setVideoEffectCode(fx, of: id, code), e.reason == .absent {
+                throw CommandError(code: .invalid_state, message: e.message)
+            }
         }
 
         register("video.effect.list",
@@ -485,31 +489,35 @@ extension CommandRegistry {
                           ParamSpec("code", "string", required: false, "Hydra effect: as video.effect.set."),
                           ParamSpec("transform", "object", required: false, "Transform effect: as video.effect.set."),
                           ParamSpec("model", "string", required: false,
-                                    "Lays a Hydra model (an id of video.hydra.models): `kind` is then hydra.")],
+                                    "Lays a model (an id of video.hydra.models): `kind` is then its language.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
-            var model: HydraModel? = nil
+            var model: ShaderModel? = nil
             if let wanted = try p.optionalString("model") {
-                model = HydraModelStore.shared.all.first { $0.id == wanted }
-                guard model != nil else { throw CommandError(code: .not_found, message: "no Hydra model '\(wanted)'") }
+                model = ShaderModelStore.all.first { $0.id == wanted }
+                guard model != nil else { throw CommandError(code: .not_found, message: "no model '\(wanted)'") }
             }
-            let kindName = try p.string("kind", or: model == nil ? "glitch" : "hydra")
-            guard model == nil || kindName == "hydra" else {
-                throw CommandError(code: .bad_params, message: "model: only a hydra effect has one")
+            let kindName = try p.string("kind", or: model?.language ?? "glitch")
+            guard model == nil || kindName == model?.language else {
+                throw CommandError(code: .bad_params, message: "model: only a \(model?.language ?? "hydra") effect has it")
             }
-            guard let kind = VideoEffect.Kind(rawValue: kindName) else {
+            // A coded effect goes by the name of its language.
+            guard let kind = VideoEffect.Kind(rawValue: kindName) ?? (ShaderLanguages.reader(kindName) == nil ? nil : .shader) else {
                 throw CommandError(code: .bad_params, message: "unknown effect '\(kindName)'")
             }
             guard vm.canHaveVideoEffects(id) else {
                 throw CommandError(code: .invalid_state, message: "\(id) is neither a picture nor a group")
             }
-            if kind != .hydra, p.raw["code"]?.stringValue != nil {
+            if kind != .shader, p.raw["code"]?.stringValue != nil {
                 throw CommandError(code: .bad_params, message: "code: only a hydra effect has one")
             }
+            if kind == .shader, ShaderLanguages.reader(kindName) == nil {
+                throw CommandError(code: .invalid_state, message: "the extension '\(kindName)' is not installed")
+            }
             let place = try seriesParam(p), index = try p.optionalInt("index")
-            guard let fx = model.map({ vm.addHydraModel($0, to: id, into: place, at: index) })
-                    ?? vm.addVideoEffect(kind, to: id, into: place, at: index) else {
+            guard let fx = model.map({ vm.addShaderModel($0, to: id, into: place, at: index) })
+                    ?? vm.addVideoEffect(kind, language: kindName, to: id, into: place, at: index) else {
                 throw CommandError(code: .invalid_state, message: "effect not added")
             }
             // The code first: the values are those of the parameters it declares.
@@ -532,11 +540,11 @@ extension CommandRegistry {
         }
 
         register("video.hydra.models",
-                 summary: "The Hydra models video.effect.add takes as `model`: the shipped ones, in the interface's "
-                        + "language, and the user's (`mine`), common to all projects.") { _ in
-            .object(["models": .array(HydraModelStore.shared.all.map { m in
-                .object(["id": .string(m.id), "name": .string(m.name), "role": .string(m.isSource ? "source" : "effect"),
-                         "mine": .bool(m.isMine), "group": .string(m.group.rawValue), "knobs": .array(m.knobs.map { .string($0) }), "code": .string(m.code)])
+                 summary: "The models of coded effects video.effect.add takes as `model`: those of the installed languages (extensions), in the "
+                        + "interface's language, and the user's (`mine`), common to all projects.") { _ in
+            .object(["models": .array(ShaderModelStore.all.map { m in
+                .object(["id": .string(m.id), "language": .string(m.language), "name": .string(m.name), "role": .string(m.isSource ? "source" : "effect"),
+                         "mine": .bool(m.isMine), "group": .string(m.group), "knobs": .array(m.knobs.map { .string($0) }), "code": .string(m.code)])
             })])
         }
 
@@ -551,7 +559,7 @@ extension CommandRegistry {
             let id = try p.uuid("id"), fx = try p.uuid("effect")
             _ = try requireEffect(vm, id, fx)
             do {
-                guard let m = try vm.saveHydraModel(fx, of: id, name: try p.string("name")) else {
+                guard let m = try vm.saveShaderModel(fx, of: id, name: try p.string("name")) else {
                     throw CommandError(code: .bad_params, message: "only a hydra effect makes a model")
                 }
                 return .object(["model": .string(m.id)])
@@ -562,10 +570,11 @@ extension CommandRegistry {
 
         register("video.hydra.delete_model",
                  summary: "Deletes a model of the user's. The cards laid from it keep their code.",
-                 params: [ParamSpec("name", "string", "The model's name.")]) { p in
-            let name = try p.string("name")
-            guard HydraModelStore.shared.exists(name) else { throw CommandError(code: .not_found, message: "no model '\(name)'") }
-            try HydraModelStore.shared.delete(name)
+                 params: [ParamSpec("name", "string", "The model's name."),
+                          ParamSpec("language", "string", required: false, "Its language (default hydra).")]) { p in
+            let name = try p.string("name"), store = ShaderModelStore.of(try p.string("language", or: VideoShader.firstLanguage))
+            guard store.exists(name) else { throw CommandError(code: .not_found, message: "no model '\(name)'") }
+            try store.delete(name)
             return .object([:])
         }
 
@@ -612,16 +621,16 @@ extension CommandRegistry {
             try applyMoshReset(vm, id, fx, p.raw["reset"])
             try applyTransform(vm, id, fx, p.raw["transform"])
             if let m = p.raw["mix"]?.stringValue {
-                guard let mix = VideoHydra.Mix(rawValue: m), vm.videoEffect(fx, of: id)?.hydra?.canMix == true else {
+                guard let mix = VideoShader.Mix(rawValue: m), vm.videoEffect(fx, of: id)?.shader?.canMix == true else {
                     throw CommandError(code: .bad_params, message: "mix: blend, add, mult, diff or modulate, on a Hydra source")
                 }
                 vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) {
-                    var n = $0; n.hydra?.mix = mix == .blend ? nil : mix; return n
+                    var n = $0; n.shader?.mix = mix == .blend ? nil : mix; return n
                 } }
             }
             if let name = p.raw["name"]?.stringValue {
                 vm.updateVideoEffects(id) { $0 = VideoEffectChain.mappingEntry(fx, in: $0) {
-                    var n = $0; n.hydra?.name = PluginPresetLibrary.normalisedName(name); return n
+                    var n = $0; n.shader?.name = PluginPresetLibrary.normalisedName(name); return n
                 } }
             }
             if let on = p.raw["enabled"]?.boolValue, on != e.isEnabled {
@@ -646,7 +655,7 @@ extension CommandRegistry {
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id"), fx = try p.uuid("effect")
             _ = try requireEffect(vm, id, fx)
-            let w = typing?.effectID == fx ? typing! : HydraWriting(viewModel: vm, objectID: id, effectID: fx)
+            let w = typing?.effectID == fx ? typing! : ShaderWriting(viewModel: vm, objectID: id, effectID: fx)
             typing = w
             for t in (p.raw["texts"]?.arrayValue ?? []).compactMap(\.stringValue) {
                 w.typed(t)

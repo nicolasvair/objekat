@@ -41,7 +41,9 @@ struct VideoSynopticView: View {
                 VideoEffectPickerSheet(title: L("video.fx.sheet.add"), dismiss: { insertion = nil }) { choice in
                     switch choice {
                     case .kind(let kind):   laid = viewModel.addVideoEffect(kind, to: objectID, into: place.location, at: place.index)
-                    case .model(let model): laid = viewModel.addHydraModel(model, to: objectID, into: place.location, at: place.index)
+                    case .shader(let language):
+                        laid = viewModel.addVideoEffect(.shader, language: language, to: objectID, into: place.location, at: place.index)
+                    case .model(let model): laid = viewModel.addShaderModel(model, to: objectID, into: place.location, at: place.index)
                     }
                 }
             }
@@ -49,6 +51,7 @@ struct VideoSynopticView: View {
 
     private var content: some View {
         let chain = viewModel.videoEffects(of: objectID)
+        _ = ExtensionRegistry.shared.languagesRevision     // a coded card follows its language
         let (root, locations) = Self.build(chain, objectID: objectID)
         let id = objectID
         let vm = viewModel
@@ -159,10 +162,19 @@ struct VideoSynopticView: View {
         chain.flatMap { e in [e.id] + (e.rack?.voices.flatMap(readingOrder) ?? []) }
     }
 
-    /// A Hydra card also says what its code makes of it.
+    /// A shader card also says what its code makes of it.
     private static func cardName(_ e: VideoEffect) -> String {
-        guard e.kind == .hydra else { return L(e.kind.labelKey) }
-        return (e.hydra?.name ?? L(e.kind.labelKey)) + " · " + L(e.hydra?.isSource == true ? "video.fx.hydra.source" : "video.fx.hydra.effect")
+        guard e.kind == .shader else { return L(e.kind.labelKey) }
+        return e.shownName + " · " + L(e.shader?.isSource == true ? "video.fx.shader.source" : "video.fx.shader.effect")
+    }
+
+    /// The card's language is not there: greyed, whatever its own switch says.
+    private static func isAbsent(_ e: VideoEffect) -> Bool { e.kind == .shader && e.shader?.reader == nil }
+
+    private static func warning(_ e: VideoEffect) -> String? {
+        guard e.kind == .shader, let shader = e.shader else { return nil }
+        if shader.reader == nil { return L("video.fx.shader.absent", ShaderLanguage.name(shader.languageID)) }
+        return shader.isMistaken ? L("video.fx.shader.card.error") : nil
     }
 
     /// The chain as the signal view draws it, and where each of its series is (the sound's
@@ -177,7 +189,7 @@ struct VideoSynopticView: View {
                         id: e.id, name: cardName(e), category: .distortion,
                         isEnabled: e.isEnabled, isBuiltIn: true,
                         formatLabel: L("video.fx.mode.image"), color: .gray,
-                        warning: e.hydra?.isMistaken == true ? L("video.fx.hydra.card.error") : nil)))
+                        greyedByBlock: isAbsent(e), warning: warning(e))))
                 }
                 let gains = ParallelVoices.paddedGains(r.wetDb, count: r.voices.count)
                 let mutes = ParallelVoices.paddedMutes(r.voiceMutes, count: r.voices.count)
@@ -239,20 +251,20 @@ enum VideoEffectEditorWindow {
         if effect.kind == .transform { transforms = transforms.filter { $0.effect != effectID } + [(objectID, effectID)] }
         if let p = panels[effectID] { p.makeKeyAndOrderFront(nil); return }
         let height: CGFloat = effect.kind == .curves ? 420 : effect.kind == .lut ? 130 : effect.kind == .datamosh ? 230 : 200
-        let hydra = effect.kind == .hydra
-        let panel = NSPanel(contentRect: hydra ? NSRect(x: 0, y: 0, width: 460, height: 360)
+        let shader = effect.kind == .shader
+        let panel = NSPanel(contentRect: shader ? NSRect(x: 0, y: 0, width: 460, height: 360)
                                                : NSRect(x: 0, y: 0, width: 320, height: height),
-                            styleMask: hydra ? [.titled, .closable, .utilityWindow, .resizable]
+                            styleMask: shader ? [.titled, .closable, .utilityWindow, .resizable]
                                              : [.titled, .closable, .utilityWindow],
                             backing: .buffered, defer: false)
-        panel.title = effect.hydra?.name ?? L(effect.kind.labelKey)
+        panel.title = effect.shownName
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = true
         panel.isReleasedWhenClosed = false
         panel.contentView = NSHostingView(rootView: VideoEffectEditorView(
             viewModel: viewModel, objectID: objectID, effectID: effectID,
-            writing: HydraWriting(viewModel: viewModel, objectID: objectID, effectID: effectID), isNew: isNew))
-        if hydra { panel.contentMinSize = NSSize(width: 360, height: 220) }
+            writing: ShaderWriting(viewModel: viewModel, objectID: objectID, effectID: effectID), isNew: isNew))
+        if shader { panel.contentMinSize = NSSize(width: 360, height: 220) }
         panel.addTitlebarAccessoryViewController(EditorLockButton.accessory(viewModel: viewModel, editor: effectID))
         viewModel.noteEditorBirthScreen(effectID)
         panel.setFrameOrigin(viewModel.lockedEditorOrigin(effectID, size: panel.frame.size)
@@ -289,16 +301,16 @@ private struct VideoEffectEditorView: View {
     var viewModel: EditViewModel
     let objectID: UUID
     let effectID: UUID
-    /// The typing of a Hydra code; idle for the other effects.
-    let writing: HydraWriting
+    /// The typing of a shader code; idle for the other effects.
+    let writing: ShaderWriting
     let isNew: Bool
 
     var body: some View { WithPerceptionTracking { content } }
 
     @ViewBuilder private var content: some View {
-        if let effect = viewModel.videoEffect(effectID, of: objectID), effect.kind == .hydra {
-            VideoHydraEditor(viewModel: viewModel, objectID: objectID, effect: effect, writing: writing,
-                             startsInCode: isNew && effect.hydra?.name == nil)
+        if let effect = viewModel.videoEffect(effectID, of: objectID), effect.kind == .shader {
+            VideoShaderEditor(viewModel: viewModel, objectID: objectID, effect: effect, writing: writing,
+                             startsInCode: isNew && effect.shader?.name == nil)
                 .opacity(effect.isEnabled ? 1 : 0.5)
         } else if let effect = viewModel.videoEffect(effectID, of: objectID) {
             VStack(alignment: .leading, spacing: 8) {

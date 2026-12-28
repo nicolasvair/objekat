@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """The « Hydra » image effect through the API and `video.render_frame` (docs/spec/modele/video.md).
 
-    objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
+    OBJEKAT_EXTENSIONS_DIR=<a folder holding a link to scripts/hydra> \
+        objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
     ./scenario_video_hydra.py /tmp/h.sock /path/to/scratch
 
 What its pictures are worth against Hydra's own: compare_hydra_reference.py.

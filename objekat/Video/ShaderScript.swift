@@ -2,33 +2,33 @@ import Foundation
 import JavaScriptCore
 import Metal
 
-// MARK: - A Hydra code, read and compiled
+// MARK: - A code, read and compiled
 //
-// Hydra is JavaScript that writes GLSL: `osc(10).kaleid(5).out()` builds ONE fragment shader, and whatever
-// moves (a function, an array, a slider) is a uniform whose value is asked for at every frame. Hydra's own
-// compiler does that part, in JavaScriptCore (@see Resources/hydra.js); the GLSL it writes is close enough to
-// Metal's language to be compiled as it is, behind a small header (`HydraShader`).
+// A language (@see ShaderLanguage) is JavaScript that writes GLSL: in Hydra's, `osc(10).kaleid(5).out()` builds ONE
+// fragment shader, and whatever moves (a function, an array, a slider) is a uniform whose value is asked for at every
+// frame. The GLSL it writes is close enough to Metal's language to be compiled as it is, behind a small header
+// (`ShaderMetal`).
 //
-//   HydraScript   one JavaScript world with one code in it: gives the shaders, then the uniforms of a frame.
-//   HydraProgram  what a code compiles to, shared by every card that holds the same code.
-//   HydraLibrary  the programs already compiled.
+//   ShaderScript   one JavaScript world with one code in it: gives the shaders, then the uniforms of a frame.
+//   ShaderProgram  what a code compiles to, shared by every card that holds the same code.
+//   ShaderLibrary  the programs already compiled.
 //
-// The JavaScript world has no file, no network, no page and no timer: nothing is put in it but hydra.js.
+// The JavaScript world has no file, no network, no page and no timer: nothing is put in it but the compiler.
 
 /// Why a code cannot be drawn, and where.
-nonisolated struct HydraError: Error, Equatable, Sendable {
+nonisolated struct ShaderError: Error, Equatable, Sendable {
     var message: String
     /// Line of the user's code, from 1. nil when the mistake has no place (a shader that does not compile).
     var line: Int?
-    /// The usual mistakes, which the interface says in its own language (@see HydraError.shown).
-    enum Reason: String, Sendable { case noOutput, tooLong, sliderName, sliderNumbers, unavailable, unknown, shader }
+    /// The usual mistakes, which the interface says in its own language (@see ShaderError.shown).
+    enum Reason: String, Sendable { case noOutput, tooLong, sliderName, sliderNumbers, unavailable, unknown, shader, absent }
     var reason: Reason? = nil
     /// The word at fault.
     var name: String? = nil
 }
 
 /// One JavaScript world holding one code. One thread at a time (its owner's lock).
-nonisolated final class HydraScript: @unchecked Sendable {
+nonisolated final class ShaderScript: @unchecked Sendable {
 
     struct Pass: Decodable, Sendable {
         var output: Int
@@ -41,7 +41,7 @@ nonisolated final class HydraScript: @unchecked Sendable {
 
     struct Description: Decodable, Sendable {
         var shown: Int
-        var sliders: [VideoHydra.Slider]
+        var sliders: [VideoShader.Slider]
         var passes: [Pass]
     }
 
@@ -71,31 +71,32 @@ nonisolated final class HydraScript: @unchecked Sendable {
     private let context: JSContext
     private let frameFunction: JSValue
 
-    /// hydra.js. The tools that run outside the app name the file themselves.
-    nonisolated(unsafe) static var compilerURL = Bundle.main.url(forResource: "hydra", withExtension: "js")
-    private static let compiler: String? = compilerURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-
-    private static let userFile = "code.hydra"
+    private static let userFile = "code.shader"
     /// A code that has not answered after this long is stopped.
     private static let timeLimit = 1.0
 
-    /// `trial`: evaluates one frame, to find every slider and mistake (@see hydra.js, `describe`).
-    init(_ code: String, trial: Bool) throws {
-        guard let compiler = Self.compiler, let c = JSContext(virtualMachine: JSVirtualMachine()) else {
-            throw HydraError(message: "Hydra's compiler is missing", line: nil)
+    /// A new world with a compiler in it, and the object that compiler leaves, out of the reach of what runs next.
+    static func world(_ compiler: String) throws -> (JSContext, JSValue) {
+        guard let c = JSContext(virtualMachine: JSVirtualMachine()) else {
+            throw ShaderError(message: "no JavaScript", line: nil)
         }
-        context = c
         c.exceptionHandler = { ctx, e in ctx?.exception = e }
-        c.evaluateScript(compiler, withSourceURL: URL(string: "hydra.js"))
-        try Self.check(c)
-        Self.limit(c)
+        c.evaluateScript(compiler, withSourceURL: URL(string: "compiler.js"))
+        try check(c)
+        limit(c)
         guard let host = c.objectForKeyedSubscript("__objekat"), host.isObject,
-              let frame = host.objectForKeyedSubscript("frame") else {
-            throw HydraError(message: "Hydra's compiler is broken", line: nil)
+              ["begin", "describe", "frame"].allSatisfy(host.hasProperty) else {
+            throw ShaderError(message: "the compiler gives no __objekat { begin, describe, frame }", line: nil)
         }
-        frameFunction = frame
-        // Out of the code's reach.
         c.evaluateScript("delete globalThis.__objekat")
+        return (c, host)
+    }
+
+    /// `trial`: evaluates one frame, to find every slider and mistake.
+    init(_ code: String, _ language: ShaderLanguage, trial: Bool) throws {
+        let (c, host) = try Self.world(language.compiler)
+        context = c
+        frameFunction = host.objectForKeyedSubscript("frame")
         host.invokeMethod("begin", withArguments: [])
         c.evaluateScript(code, withSourceURL: URL(string: Self.userFile))
         try Self.check(c)
@@ -127,9 +128,9 @@ nonisolated final class HydraScript: @unchecked Sendable {
             }
         }
         let message = e.toString() ?? "unknown error"
-        var error = HydraError(message: message, line: line)
+        var error = ShaderError(message: message, line: line)
         if e.isObject, let own = e.objectForKeyedSubscript("objekat"), own.isObject {
-            error.reason = own.atIndex(0)?.toString().flatMap(HydraError.Reason.init)
+            error.reason = own.atIndex(0)?.toString().flatMap(ShaderError.Reason.init)
             error.name = own.atIndex(1)?.toString()
         } else if let r = message.range(of: #"(?<=Can't find variable: )[\w$]+|[\w$]+(?= is not a function)"#, options: .regularExpression) {
             error.reason = .unknown
@@ -150,14 +151,14 @@ nonisolated final class HydraScript: @unchecked Sendable {
     }
 }
 
-// MARK: - From Hydra's GLSL to Metal
+// MARK: - From GLSL to Metal
 
-nonisolated enum HydraShader {
+nonisolated enum ShaderMetal {
 
-    /// Hydra's fragment shader as Metal's. The GLSL becomes the body of a struct, so that its functions read
+    /// A fragment shader as Metal's. The GLSL becomes the body of a struct, so that its functions read
     /// the uniforms as they do in GLSL; the fragment fills them, runs `main`, and returns the colour.
     /// Buffer 0: time, width, height, then the numbers. Textures: those read, in order.
-    static func metal(_ pass: HydraScript.Pass) -> String {
+    static func metal(_ pass: ShaderScript.Pass) -> String {
         var body = pass.frag.components(separatedBy: "\n")
             .filter { l in
                 let t = l.trimmingCharacters(in: .whitespaces)
@@ -183,7 +184,7 @@ nonisolated enum HydraShader {
         typedef float2 vec2; typedef float3 vec3; typedef float4 vec4;
         typedef int2 ivec2; typedef int3 ivec3; typedef int4 ivec4;
         typedef float2x2 mat2; typedef float3x3 mat3; typedef float4x4 mat4;
-        // Hydra's outputs are read without smoothing, and their edges held.
+        // The outputs are read without smoothing, and their edges held.
         constexpr sampler nearestPixel(coord::normalized, address::clamp_to_edge, filter::nearest);
         struct sampler2D { texture2d<float> t; };
         static float4 texture2D(sampler2D s, float2 p) { return s.t.sample(nearestPixel, p); }
@@ -196,10 +197,10 @@ nonisolated enum HydraShader {
         \(members)
         \(body)
         };
-        vertex float4 hydraCanvas(uint i [[vertex_id]]) {
+        vertex float4 shaderCanvas(uint i [[vertex_id]]) {
             return float4(i == 1 ? 3.0 : -1.0, i == 2 ? 3.0 : -1.0, 0, 1);
         }
-        fragment float4 hydra(float4 position [[position]], constant float *u [[buffer(0)]]\(parameters)) {
+        fragment float4 shaderPicture(float4 position [[position]], constant float *u [[buffer(0)]]\(parameters)) {
             Shader h;
             h.time = u[0]; h.resolution = float2(u[1], u[2]);
             h.gl_FragCoord = float4(position.xy, 0, 1);
@@ -215,10 +216,11 @@ nonisolated enum HydraShader {
 
 // MARK: - What a code compiles to
 
-/// Shared by every card holding the same code; what changes from one card to the next is in `HydraInstance`.
-nonisolated final class HydraProgram: @unchecked Sendable {
+/// Shared by every card holding the same code; what changes from one card to the next is in `ShaderInstance`.
+nonisolated final class ShaderProgram: @unchecked Sendable {
     let code: String
-    let sliders: [VideoHydra.Slider]
+    let language: ShaderLanguage
+    let sliders: [VideoShader.Slider]
     /// Which of o0…o3 is shown.
     let shown: Int
     /// By output: its pipeline and, for each uniform, whether it is a texture.
@@ -227,16 +229,17 @@ nonisolated final class HydraProgram: @unchecked Sendable {
     /// an effect. Otherwise it is a source, laid over the entering picture.
     let readsInput: Bool
 
-    init(_ code: String, device: MTLDevice) throws {
-        self.code = code
-        let d = try HydraScript(code, trial: true).description
+    init(_ code: String, _ language: ShaderLanguage, device: MTLDevice) throws {
+        self.code = code; self.language = language
+        let d = try ShaderScript(code, language, trial: true).description
         guard d.passes.contains(where: { $0.output == d.shown }) else {
-            throw HydraError(message: "nothing is shown: end the code with .out()", line: nil, reason: .noOutput)
+            throw ShaderError(message: language.catalogue.errors?["noOutput"]?.shown(in: "en") ?? "nothing is shown", line: nil,
+                              reason: .noOutput)
         }
         sliders = d.sliders
         shown = d.shown
         var made: [Int: MTLRenderPipelineState] = [:]
-        for p in d.passes { made[p.output] = try Self.pipeline(HydraShader.metal(p), device) }
+        for p in d.passes { made[p.output] = try Self.pipeline(ShaderMetal.metal(p), device) }
         pipelines = made
         var seen: Set<String> = [], open = ["o\(d.shown)"]
         while let t = open.popLast() {
@@ -253,26 +256,26 @@ nonisolated final class HydraProgram: @unchecked Sendable {
         do {
             let library = try device.makeLibrary(source: source, options: options)
             let d = MTLRenderPipelineDescriptor()
-            d.vertexFunction = library.makeFunction(name: "hydraCanvas")
-            d.fragmentFunction = library.makeFunction(name: "hydra")
-            d.colorAttachments[0].pixelFormat = HydraInstance.format
+            d.vertexFunction = library.makeFunction(name: "shaderCanvas")
+            d.fragmentFunction = library.makeFunction(name: "shaderPicture")
+            d.colorAttachments[0].pixelFormat = ShaderInstance.format
             return try device.makeRenderPipelineState(descriptor: d)
         } catch {
             // Metal lists everything; the first error is the one to read.
             let text = error.localizedDescription
             let first = text.components(separatedBy: "\n").first { $0.contains("error:") } ?? text
-            throw HydraError(message: "the shader does not compile: "
+            throw ShaderError(message: "the shader does not compile: "
                              + (first.components(separatedBy: "error:").last ?? first).trimmingCharacters(in: .whitespaces), line: nil, reason: .shader)
         }
     }
 }
 
-/// The programs compiled so far, failures included: the same text always gives the same answer.
-nonisolated final class HydraLibrary: @unchecked Sendable {
-    static let shared = HydraLibrary()
+/// The programs compiled so far, failures included: the same text in the same language always gives the same answer.
+nonisolated final class ShaderLibrary: @unchecked Sendable {
+    static let shared = ShaderLibrary()
 
     private let lock = NSLock()
-    private var known: [String: Result<HydraProgram, HydraError>] = [:]
+    private var known: [String: Result<ShaderProgram, ShaderError>] = [:]
     private var pending: Set<String> = []
     private var revisionCount: UInt64 = 0
     private let device = MTLCreateSystemDefaultDevice()
@@ -280,35 +283,51 @@ nonisolated final class HydraLibrary: @unchecked Sendable {
     /// Bumped when a program asked for with `ready(_:)` arrives: what is shown must be drawn again.
     var revision: UInt64 { lock.lock(); defer { lock.unlock() }; return revisionCount }
 
+    /// The languages have changed: what is shown must be drawn again.
+    func languagesChanged() {
+        lock.lock(); known.removeAll(); revisionCount &+= 1; lock.unlock()
+    }
+
+    private static func key(_ code: String, _ language: ShaderLanguage) -> String { language.stamp.uuidString + code }
+
     /// Compiles if need be (0.1 to 0.2 s): never on the display's thread.
-    func program(_ code: String) -> Result<HydraProgram, HydraError> {
+    func program(_ code: String, _ languageID: String) -> Result<ShaderProgram, ShaderError> {
+        guard let language = ShaderLanguages.reader(languageID) as? ShaderLanguage else {
+            return .failure(ShaderError(message: "the extension '\(languageID)' is not installed", line: nil, reason: .absent, name: languageID))
+        }
+        let key = Self.key(code, language)
         lock.lock()
-        if let k = known[code] { lock.unlock(); return k }
+        if let k = known[key] { lock.unlock(); return k }
         lock.unlock()
-        let r: Result<HydraProgram, HydraError>
+        let r: Result<ShaderProgram, ShaderError>
         if let device {
-            do { r = .success(try HydraProgram(code, device: device)) }
-            catch let e as HydraError { r = .failure(e) }
-            catch { r = .failure(HydraError(message: error.localizedDescription, line: nil)) }
+            do { r = .success(try ShaderProgram(code, language, device: device)) }
+            catch let e as ShaderError { r = .failure(e) }
+            catch { r = .failure(ShaderError(message: error.localizedDescription, line: nil)) }
         } else {
-            r = .failure(HydraError(message: "no Metal device", line: nil))
+            r = .failure(ShaderError(message: "no Metal device", line: nil))
         }
         lock.lock(); defer { lock.unlock() }
         // Another thread may have been quicker: one program per code.
-        if let k = known[code] { return k }
+        if let k = known[key] { return k }
         if known.count > 200 { known.removeAll() }
-        known[code] = r
+        known[key] = r
         return r
     }
 
+    /// What a card draws.
+    func program(_ shader: VideoShader) -> Result<ShaderProgram, ShaderError> { program(shader.drawn, shader.languageID) }
+
     /// The program if it is there, asked for apart otherwise. nil = not yet, or a code that does not work.
-    func ready(_ code: String) -> HydraProgram? {
+    func ready(_ shader: VideoShader) -> ShaderProgram? {
+        guard let language = shader.reader as? ShaderLanguage else { return nil }
+        let key = Self.key(shader.drawn, language)
         lock.lock(); defer { lock.unlock() }
-        if let k = known[code] { return try? k.get() }
-        guard pending.insert(code).inserted else { return nil }
+        if let k = known[key] { return try? k.get() }
+        guard pending.insert(key).inserted else { return nil }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            _ = program(code)
-            lock.lock(); pending.remove(code); revisionCount &+= 1; lock.unlock()
+            _ = program(shader)
+            lock.lock(); pending.remove(key); revisionCount &+= 1; lock.unlock()
         }
         return nil
     }
