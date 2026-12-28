@@ -6,7 +6,7 @@
         --socket=/tmp/o.sock
     ./scenario_loop_speed_in_point.py /tmp/o.sock [--keep=FOLDER] [--only=wav|flac|cases]
 
-Engine patch 0061 (@see engine-patches/3.5/README.md). `WaveNodeRealTime` scaled the LENGTH of the
+Seen under Tracktion (its patch 0061). `WaveNodeRealTime` scaled the LENGTH of the
 loop by the speed but not its START: the right period, read from IN / speed.
 
 The source is a RAMP (sample value = second of the file), so every rendered sample reads back the
