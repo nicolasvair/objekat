@@ -264,7 +264,8 @@ extension EditViewModel {
             return
         }
 
-        guard confirmExportWithoutMissingSounds(in: targets.map { $0.start...$0.end }) else { return }
+        let spans = targets.map { $0.start...$0.end }
+        guard confirmExportWithoutMissingSounds(in: spans), confirmVideoExportWithoutLanguages(settings, in: spans) else { return }
 
         var batch = ExportBatch(targets: targets, settings: settings)
         let existing = targets.filter { fm.fileExists(atPath: batch.url(for: $0).path) }.count

@@ -8,6 +8,7 @@ traps. The story of each feature is not here.
 | the project, its concept | `README.md` |
 | why a feature is built the way it is | `OBJEKAT - claude project/docs/architecture_decisions.md` |
 | commands, launch arguments, scripts | `OBJEKAT - claude project/docs/command_api.md` |
+| a language of image effects as an extension (Hydra) | `tools/scripts/hydra/README.md` |
 | the vocabulary, FR → EN → ES | `OBJEKAT - claude project/docs/glossary.md` |
 | the engine patches | `engine-patches/3.5/README.md` |
 | a feature's plan and journal | `docs/plan_*.md`, `OBJEKAT - claude project/docs/plan_*.md` |

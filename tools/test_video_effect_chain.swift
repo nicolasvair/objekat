@@ -7,7 +7,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/VideoHydra.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
+//         ../objekat/Shared/VideoShader.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/FadeCurve.swift ../objekat/SoundObject/SpeedWarp.swift \
 //         ../objekat/SoundObject/Automation.swift ../objekat/SoundObject/AutomationCurveMath.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift ../objekat/Shared/SeriesLocation.swift \
@@ -131,7 +131,7 @@ struct Main {
         check((try? JSONDecoder().decode([VideoEffect].self, from: enc)) == br, "tree round-trips")
 
         // Params: every kind has keys with labels under its own name.
-        for k in VideoEffect.Kind.allCases where k != .hydra {   // its code declares them
+        for k in VideoEffect.Kind.allCases where k != .shader {   // its code declares them
             check(!k.params.isEmpty && k.params.allSatisfy { $0.labelKey.hasPrefix("video.fx.\(k.rawValue).") },
                   "params of \(k)")
         }

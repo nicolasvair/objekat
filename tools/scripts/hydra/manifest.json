@@ -1,0 +1,10 @@
+{
+  "name": "Hydra",
+  "description": "The Hydra language (hydra.ojack.xyz) as image effects: coded pictures and treatments, with knobs.",
+  "version": "1.0",
+  "image_effect": {
+    "language": "hydra",
+    "compiler": "hydra.js",
+    "models": "models.json"
+  }
+}

@@ -1,4 +1,4 @@
-// Hydra's compiler, and the small world its code runs in inside Objekat (@see Video/HydraScript.swift).
+// Hydra's compiler, and the small world its code runs in inside Objekat (@see README.md, « The contract », and objekat/Video/ShaderLanguage.swift).
 //
 // The first part is taken from hydra-synth 1.4.0 (https://github.com/hydra-synth/hydra-synth),
 // Copyright (c) Olivia Jack and the Hydra contributors, GNU Affero General Public License version 3:
@@ -1970,6 +1970,59 @@ return GeneratorFactory
 // Objekat's part
 // ---------------------------------------------------------------------------------------------------
 
+// MARK: What the TEXT of a code says, without running it
+//
+// `read`: has the code a memory, and is it one plain chain of functions, so that it may be joined to the card before
+// it or mixed? `join`: several chains as one code. `mix`: a generator mixed with the entering picture.
+var objekatText = (function () {
+  // A `://` is an address, not a comment.
+  const uncommented = (code) => code.replace(/\/\*[\s\S]*?\*\/|:\/\/|\/\/[^\n]*/g, (m) => (m === '://' ? m : ' '))
+
+  // The picture depends on the ones before it: the code reads one of its own outputs, or changes a variable as it goes.
+  // On the safe side: a code wrongly taken for one with a memory only costs its replay.
+  const remembers = (code) =>
+    /\bo[0-3]\b|\+\+|--|[-+*/%|&^]=|\bupdate\b|\bafterUpdate\b|=>\s*\(?\s*\w+\s*=[^=>]|=>\s*\{/
+      .test(uncommented(code).replace(/\b(out|render)\s*\(\s*o[0-3]\s*\)/g, '$1()'))
+
+  // A code that is one plain chain ending in `.out()`: what stands before that, and whether it goes on from the entering
+  // picture alone (`src(s0)…`), so that it may be hung on the chain before it.
+  const chain = (code) => {
+    let body = uncommented(code).trim()
+    if (!body.endsWith('.out()')) return null
+    body = body.slice(0, -6).trim()
+    // Statements, other outputs, shared chance, a slider whose name is not written there: left alone.
+    if (/[;`]|=(?!>)|\bo[0-3]\b|\b(out|render|random|update|afterUpdate|setFunction)\b|\bslider\b(?!\(\s*["'])/.test(body)) return null
+    // Several statements with no semicolon: at the outer level, a new line may only go on with a dot.
+    let depth = 0, isNewLine = false
+    for (const ch of body) {
+      const isSpace = /\s/.test(ch)
+      if (depth === 0 && isNewLine && !isSpace && ch !== '.') return null
+      if ('([{'.includes(ch)) depth++; else if (')]}'.includes(ch)) depth--
+      if (/[\n\r\u2028\u2029]/.test(ch)) isNewLine = true; else if (!isSpace) isNewLine = false
+    }
+    const head = body.match(/^src\(\s*s0\s*\)/)
+    if (!head) return { body, follows: false }
+    const rest = body.slice(head[0].length)
+    return /\bs0\b/.test(rest) ? { body, follows: false } : { body: rest, follows: true }
+  }
+
+  const mixers = { blend: 'objekatMix', diff: 'objekatDiff' }
+  return {
+    read: (code) => { const c = chain(code); return { memory: remembers(code), chain: !!c, follows: !!c && c.follows } },
+    // Two cards may both have an « Angle »: each keeps its own, as `0|Angle`, `1|Angle`.
+    join: (codes) => {
+      const chains = codes.map(chain)
+      if (!chains.length || chains.some((c) => !c)) return null
+      return (chains[0].follows ? 'src(s0)' : '') +
+        chains.map((c, i) => c.body.replace(/\bslider\(\s*(["'])/g, (m, q) => 'slider(' + q + i + '|')).join('') + '\n.out()'
+    },
+    mix: (code, mode, knob) => {
+      const c = chain(code)
+      return c && `src(s0)\n.${mixers[mode] || mode}(${c.body}, slider("${knob}", 1, 0, 1))\n.out()`
+    }
+  }
+})()
+
 globalThis.__objekat = (function () {
   const G = globalThis
   const passes = {}            // by output: what its last .out() compiled to
@@ -1980,7 +2033,7 @@ globalThis.__objekat = (function () {
   let tempo = 120.000001        // a value no code writes: `bpm` is the project's until the code sets it
   let random = 1
 
-  // `objekat`: the kind of mistake and the word at fault, for the interface (@see HydraError.Reason).
+  // `objekat`: the kind of mistake and the word at fault, for the interface (@see ShaderError.Reason).
   const mistake = (text, kind, name) => Object.assign(new Error(text), { objekat: [kind, name] })
   const refuse = (what) => { throw mistake(what + ' is not available in Objekat', 'unavailable', what) }
 
@@ -2096,6 +2149,9 @@ globalThis.__objekat = (function () {
         }))
       })
     },
-    frame: (json) => JSON.stringify(frame(JSON.parse(json)))
+    frame: (json) => JSON.stringify(frame(JSON.parse(json))),
+    read: (code) => JSON.stringify(objekatText.read(code)),
+    join: objekatText.join,
+    mix: objekatText.mix
   }
 })()

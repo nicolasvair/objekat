@@ -92,7 +92,7 @@ extension EditViewModel {
                 return L("automation.label.unknownPlugin")
             }
             let param = e.params.first { $0.key == key }.map(\.label) ?? key
-            return "\(L(e.kind.labelKey)) · \(param)"
+            return "\(e.shader.map { ShaderLanguage.name($0.languageID) } ?? L(e.kind.labelKey)) · \(param)"
         }
     }
 

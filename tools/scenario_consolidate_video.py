@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """Consolidating a content that shows an image (M-VID-08, I-VID-09): the consolidated object keeps it.
 
-    objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/v.sock
+    OBJEKAT_EXTENSIONS_DIR=<a folder holding a link to scripts/hydra> \
+        objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/v.sock
     ./scenario_consolidate_video.py /tmp/v.sock /path/to/scratch
 
 A group that holds an image is baked into its wave AND a movie beside it, image and sound. Read back here:

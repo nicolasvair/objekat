@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """A « Hydra » card on a GROUP: the group becomes one image, even empty or holding only sound (docs/spec/modele/video.md).
 
-    objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
+    OBJEKAT_EXTENSIONS_DIR=<a folder holding a link to scripts/hydra> \
+        objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
     ./scenario_video_hydra_group.py /tmp/h.sock /path/to/scratch
 Exit: 0 if every assertion passes, 1 otherwise.
 """

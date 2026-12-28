@@ -10,6 +10,14 @@ import Foundation
 ///
 extension CommandRegistry {
 
+    /// Before the job exists: a bake that would lose a coded effect needs `allow_missing` (@see confirmWithoutLanguages).
+    private static func requireLanguages(_ vm: EditViewModel, _ objects: [SoundObject], _ p: CommandParams) throws {
+        let absent = vm.absentLanguageNames(in: objects)
+        guard !absent.isEmpty, try !p.bool("allow_missing", or: false) else { return }
+        throw CommandError(code: .invalid_state, message: "the extension \(absent.joined(separator: ", ")) is not installed: "
+                           + "its effects would be missing from the picture; pass allow_missing: true to accept")
+    }
+
     func registerConsolidateCommands() {
 
         register("consolidate.list",
@@ -100,7 +108,10 @@ extension CommandRegistry {
                                   + "towards an aux outside it (`lost`: they go with the child, whatever the choice). "
                                   + "`refuse` (default) fails with invalid_state and lists them, nothing changed; "
                                   + "`fold` puts the object's own back to post-fader; `remove` deletes them. Both "
-                                  + "are one undo point of their own, taken before the bake.")],
+                                  + "are one undo point of their own, taken before the bake."),
+                          ParamSpec("allow_missing", "bool", required: false,
+                                    "Bake even if a coded image effect has its extension missing: the picture is "
+                                  + "written without it. Refused otherwise.")],
                  // The bake pushes its own undo when it commits (`finishConsolidate`).
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
@@ -149,6 +160,7 @@ extension CommandRegistry {
                                  "position": .string(c.position.name), "lost": .bool(c.isLost)])
                     }))
             }
+            try Self.requireLanguages(vm, [object], p)
             let jobID = JobRegistry.shared.begin(command: "consolidate.make", work: vm.work)
             if object.isGroup {
                 vm.consolidate(groupID: id, alsoLinkIDs: alsoLink, midChainSends: policy)
@@ -252,7 +264,8 @@ extension CommandRegistry {
                           ParamSpec("remember", "bool", required: false,
                                     "Also store `mode` as the object's setting (default false)."),
                           ParamSpec("force", "bool", required: false,
-                                    "Re-bake even if nothing seems changed — the green ✓ (default false).")],
+                                    "Re-bake even if nothing seems changed — the green ✓ (default false)."),
+                          ParamSpec("allow_missing", "bool", required: false, "As `consolidate.make`.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let force = try p.bool("force", or: false)
@@ -285,6 +298,9 @@ extension CommandRegistry {
             let forked = (force || vm.consolidateContentModifiedSinceOpening)
                 && vm.effectiveCloseMode(requested: mode, defID: defID,
                                          placementID: vm.editingPlacementID) == .variant
+            if force || vm.consolidateContentModifiedSinceOpening, let content = vm.editingContentRootID.flatMap({ vm.find(id: $0) }) {
+                try Self.requireLanguages(vm, [content], p)
+            }
             let jobID = JobRegistry.shared.begin(command: "consolidate.edit_commit", work: vm.work)
             // Decided now as well: only a closing that changes something writes the setting.
             let remembered = remember && (force || vm.consolidateContentModifiedSinceOpening)

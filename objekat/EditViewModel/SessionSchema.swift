@@ -65,6 +65,8 @@ enum SessionSchema {
         "  language of hydra.ojack.xyz. `code` is what was written; `working`, there only when `code` does not work,",
         "  is the last one that did, and the one drawn. `sliders` are the parameters the drawn code declares: their",
         "  values are in `values` under their NAME, 0…1 of min…max. A build before 56 drops the object's whole image chain.",
+        "  Its language comes from an extension: absent, everything is kept and the picture goes through untouched.",
+        "  `language`, optional: another language than hydra.",
         "  Since format 57: transform (width, height, x, y, angle) — zoom, position and angle, 0.5 = nothing done: a zoom",
         "  is 0…100 % on 0…0.5 then ×8^(2v−1); x and y are −2…+2 frames of the picture (right, up); angle −360…+360°,",
         "  clockwise. `proportions`: the padlock closed, height = width × it. On a group it moves the whole as one image.",

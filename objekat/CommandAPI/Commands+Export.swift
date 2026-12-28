@@ -22,8 +22,9 @@ extension CommandRegistry {
                  params: [ParamSpec("overwrite", "bool", required: false,
                                     "Required (true) when the file already exists; without it nothing is written."),
                           ParamSpec("allow_missing", "bool", required: false,
-                                    "Required (true) when a sound of the exported range cannot be found; it is "
-                                    + "silent in the file. Without it nothing is written."),
+                                    "Required (true) when a sound of the exported range cannot be found (it is "
+                                    + "silent in the file), or when a coded image effect of a video has its extension "
+                                    + "missing. Without it nothing is written."),
                           ParamSpec("path", "string", required: false,
                                     "Destination file. The extension is imposed by the "
                                     + "format. Default: <project folder>/<project name>."),

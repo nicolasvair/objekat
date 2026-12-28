@@ -199,7 +199,8 @@ extension EditViewModel {
             return .failure(.sameFile(taken.lastPathComponent))
         }
 
-        guard confirmExportWithoutMissingSounds(in: ranges.map { $0[0].doubleValue...$0[1].doubleValue }) else {
+        let spans = ranges.map { $0[0].doubleValue...$0[1].doubleValue }
+        guard confirmExportWithoutMissingSounds(in: spans), confirmVideoExportWithoutLanguages(s, in: spans) else {
             return .failure(.missingDeclined)
         }
 

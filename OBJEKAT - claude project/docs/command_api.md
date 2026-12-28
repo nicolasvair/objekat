@@ -837,7 +837,7 @@ under -90 dBFS for half a second, 10 s at most. `start` / `end` and the IN/OUT r
 **A question becomes a parameter** (M-APP-10). Under `ask`, a command that meets one does NOT open a window, and
 does not answer for you either, window or not: it is refused (`invalid_state`, "this command needs an answer, nothing was
 done: …"), changes nothing, and names the parameter to pass (`details.question` holds the question). The parameters:
-`discard`, `overwrite`, `allow_missing` (a sound of the exported range not found), `cut_routes` (any command whose effect closes a loop of sends or keys, or puts the aux of a live send out of reach: true cuts the link at fault, otherwise nothing is done), `stem` (`group.create`, `timesel.group`), `missing_plugins`, `normal_speed` (`consolidate.unmake`),
+`discard`, `overwrite`, `allow_missing` (a sound of the exported range not found, or a coded image effect whose extension is missing), `cut_routes` (any command whose effect closes a loop of sends or keys, or puts the aux of a live send out of reach: true cuts the link at fault, otherwise nothing is done), `stem` (`group.create`, `timesel.group`), `missing_plugins`, `normal_speed` (`consolidate.unmake`),
 `mode`, `join_groups`, `mapping_on_cut`, `mid_chain_sends`, `repair_plugin_ids`. One exception: `copied_plugins` (`link`, `copy` or
 `none`, on `object.duplicate`, `object.split_at`, `object.split_at_caret`, `clipboard.paste`, `timesel.duplicate_time`) links without an answer. `assume_yes` / `assume_no` still answer for a
 whole script.
@@ -2830,13 +2830,16 @@ The rest of the family reads the picture back, and none of it needs a window:
   360), `locked` (the padlock: the height follows the width, in the proportions it had). `video.effect.list` answers the
   same object. `values` and the automation (`video:<effect>:width|height|x|y|angle`) keep the 0…1 of every image effect,
   0.5 doing nothing. A height given opens the padlock. On a group it moves the whole as ONE image.
-- **The Hydra effect** (session format 56, `docs/spec/modele/video.md`): `video.effect.add {id, kind: "hydra", code?}` and
+- **The Hydra effect** (session format 56, `docs/spec/modele/video.md`), brought by the extension `tools/scripts/hydra/`
+  (`image_effect` below). Without it `video.effect.add` and a new `code` are refused (invalid_state), the card is kept and answers
+  `available: false`, the picture goes through; `export.run` in mp4 / mov, `consolidate.make` and `consolidate.edit_commit` then
+  need `allow_missing: true` when such a card is concerned. `video.effect.add {id, kind: "hydra", code?}` and
   `video.effect.set {id, effect, code}` lay a Hydra code on a picture or a group; `code` on another kind is refused. The card in
   `video.effect.list` answers `code`, `sliders` (`name`, `value`, `min`, `max`, `step`: one per `slider("name", value, min, max, step?)`
   of the code, set through `values` as 0…1 and automated as `video:<effect>:<name>`), `role` (`effect` when the code
   reads `s0`, the picture; `source` otherwise, laid over it), `memory`, and `error {message, line?}`: the text is then
   kept as written and the last code that worked goes on drawing. A code may take 1 s to answer, no more.
-  `video.hydra.models` lists the ready-made codes, the shipped ones and the user's, by `group` (`generator`, `geometry`,
+  `video.hydra.models` lists the ready-made codes of the languages installed (`language`), the shipped ones and the user's, by `group` (`generator`, `geometry`,
   `color`, `combine`: Hydra's functions one by one; `source`, `effect`: the finished ones); `video.effect.add {id, model}` lays
   one, `video.hydra.save_model {id, effect, name}` keeps a card as one, `video.hydra.delete_model {name}` deletes one of
   the user's (a process under `--no-recent` or `--headless` has a library of its own).
@@ -4104,6 +4107,8 @@ definition's current wave); only the definition's current wave counts (fixed 20 
 | `tools/test_script_canvas_image.swift` | the two raw image files (`OBJKCNV1`, `OBJKRGB1`) against the committed fixtures, compiled standalone: 46 assertions, no app needed |
 | `tools/test_script_canvas_memory.swift` | what a canvas remembers besides its values (mode and tool, the rule of what still fits), compiled standalone: 11 assertions, no app needed |
 | `tools/test_script_canvas_history.swift` | the canvas's history as ENTRIES (drafts, steps, commit, discard, undo / redo peeling one entry, `active_since`), compiled standalone (incl. the undo that reveals): 106 assertions, no app needed |
+| `tools/scenario_shader_absent.py` | a coded image effect whose extension goes away and comes back: 24 assertions, launches its own instance |
+| `tools/scripts/hydra/` | the Hydra extension: `install.sh`, the compiler, the models, and in its README the contract for another language. The `scenario_video_hydra*.py` and `scenario_consolidate_video.py` need an app launched with `OBJEKAT_EXTENSIONS_DIR` = a folder holding a link to it |
 | `tools/scripts/spectral-editor/` | the "Spectral editor" third-party script (folder and id `spectral-editor`) (`install.sh`, `run.sh`, `manifest.json`, README) and its Python unit tests (`run_tests.sh [python]`, 178 tests: STFT round trip, the whole gain mathematics, the images, the selection layer, the Editor's messages, the WAV reader / writer, the pure decisions) |
 | `tools/example-script/` | an example third-party script, to be copied into the scripts folder |
 
@@ -4147,6 +4152,7 @@ would cost the sound. Here, the worst a script can do is die.
 | field | rule |
 |---|---|
 | `executable` | **relative to the script's folder**, must stay in it (`..` refused) and carry the execute bit |
+| `image_effect` | `{language, compiler, models?}`: a language of coded image effects, read by the app and run in a closed JavaScript world; `executable` may then be absent. The contract: `tools/scripts/hydra/README.md`. `extension.list` answers its `language` |
 | `requires` | the commands needed, checked against the registry **at load time**: an entry one of whose commands is missing is greyed out, with the reason in a tooltip |
 | `context` | `"app"` (the default, absent = `"app"`) or `"object"` — where the entry shows (see below). Set on the manifest (every entry) or on one `menu` entry (that entry alone, overriding the manifest's) |
 | `menu` | absent ⇒ a single entry, carrying the script's name (none when there is a `tool` or a `panel`) |

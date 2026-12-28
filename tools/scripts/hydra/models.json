@@ -1,0 +1,607 @@
+{
+  "empty": "src(s0).out()",
+  "about": {"fr": "Code : images générées ou déformées", "en": "Code: generated or warped images", "es": "Código: imágenes generadas o deformadas"},
+  "errors": {
+    "noOutput": {"fr": "Rien à afficher : terminer par .out()", "en": "Nothing to show: end with .out()", "es": "Nada que mostrar: terminar con .out()"}
+  },
+  "groups": [
+    {
+      "id": "generator",
+      "source": true,
+      "title": {"fr": "Hydra · Générateurs", "en": "Hydra · Generators", "es": "Hydra · Generadores"}
+    },
+    {
+      "id": "geometry",
+      "source": false,
+      "title": {"fr": "Hydra · Géométrie", "en": "Hydra · Geometry", "es": "Hydra · Geometría"}
+    },
+    {
+      "id": "color",
+      "source": false,
+      "title": {"fr": "Hydra · Couleur", "en": "Hydra · Color", "es": "Hydra · Color"}
+    },
+    {
+      "id": "combine",
+      "source": false,
+      "title": {"fr": "Hydra · Déformer et mélanger", "en": "Hydra · Modulate and blend", "es": "Hydra · Modular y mezclar"}
+    },
+    {
+      "id": "source",
+      "source": true,
+      "title": {"fr": "Hydra · Images toutes prêtes", "en": "Hydra · Ready-made images", "es": "Hydra · Imágenes listas"}
+    },
+    {
+      "id": "effect",
+      "source": false,
+      "title": {"fr": "Hydra · Effets tout prêts", "en": "Hydra · Ready-made effects", "es": "Hydra · Efectos listos"}
+    }
+  ],
+  "knobs": {
+    "amount": {"fr": "Quantité", "en": "Amount", "es": "Cantidad"},
+    "angle": {"fr": "Angle", "en": "Angle", "es": "Ángulo"},
+    "blue": {"fr": "Bleu", "en": "Blue", "es": "Azul"},
+    "color": {"fr": "Couleur", "en": "Color", "es": "Color"},
+    "columns": {"fr": "Colonnes", "en": "Columns", "es": "Columnas"},
+    "contrast": {"fr": "Contraste", "en": "Contrast", "es": "Contraste"},
+    "count": {"fr": "Nombre", "en": "Count", "es": "Número"},
+    "density": {"fr": "Densité", "en": "Density", "es": "Densidad"},
+    "gamma": {"fr": "Gamma", "en": "Gamma", "es": "Gamma"},
+    "green": {"fr": "Vert", "en": "Green", "es": "Verde"},
+    "height": {"fr": "Hauteur", "en": "Height", "es": "Altura"},
+    "hue": {"fr": "Teinte", "en": "Hue", "es": "Tono"},
+    "levels": {"fr": "Niveaux", "en": "Levels", "es": "Niveles"},
+    "offset": {"fr": "Décalage", "en": "Offset", "es": "Desplazamiento"},
+    "offsetX": {"fr": "Décalage H", "en": "Offset H", "es": "Desplaz. H"},
+    "offsetY": {"fr": "Décalage V", "en": "Offset V", "es": "Desplaz. V"},
+    "positionX": {"fr": "Position H", "en": "Position H", "es": "Posición H"},
+    "positionY": {"fr": "Position V", "en": "Position V", "es": "Posición V"},
+    "red": {"fr": "Rouge", "en": "Red", "es": "Rojo"},
+    "rows": {"fr": "Lignes", "en": "Rows", "es": "Filas"},
+    "sides": {"fr": "Côtés", "en": "Sides", "es": "Lados"},
+    "size": {"fr": "Taille", "en": "Size", "es": "Tamaño"},
+    "softness": {"fr": "Douceur", "en": "Softness", "es": "Suavidad"},
+    "speed": {"fr": "Vitesse", "en": "Speed", "es": "Velocidad"},
+    "speedX": {"fr": "Vitesse H", "en": "Speed H", "es": "Velocidad H"},
+    "speedY": {"fr": "Vitesse V", "en": "Speed V", "es": "Velocidad V"},
+    "threshold": {"fr": "Seuil", "en": "Threshold", "es": "Umbral"},
+    "turn": {"fr": "Rotation", "en": "Rotation", "es": "Rotación"},
+    "width": {"fr": "Largeur", "en": "Width", "es": "Anchura"},
+    "zoom": {"fr": "Zoom", "en": "Zoom", "es": "Zoom"}
+  },
+  "models": [
+    {
+      "id": "osc",
+      "group": "generator",
+      "name": "osc",
+      "code": [
+        "osc(slider(\"{density}\", 20, 1, 120), slider(\"{speed}\", 0.1, -1, 1), slider(\"{color}\", 0.8, 0, 3))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "noise",
+      "group": "generator",
+      "name": "noise",
+      "code": ["noise(slider(\"{size}\", 5, 0.5, 40), slider(\"{speed}\", 0.2, 0, 2))", "  .out()"]
+    },
+    {
+      "id": "voronoi",
+      "group": "generator",
+      "name": "voronoi",
+      "code": [
+        "voronoi(slider(\"{density}\", 6, 1, 40), slider(\"{speed}\", 0.3, 0, 2), slider(\"{softness}\", 0.3, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "shape",
+      "group": "generator",
+      "name": "shape",
+      "code": [
+        "shape(slider(\"{sides}\", 4, 3, 24, 1), slider(\"{size}\", 0.4, 0.02, 1), slider(\"{softness}\", 0.02, 0.001, 0.8))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "gradient",
+      "group": "generator",
+      "name": "gradient",
+      "code": ["gradient(slider(\"{speed}\", 0.3, 0, 2))", "  .out()"]
+    },
+    {
+      "id": "solid",
+      "group": "generator",
+      "name": "solid",
+      "code": [
+        "solid(slider(\"{red}\", 1, 0, 1), slider(\"{green}\", 0.5, 0, 1), slider(\"{blue}\", 0, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "rotate",
+      "group": "geometry",
+      "name": "rotate",
+      "code": [
+        "src(s0)",
+        "  .rotate(slider(\"{angle}\", 0.8, -3.14, 3.14), slider(\"{turn}\", 0, -2, 2))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "scale",
+      "group": "geometry",
+      "name": "scale",
+      "code": [
+        "src(s0)",
+        "  .scale(slider(\"{zoom}\", 1.5, 0.1, 5), slider(\"{width}\", 1, 0.1, 3), slider(\"{height}\", 1, 0.1, 3))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "scroll",
+      "group": "geometry",
+      "name": "scroll",
+      "code": [
+        "src(s0)",
+        "  .scroll(slider(\"{positionX}\", 0.2, -1, 1), slider(\"{positionY}\", 0, -1, 1), slider(\"{speedX}\", 0, -1, 1), slider(\"{speedY}\", 0, -1, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "repeat",
+      "group": "geometry",
+      "name": "repeat",
+      "code": [
+        "src(s0)",
+        "  .repeat(slider(\"{columns}\", 3, 1, 24, 1), slider(\"{rows}\", 3, 1, 24, 1), slider(\"{offsetX}\", 0, 0, 1), slider(\"{offsetY}\", 0, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "kaleid",
+      "group": "geometry",
+      "name": "kaleid",
+      "code": ["src(s0)", "  .kaleid(slider(\"{sides}\", 4, 1, 24, 1))", "  .out()"]
+    },
+    {
+      "id": "pixelate",
+      "group": "geometry",
+      "name": "pixelate",
+      "code": [
+        "src(s0)",
+        "  .pixelate(slider(\"{columns}\", 32, 1, 200, 1), slider(\"{rows}\", 18, 1, 200, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "color",
+      "group": "color",
+      "name": "color",
+      "code": [
+        "src(s0)",
+        "  .color(slider(\"{red}\", 1, -1, 3), slider(\"{green}\", 0.5, -1, 3), slider(\"{blue}\", 1, -1, 3))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "hue",
+      "group": "color",
+      "name": "hue",
+      "code": ["src(s0)", "  .hue(slider(\"{hue}\", 0.4, 0, 1))", "  .out()"]
+    },
+    {
+      "id": "saturate",
+      "group": "color",
+      "name": "saturate",
+      "code": ["src(s0)", "  .saturate(slider(\"{amount}\", 2, 0, 5))", "  .out()"]
+    },
+    {
+      "id": "brightness",
+      "group": "color",
+      "name": "brightness",
+      "code": ["src(s0)", "  .brightness(slider(\"{amount}\", 0.3, -1, 1))", "  .out()"]
+    },
+    {
+      "id": "contrast",
+      "group": "color",
+      "name": "contrast",
+      "code": ["src(s0)", "  .contrast(slider(\"{amount}\", 1.6, 0, 5))", "  .out()"]
+    },
+    {
+      "id": "invert",
+      "group": "color",
+      "name": "invert",
+      "code": ["src(s0)", "  .invert(slider(\"{amount}\", 1, 0, 1))", "  .out()"]
+    },
+    {
+      "id": "posterize",
+      "group": "color",
+      "name": "posterize",
+      "code": [
+        "src(s0)",
+        "  .posterize(slider(\"{levels}\", 3, 2, 16, 1), slider(\"{gamma}\", 0.6, 0.2, 2))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "thresh",
+      "group": "color",
+      "name": "thresh",
+      "code": [
+        "src(s0)",
+        "  .thresh(slider(\"{threshold}\", 0.5, 0, 1), slider(\"{softness}\", 0.04, 0.001, 0.5))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "luma",
+      "group": "color",
+      "name": "luma",
+      "code": [
+        "src(s0)",
+        "  .luma(slider(\"{threshold}\", 0.5, 0, 1), slider(\"{softness}\", 0.1, 0.001, 0.5))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "colorama",
+      "group": "color",
+      "name": "colorama",
+      "code": ["src(s0)", "  .colorama(slider(\"{amount}\", 0.05, 0, 1))", "  .out()"]
+    },
+    {
+      "id": "shift",
+      "group": "color",
+      "name": "shift",
+      "code": [
+        "src(s0)",
+        "  .shift(slider(\"{red}\", 0.5, 0, 1), slider(\"{green}\", 0, 0, 1), slider(\"{blue}\", 0, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "modulateOsc",
+      "group": "combine",
+      "name": "modulate · osc",
+      "code": [
+        "src(s0)",
+        "  .modulate(osc(slider(\"{density}\", 10, 1, 120), slider(\"{speed}\", 0.1, -1, 1)), slider(\"{amount}\", 0.1, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "modulateNoise",
+      "group": "combine",
+      "name": "modulate · noise",
+      "code": [
+        "src(s0)",
+        "  .modulate(noise(slider(\"{size}\", 3, 0.5, 40), slider(\"{speed}\", 0.2, 0, 2)), slider(\"{amount}\", 0.1, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "modulateVoronoi",
+      "group": "combine",
+      "name": "modulate · voronoi",
+      "code": [
+        "src(s0)",
+        "  .modulate(voronoi(slider(\"{density}\", 6, 1, 40), slider(\"{speed}\", 0.3, 0, 2)), slider(\"{amount}\", 0.1, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "blendOsc",
+      "group": "combine",
+      "name": "blend · osc",
+      "code": [
+        "src(s0)",
+        "  .blend(osc(slider(\"{density}\", 20, 1, 120), slider(\"{speed}\", 0.1, -1, 1), slider(\"{color}\", 0.8, 0, 3)), slider(\"{amount}\", 0.5, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "addOsc",
+      "group": "combine",
+      "name": "add · osc",
+      "code": [
+        "src(s0)",
+        "  .add(osc(slider(\"{density}\", 20, 1, 120), slider(\"{speed}\", 0.1, -1, 1), slider(\"{color}\", 0.8, 0, 3)), slider(\"{amount}\", 0.5, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "multOsc",
+      "group": "combine",
+      "name": "mult · osc",
+      "code": [
+        "src(s0)",
+        "  .mult(osc(slider(\"{density}\", 20, 1, 120), slider(\"{speed}\", 0.1, -1, 1), slider(\"{color}\", 0.8, 0, 3)), slider(\"{amount}\", 1, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "diffOsc",
+      "group": "combine",
+      "name": "diff · osc",
+      "code": [
+        "src(s0)",
+        "  .diff(osc(slider(\"{density}\", 20, 1, 120), slider(\"{speed}\", 0.1, -1, 1), slider(\"{color}\", 0.8, 0, 3)))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "stripes",
+      "group": "source",
+      "name": {"fr": "Bandes", "en": "Stripes", "es": "Bandas"},
+      "code": [
+        "osc(slider(\"{density}\", 20, 2, 120), slider(\"{speed}\", 0.1, 0, 1), slider(\"{color}\", 0.8, 0, 3))",
+        "  .rotate(slider(\"{angle}\", 0, 0, 3.14))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "rosette",
+      "group": "source",
+      "name": {"fr": "Rosace", "en": "Rosette", "es": "Rosetón"},
+      "code": [
+        "osc(slider(\"{density}\", 12, 2, 60), slider(\"{speed}\", 0.1, 0, 1), slider(\"{color}\", 1.2, 0, 3))",
+        "  .kaleid(slider(\"{sides}\", 6, 2, 16))",
+        "  .rotate(0, slider(\"{turn}\", 0.1, -1, 1))",
+        "  .scale(1, ({ resolution }) => resolution[1] / resolution[0])",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "rings",
+      "group": "source",
+      "name": {"fr": "Anneaux", "en": "Rings", "es": "Anillos"},
+      "code": [
+        "osc(slider(\"{density}\", 40, 4, 160), slider(\"{speed}\", 0.1, -1, 1), slider(\"{color}\", 0.6, 0, 3))",
+        "  .kaleid(200)",
+        "  .scale(1, ({ resolution }) => resolution[1] / resolution[0])",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "liquid",
+      "group": "source",
+      "name": {"fr": "Liquide", "en": "Liquid", "es": "Líquido"},
+      "code": [
+        "osc(slider(\"{density}\", 15, 1, 60), 0.1, slider(\"{color}\", 1.3, 0, 3))",
+        "  .modulate(noise(slider(\"{size}\", 3, 1, 12), slider(\"{speed}\", 0.2, 0, 1)), slider(\"{amount}\", 0.3, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "clouds",
+      "group": "source",
+      "name": {"fr": "Nuages", "en": "Clouds", "es": "Nubes"},
+      "code": [
+        "noise(slider(\"{size}\", 3, 0.5, 12), slider(\"{speed}\", 0.2, 0, 1))",
+        "  .brightness(0.5)",
+        "  .contrast(slider(\"{contrast}\", 1, 0.2, 4))",
+        "  .mult(solid(0.75, 0.88, 1))",
+        "  .add(solid(0.05, 0.12, 0.3))",
+        "  .hue(slider(\"{hue}\", 0, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "cells",
+      "group": "source",
+      "name": {"fr": "Cellules", "en": "Cells", "es": "Células"},
+      "code": [
+        "voronoi(slider(\"{density}\", 8, 2, 40), slider(\"{speed}\", 0.3, 0, 2), slider(\"{softness}\", 0.3, 0, 1))",
+        "  .mult(osc(6, 0.1, slider(\"{color}\", 1.2, 0, 3)), 0.8)",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "polygon",
+      "group": "source",
+      "name": {"fr": "Polygone", "en": "Polygon", "es": "Polígono"},
+      "code": [
+        "// As wide as it is high, whatever the image.",
+        "shape(slider(\"{sides}\", 4, 3, 12), slider(\"{size}\", 0.4, 0.05, 1), slider(\"{softness}\", 0.02, 0.001, 0.6))",
+        "  .rotate(0, slider(\"{turn}\", 0.2, -2, 2))",
+        "  .scale(1, ({ resolution }) => resolution[1] / resolution[0])",
+        "  .mult(gradient(slider(\"{speed}\", 0.3, 0, 2)))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "dots",
+      "group": "source",
+      "name": {"fr": "Points", "en": "Dots", "es": "Puntos"},
+      "code": [
+        "shape(60, slider(\"{size}\", 0.4, 0.05, 1), slider(\"{softness}\", 0.05, 0.001, 0.8))",
+        "  .repeat(slider(\"{count}\", 16, 1, 60),",
+        "          ({ resolution }) => slider(\"{count}\", 16, 1, 60) * resolution[1] / resolution[0])",
+        "  .modulate(noise(2, slider(\"{speed}\", 0.2, 0, 1)), slider(\"{amount}\", 0.05, 0, 0.5))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "checker",
+      "group": "source",
+      "name": {"fr": "Damier", "en": "Checkerboard", "es": "Damero"},
+      "code": [
+        "osc(slider(\"{density}\", 60, 6, 300), 0).thresh(0.5, 0.02)",
+        "  .diff(osc(slider(\"{density}\", 60, 6, 300), 0).thresh(0.5, 0.02).rotate(1.5708))",
+        "  .rotate(slider(\"{angle}\", 0, 0, 3.14), slider(\"{turn}\", 0.05, -1, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "colorGradient",
+      "group": "source",
+      "name": {"fr": "Dégradé", "en": "Gradient", "es": "Degradado"},
+      "code": [
+        "gradient(slider(\"{speed}\", 0.3, 0, 2))",
+        "  .hue(slider(\"{hue}\", 0, 0, 1))",
+        "  .saturate(slider(\"{color}\", 1, 0, 3))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "tunnel",
+      "group": "source",
+      "name": {"fr": "Tunnel", "en": "Tunnel", "es": "Túnel"},
+      "code": [
+        "// Each image is laid on the one before, a little larger.",
+        "src(o0)",
+        "  .scale(slider(\"{zoom}\", 1.03, 1, 1.15))",
+        "  .rotate(slider(\"{turn}\", 0.02, -0.1, 0.1))",
+        "  .layer(osc(8, 0.2, slider(\"{color}\", 1.4, 0, 3)).mask(",
+        "    shape(slider(\"{sides}\", 4, 3, 12), 0.25, 0.02).scale(1, ({ resolution }) => resolution[1] / resolution[0])))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "flash",
+      "group": "source",
+      "name": {"fr": "Flash au tempo", "en": "Beat flash", "es": "Flash al tempo"},
+      "code": [
+        "// One flash per beat, transparent in between.",
+        "const flash = () => Math.pow(1 - (time * bpm / 60) % 1, slider(\"{contrast}\", 3, 0.5, 12)) * slider(\"{amount}\", 1, 0, 1)",
+        "solid(flash, flash, flash, flash).out()"
+      ]
+    },
+    {
+      "id": "mandala",
+      "group": "effect",
+      "name": {"fr": "Mandala", "en": "Mandala", "es": "Mandala"},
+      "code": [
+        "src(s0)",
+        "  .kaleid(slider(\"{sides}\", 6, 2, 16))",
+        "  .rotate(slider(\"{angle}\", 0, 0, 6.28), slider(\"{turn}\", 0, -1, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "echo",
+      "group": "effect",
+      "name": {"fr": "Écho d’image", "en": "Image echo", "es": "Eco de imagen"},
+      "code": [
+        "// The image keeps a share of the one before.",
+        "src(s0)",
+        "  .blend(src(o0).scale(slider(\"{zoom}\", 1.02, 0.9, 1.1)).rotate(slider(\"{turn}\", 0, -0.1, 0.1)),",
+        "         slider(\"{amount}\", 0.85, 0, 0.98))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "ripple",
+      "group": "effect",
+      "name": {"fr": "Ondulation", "en": "Ripple", "es": "Ondulación"},
+      "code": [
+        "src(s0)",
+        "  .modulate(noise(slider(\"{size}\", 3, 1, 12), slider(\"{speed}\", 0.3, 0, 2)), slider(\"{amount}\", 0.1, 0, 0.5))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "waves",
+      "group": "effect",
+      "name": {"fr": "Vagues", "en": "Waves", "es": "Olas"},
+      "code": [
+        "src(s0)",
+        "  .modulate(osc(slider(\"{density}\", 20, 2, 80), slider(\"{speed}\", 0.2, 0, 1)).brightness(-0.5),",
+        "            slider(\"{amount}\", 0.05, 0, 0.3))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "shards",
+      "group": "effect",
+      "name": {"fr": "Éclats", "en": "Shards", "es": "Fragmentos"},
+      "code": [
+        "src(s0)",
+        "  .modulate(voronoi(slider(\"{density}\", 10, 2, 40), slider(\"{speed}\", 0.2, 0, 2), 0), slider(\"{amount}\", 0.08, 0, 0.5))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "tiles",
+      "group": "effect",
+      "name": {"fr": "Mosaïque", "en": "Tiles", "es": "Mosaico"},
+      "code": [
+        "src(s0)",
+        "  .repeat(slider(\"{count}\", 3, 1, 12), slider(\"{count}\", 3, 1, 12), slider(\"{offset}\", 0, 0, 1))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "split",
+      "group": "effect",
+      "name": {"fr": "Décalage RVB", "en": "RGB split", "es": "Separación RGB"},
+      "code": [
+        "// Red to one side, blue to the other.",
+        "src(s0).color(1, 0, 0).scrollX(slider(\"{offset}\", 0.01, 0, 0.1))",
+        "  .add(src(s0).color(0, 1, 0))",
+        "  .add(src(s0).color(0, 0, 1).scrollX(() => -slider(\"{offset}\", 0.01, 0, 0.1)))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "pulse",
+      "group": "effect",
+      "name": {"fr": "Pulsation au tempo", "en": "Beat pulse", "es": "Pulso al tempo"},
+      "code": [
+        "// The image jumps at each beat.",
+        "src(s0)",
+        "  .scale(() => 1 + slider(\"{amount}\", 0.15, 0, 1) * Math.pow(1 - (time * bpm / 60) % 1, 3))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "edges",
+      "group": "effect",
+      "name": {"fr": "Contours", "en": "Edges", "es": "Contornos"},
+      "code": [
+        "src(s0)",
+        "  .diff(src(s0)",
+        "    .scrollX(({ resolution }) => Math.max(slider(\"{size}\", 0.003, 0.001, 0.02), 1.01 / resolution[0]))",
+        "    .scrollY(({ resolution }) => Math.max(slider(\"{size}\", 0.003, 0.001, 0.02), 1.01 / resolution[1])))",
+        "  .color(slider(\"{contrast}\", 4, 1, 12), slider(\"{contrast}\", 4, 1, 12), slider(\"{contrast}\", 4, 1, 12))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "poster",
+      "group": "effect",
+      "name": {"fr": "Affiche", "en": "Poster", "es": "Póster"},
+      "code": [
+        "src(s0)",
+        "  .posterize(slider(\"{levels}\", 4, 2, 16), slider(\"{gamma}\", 0.6, 0.2, 2))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "acid",
+      "group": "effect",
+      "name": {"fr": "Acide", "en": "Acid", "es": "Ácido"},
+      "code": ["src(s0)", "  .colorama(slider(\"{amount}\", 0.1, 0, 1))", "  .out()"]
+    },
+    {
+      "id": "rainbow",
+      "group": "effect",
+      "name": {"fr": "Arc-en-ciel", "en": "Rainbow", "es": "Arcoíris"},
+      "code": [
+        "src(s0)",
+        "  .hue(() => slider(\"{hue}\", 0, 0, 1) + time * slider(\"{speed}\", 0.2, 0, 2))",
+        "  .out()"
+      ]
+    },
+    {
+      "id": "veil",
+      "group": "effect",
+      "name": {"fr": "Voile de couleur", "en": "Color veil", "es": "Velo de color"},
+      "code": [
+        "src(s0)",
+        "  .mult(osc(slider(\"{density}\", 4, 1, 30), slider(\"{speed}\", 0.1, 0, 1), slider(\"{color}\", 1, 0, 3)), slider(\"{amount}\", 0.7, 0, 1))",
+        "  .out()"
+      ]
+    }
+  ]
+}

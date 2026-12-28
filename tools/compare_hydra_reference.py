@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """The « Hydra » image effect against Hydra itself: the same codes, at the same instants, pixel by pixel.
 
-    objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
+    OBJEKAT_EXTENSIONS_DIR=<a folder holding a link to scripts/hydra> \
+        objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/h.sock
     ./compare_hydra_reference.py /tmp/h.sock /path/to/scratch /path/to/hydra-synth.js
 
 `hydra-synth.js` is the published bundle (https://unpkg.com/hydra-synth/dist/hydra-synth.js, 1.4.0). It runs in a

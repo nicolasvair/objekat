@@ -1281,6 +1281,18 @@ without a migration. `--headless` follows the setting too (M-APP-12: an export w
 test tool says `--engine=`: without it, a scenario would follow the user's setting. A build whose Rust engine would not start is still reached
 with `--engine=tracktion`.
 
+### Decision: a shader engine in the app, its languages in extensions (28 December 2026)
+
+Asked by the user: Hydra is an extension, and another shader language can come the same way. Unlike the other extensions this one is
+not a process: a card asks for its uniforms at every frame, and an exchange between two programs per frame and per card would cost
+the frame rate. The app reads a JavaScript compiler and shuts it in JavaScriptCore, with no file, network, page or API, one world per
+card, one second at most. Everything that must be the same in the preview and the export (the Metal drawing, the image memory, the
+knobs, the curves) stays in the app; what depends on the syntax (has it a memory, can two codes be joined or mixed) is asked of the
+language. The session format does not move: the case is still written `hydra`, with its key and `hydra.mix`; a card of another
+language carries `language`. Without its language a card is kept whole, greyed, and lets the picture through; it is never replaced by a
+baked image, which would hide that something is missing. The user's own models stay in the app's preset folder, out of the extension's
+reach.
+
 ## The phases to come — decisions to take
 
 *The three entries that stood here are settled and were removed on 2026-08-31: fades and automation

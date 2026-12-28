@@ -234,6 +234,9 @@ extension EditViewModel {
         }
         stopExtensionParts()
         openExtensionPanels()
+        // A coded effect may have come or gone with its language: the pictures are read again.
+        videoObjectIndexCache = nil
+        videoAudibilityRevision &+= 1
     }
 
     // MARK: The tool
