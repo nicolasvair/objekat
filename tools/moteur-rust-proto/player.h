@@ -79,7 +79,9 @@ struct Player {
     bool idle() { std::lock_guard<std::mutex> g (lock); return cmds.empty(); }
     // Un départ dont les sons ne sont pas encore lus attend un peu ; ce qui joue continue.
     bool warm() { Cmd c; { std::lock_guard<std::mutex> g (lock); if (cmds.empty()) return true; c = cmds.front(); } if (c.verb != kPlay && (c.verb != kSeek || ! x.seg.playing)) return true; return x.warm (x.cold (c.time)); }
-    void drive() { x.collect(); for (Cmd c; ! x.busy() && warm() && take (c);) { exec (c); x.toggle(); } x.drive (&quit); x.log.clear(); x.maps.clear(); hurry.store (x.busy() || x.coldSince > 0); tell(); }
+    // Le début et la fin d'une prise en cours de lecture ne touchent pas aux graphes : une bascule, longue sur un grand bloc, ne les retarde pas.
+    bool brief() { std::lock_guard<std::mutex> g (lock); return ! cmds.empty() && (cmds.front().verb == kCut || (cmds.front().verb == kPunch && x.seg.playing)); }
+    void drive() { x.collect(); for (Cmd c; x.busy() && brief() && take (c);) exec (c); for (Cmd c; ! x.busy() && warm() && take (c);) { exec (c); x.toggle(); } x.drive (&quit); x.log.clear(); x.maps.clear(); hurry.store (x.busy() || x.coldSince > 0); tell(); }
     void run() {
         Ctx mine; mine.periodMs = 1000.0 * B / sr; mine.rt = true; threadStart (&mine, -1); setRole (0);
         while (! quit.load()) {

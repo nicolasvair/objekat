@@ -290,7 +290,7 @@ struct Session {
         while (! off.load()) {
             const uint32_t k = x.tick.load(); bool did = false;
             if (! x.hold.load()) { std::lock_guard<std::mutex> g (x.lock); if (! x.hold.load() && can (t)) { block (t); did = true; } }
-            if (did) { for (int u = t + 1; u < tiers.load(); ++u) wakeTier (u); if (nudge && (x.pos.load() >= x.stop.load() || joining.load() == t)) nudge(); }
+            if (did) { for (int u = t + 1; u < tiers.load(); ++u) wakeTier (u); if (nudge && (x.pos.load() >= x.stop.load() || joining.load() == t || awaited.exchange (false))) nudge(); }
             else waitChangeShared (x.tick, k, 0, kWait);
         }
         threadStop (&mine, -1);
@@ -423,7 +423,10 @@ struct Session {
         for (size_t k = 0; k < pair->listens.size(); ++k) for (auto& l : w) if (auto& y = pair->listens[k]; inputKey (y) == inputKey (l) && y.db != l.db) { y.db = l.db; op_set_gain (pair->path.eng, pair->inputs[k], l.db, 0); }
     }
     // Assez d'avance pour un raccord ? Sinon au tour suivant. Un étage n'en a jamais plus que H + lookOf.
-    bool early (int t) const { return T[(size_t) t].pos.load() < now.load() + std::min<int64_t> (4 * H, H + lookOf (t)); }
+    // Un étage qui a son propre fil est réveillé en même temps que celui-ci : il n'a peut-être pas encore calculé, et rien ne reviendrait le dire avant le bloc
+    // suivant, où ce serait pareil. `awaited`, posé AVANT de regarder : son prochain bloc nous rappelle (`man`).
+    std::atomic<bool> awaited { false };
+    bool early (int t) { awaited.store (true); if (T[(size_t) t].pos.load() < now.load() + std::min<int64_t> (4 * H, H + lookOf (t))) return true; awaited.store (false); return false; }
     void toggle() {
         if (step == rest) {
             if (asked.empty()) settle();

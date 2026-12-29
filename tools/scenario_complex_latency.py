@@ -8,6 +8,8 @@
   delay    a click of the project comes back by a cable and is heard live: the delay measured in what the card plays is the
            one announced, to the sample; straight, through a group, with a plugin of 20 ms in the group and on the Main
   live     while playing: listening switched, latencies, outputs, the option changed: playback goes on, no click, no lost block
+  punch    record pressed while playing, a MIDI group heard, large cards: the take is there and starts where it was pressed,
+           even while the listening of the lap before is still being switched
   absent   the card has no 3-4: the Main on 1-2, a stem silent, said; the card that has it comes: both play there again
   file     saved and opened: outputs, latencies, the lock of the category; one tab has it, the other the machine's; ⌘Z in one
            step; a project of before 58; refused during a recording
@@ -36,11 +38,11 @@ def check(label, cond, detail=""):
     ko += not cond
 
 
-def app(card="in:2,out:4,sr:48000,bs:64"):
+def app(card="in:2,out:4,sr:48000,bs:64", *more):
     global serial
     serial += 1
     sock = "/tmp/objcx%d-%d.sock" % (os.getpid(), serial)
-    p = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + sock, "--virtual-audio=" + card],
+    p = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + sock, "--virtual-audio=" + card, *more],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, OBJ_AUDIO_PROBE="1"))
     atexit.register(p.kill)
     for _ in range(240):
@@ -246,6 +248,24 @@ def live():
     p = a("perf.audio_probe", action="stats"); print("     sonde :", {k: v for k, v in p.items() if k in ("card_late", "output_pairs", "session_block", "input_block", "complex_latency")})
 
 
+def punch():
+    for bs, il in ((1024, 0), (2048, 0), (64, 1024)):
+        a = app("in:2,out:4,sr:48000,bs:%d" % bs, "--virtual-midi"); fresh(a, "punch%d" % bs); a("input.enable"); a("audio.set_complex_latency", on=True, input_latency=il)
+        a("object.add", path=noise("a", 1), lane=5, start=0)
+        dev = next(d["id"] for d in a("input.list.midi_inputs")["midi_inputs"] if d["virtual"])
+        a("timesel.set", start=0, end=6, lanes=[0]); g = a("rec.drop", lane=0, time=3, midi=dev)["group"]; a("timesel.clear")
+        dls = next(p for p in a("plugin.list_available", instruments_only=True)["plugins"] if p["name"] == "DLSMusicDevice")
+        a("instrument.set", id=g, identifier=dls["identifier"], format=dls["format"]); a("rec.arm", group=g, on=True); time.sleep(1.2); a("rec.monitor", group=g, on=True); time.sleep(0.4)
+        late = []
+        for _ in range(6):
+            a("transport.seek", seconds=0); a("midi.virtual.send", events=[{"kind": "on", "note": 40, "velocity": 90, "delay_ms": 500}, {"kind": "off", "note": 40, "velocity": 0, "delay_ms": 560}])
+            a("transport.play")
+            while a("transport.state")["position"] < 0.2: time.sleep(0.01)
+            a("rec.start"); time.sleep(0.9); q = a("rec.stop")["last_takes"]; late.append(round(q[0]["start"] - 0.2, 3) if q else None)
+            if q: a("edit.undo")
+        check("card %d, inputs at %d: six takes, late by %s s" % (bs, il, late), all(v is not None and v < 0.15 for v in late), late)
+
+
 def absent():
     a = app("in:2,out:2,out2:4,sr:48000,sr2:48000,bs:128"); main = fresh(a, "absent"); A, B = noise("a", 1), noise("b", 2); xa, xb = samples(A)[0][:, 0], samples(B)[0][:, 0]
     s, _ = stem(a, "S", A, 0, output="3-4"); a("object.add", path=B, lane=1, start=0); a("stem.set_output", id=main, output="3-4")
@@ -300,7 +320,7 @@ def file():
 
 
 if __name__ == "__main__":
-    for n, f in (("route", route), ("export", exports), ("delay", delay), ("live", live), ("absent", absent), ("file", file)):
+    for n, f in (("route", route), ("export", exports), ("delay", delay), ("live", live), ("punch", punch), ("absent", absent), ("file", file)):
         if not WANT or n in WANT: print("— " + n, flush=True); f()
     shutil.rmtree(WORK, ignore_errors=True)
     print("\n" + ("ALL PASS" if not ko else "%d FAILED" % ko)); sys.exit(1 if ko else 0)
