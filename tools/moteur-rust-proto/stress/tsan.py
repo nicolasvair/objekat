@@ -5,6 +5,7 @@
 
 --rt : les mêmes sessions sous RealtimeSanitizer (livré avec Rust stable), sur build/op-proto : tout ce qu'un fil du moteur fait qui peut attendre
 le système (mémoire, verrou, fichier, sommeil). Attendus : le démarrage, et Stream::want (une page demandée) hors du fil de la carte (« CARTE »). Le témoin doit être vu, sinon rien n'est prouvé.
+OP_EXTRA="--complex=1 --input-latency=256 --pairs=2" avec --app : la même chose, « Latence complexe » allumée.
 --app : non pas la session seule, mais le `Player` de l'app et tous ses fils (app.h).
 
 Carte simulée. Les alertes sont rangées par endroit, sans celles du banc lui-même (session(), qui démarre et arrête ses fils)."""
@@ -37,7 +38,7 @@ def one(s):
         ev.append("%d %s" % (t, w))
     env = dict(os.environ, TSAN_OPTIONS="exitcode=0 history_size=4", OP_STREAM_KEEP_MB="0", OP_STREAM_MB="0")
     if RT: env.update(RTENV)
-    p = subprocess.run([EXE, "app", a, b, path("groupes"), "--seed=%d" % s, "--seconds=5", "--out=" + out], capture_output=True, text=True, env=env, timeout=300) if APP else subprocess.run([EXE, "session", a, "--device=paced", "--block=%d" % r.choice([64, 256]), "--seconds=3", "--workers=4", "--keys=" + ",".join("%d:%d:%d" % (r.randrange(100000), r.randrange(48, 72), r.randrange(100, 9000)) for _ in range(20)), "--script=" + "; ".join(ev)] + (["--count-allocs", "--witness"] if RT else []), capture_output=True, text=True, env=env, timeout=300)
+    p = subprocess.run([EXE, "app", a, b, path("groupes"), "--seed=%d" % s, "--seconds=5", "--out=" + out] + os.environ.get("OP_EXTRA", "").split(), capture_output=True, text=True, env=env, timeout=300) if APP else subprocess.run([EXE, "session", a, "--device=paced", "--block=%d" % r.choice([64, 256]), "--seconds=3", "--workers=4", "--keys=" + ",".join("%d:%d:%d" % (r.randrange(100000), r.randrange(48, 72), r.randrange(100, 9000)) for _ in range(20)), "--script=" + "; ".join(ev)] + (["--count-allocs", "--witness"] if RT else []), capture_output=True, text=True, env=env, timeout=300)
     for f in os.listdir(out):
         if f.startswith("%d-" % s): os.remove(out + "/" + f)
     return s, p.returncode, p.stderr, p.stdout

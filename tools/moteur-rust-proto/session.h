@@ -252,7 +252,7 @@ struct Session {
     // ---------------- les étages, et qui les calcule
     // D'ordinaire le fil de la session fait tout. « Latence complexe » : chaque étage a son fil (un gros bloc ne doit pas faire attendre un petit), et le fil de la
     // session ne calcule plus rien, il commande. Un étage n'est touché que verrou tenu ; le fil de la carte, lui, n'en prend jamais.
-    struct Cost { std::atomic<double> ms { 0 }; long n = 0; void add (double x) { ++n; ms.store (ms.load() + std::max (0.05, 1.0 / (double) n) * (x - ms.load())); } };
+    struct Cost { std::atomic<double> ms { 0 }; std::atomic<long> n { 0 }; void add (double x) { const long k = n.load() + 1; n.store (k); ms.store (ms.load() + std::max (0.05, 1.0 / (double) k) * (x - ms.load())); } };
     struct Tier {
         std::mutex lock; std::atomic<bool> hold { false }; std::atomic<uint32_t> tick { 0 };
         Graph* g = nullptr; std::atomic<int> S { 0 }; int preroll = 0; std::atomic<int64_t> pos { 0 }, stop { INT64_MAX };      // pos : jusqu'où c'est calculé ; stop : à ne pas dépasser

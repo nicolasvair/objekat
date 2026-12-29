@@ -139,7 +139,7 @@ with ObjekatClient(SOCK) as c:
     before = frame(1.0)
     code("osc(")                                            # saved with a mistake in it
     S("project.save"); doc = json.load(open(path))
-    check("saved: format 57", doc.get("version") == 57, str(doc.get("version")))
+    check("saved: format 58", doc.get("version") == 58, str(doc.get("version")))
     S("project.open", {"path": path})
     e = card()
     check("reopened: the text as it was, the last good one drawn", e["code"] == "osc(" and e["sliders"][0]["name"] == "hue" and frame(1.0) == before, str(e))

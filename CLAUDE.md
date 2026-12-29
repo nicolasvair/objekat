@@ -26,7 +26,7 @@ rule or a trap that applies beyond itself. Its story goes to the commit message,
 
 ## Current state (checked 28 December 2026)
 
-- `main`, open source at `github.com/nicolasvair/objekat`. Session format **57**
+- `main`, open source at `github.com/nicolasvair/objekat`. Session format **58**
   (`SessionSchema.formatVersion`), waveform cache `.wfc` format 4.
 - **One engine, OBJEKAT's own, in Rust**: `tools/moteur-rust-proto/` (built by `cargo` in the Xcode build) + `objekat/RustEngine/`, with JUCE 8.0.13
   (submodule `JUCE/`) for the files, the plugins and the cards. It reads the DOCUMENT, not the calls: a state the model does not carry must be

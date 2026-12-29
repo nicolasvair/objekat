@@ -8,10 +8,10 @@ import Foundation
     static func main() {
         var bad = 0
         func check(_ label: String, _ ok: Bool) { print((ok ? "ok    " : "FAIL  ") + label); if !ok { bad += 1 } }
-        func v(_ n: Int) -> SessionFormatGate.Verdict { SessionFormatGate.verdict(version: n, current: 57) }
+        func v(_ n: Int) -> SessionFormatGate.Verdict { SessionFormatGate.verdict(version: n, current: 58) }
         check("24 and less are too old", v(24) == .tooOld(24) && v(0) == .tooOld(0))
-        check("25 to the current one open", v(25) == .current && v(57) == .current)
-        check("above, a warning", v(58) == .newer(58))
+        check("25 to the current one open", v(25) == .current && v(58) == .current)
+        check("above, a warning", v(59) == .newer(59))
         func read(_ s: String) -> Int? { SessionFormatGate.version(of: Data(s.utf8)) }
         check("the number is read without decoding the rest", read(#"{"version": 58, "items": "not a list"}"#) == 58)
         check("no number, or no JSON: nil", read("{}") == nil && read("hello") == nil)
