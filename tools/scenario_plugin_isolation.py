@@ -228,14 +228,16 @@ def render():
     a("debug.isolation_fault", plugin=p[0], fault="crash"); a("job.wait", id=r["job_id"], timeout_ms=60000); a("transport.stop")
     got = samples(os.path.join(WORK, "both.wav"))[0]; check("a crash of what is played is not the export's (%.0f dB)" % rms(got - want), rms(got - want) < -120)
 
+    # Sound all along, through the Main too: killed once their sound is over, they would miss nothing.
+    long_ = noise("long", 9, 60); [a("object.add", path=long_, lane=3, start=60 * i) for i in range(10)]; up(a, put(a, main, DLY))
     dead = os.path.join(WORK, "cut.wav"); live_ = set(info(a)["hosts"]); mine = lambda: {int(x) for x in subprocess.run(["pgrep", "-P", str(a.pid)], capture_output=True, text=True).stdout.split()}
-    r = a("export.run", format="wav", sample_rate=48000, bit_depth=24, dithering=False, start=0.0, end=7200.0, path=dead)
+    r = a("export.run", format="wav", sample_rate=48000, bit_depth=24, dithering=False, start=0.0, end=600.0, path=dead)
     seen = until(lambda: mine() - live_, 10); time.sleep(0.5); theirs = mine() - live_
     for q in theirs: os.kill(q, 9)
     try: end = a("job.wait", id=r["job_id"], timeout_ms=60000)
     except ObjekatError as e: end = {"error": str(e)}
-    check("an export whose plugins die says so", seen and theirs and "arr" in json.dumps(end, ensure_ascii=False).lower(), (theirs, end))
-    check("and writes no file", not os.path.exists(dead)); got = export(a, "r2"); check("the next one is right (%.0f dB)" % rms(got - want), rms(got - want) < -120)
+    check("an export whose plugins die says so", seen and theirs and " » s'est arrêté pendant le rendu" in json.dumps(end, ensure_ascii=False) and "Â" not in json.dumps(end, ensure_ascii=False), (theirs, end))
+    check("and writes no file", not os.path.exists(dead)); got, again = export(a, "r2"), export(a, "r3"); check("the next one is whole, and right (%.0f dB)" % rms(got - again), len(got) == len(want) and rms(got) > -60 and rms(got - again) < -120)
 
 
 def modes():

@@ -28,7 +28,7 @@
 
 /// A render hears nothing live: « tout sauf le monitoring » isolates everything there.
 - (BOOL)isolatesRendered:(const oprust::PluginDef&)d { return !d.ara && (_isolation == 1 || _isolation == 2 || (_isolation == 3 && _isolated.count(d.identifier) > 0)); }
-- (std::string)renderFell:(const juce::String&)name { return ("Le plugin « " + name + " » s'est arrêté pendant le rendu : aucun fichier n'est écrit.").toStdString(); }
+- (std::string)renderFell:(const juce::String&)name { return "Le plugin « " + name.toStdString() + " » s'est arrêté pendant le rendu : aucun fichier n'est écrit."; }
 
 /// Reading and rendering happen on a thread of the render's own; the plugins open and close on the main one, one per
 /// turn of the run loop. `end` is called there, once, after the last instance has gone.
