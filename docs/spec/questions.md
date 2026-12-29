@@ -4,13 +4,13 @@
 
 | N° | Règle | Ce que fait le code |
 |---|---|---|
-| E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
+| E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. Laissé de côté le 29 décembre 2026, pas urgent. |
 
 Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
 ## Questions : à trancher
 
-- **Q-AUD-03** (M-AUD-03) Un micro Bluetooth tourne à 16 ou 24 kHz : avec une sortie à 48 kHz, il est refusé. Le laisser entrer, converti par macOS ?
+Aucune pour le moment.
 
 ## Mis de côté
 
