@@ -11,6 +11,8 @@ MIDI: a virtual player lays a note at the moment each click is heard out of the 
 
     ./scenario_take_alignment.py /path/to/objekat.app [64|256|1024|loop|midi64|midi256|midi1024|midifar ...]
 
+`complex:N` among them: the same with « Latence complexe » on and what is heard live at N samples (0 = the card's), the Main at 1024.
+
 Exit: 0 if every assertion passes.
 """
 import atexit, os, shutil, statistics, subprocess, sys, tempfile, time, wave
@@ -21,7 +23,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from objekat_cli import ObjekatClient
 
-APP, WANT = sys.argv[1], sys.argv[2:]
+APP, WANT = sys.argv[1], [w for w in sys.argv[2:] if not w.startswith("complex:")]
+COMPLEX = next((int(w[8:]) for w in sys.argv[2:] if w.startswith("complex:")), None)
 BIN = os.path.join(APP, "Contents", "MacOS", "objekat")
 SR, LAG_MS, ko, serial = 48000, 20, 0, 0
 WORK = tempfile.mkdtemp(prefix="objalign-")
@@ -47,6 +50,7 @@ def app(*more, card="--virtual-audio"):
         time.sleep(0.25)
     c = ObjekatClient(sock)
     c.connect()
+    if COMPLEX is not None: c.send("audio.set_complex_latency", {"on": True, "input_latency": COMPLEX})
     return lambda m, **k: c.send(m, k or None)
 
 
@@ -60,6 +64,7 @@ def project(a, name, at):
     """The project's clicks at the seconds `at`, on the Main."""
     a("project.new")
     a("project.save_as", path=os.path.join(WORK, name, name + ".objekat"))
+    if COMPLEX is not None: a("stem.set_latency", id=a("stem.list")["main"], frames=1024)
     x = np.zeros(8 * SR, dtype="<i2")
     for t in at:
         x[int(t * SR)] = 16000

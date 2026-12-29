@@ -496,7 +496,7 @@ one SwiftUI subtree, so this is the number a layer is paid in. The layers that u
 are now ONE Canvas each, culled to the viewport, no longer report (`lane_rows` and `range_masks` and
 `piano_roll_tints` since E1).
 
-`perf.audio_probe {action: "stats"}` summarises what the audio probe recorded since the last `reset` (app launched
+`perf.audio_probe {action: "reset", pair?}` keeps the outputs of a pair (1, the default, = 1-2). `perf.audio_probe {action: "stats"}` summarises what the audio probe recorded since the last `reset` (app launched
 with `OBJ_AUDIO_PROBE=1`; add `OBJ_AUDIO_PROBE_MUTE=1` to measure without sound): `probe.cpu_mean` / `cpu_p99` / `cpu_max`
 (the figure compared to the 0.98 limit), `late_callbacks` (a gap between two callbacks above
 1.5 blocks), `max_gap_ms`, `muted_blocks` (cpu above 0.98: the next block is cut), `block_size`, `sample_rate`. It also
@@ -2713,6 +2713,13 @@ A **stem has no level** (nor the Main): `stem.set_gain` always answers `invalid_
 gain stage in its chain (`plugin.add_gain_stage {host: <stem>, face: "gain", gain_db}`). `stem.recolor` takes `color_index`
 (0…8) or `color_hex` (`"#RRGGBB"`; one of the palette's is taken as the palette's); `stem.list` answers both.
 
+`stem.set_output {id, output}` — `main` (the default), a pair of the card (`1-2`, `3-4`…), or `none` (computed, heard nowhere).
+The Main only takes a pair. A pair the card does not have is kept and answered `output_absent: true`: the Main then plays on 1-2,
+another stem is silent. `stem.set_latency {id, frames}` — how far ahead a stem that leaves by the card (the Main too) is computed
+while « complex latency » is on: 0 (the card's), or a power of two up to 2048, 512 to begin with; answers `latency` (the choice) and
+`played` (never less than the card's). `stem.list` carries `output`, `output_absent`, `latency`, `own_latency`. Both are undone in one
+step, and refused during a recording. `stem.route_to_main` = `set_output` with `main` or `none`.
+
 ### Solo, and the windows it holds open
 
 `solo.set` puts objects into the **confirmed** solo layer (`on: false` takes them out), exactly as
@@ -2918,11 +2925,19 @@ file as it was — `tools/scenario_virtual_audio.py` asserts it by hash.
   `announced_output_latency` = `input_latency` / `output_latency` plus one buffer each, the way
   CoreAudio reports them; their sum equals `loopback_delay`). `{"active": false}` on a normal
   launch (and under `--no-audio`).
-* `audio.virtual.capture {on, seconds?, path?}` — keeps what the card PLAYS (`on: true`, 30 s by default, 120 at most), then
+* `audio.virtual.capture {on, seconds?, path?, pair?}` (`pair`: 1, the default, = outputs 1-2, 2 = 3-4…) — keeps what the card PLAYS (`on: true`, 30 s by default, 120 at most), then
   writes it to `path` (`on: false`; stereo, 32-bit float). The only proof of what is heard while playing: an export renders again.
-* `audio.lock {setting?, on?}` — the padlocks of the audio menu (`output`, `input`, `rate`, `buffer`): locks what is in
+* `audio.lock {setting?, on?}` — the padlocks of the audio menu (`output`, `input`, `rate`, `buffer`, `other` = the « complex latency » option and the latency of the inputs, together): locks what is in
   force now to the project, or gives it back to the machine. Under a lock, the matching `audio.set_*` is refused.
   `audio.status.locks` carries the same answer (`awaited_output`: the locked card is not there, nothing plays).
+* `audio.set_complex_latency {on?, input_latency?}` — off (the default), what is heard live is computed at the card's buffer and the rest
+  at 512, or the card's if it is larger. On, the inputs (`input_latency`: 0 = the card's, or a power of two up to 2048), the Main and each
+  stem that leaves by the card (`stem.set_latency`) have their own. Neither an export nor the place of a take changes. Not remembered by the
+  machine (only the menu is), refused during a recording or under the project's lock. Also `audio.status.other`.
+* `audio.outputs` — the pairs of the card, `{pair, names, present}`, plus those the project goes to and the card does not have; `open` =
+  how many pairs are open (a pair is opened when a project goes to it: the card is reopened, the playback goes on).
+* `audio.monitor_delay {input | midi | group}` — the delay an input is heard with, or would be: `{samples, ms, card, chosen, plugins,
+  worst, worst_ms, worst_name, text}`, or `delay: null` when nothing can be heard. `text` is what the speaker says on hover.
 * `audio.virtual.set_present {present, card?, broken?}` (`broken`, with `card: output`: listed, but it refuses to open) (`card: output` = the second OUTPUT card, `out2:N`, at the rate `sr2:`) — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
   or rejoins the list the audio system publishes, like a card pulled from the machine. `invalid_state` outside
   `--virtual-audio`. Answers like `audio.virtual.status`.

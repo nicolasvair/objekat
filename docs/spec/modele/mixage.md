@@ -4,7 +4,7 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 
 ## Stems
 
-- **M-MIX-01** Un stem porte : nom, couleur, format, plugins, sortie, mute. La sortie du Main est une paire de la carte ; celle d'un autre stem est le Main (au départ), une paire de la carte, ou rien (M-AUD-11). Un ancien projet garde ses stems détachés du Main, sans sortie. **[écart E-AUD-07]**
+- **M-MIX-01** Un stem porte : nom, couleur, format, plugins, sortie, mute. La sortie du Main est une paire de la carte ; celle d'un autre stem est le Main (au départ), une paire de la carte, ou rien (M-AUD-11). Un ancien projet garde ses stems détachés du Main, sans sortie.
 - **M-MIX-02** Le Main est le premier stem. On ne peut ni le supprimer, ni le déplacer, ni le muter ; il s'affiche toujours « Main ».
 - **M-MIX-03** Un nom par défaut « Stem N » suit le rang du stem. Un nom tapé ne change jamais tout seul, sauf s'il a lui-même la forme « Stem N ».
 - **M-MIX-04** Le bac FX link d'un stem suit son nom par défaut, sauf s'il est nommé à la main.
@@ -54,4 +54,4 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 ## Enregistrement et annulation
 
 - **M-MIX-35** Le mute (objet, stem) est enregistré et annulable. Le solo n'est ni enregistré, ni annulable, et ne modifie pas le projet.
-- **M-MIX-36** Créer, supprimer, renommer, recolorer, déplacer ou muter un stem, changer sa sortie ou sa latence, s'annule en un pas. **[écart E-AUD-07 : la latence et les paires]**
+- **M-MIX-36** Créer, supprimer, renommer, recolorer, déplacer ou muter un stem, changer sa sortie ou sa latence, s'annule en un pas.

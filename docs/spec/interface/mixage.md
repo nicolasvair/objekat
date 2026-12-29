@@ -5,7 +5,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 ## Barre des stems
 
 - **I-MIX-01** Une bande par stem, Main en premier : numéro (1 à 9), nom, VU, fond à la couleur du stem.
-- **I-MIX-02** Clic sur une bande : ouvre la vue du signal du stem, avec le choix de sa sortie (I-AUD-14). **[écart E-AUD-07 : une case « vers le Main », absente pour le Main]**
+- **I-MIX-02** Clic sur une bande : ouvre la vue du signal du stem, avec le choix de sa sortie (I-AUD-14).
 - **I-MIX-03** « + » crée un stem, sans ouvrir sa vue.
 - **I-MIX-04** Glisser une bande la réordonne. Le Main ne bouge pas et rien ne passe devant lui.
 - **I-MIX-05** Clic droit : renommer, supprimer, couleur (9, et « + » pour une couleur libre, comme sur les objets). Le Main n'a que la couleur. Supprimer demande confirmation et dit ce qui est perdu.

@@ -1308,6 +1308,17 @@ language carries `language`. Without its language a card is kept whole, greyed, 
 baked image, which would hide that something is missing. The user's own models stay in the app's preset folder, out of the extension's
 reach.
 
+### Decision: one engine, several advances, and outputs by pair (« Latence complexe », 29 December 2026)
+
+Asked by the user (E-AUD-07; the rules are in `docs/spec`). The engine already had a direct path (what is heard live, at the card's
+block) and one session computed ahead. It now has one stage per latency chosen: a stem that leaves by the card is a root of its own,
+read at its own advance, and the callback adds up the roots by pair at the same instant of the project. So a latency is only WHEN a
+sample is computed, never which sample: the stems stay aligned, a take keeps its place, an export knows nothing of it. A stem whose
+latency is under the inputs' is computed with them, at the earliest. Changing a latency or the option makes another player: the sound
+goes down and comes back up in a few milliseconds, tails cut. A pair is opened the first time a project goes to it, and never closed
+again: opening a card's every output for the sake of one would cost the many-channel cards of those who never use it. A stem out of
+the Main stays in an export, as before.
+
 ## The phases to come — decisions to take
 
 *The three entries that stood here are settled and were removed on 2026-08-31: fades and automation

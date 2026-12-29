@@ -23,6 +23,7 @@
 ../objekat/Shared/EditorWindowLock.swift
 ../objekat/Shared/ExtensionCanvasMemory.swift
 ../objekat/Shared/LaneEntryIndex.swift
+../objekat/Shared/LatencyChoice.swift
 ../objekat/Shared/LeftPanelLayout.swift
 ../objekat/Shared/Localization.swift
 ../objekat/Shared/LoopRetrim.swift

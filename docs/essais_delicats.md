@@ -250,4 +250,4 @@ Pas prouvé : le dessin lui-même (rien n'a été regardé), l'écoute, une vrai
 - ☐ Changer la latence du Main, puis celle des entrées, en lecture.
 - ☐ Main sur 3-4, puis ouvrir le projet sur les haut-parleurs du Mac : il sort par 1-2 et le dit.
 
-**Fait** : pas encore codé.
+**Fait** : codé le 29 décembre 2026, option éteinte par défaut. Prouvé sur carte simulée (`tools/scenario_complex_latency.py`, `scenario_take_alignment.py … complex:N`, `tools/moteur-rust-proto/check_latences.py`). Jamais écouté, jamais vu à l'écran. Changer une latence coupe le son quelques millisecondes et arrête les queues de réverbération ; sorties, latences et option sont refusées pendant un enregistrement.

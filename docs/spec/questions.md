@@ -6,7 +6,6 @@
 |---|---|---|
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
 | E-MID-07 | I-MID-07, 08, 16, 17, M-MID-10, 22 à 24, S-MID-06 | Pas de groupe d'entrées ; les paires ont leur section en haut et laissent leurs deux entrées dans la liste ; 1-2 et 2-3 peuvent exister ensemble (`InputPairing.visibleInputs`). |
-| E-AUD-07 | I-AUD-06, 10 à 15, I-MIX-02, M-MIX-01, 36, S-MIX-05, M-AUD-08, 10 à 13, S-AUD-07 à 09 | Aucun réglage de latence ; le Main sort toujours par 1-2, et un stem détaché n'a pas de sortie. Le moteur calcule déjà l'écoute à la taille de la carte et le reste à 512 ou plus, fixe (`player.h`, `sessionBlock`). |
 
 Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 
