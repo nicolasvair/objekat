@@ -54,4 +54,11 @@ void objSetPluginEditorLockViewProvider(NSView* _Nullable (^ _Nullable b)(NSStri
 void objSetPluginEditorPlacementProvider(BOOL (^ _Nullable b)(NSString* _Nonnull, NSSize, NSPoint* _Nonnull));
 void objSetPluginEditorFrameRecorder(void (^ _Nullable b)(NSString* _Nonnull, NSRect));
 
+/// The same, asked for a window that lives in another process (@see RustEngine/OBJRustIsolated.h).
+BOOL objPluginKeyFallback(NSEvent* e);
+NSView* _Nullable objPluginEditorAccessory(NSString* key);
+NSView* _Nullable objPluginEditorTitleAccessory(NSString* key);
+BOOL objPlacePluginEditor(NSString* key, NSSize size, NSPoint* origin);
+void objRecordPluginEditorFrame(NSString* key, NSRect frame);
+
 NS_ASSUME_NONNULL_END

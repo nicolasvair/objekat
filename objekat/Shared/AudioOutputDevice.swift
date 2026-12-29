@@ -28,11 +28,15 @@ final class AudioOutputDevice {
     /// The « Other » category of the audio menu (M-AUD-12): the machine's, never a project's.
     var other: AudioLocks.Other {
         .init(complexLatency: UserDefaults.standard.bool(forKey: "pref.complexLatency"),
-              inputLatency: LatencyChoice.isValid(UserDefaults.standard.integer(forKey: "pref.inputLatency")) ? UserDefaults.standard.integer(forKey: "pref.inputLatency") : 0)
+              inputLatency: LatencyChoice.isValid(UserDefaults.standard.integer(forKey: "pref.inputLatency")) ? UserDefaults.standard.integer(forKey: "pref.inputLatency") : 0,
+              isolation: UserDefaults.standard.string(forKey: "pref.pluginIsolation").flatMap(AudioLocks.Other.Isolation.init) ?? .off,
+              isolated: UserDefaults.standard.stringArray(forKey: "pref.isolatedPlugins") ?? [])
     }
     func rememberOther(_ o: AudioLocks.Other) {
         UserDefaults.standard.set(o.complexLatency, forKey: "pref.complexLatency")
         UserDefaults.standard.set(o.inputLatency, forKey: "pref.inputLatency")
+        UserDefaults.standard.set(o.isolation.rawValue, forKey: "pref.pluginIsolation")
+        UserDefaults.standard.set(o.isolated, forKey: "pref.isolatedPlugins")
     }
 
     private init() {

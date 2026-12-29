@@ -84,7 +84,8 @@ struct AudioSettingsMenu: View {
             WithPerceptionTracking {
                 TreePickerPopover(sections: { Self.sections(engine: viewModel.engine, inputError: inputError,
                                                              lockedReason: viewModel.audioCardLock,
-                                                             locks: viewModel.audioLocks) },
+                                                             locks: viewModel.audioLocks,
+                                                             isolatable: viewModel.isolatablePluginKinds) },
                                   closesOnChoose: false, minWidth: 260,
                                   accordion: true, opensCheckedBranches: false,
                                   onChoose: { choose($0) },
@@ -100,7 +101,8 @@ struct AudioSettingsMenu: View {
     /// snapshot) are what redraw it when a card comes or goes or when the engine has changed something.
     @MainActor
     static func sections(engine: OBJEngineCore?, inputError: String? = nil,
-                         lockedReason: String? = nil, locks: AudioLocks = AudioLocks()) -> [TreePickerSection] {
+                         lockedReason: String? = nil, locks: AudioLocks = AudioLocks(),
+                         isolatable: [AudioMenuPluginKind] = []) -> [TreePickerSection] {
         let keeper = AudioLockKeeper.shared
         _ = AudioDeviceWatcher.shared.generation
         let snap = AudioDeviceStatus.shared.snapshot
@@ -131,6 +133,7 @@ struct AudioSettingsMenu: View {
             inputNote: inputNote(snap, error: inputError ?? refusedInput),
             overloadNote: notices.cuts > 0 ? L("audio.menu.overload") : nil,
             complexLatency: keeper.other.complexLatency,
+            isolation: keeper.other.isolation, isolated: Set(keeper.other.isolated), isolatable: isolatable,
             lockedReason: lockedReason,
             locks: locks, awaitedOutput: keeper.awaitedOutput, awaitedInput: keeper.awaitedInput, unmet: keeper.unmet)
         return AudioMenuModel.sections(state, labels: AudioMenuLabels(
@@ -139,10 +142,30 @@ struct AudioSettingsMenu: View {
             buffer: L("audio.menu.buffer"), noOutputDevice: L("audio.menu.noDevice"),
             cardLatency: L("audio.menu.cardLatency"), other: L("audio.menu.other"),
             complexLatency: L("audio.menu.complexLatency"), complexLatencyHelp: L("audio.menu.complexLatency.help"),
+            isolation: L("audio.menu.isolation"), isolationMode: isolationName, isolationHelp: isolationHelp,
+            noIsolatable: L("audio.menu.isolation.none"),
             padlockOpen: L("audio.lock.help.open"), padlockClosed: L("audio.lock.help.closed"),
             lockedRow: L("audio.lock.row"), absent: { L("audio.lock.absent", $0) },
             absentOutputNote: L("audio.lock.absent.output.note"), absentInputNote: L("audio.lock.absent.input.note"),
             unmetNote: { L("audio.lock.unmet.note", $0) }))
+    }
+
+    private static func isolationName(_ m: AudioLocks.Other.Isolation) -> String {
+        switch m {
+        case .off: return L("audio.menu.isolation.off")
+        case .all: return L("audio.menu.isolation.all")
+        case .unmonitored: return L("audio.menu.isolation.unmonitored")
+        case .chosen: return L("audio.menu.isolation.chosen")
+        }
+    }
+
+    private static func isolationHelp(_ m: AudioLocks.Other.Isolation) -> String {
+        switch m {
+        case .off: return L("audio.menu.isolation.off.help")
+        case .all: return L("audio.menu.isolation.all.help")
+        case .unmonitored: return L("audio.menu.isolation.unmonitored.help")
+        case .chosen: return L("audio.menu.isolation.chosen.help")
+        }
     }
 
     private func togglePadlock(_ branch: String) {
@@ -189,6 +212,14 @@ struct AudioSettingsMenu: View {
         case .complexLatency:
             var next = AudioLockKeeper.shared.other
             next.complexLatency.toggle()
+            AudioLockKeeper.shared.chooseOther(next, remember: true)
+        case .isolation(let mode):
+            var next = AudioLockKeeper.shared.other
+            next.isolation = mode
+            AudioLockKeeper.shared.chooseOther(next, remember: true)
+        case .isolatedPlugin(let identifier):
+            var next = AudioLockKeeper.shared.other
+            next.toggleIsolated(identifier)
             AudioLockKeeper.shared.chooseOther(next, remember: true)
         case nil:
             break

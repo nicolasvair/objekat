@@ -17,6 +17,11 @@ if let i = CommandLine.arguments.firstIndex(of: "--osc-helper") {
     OSCHelper.run(port: port)
 }
 
+// `pluginhost …`: this binary relaunched as the host of isolated plugins (@see RustEngine/OBJRustPluginHost.h).
+if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "pluginhost" {
+    objRunPluginHost(CommandLine.argc, UnsafeRawPointer(CommandLine.unsafeArgv).assumingMemoryBound(to: UnsafePointer<CChar>?.self))
+}
+
 let launchArguments = LaunchArguments.process
 
 // Before any view: `Bundle` freezes the language on the first text asked of it, and a window

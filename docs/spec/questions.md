@@ -29,7 +29,7 @@ Voulu, à étudier avant de décider :
 - M-PLG-04 : écouter plusieurs instruments superposés sur un clip MIDI.
 - S-PLG-08 : écouter ce qui se passe quand un réglage change la latence d'un plugin pendant la lecture.
 - I-PLG-18 : la barre d'espace avec de vrais plugins ouverts.
-- Plugins isolés : provoquer des plantages non identifiés avant de décider (voir la fin de `moteur/plugins.md`).
+- I-AUD-17, S-PLG-10 à 17 : essayer l'isolation avec de vrais plugins, fenêtres ouvertes (place, passage devant, touches), et une entrée écoutée à petit buffer.
 - I-LIE-07, M-LIE-09, S-LIE-03, S-LIE-04 : essayer les choix de canal sur un câble et écouter la somme.
 - I-LIE-03 : regarder à l'écran le repère des objets qui partagent un bac.
 - S-LIE-05 : écouter un clip Melodyne, en lecture puis exporté.

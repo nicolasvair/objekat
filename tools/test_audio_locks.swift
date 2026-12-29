@@ -175,6 +175,12 @@ struct Desk {
             }
         }
         check("400 random walks", fails == 0)
+        let read = { (t: String) in try? JSONDecoder().decode(AudioLocks.Other.self, from: Data(t.utf8)) }
+        check("a file of before the isolation is read", read(#"{"complexLatency":true,"inputLatency":64}"#) == .init(complexLatency: true, inputLatency: 64))
+        check("an unknown mode is off", read(#"{"complexLatency":false,"inputLatency":0,"isolation":"later"}"#) == .init())
+        let iso = AudioLocks.Other(isolation: .chosen, isolated: ["a"])
+        check("the isolation comes back", (try? JSONEncoder().encode(iso)).flatMap { try? JSONDecoder().decode(AudioLocks.Other.self, from: $0) } == iso)
+        check("off, it is not written", (try? JSONEncoder().encode(AudioLocks.Other())).map { !String(decoding: $0, as: UTF8.self).contains("isolat") } == true)
         print(fails == 0 ? "\nALL PASS" : "\n\(fails) FAILED"); exit(fails == 0 ? 0 : 1)
     }
 }

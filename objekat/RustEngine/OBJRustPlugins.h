@@ -18,12 +18,13 @@
 - (void)tendPlugins {
     if (_bulk > 0) return;
     ++_tends;
+    [self tendHosts];
     for (auto& [key, h] : _rack->all) {
         if (!h->p) continue;
         if (h->reshaped.exchange(false)) { oprust::Rack::list(*h); if (const int l = h->p->getLatencySamples(); l != h->lag) { h->lag = l; [self needDocument]; } }
         if (const int i = h->grabbed.exchange(-1); i >= 0 && h->watched && _onPluginParamTouched && ![self drivenIn:key].count(i))
             for (auto& a : h->params) if (a.index == i) { _onPluginParamTouched(rustNS(key), rustNS(a.id), oprust::Rack::value(*h, a)); break; }
-        if (h->group.isNotEmpty() && (h->hand.load() || h->watched || _windows.count(key))) {
+        if (h->group.isNotEmpty() && (h->hand.load() || h->watched || [self isEditorOpen:key])) {
             if (_rack->follow(*h, [self drivenIn:key])) _authority[h->group] = h->key;
             if (_tends % 5 == 0) [self spread:*h how:oprust::Rack::Tick];
         }
@@ -78,7 +79,7 @@
     if (!_rack->hold(rustJ(key), rustJ(owner), rustJ(e[@"identifier"]), rustJ(e[@"format"]), rustJ(e[@"name"]), rustJ(xml), instrument, renew)) return NO;
     if (_rack->missed.erase(rustJ(key)) > 0) [self needDocument];      // a late document went without it: the next one has it
     // Out of a load, a plugin is there when the gesture returns: its parameters and its window can be asked for at once.
-    if (_bulk == 0) _rack->open(*[self held:key]);
+    if (_bulk == 0) _rack->open(*[self held:key], 3000);
     return YES;
 }
 - (void)holdTree:(NSArray<NSDictionary*>*)tree owner:(NSString*)owner seen:(NSMutableSet<NSString*>*)seen failed:(NSMutableArray<NSString*>*)failed {
@@ -132,8 +133,8 @@
 
 // MARK: Settings and states
 
-- (int)pluginInstanceState:(NSString*)key { auto* h = [self held:key]; return !h ? 0 : h->internal || h->p ? 2 : h->error.isNotEmpty() ? 3 : 1; }
-- (NSString*)pluginLoadError:(NSString*)key { auto* h = [self held:key]; return h && h->error.isNotEmpty() ? rustNS(h->error) : nil; }
+- (int)pluginInstanceState:(NSString*)key { auto* h = [self held:key]; return !h ? 0 : [self isolatedError:*h] ? 3 : h->internal || h->p ? 2 : h->error.isNotEmpty() ? 3 : 1; }
+- (NSString*)pluginLoadError:(NSString*)key { auto* h = [self held:key]; NSString* off = h ? [self isolatedError:*h] : nil; return off ? off : h && h->error.isNotEmpty() ? rustNS(h->error) : nil; }
 /// The curves the ENGINE plays on a plugin, by the place of the setting in `h.params` (its AudioUnit index otherwise: @see curveOf).
 - (std::map<int, OPCurve>)curvesOf:(const oprust::Held&)h {
     std::map<int, OPCurve> out; if (!_player->last) return out;
@@ -170,11 +171,11 @@
 
 - (NSString*)state:(NSString*)key cached:(BOOL)cached {
     auto* h = [self held:key]; if (!h || h->owner.isEmpty()) return nil;      // nobody declared it: a document opened it, its settings are nobody's
-    const juce::String x = _rack->state(*h, cached, _windows.count(h->key) > 0); return x.isEmpty() ? nil : rustNS(x);
+    const juce::String x = _rack->state(*h, cached, [self isEditorOpen:h->key]); return x.isEmpty() ? nil : rustNS(x);
 }
 - (NSString*)getPluginStateXML:(NSString*)key { return [self state:key cached:NO]; }
 - (NSString*)getPluginStateXMLForUndo:(NSString*)key {
-    if (auto* h = [self held:key]) { if (!_stateCacheOff && h->xml.isNotEmpty() && !h->dirty.load() && !_windows.count(h->key)) ++_cacheHits; else ++_cacheMisses; }
+    if (auto* h = [self held:key]) { if (!_stateCacheOff && h->xml.isNotEmpty() && !h->dirty.load() && ![self isEditorOpen:h->key]) ++_cacheHits; else ++_cacheMisses; }
     return [self state:key cached:!_stateCacheOff];
 }
 - (BOOL)stateCacheEnabled { return !_stateCacheOff; }
@@ -352,7 +353,7 @@ static NSString* rustSide(int mode) { return @[ @"left", @"left", @"right", @"su
     return rustNS(it->second);
 }
 - (void)flushLinkedStateSync {
-    std::vector<oprust::Rack::Ref> all; for (auto& [k, h] : _rack->all) if (h->group.isNotEmpty() && (h->hand.load() || h->watched || h->seen.getSize() > 0 || _windows.count(k))) all.push_back(h);
+    std::vector<oprust::Rack::Ref> all; for (auto& [k, h] : _rack->all) if (h->group.isNotEmpty() && (h->hand.load() || h->watched || h->seen.getSize() > 0 || [self isEditorOpen:k])) all.push_back(h);
     for (auto& h : all) { if (_rack->follow(*h, [self drivenIn:h->key])) _authority[h->group] = h->key; [self spread:*h how:oprust::Rack::Flush]; }
 }
 - (NSArray<NSString*>*)resyncLinkedStateFrom:(NSString*)key { auto* h = [self held:key]; if (!h) return @[]; if (h->group.isNotEmpty()) _authority[h->group] = h->key; return [self spread:*h how:oprust::Rack::Force]; }
@@ -362,7 +363,7 @@ static NSString* rustSide(int mode) { return @[ @"left", @"left", @"right", @"su
     auto* h = [self held:key]; if (!h) return; const auto g = rustJ(group); oprust::Rack::Ref donor;
     if (auto it = _authority.find(g); it != _authority.end() && it->second != h->key) if (auto o = _rack->find(it->second); o && o->group == g) donor = o;
     if (!donor) for (auto& [k, o] : _rack->all) if (o.get() != h && o->group == g && (o->p || o->internal)) { donor = o; break; }
-    if (donor && donor->identifier == h->identifier) { auto t = oprust::Rack::parse(_rack->state(*donor, true, _windows.count(donor->key) > 0)); if (t.isValid()) _rack->apply(*h, t); }
+    if (donor && donor->identifier == h->identifier) { auto t = oprust::Rack::parse(_rack->state(*donor, true, [self isEditorOpen:donor->key])); if (t.isValid()) _rack->apply(*h, t); }
     h->group = g; _rack->seed(*h); [self needDocument];
 }
 
@@ -384,7 +385,7 @@ static NSString* rustSide(int mode) { return @[ @"left", @"left", @"right", @"su
         if (h->base.getSize() > 0) base[rustNS(k)] = @(h->base.getSize());
         if (h->hand.load()) open[rustNS(k)] = @1;
         if (h->hand.load() || h->seen.getSize() > 0 || (!h->p && !h->internal)) [pending addObject:rustNS(k)];
-        busy |= h->hand.load() || _windows.count(k);
+        busy |= h->hand.load() || [self isEditorOpen:k];
         if (h->shaky) [shaky addObject:rustNS(h->identifier)];
     }
     for (auto& [g, k] : _authority) authority[rustNS(g)] = rustNS(k);
@@ -396,7 +397,12 @@ static NSString* rustSide(int mode) { return @[ @"left", @"left", @"right", @"su
 - (void)openPluginEditor:(NSString*)key colorHex:(NSInteger)color {
     auto* h = [self held:key]; if (!h) return;
     if (auto it = _windows.find(h->key); it != _windows.end()) { it->second->setVisible(true); it->second->toFront(true); return; }
-    _rack->open(*h); if (!h->p || !h->p->hasEditor()) return;
+    [self restartIsolatedPlugin:key];
+    _rack->open(*h, 3000); if (!h->p || !h->p->hasEditor()) return;
+    if (h->away()) {
+        const bool was = [self isEditorOpen:h->key]; [self openAway:*h colour:color]; if (!was && [self isEditorOpen:h->key]) { if (h->group.isNotEmpty()) _rack->seed(*h); if (_onEditorVisibilityChanged) _onEditorVisibilityChanged(key, YES); }
+        return;
+    }
     auto* editor = h->p->createEditorIfNeeded(); if (!editor) return;
     std::vector<juce::Component*> open; for (auto& [k, w] : _windows) open.push_back(w.get());
     __unsafe_unretained OBJEngineCore* me = self; const juce::String k = h->key;
@@ -407,26 +413,34 @@ static NSString* rustSide(int mode) { return @[ @"left", @"left", @"right", @"su
     if (_onEditorVisibilityChanged) _onEditorVisibilityChanged(key, YES);
 }
 - (void)closePluginEditor:(NSString*)key {
-    auto it = _windows.find(rustJ(key)); if (it == _windows.end()) return;
+    if (![self isEditorOpen:rustJ(key)]) return;
     NSString* k = [[key copy] autorelease]; [self flushLinkedStateSync];
+    if (_awayWindows.count(rustJ(k))) { [self closeAway:rustJ(k) gone:NO]; if (_onEditorVisibilityChanged) _onEditorVisibilityChanged(k, NO); return; }
+    auto it = _windows.find(rustJ(k)); if (it == _windows.end()) return;
     auto gone = std::move(it->second); _windows.erase(it); gone.reset();
     if (_onEditorVisibilityChanged) _onEditorVisibilityChanged(k, NO);
 }
-- (BOOL)isPluginEditorOpen:(NSString*)key { return _windows.count(rustJ(key)) > 0; }
+- (BOOL)isPluginEditorOpen:(NSString*)key { return [self isEditorOpen:rustJ(key)]; }
 - (BOOL)pluginHasEditor:(NSString*)key { auto* h = [self held:key]; return h && h->p && h->p->hasEditor(); }
 static NSWindow* rustWindow(juce::DocumentWindow& w) { void* v = w.getWindowHandle(); return v ? [(__bridge NSView*) v window] : nil; }
 - (NSWindow*)pluginEditorNSWindow:(NSString*)key { auto it = _windows.find(rustJ(key)); return it == _windows.end() ? nil : rustWindow(*it->second); }
-- (void)setPluginEditorsFloating:(BOOL)on { _editorsSunk = !on; for (auto& [k, w] : _windows) w->setAlwaysOnTop(on); }
-- (NSArray<NSString*>*)visiblePluginEditorKeys { NSMutableArray* a = [NSMutableArray array]; for (auto& [k, w] : _windows) if (w->isVisible()) [a addObject:rustNS(k)]; return a; }
-- (NSArray<NSString*>*)openPluginEditorKeys { NSMutableArray* a = [NSMutableArray array]; for (auto& [k, w] : _windows) [a addObject:rustNS(k)]; return a; }
-- (void)hidePluginEditors:(NSArray<NSString*>*)keys { for (NSString* k in keys) if (auto it = _windows.find(rustJ(k)); it != _windows.end()) it->second->setVisible(false); }
-- (void)showPluginEditors:(NSArray<NSString*>*)keys { for (NSString* k in keys) if (auto it = _windows.find(rustJ(k)); it != _windows.end()) { it->second->setVisible(true); it->second->setAlwaysOnTop(!_editorsSunk); } }
+- (void)setPluginEditorsFloating:(BOOL)on { _editorsSunk = !on; for (auto& [k, w] : _windows) w->setAlwaysOnTop(on); for (auto& [k, a] : _awayWindows) { [self tellWindow:k what:on ? oprust::HostWindows::Float : oprust::HostWindows::Sink]; [self layPanel:a]; } }
+- (NSArray<NSString*>*)visiblePluginEditorKeys { NSMutableArray* a = [NSMutableArray array]; for (auto& [k, w] : _windows) if (w->isVisible()) [a addObject:rustNS(k)]; for (auto& [k, w] : _awayWindows) if (w.visible) [a addObject:rustNS(k)]; return a; }
+- (NSArray<NSString*>*)openPluginEditorKeys { NSMutableArray* a = [NSMutableArray array]; for (auto& [k, w] : _windows) [a addObject:rustNS(k)]; for (auto& [k, w] : _awayWindows) [a addObject:rustNS(k)]; return a; }
+- (void)hidePluginEditors:(NSArray<NSString*>*)keys { for (NSString* k in keys) if (auto it = _windows.find(rustJ(k)); it != _windows.end()) it->second->setVisible(false); else [self showAway:rustJ(k) on:NO]; }
+- (void)showPluginEditors:(NSArray<NSString*>*)keys { for (NSString* k in keys) if (auto it = _windows.find(rustJ(k)); it != _windows.end()) { it->second->setVisible(true); it->second->setAlwaysOnTop(!_editorsSunk); } else [self showAway:rustJ(k) on:YES]; }
 - (BOOL)isEditingTextInPluginEditor { return !_windows.empty() && dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr; }
 - (BOOL)isPluginEditorWindowKey { NSWindow* key = [NSApp keyWindow]; if (key) for (auto& [k, w] : _windows) if (rustWindow(*w) == key) return YES; return NO; }
 /// The editors leave with the app and come back with it (they float above the others' windows).
 - (void)editorsFollowApp:(BOOL)active {
+    if (_editorsAway == !active) return; _editorsAway = !active;
     if (active) { NSArray* back = [_leftWithApp autorelease]; _leftWithApp = nil; if (back) [self showPluginEditors:back]; }
     else { [_leftWithApp release]; _leftWithApp = [[self visiblePluginEditorKeys] retain]; [self hidePluginEditors:_leftWithApp]; }
+}
+/// The app is no longer in front: gone, unless what came forward is the window of an isolated plugin.
+- (void)appLeft {
+    if (!_sandbox) { [self editorsFollowApp:NO]; return; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self editorsFollowApp:NSApp.isActive || [self isHostInFront]]; });
 }
 - (void)beginConsolidateEditParamWatch:(NSArray<NSString*>*)keys { _contentWatched.clear(); for (NSString* k in keys) _contentWatched.insert(rustJ(k)); for (auto& [k, h] : _rack->all) h->stirred.store(false); }
 - (void)endConsolidateEditParamWatch { _contentWatched.clear(); }
@@ -441,7 +455,8 @@ static NSWindow* rustWindow(juce::DocumentWindow& w) { void* v = w.getWindowHand
 }
 - (void)endPluginParamTouchWatch:(NSString*)key { if (auto* h = [self held:key]) { h->watched = false; h->heard = false; } }
 - (BOOL)hearPluginValues:(NSString*)key {
-    auto* h = [self held:key]; if (!h || !h->p || dynamic_cast<oprust::Remote*>(h->p.get()) || !objhand::hear(*h->p)) return NO;
+    auto* h = [self held:key]; if (!h || !h->p) return NO;
+    if (auto* r = h->away()) { if (h->format != "VST3" || !_sandbox->windows) return NO; [self tell:*r window:oprust::HostWindows::Hear with:{}]; } else if (!objhand::hear(*h->p)) return NO;
     h->dirty.store(true); return YES;
 }
 - (BOOL)debugPluginHand:(NSString*)action parameter:(NSInteger)parameter value:(float)value forPlugin:(NSString*)key {

@@ -306,6 +306,7 @@ struct SendChainCardView: View {
             dragCount: selection.contains(p.id) ? selection.count : 1,
             actions: actions,
             width: card.frame.width)
+            .contextMenu { SynopticIsolationMenuItem(plugin: p.id, actions: actions) }
             .frame(width: card.frame.width, height: card.frame.height)
             // A refused send: its cards greyed, as its line is.
             .opacity(send.refusal == nil ? 1 : 0.5)

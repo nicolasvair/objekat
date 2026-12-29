@@ -11,7 +11,7 @@
     if (!_onPhotograph) return nullptr;
     NSString* folder = nil; NSData* (^doc)(void) = _onPhotograph(object, neutral, &folder); if (!doc) return nullptr;
     auto f = std::make_shared<OBJRustFrozen>(); f->document = [doc copy]; f->folder = juce::File(rustJ(folder)); f->ranges = std::move(ranges);
-    for (auto& [k, h] : _rack->all) f->states[k] = _rack->state(*h, true, _windows.count(h->key) > 0);
+    for (auto& [k, h] : _rack->all) f->states[k] = _rack->state(*h, true, [self isEditorOpen:h->key]);
     return f;
 }
 - (NSString* _Nullable)freezeExportSnapshotForRanges:(NSArray<NSArray<NSNumber*>*>*)ranges {
@@ -25,6 +25,10 @@
 - (NSInteger)exportSnapshotCount { return (NSInteger) _frozen.size(); }
 
 // MARK: One render, start to finish
+
+/// A render hears nothing live: « tout sauf le monitoring » isolates everything there.
+- (BOOL)isolatesRendered:(const oprust::PluginDef&)d { return !d.ara && (_isolation == 1 || _isolation == 2 || (_isolation == 3 && _isolated.count(d.identifier) > 0)); }
+- (std::string)renderFell:(const juce::String&)name { return ("Le plugin « " + name + " » s'est arrêté pendant le rendu : aucun fichier n'est écrit.").toStdString(); }
 
 /// Reading and rendering happen on a thread of the render's own; the plugins open and close on the main one, one per
 /// turn of the run loop. `end` is called there, once, after the last instance has gone.
@@ -53,7 +57,16 @@
         if (p) { [self forgetStale:*p]; b->x.sounds = p->x.sounds; }                                  // already in memory
         if (!b->read(juce::JSON::parse(juce::String::fromUTF8((const char*) json.bytes, (int) json.length)), r->what->folder, states)) { r->error = "Copie du projet impossible."; return NO; }
     }
-    for (int k = 0; k < b->plugins(); ++k) { if (r->cancelled) return NO; dispatch_sync(dispatch_get_main_queue(), ^{ b->open(k, *_rack); }); }
+    for (int k = 0; k < b->plugins(); ++k) { if (r->cancelled) return NO; dispatch_sync(dispatch_get_main_queue(), ^{
+        auto h = _rack->find(b->doc->plan.plugins[(size_t) k].uid); const bool off = h && ([self isolatedError:*h] || h->stopped);
+        b->open(k, *_rack, off, _sandbox && [self isolatesRendered:b->doc->plan.plugins[(size_t) k]]); }); }
+    // Those that open in another process, all at once.
+    for (const double since = juce::Time::getMillisecondCounterHiRes(); !b->coming.empty();) {
+        if (r->cancelled) return NO; __block juce::String bad; dispatch_sync(dispatch_get_main_queue(), ^{ b->arrived(*_rack, bad); });
+        if (bad.isEmpty() && juce::Time::getMillisecondCounterHiRes() - since > oprust::Bounce::kPatienceMs) bad = b->waited();
+        if (bad.isNotEmpty()) { r->error = [self renderFell:bad]; return NO; }
+        if (!b->coming.empty()) juce::Thread::sleep(5);
+    }
     if (b->plugins() > 0) for (int k = 0; k < 30 && !r->cancelled; ++k) juce::Thread::sleep(10);                          // some finish taking their state on the main thread's next turns
     // Melodyne reads the frozen archive, or listens to the file again: nothing is rendered before it is done.
     for (__block bool busy = true; busy;) { if (r->cancelled) return NO; dispatch_sync(dispatch_get_main_queue(), ^{ busy = b->analysing(); }); if (busy) juce::Thread::sleep(50); }
@@ -86,8 +99,9 @@
         wrote = w->writeFromAudioSampleBuffer(view, 0, n);
         // A WAV can be listened to while it grows: its header is brought up to date every six seconds of audio.
         if (!flac && at + n >= heard + std::llround(6 * r->sr)) { heard = at + n; w->flush(); }
-        return wrote && !r->cancelled.load(); });
-    if (!wrote) r->error = "Écriture impossible (disque plein ?).";
+        return wrote && !r->cancelled.load() && b->fell().isEmpty(); });
+    if (const auto bad = b->fell(); bad.isNotEmpty() && r->error.empty() && !r->cancelled.load()) { wrote = false; r->error = [self renderFell:bad]; }
+    if (!wrote && r->error.empty()) r->error = "Écriture impossible (disque plein ?).";
     // A hole in a file is worse than no file: the disk refused part of a sound.
     if (b->unread && r->error.empty() && !r->cancelled.load()) { wrote = false; r->error = "Un fichier son n'a pas pu être lu jusqu'au bout (disque débranché ?)."; }
     w.reset();

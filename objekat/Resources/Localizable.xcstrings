@@ -945,6 +945,236 @@
         }
       }
     },
+    "audio.menu.isolation": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isolate plugins"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aislar los plugins"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isoler les plugins"
+          }
+        }
+      }
+    },
+    "audio.menu.isolation.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non"
+          }
+        }
+      }
+    },
+    "audio.menu.isolation.off.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugins run inside OBJEKAT: one that crashes takes it down."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los plugins funcionan dentro de OBJEKAT: si uno falla, se lo lleva consigo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les plugins tournent dans OBJEKAT : l'un d'eux qui plante l'emporte."
+          }
+        }
+      }
+    },
+    "audio.menu.isolation.all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whole session"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toda la sesión"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toute la session"
+          }
+        }
+      }
+    },
+    "audio.menu.isolation.all.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every plugin runs outside OBJEKAT: if it crashes, it goes silent for a moment and comes back with its settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada plugin funciona fuera de OBJEKAT: si falla, calla un instante y vuelve con sus ajustes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque plugin tourne hors d'OBJEKAT : s'il plante, il se tait un instant et revient avec ses réglages."
+          }
+        }
+      }
+    },
+    "audio.menu.isolation.unmonitored": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All but monitoring"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todo salvo la escucha"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout sauf le monitoring"
+          }
+        }
+      }
+    },
+    "audio.menu.isolation.unmonitored.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugins crossed by a monitored input, and those of the Main, stay inside OBJEKAT: monitoring then copes with small buffers."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los plugins que atraviesa una entrada escuchada, y los del Main, se quedan en OBJEKAT: la escucha soporta así los buffers pequeños."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les plugins que traverse une entrée écoutée, et ceux du Main, restent dans OBJEKAT : l'écoute supporte ainsi les petits buffers."
+          }
+        }
+      }
+    },
+    "audio.menu.isolation.chosen": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Specific plugins"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugins específicos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugins spécifiques"
+          }
+        }
+      }
+    },
+    "audio.menu.isolation.chosen.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the ticked plugins run outside OBJEKAT."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo los plugins marcados funcionan fuera de OBJEKAT."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seuls les plugins cochés tournent hors d'OBJEKAT."
+          }
+        }
+      }
+    },
+    "audio.menu.isolation.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No external plugin in the session."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ningún plugin externo en la sesión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun plugin externe dans la session."
+          }
+        }
+      }
+    },
     "audio.menu.complexLatency": {
       "extractionState": "manual",
       "localizations": {
@@ -22473,6 +22703,144 @@
         }
       }
     },
+    "plugins.isolated.stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off: it had stopped answering. Opening its window turns it back on."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagado: ya no respondía. Abrir su ventana lo vuelve a encender."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Éteint : il ne répondait plus. Ouvrir sa fenêtre le rallume."
+          }
+        }
+      }
+    },
+    "plugins.isolated.crashes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off after several crashes. Opening its window turns it back on."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagado tras varios fallos. Abrir su ventana lo vuelve a encender."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Éteint après plusieurs plantages. Ouvrir sa fenêtre le rallume."
+          }
+        }
+      }
+    },
+    "plugins.isolated.stuck.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is not answering"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» no responde"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » ne répond pas"
+          }
+        }
+      }
+    },
+    "plugins.isolated.stuck.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It may be waiting for you, for a licence for example. Turning it off keeps its settings; the other plugins go on."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quizá espera algo de usted, una licencia por ejemplo. Apagarlo conserva sus ajustes; los demás plugins continúan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il attend peut-être une réponse de votre part, une licence par exemple. L'éteindre garde ses réglages ; les autres plugins continuent."
+          }
+        }
+      }
+    },
+    "plugins.isolated.stuck.wait": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wait"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attendre"
+          }
+        }
+      }
+    },
+    "plugins.isolated.stuck.stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn it off"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apagarlo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'éteindre"
+          }
+        }
+      }
+    },
     "plugins.absent.reason": {
       "extractionState": "manual",
       "localizations": {
@@ -30358,6 +30726,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Boucle (activée) — la matière se répète au-delà de la fenêtre"
+          }
+        }
+      }
+    },
+    "synoptic.menu.isolate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isolate “%@”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aislar «%@»"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isoler « %@ »"
           }
         }
       }

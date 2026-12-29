@@ -235,7 +235,7 @@ struct Session {
     }
     void create (Doc& D, Graph& g, int block, int w, bool card = false) {
         auto& fx = D.fx; auto& src = D.src;
-        g.ctx.base.periodMs = 1000.0 * block / sr; g.ctx.base.rt = ! offline; if (gHosts) g.ctx.base.wakeMs = gHosts->wakeMs; g.ctx.base.budgetMs = offline || ! gHosts ? 0 : card ? 0.6 * g.ctx.base.periodMs : 1000.0 * (double) ahead / sr / 2; g.ctx.plugs = &D.owned;
+        g.ctx.base.periodMs = 1000.0 * block / sr; g.ctx.base.rt = ! offline; if (gAway && ! offline) g.ctx.base.wakeMs = gAway->wakeMs; g.ctx.base.budgetMs = offline || ! gAway ? 0 : card ? 0.6 * g.ctx.base.periodMs : 1000.0 * (double) ahead / sr / 2; g.ctx.plugs = &D.owned;
         for (size_t i = 0; i < g.nodes.size(); ++i) { g.nodes[i].fx = nullptr; g.nodes[i].num_fx = 0; if (g.from[i] >= 0) { auto& f = fx[(size_t) g.from[i]]; g.nodes[i].fx = f.data(); g.nodes[i].num_fx = (int) f.size(); g.nodes[i].meter = D.meters[(size_t) g.from[i]]; g.nodes[i].meter_pre = D.plan.nodes[(size_t) g.from[i]].kind == OP_MASTER; } }
         OPConfig c {}; c.sr = sr; c.block = block; c.workers = w; c.spin = 1000; c.offline = offline; c.nodes = g.nodes.data(); c.num_nodes = (int) g.nodes.size(); c.sends = g.sends.data(); c.num_sends = (int) g.sends.size();
         c.sources = src.data(); c.num_sources = (int) src.size(); c.sinc = op_sinc_table (best, &c.sinc_len, &c.sinc_inc); c.ctx = &g.ctx; c.process = sessionProcess; c.thread_start = threadStart; c.thread_stop = threadStop; c.ear = ear;
@@ -724,7 +724,7 @@ static int session (std::map<std::string, std::string>& a, const std::vector<std
     os_workgroup_interval_t wgi = ! offline && opt ("interval", 1) != 0 ? AudioWorkIntervalCreate ("op-carte", OS_CLOCK_MACH_ABSOLUTE_TIME, nullptr) : nullptr; mach_port_t wgPort = MACH_PORT_NULL;
     if (const int g = (int) opt ("isole", 0)) {
         if (wgi && opt ("host-wg", 0) != 0) os_workgroup_copy_port (wgi, &wgPort);
-        char exe[4096]; uint32_t len = sizeof exe; _NSGetExecutablePath (exe, &len); gHosts = std::make_unique<Hosts> (exe, g, sr, S, ! offline, wgPort, opt ("hang-ms", offline ? 20000 : 1500)); gHosts->wakeMs = opt ("wake", 1); gHosts->backAfter = offline ? (int) opt ("back", 20) : -1;
+        char exe[4096]; uint32_t len = sizeof exe; _NSGetExecutablePath (exe, &len); gHosts = std::make_unique<Hosts> (exe, g, sr, S, ! offline, wgPort, opt ("hang-ms", offline ? 20000 : 1500)); gAway = gHosts.get(); gHosts->wakeMs = opt ("wake", 1); gHosts->backAfter = offline ? (int) opt ("back", 20) : -1;
     }
     Session x (sr, B, S, offline, (int) opt ("workers", 6)); x.complex = complex; x.pairs = std::max (1, (int) opt ("pairs", 1)); Front card (x, H, complex ? (int) opt ("input-latency", 0) : 0);
     const int inLat = (int) opt ("inlat", 64) + H, outLat = (int) opt ("outlat", 96) + H + (int) card.D; x.delay = inLat + outLat; x.outLat = outLat; const int64_t trip = x.delay - card.D;      // trip : l'aller-retour de la carte seule

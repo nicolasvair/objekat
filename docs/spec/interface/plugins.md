@@ -18,6 +18,7 @@ Modèle : [../modele/plugins.md](../modele/plugins.md) · Son : [../moteur/plugi
 - **I-PLG-09** Avant de lâcher, on voit ce qui va se passer ; un dépôt impossible est annoncé par le curseur, et une ligne orange dit pourquoi.
 - **I-PLG-10** Tant que des cartes sont sélectionnées, ⌫, ⌘C, ⌘V et ⌘D agissent sur elles. Un clic dans le vide du synoptique les prend aussi : on peut coller dans une chaîne vide, et ⌫ n'y efface jamais l'objet. Un clic dans la timeline rend ces touches aux objets.
 - **I-PLG-11** L'interrupteur de plusieurs cartes : si une seule est allumée, il les éteint toutes.
+- **I-PLG-20** Clic droit sur un plugin externe, seulement en mode « Plugins spécifiques » (I-AUD-16) : « Isoler « nom » », avec une coche. Le choix vaut pour toutes les copies de ce plugin. Catégorie « Autre » verrouillée au projet, ou enregistrement en cours : la ligne est grisée et dit pourquoi.
 
 ## Navigateur
 

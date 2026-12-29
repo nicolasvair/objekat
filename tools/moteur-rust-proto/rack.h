@@ -14,12 +14,14 @@ struct Held : juce::AudioProcessorListener {
     double unsure = 0; std::atomic<bool> dirty { true }, turned { false }, reshaped { false }, hand { false }, moved { false }, stirred { false }; std::atomic<int> grabbed { -1 };      // grabbed : le réglage que la main vient de saisir
     juce::String group; juce::MemoryBlock base, seen; std::vector<float> was; bool shaky = false; long pushes = 0;      // un FX link : l'état connu de tous, et un plugin qui ne rend jamais deux fois le même
     std::function<void (int event, int parameter)> told; std::atomic<bool> heard { false };      // une main dans la fenêtre du plugin, telle qu'il la dit (OBJPluginHand.h) ; `told` est posé une fois, avant `heard`, et n'en bouge plus
+    std::shared_ptr<Hosts::Ticket> opening; Hosts* pool = nullptr; int retry = 0; bool near = false, stopped = false; double openingSince = 0;      // une ouverture dans un hôte ; near : trop près d'une écoute pour y retourner ; stopped : son hôte n'en a pas voulu
     double until = 0; juce::String tag;                       // en réserve : jusqu'à quand, ou pour quel onglet
     void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { dirty.store (true); turned.store (true); moved.store (true); stirred.store (true); if (watched) grabbed.store (i); if (heard) told (2, i); }
     void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override { dirty.store (true); reshaped.store (true); moved.store (true); stirred.store (true); if (heard && (d.programChanged || d.nonParameterStateChanged)) told (3, -1); }
     void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int i) override { hand.store (true); grabbed.store (i); if (heard) told (0, i); }
     void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int i) override { if (heard) told (1, i); }
-    ~Held() override { if (p) p->removeListener (this); }
+    Remote* away() const { return dynamic_cast<Remote*> (p.get()); }
+    ~Held() override { if (opening) pool->drop (*opening); if (p) p->removeListener (this); }
     juce::MemoryBlock chunk() const { juce::MemoryBlock m; if (p) p->getStateInformation (m); return m; }
 };
 
@@ -30,6 +32,7 @@ struct Rack {
     std::map<juce::String, Ref> all; std::vector<Ref> shelf; juce::String tag;
     std::set<juce::String> gone, missed;                      // les clés retirées et jamais redéclarées ; celles qu'un document en retard a demandées sans les avoir
     long reused = 0, opened = 0, closed = 0, carried = 0; double worstOpen = 0, worstClose = 0, worstState = 0;
+    std::function<Hosts* (const Held&)> away;               // dans quels hôtes ouvrir celui-ci ; aucun : ici
     std::function<void (const juce::String&)> leaving;       // l'instance de cette clé s'en va : sa fenêtre se ferme avant
     Rack (juce::AudioPluginFormatManager& f, juce::KnownPluginList& k) : fm (f), known (k) {}
 
@@ -106,26 +109,49 @@ struct Rack {
     // Une instance neuve, à personne encore. Le fichier a changé de place depuis : le même plugin, par son nom, comme Tracktion.
     std::unique_ptr<juce::AudioPluginInstance> make (const PluginDef& d, double rate, int n, juce::String& err, Transport& clock, bool offline) {
         auto p = openInstance (fm, d, rate, n, err, clock, offline); const juce::String format = d.identifier.endsWith (".vst3") ? "VST3" : "AudioUnit";
-        if (! p && ! Effect::kind (d.identifier)) for (auto& k : known.getTypes()) if (k.pluginFormatName == format && k.fileOrIdentifier != d.identifier && (k.name == d.name || (d.hash != 0 && k.uniqueId == d.hash))) {
-            auto e = d; e.identifier = k.fileOrIdentifier; e.name = k.name; e.hash = k.uniqueId; juce::String no; if ((p = openInstance (fm, e, rate, n, no, clock, offline))) break; }
+        if (! p) for (auto& e : elsewhere (d)) { juce::String no; if ((p = openInstance (fm, e, rate, n, no, clock, offline))) break; }
         return p;
     }
-    void open (Held& h) {
+    std::vector<PluginDef> elsewhere (const PluginDef& d) const {
+        std::vector<PluginDef> out; if (Effect::kind (d.identifier)) return out; const juce::String format = d.identifier.endsWith (".vst3") ? "VST3" : "AudioUnit";
+        for (auto& k : known.getTypes()) if (k.pluginFormatName == format && k.fileOrIdentifier != d.identifier && (k.name == d.name || (d.hash != 0 && k.uniqueId == d.hash))) { auto e = d; e.identifier = k.fileOrIdentifier; e.name = k.name; e.hash = k.uniqueId; out.push_back (std::move (e)); }
+        return out;
+    }
+    // Dans un hôte, l'ouverture continue sans nous : `wait`, le temps qu'on lui laisse avant de rendre la main.
+    void open (Held& h, double wait = 0) {
         if (h.p || (h.internal && ! h.effect) || h.error.isNotEmpty()) return;
+        if (! h.opening) if (auto* to = away && ! h.effect ? away (h) : nullptr) { h.pool = to; h.retry = 0; h.openingSince = nowMs(); h.opening = to->begin (def (h)); }
+        if (h.opening) { for (const double end = nowMs() + wait; ! arrive (h) && nowMs() < end;) juce::Thread::sleep (2); return; }
         const double t = nowMs(); auto d = def (h); if (h.effect) d.state = laid (h); juce::String err; auto p = make (d, sr, block, err, gTransport, false);
         if (! p) { h.error = err.isEmpty() ? "ERROR! - This plugin couldn't be loaded!" : err; return; }
+        settle (h, std::move (p), t);
+    }
+    // Vrai : l'ouverture est finie, bien ou mal.
+    bool arrive (Held& h) {
+        if (! h.opening) return true;
+        std::unique_ptr<Remote> r; juce::String err; const auto s = h.pool->poll (*h.opening, r, err); if (s == Hosts::Waiting) return false;
+        h.opening.reset();
+        if (s == Hosts::Ready) { settle (h, std::move (r), h.openingSince); return true; }
+        h.stopped = err == Hosts::kStopped || err == Hosts::kCrashes;
+        if (const auto l = elsewhere (def (h)); ! h.stopped && h.retry < (int) l.size()) { h.opening = h.pool->begin (l[(size_t) h.retry++]); return false; }
+        h.error = err; return true;
+    }
+    // Celles qui sont arrivées depuis la dernière fois.
+    int arrivals() { int n = 0; for (auto& e : all) if (e.second->opening) n += arrive (*e.second); return n; }
+    void settle (Held& h, std::unique_ptr<juce::AudioPluginInstance> p, double t) {
         h.serial = serials++; h.last = std::make_shared<std::array<float, 4>>(); h.last->fill (NAN);
         // Une instance qui s'en va emporte les notes qu'elle tenait.
         auto one = std::shared_ptr<juce::AudioPluginInstance> (std::move (p));
         h.p = std::shared_ptr<juce::AudioPluginInstance> (one.get(), [one, serial = h.serial] (auto*) mutable { letGo (serial); one.reset(); });
         if (h.effect) h.born = juce::var(); else if (! h.tree.hasProperty ("layout")) h.born = widths (h.p->getBusesLayout()); else if (h.born.isVoid()) h.born = juce::var();
         h.p->addListener (&h); h.dirty.store (true); h.reshaped.store (false); h.lag = h.p->getLatencySamples(); list (h); ++opened; worstOpen = std::max (worstOpen, nowMs() - t);
+        if (h.away() && ((int) sr != h.away()->rate.load() || block != h.away()->size.load())) h.p->prepareToPlay (sr, block);      // la carte a changé pendant qu'il s'ouvrait
         if (h.group.isNotEmpty()) seed (h);
     }
     // Dans l'ordre où le projet les déclare : une clé est tirée au hasard, et certains synthés (celui d'Apple) ne sonnent pas pareil premiers ou suivants.
-    Ref next() const { Ref r; for (auto& [k, h] : all) if ((! h->internal || h->effect) && ! h->p && h->error.isEmpty() && (! r || h->rank < r->rank)) r = h; return r; }
+    Ref next() const { Ref r; for (auto& [k, h] : all) if ((! h->internal || h->effect) && ! h->p && ! h->opening && h->error.isEmpty() && (! r || h->rank < r->rank)) r = h; return r; }
     // Une autre carte : même instances, autre fréquence ou autre bloc. Plus personne ne les joue à cet instant.
-    void prepare (double rate, int n, bool anyway) { if (! anyway && rate == sr && n == block) return; sr = rate; block = n; auto again = [&] (Held& h) { if (h.p) { h.p->releaseResources(); h.p->setRateAndBufferSizeDetails (sr, block); h.p->prepareToPlay (sr, block); h.p->reset(); h.last->fill (NAN); } }; for (auto& e : all) again (*e.second); for (auto& h : shelf) again (*h); }
+    void prepare (double rate, int n, bool anyway) { if (! anyway && rate == sr && n == block) return; sr = rate; block = n; if (gAway) gAway->retune (rate, n); auto again = [&] (Held& h) { if (h.p) { h.p->releaseResources(); h.p->setRateAndBufferSizeDetails (sr, block); h.p->prepareToPlay (sr, block); h.p->reset(); h.last->fill (NAN); } }; for (auto& e : all) again (*e.second); for (auto& h : shelf) again (*h); }
 
     // Ce que le graphe demande. `id` porte un « + » quand un projet abîmé nomme deux fois le même plugin : chacun son instance.
     Ref lend (const PluginDef& d, const juce::String& id) {
@@ -174,7 +200,7 @@ struct Rack {
     static bool sameWidth (const Held& h, const juce::ValueTree& t) { const auto now = juce::var (widths (h.p->getBusesLayout())); return now == (t.hasProperty ("layout") ? t["layout"] : h.born); }
     bool apply (Held& h, juce::ValueTree t) {
         strip (t); h.xml.clear(); h.dirty.store (true);
-        if (! h.p) { h.error.clear(); h.tree = t; return false; }
+        if (! h.p) { if (h.opening) { h.pool->drop (*h.opening); h.opening.reset(); } h.error.clear(); h.stopped = false; h.tree = t; return false; }
         if (h.effect) { h.tree = t; lay (h); return false; }
         const bool same = sameWidth (h, t); juce::MemoryBlock want; const bool has = want.fromBase64Encoding (t["state"].toString()) && want.getSize() > 0;
         if (! has) t.setProperty ("state", h.tree["state"], nullptr);
@@ -182,13 +208,13 @@ struct Rack {
         if (has && h.chunk() != want) { if (t.hasProperty ("programNum")) setProgram (*h.p, t["programNum"]); h.p->setStateInformation (want.getData(), (int) want.getSize()); }
         return false;
     }
-    void reopen (Held& h) { if (leaving) leaving (h.key); if (h.p) { h.p->removeListener (&h); bin (h); } h.error.clear(); open (h); }
+    void reopen (Held& h, double wait = 3000) { if (leaving) leaving (h.key); if (h.opening) { h.pool->drop (*h.opening); h.opening.reset(); } if (h.p) { h.p->removeListener (&h); bin (h); } h.error.clear(); h.stopped = false; open (h, wait); }
     // L'instance d'avant joue peut-être encore : elle attend comme les autres, sans pouvoir resservir.
     void bin (Held& h) { auto g = std::make_shared<Held>(); g->p = std::move (h.p); h.p.reset(); g->last = h.last; g->until = 0; shelf.push_back (g); }
 
     // ---- qui est là
     Ref take (const juce::String& key, const juce::String& identifier, const juce::ValueTree& wanted) {
-        auto fits = [&] (const Ref& h) { return h->p && h->key.isNotEmpty() && h->identifier == identifier && wanted["state"].toString().isNotEmpty() && sameWidth (*h, wanted); };
+        auto fits = [&] (const Ref& h) { return h->p && (away && away (*h)) == (h->away() != nullptr) && h->key.isNotEmpty() && h->identifier == identifier && wanted["state"].toString().isNotEmpty() && sameWidth (*h, wanted); };
         auto best = std::find_if (shelf.begin(), shelf.end(), [&] (auto& h) { return fits (h) && h->key == key; });
         if (best == shelf.end()) best = std::find_if (shelf.begin(), shelf.end(), [&] (auto& h) { return fits (h) && h->tree["state"] == wanted["state"]; });
         if (best == shelf.end()) return nullptr; auto h = *best; shelf.erase (best); return h;

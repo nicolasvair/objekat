@@ -69,6 +69,9 @@ struct SynopticActions {
     // beeps). @see EditViewModel.channelMenuState / setChannelVariant.
     var channelMenu: ((UUID) -> ChannelMenuState?)? = nil
     var onSetChannelVariant: ((_ plugin: UUID, _ variant: ChannelVariant) -> Void)? = nil
+    /// « Isoler » on a plugin's card, in the mode « specific plugins » (I-PLG-20); nil = no such line in its menu.
+    var isolationMenu: ((UUID) -> PluginIsolationMenu?)? = nil
+    var onToggleIsolation: ((UUID) -> Void)? = nil
     /// The right click on a STEREO cable (any cable point of the chain): the channels the cable carries on —
     /// Stereo (no choice), Left, Right or Sum (@see CableChoice, SynopticWidthFlow.menuAt). nil = no menu on
     /// the wires.

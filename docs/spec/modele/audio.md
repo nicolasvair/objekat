@@ -16,5 +16,6 @@ Interface : [../interface/audio.md](../interface/audio.md) · Son : [../moteur/a
 
 - **M-AUD-10** Latence complexe : la carte, l'écoute des entrées, le Main et les stems sortis directement sur la carte ont chacun leur latence. Aucune n'est plus petite que celle de la carte. Option éteinte, rien ne se règle : l'écoute des entrées est à la latence de la carte, tout le reste à 512, ou à celle de la carte si elle est plus grande.
 - **M-AUD-11** La sortie et la latence du Main et des stems sont enregistrées dans le projet, avec le stem. Un stem qui va vers le Main suit la latence du Main. Au départ, le Main sort par la paire 1-2 à 512, et un stem sorti sur la carte est à 512.
-- **M-AUD-12** L'option et la latence des entrées sont des réglages de la machine, sauf si la catégorie « Autre » est verrouillée au projet : le cadenas prend les deux.
+- **M-AUD-12** L'option, la latence des entrées et l'isolation des plugins (M-AUD-14) sont des réglages de la machine, sauf si la catégorie « Autre » est verrouillée au projet : le cadenas les prend ensemble.
 - **M-AUD-13** Une latence devenue plus petite que celle de la carte est jouée à celle de la carte ; le choix est gardé et revient dès que possible. Éteindre l'option garde aussi tous les choix.
+- **M-AUD-14** Isolation des plugins : non (au départ), toute la session, tout sauf le monitoring, ou plugins spécifiques. Les plugins spécifiques se choisissent par sorte : toutes les copies d'un même plugin suivent. Leur liste est gardée quand on change de mode. Effet : S-PLG-10 à 17.

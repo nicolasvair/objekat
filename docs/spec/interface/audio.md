@@ -25,3 +25,8 @@ Modèle : [../modele/audio.md](../modele/audio.md) · Son : [../moteur/audio.md]
 - **I-AUD-13** Le haut-parleur d'une entrée ou d'un groupe dit, au survol, le retard réel de l'écoute, plugins compris, et le plugin qui en ajoute le plus.
 - **I-AUD-14** La vue du signal d'un stem choisit sa sortie. Le Main : une paire de la carte. Un autre stem : « vers le Main », au départ, une paire de la carte, ou « pas de sortie ». Une paire que la carte n'a pas reste choisie et marquée absente (S-AUD-09).
 - **I-AUD-15** Option allumée, l'onglet Entrées a en haut un seul sélecteur de latence, valable pour toute l'écoute : entrées, claviers MIDI et groupes. Mêmes choix que I-AUD-12, « min » par défaut.
+
+## Isolation des plugins
+
+- **I-AUD-16** La catégorie « Autre » contient « Isoler les plugins » : Non, Toute la session, Tout sauf le monitoring, Plugins spécifiques. Une info-bulle explique chaque choix. Sous le dernier, la liste des plugins externes du projet et de ceux déjà choisis, chacun avec une coche ; en cocher un passe dans ce mode. Dans ce mode, on peut aussi le faire au clic droit sur le plugin (I-PLG-20).
+- **I-AUD-17** La fenêtre d'un plugin isolé porte ses presets et sa clé dans une bande collée sous elle. Elle n'a ni cadenas ni rangement en mosaïque.

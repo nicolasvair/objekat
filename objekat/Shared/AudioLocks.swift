@@ -16,6 +16,22 @@ struct AudioLocks: Codable, Equatable {
         var complexLatency = false
         /// Of what is heard live, in samples; 0 = the card's (@see LatencyChoice).
         var inputLatency = 0
+        /// Which plugins live in another process, and the kinds chosen (their identifiers, sorted), kept whatever the mode.
+        var isolation = Isolation.off
+        var isolated: [String] = []
+
+        /// The raw value is the file's and the command API's.
+        enum Isolation: String, CaseIterable, Codable {
+            case off, all, unmonitored, chosen
+            /// @see OBJEngineCore setPluginIsolation:identifiers:
+            var engineMode: Int { Self.allCases.firstIndex(of: self)! }
+        }
+
+        /// One more or one less kind of plugin among those chosen; the mode follows the hand.
+        mutating func toggleIsolated(_ identifier: String) {
+            isolated = isolated.contains(identifier) ? isolated.filter { $0 != identifier } : (isolated + [identifier]).sorted()
+            isolation = .chosen
+        }
     }
 
     enum Setting: String, CaseIterable { case output, input, rate, buffer, other }
@@ -171,5 +187,27 @@ enum AudioLockRules {
         guard let card = cards.inputs.first(where: { $0.uid == input }) else { return cards.input == nil ? nil : .input(nil) }
         let chosen = card.sameAsOutput ? nil : input
         return cards.input == chosen ? nil : .input(chosen)
+    }
+}
+
+/// The two isolation fields came after the others: absent, they are off; off, they are not written.
+extension AudioLocks.Other {
+    private enum Keys: String, CodingKey { case complexLatency, inputLatency, isolation, isolated }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init()
+        complexLatency = try c.decodeIfPresent(Bool.self, forKey: .complexLatency) ?? false
+        inputLatency = try c.decodeIfPresent(Int.self, forKey: .inputLatency) ?? 0
+        isolation = try c.decodeIfPresent(String.self, forKey: .isolation).flatMap(Isolation.init) ?? .off
+        isolated = try c.decodeIfPresent([String].self, forKey: .isolated) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(complexLatency, forKey: .complexLatency)
+        try c.encode(inputLatency, forKey: .inputLatency)
+        if isolation != .off { try c.encode(isolation.rawValue, forKey: .isolation) }
+        if !isolated.isEmpty { try c.encode(isolated, forKey: .isolated) }
     }
 }
