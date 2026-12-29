@@ -956,7 +956,7 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// The picture of a take being recorded polls it (L11). Empty while the inputs are closed.
 - (NSArray<NSNumber*>* _Nonnull)audioInputRecordPeaksDb;
 /// Declares which neighbouring channels are one stereo input: the FIRST channel of each pair
-/// (0 = channels 1+2). Overlapping pairs (1+2 and 2+3) coexist. Re-describes the inputs at once.
+/// (0 = channels 1+2). Re-describes the inputs at once.
 - (void)setAudioInputStereoPairs:(NSArray<NSNumber*>* _Nonnull)firstChannels;
 /// The pairs actually in force (declared, inside the card, sorted, no duplicate).
 - (NSArray<NSNumber*>* _Nonnull)audioInputStereoPairs;
@@ -965,6 +965,7 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (NSDictionary<NSString*, id>* _Nullable)monitorDelayFirst:(NSInteger)first count:(NSInteger)count;
 - (NSDictionary<NSString*, id>* _Nullable)monitorDelayOfMidiInput:(NSString* _Nonnull)deviceID;
 - (NSDictionary<NSString*, id>* _Nullable)monitorDelayOfGroup:(NSString* _Nonnull)group midi:(BOOL)midi;
+- (NSDictionary<NSString*, id>* _Nullable)monitorDelayOfInputHost:(NSString* _Nonnull)host midi:(BOOL)midi;
 /// MONITORING: hears an input (`first`/`count` as `audioInputDevices` gives them) in the mix, through
 /// a hidden track of the Edit that the model knows nothing about — so the app's solo, which works on
 /// the model's gains, does not silence it. nil on success, otherwise why not (inputs closed, no such
@@ -1080,6 +1081,11 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (BOOL)registerAudioInputHost:(NSString* _Nonnull)hostID first:(NSInteger)first count:(NSInteger)count;
 /// Registers the MIDI host `hostID` on the device `deviceID`. YES when the device is there.
 - (BOOL)registerMidiInputHost:(NSString* _Nonnull)hostID device:(NSString* _Nonnull)deviceID;
+/// The INPUT GROUPS, all of them, before their hosts are registered: `{host, db, inputs: [{host, db, heard}]}`. An input is
+/// heard through its own chain, then through its group's, then the Main. Not saved.
+- (void)setInputGroups:(NSArray<NSDictionary<NSString*, id>*>* _Nonnull)groups;
+/// The host of a group itself: effects, and no input of its own.
+- (void)registerInputGroupHost:(NSString* _Nonnull)hostID;
 /// Tears a host down: editors closed, plugins parked, so a re-mount is cheap. A host never registered is ignored.
 - (void)unregisterInputHost:(NSString* _Nonnull)hostID;
 /// Whether `hostID` resolves to a live chain right now.

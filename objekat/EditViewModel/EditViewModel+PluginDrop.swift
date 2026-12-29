@@ -319,10 +319,12 @@ extension EditViewModel {
         if isRecording { return "an input's chain does not change during a recording" }
         switch kind {
         case .audio(let key):
+            if InputChains.group(ofKey: key) != nil { break }          // in a group, a chain is there even with the inputs closed
             guard let ref = InputChains.inputRef(forKey: key), visibleRecordInputs.contains(ref) else {
                 return "this input is not on the card now"
             }
         case .midi(let id):
+            if InputChains.group(ofKey: id) != nil { break }
             guard let chain = inputChains.midi[id], resolvedMidiInput(chain.input) != nil else {
                 return "this MIDI input is not here now"
             }

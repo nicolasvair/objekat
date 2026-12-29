@@ -1,7 +1,7 @@
 // The card's recording inputs as the PROJECT keeps them — `RecordInputsConfig`, `InputRef` and the
 // pairing rules, asserted with no screen and no engine (RecordInputs.swift depends on Foundation only).
 // Pinned down: the JSON round trip, a project written before format 33 (no key at all), a hand-edited
-// file that must degrade rather than fail, the editing rules (1-2 and 2-3 coexist, a blank name goes
+// file that must degrade rather than fail, the editing rules (an input is in one pair at most, a blank name goes
 // back to the default), and what the Inputs tab lists.
 //
 //     swiftc -parse-as-library \
@@ -70,14 +70,15 @@ struct Main {
 
         var cfg = RecordInputsConfig(deviceName: "Scarlett 18i20")
         cfg.pair(0, channelCount: 8)
-        cfg.pair(1, channelCount: 8)            // overlap: 1-2 AND 2-3
+        check("2-3 is refused while 1-2 holds channel 2", !cfg.pair(1, channelCount: 8))
+        cfg.pair(2, channelCount: 8)
         cfg.rename(mono3, to: "Voix")
         cfg.rename(pair12, to: "Guitare")
         let json = try enc.encode(Holder(recordInputs: cfg, recordInput: pair12))
         let back = try dec.decode(Holder.self, from: json)
         check("config round trips", back.recordInputs == cfg)
         check("InputRef round trips", back.recordInput == pair12)
-        check("overlapping pairs survive the file", back.recordInputs?.pairs == [0, 1])
+        check("the pairs survive the file", back.recordInputs?.pairs == [0, 2])
         check("names survive the file", back.recordInputs?.names == ["3": "Voix", "1-2": "Guitare"])
 
         let text = String(data: json, encoding: .utf8) ?? ""
@@ -118,7 +119,9 @@ struct Main {
         check("wrong types inside the config read as empty, not as a failure",
               odd3.recordInputs == RecordInputsConfig())
         let odd4 = try dec.decode(Holder.self, from: Data(#"{"recordInputs":{"pairs":[3,1],"future":true}}"#.utf8))
-        check("an unknown key is ignored", odd4.recordInputs?.pairs == [3, 1])
+        check("an unknown key is ignored", odd4.recordInputs?.pairs == [1, 3])
+        let overlap = try dec.decode(Holder.self, from: Data(#"{"recordInputs":{"pairs":[1,0,4,5]}}"#.utf8))
+        check("overlapping pairs of an older project: the first one stays", overlap.recordInputs?.pairs == [0, 4])
 
         // MARK: Editing
 
@@ -152,21 +155,19 @@ struct Main {
         let vis = InputPairing.visibleInputs(channelCount: 4, pairs: [])
         check("4 channels, no pair: 4 monos", vis.count == 4 && vis.allSatisfy { !$0.isStereo })
         let vis2 = InputPairing.visibleInputs(channelCount: 4, pairs: [0])
-        check("1-2 paired: the pair FIRST, then the four monos (they stay)",
-              vis2 == [InputRef(first: 0, count: 2)] + (0 ..< 4).map { InputRef(first: $0, count: 1) })
-        let vis3 = InputPairing.visibleInputs(channelCount: 4, pairs: [1, 0])
-        check("1-2 AND 2-3: both pairs (by first channel), then the four monos",
-              vis3 == [InputRef(first: 0, count: 2), InputRef(first: 1, count: 2)] + (0 ..< 4).map { InputRef(first: $0, count: 1) })
+        check("1-2 paired: the pair in the place of its two inputs",
+              vis2 == [InputRef(first: 0, count: 2), InputRef(first: 2, count: 1), InputRef(first: 3, count: 1)])
+        let vis3 = InputPairing.visibleInputs(channelCount: 4, pairs: [1])
+        check("2-3 paired: in the order of the channels",
+              vis3 == [InputRef(first: 0, count: 1), InputRef(first: 1, count: 2), InputRef(first: 3, count: 1)])
         check("a pair outside the card is not listed",
               InputPairing.visibleInputs(channelCount: 2, pairs: [1]).count == 2
               && !InputPairing.visibleInputs(channelCount: 2, pairs: [1]).contains { $0.isStereo })
         check("no channel, nothing to list", InputPairing.visibleInputs(channelCount: 0, pairs: [0]).isEmpty)
-        check("a mono is present while no pair holds it",
-              InputPairing.isPresent(mono3, channelCount: 4, pairs: [0]))
-        check("... and still present once a pair holds it (the monos stay)",
-              InputPairing.isPresent(mono3, channelCount: 4, pairs: [1]))
+        check("an input is present when the card has its channels, listed or not",
+              InputPairing.isPresent(mono3, channelCount: 4) && InputPairing.isPresent(InputRef(first: 1, count: 2), channelCount: 4))
         check("a mono on a smaller card is absent, not forgotten",
-              !InputPairing.isPresent(mono3, channelCount: 2, pairs: []))
+              !InputPairing.isPresent(mono3, channelCount: 2) && !InputPairing.isPresent(InputRef(first: 1, count: 2), channelCount: 2))
 
         // MARK: Pairing from a selection
 

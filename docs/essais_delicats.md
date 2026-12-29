@@ -251,3 +251,18 @@ Pas prouvé : le dessin lui-même (rien n'a été regardé), l'écoute, une vrai
 - ☐ Main sur 3-4, puis ouvrir le projet sur les haut-parleurs du Mac : il sort par 1-2 et le dit.
 
 **Fait** : codé le 29 décembre 2026, option éteinte par défaut. Prouvé sur carte simulée (`tools/scenario_complex_latency.py`, `scenario_take_alignment.py … complex:N`, `tools/moteur-rust-proto/check_latences.py`). Jamais écouté, jamais vu à l'écran. Changer une latence coupe le son quelques millisecondes et arrête les queues de réverbération ; sorties, latences et option sont refusées pendant un enregistrement.
+
+## 15. E-MID-07 — Groupes d'entrées
+
+**Change** : dans l'onglet Entrées, une paire prend la place de ses deux entrées, et plusieurs entrées peuvent faire un groupe, avec son écoute et ses effets.
+**Danger** : une entrée entendue deux fois ou pas du tout, des effets perdus en groupant, une prise au mauvais endroit.
+
+**Tes essais**
+- ☐ Sélectionner plusieurs entrées, ⌘G ; puis la même chose au clic droit. Ouvrir, fermer, renommer (⌘R), dissoudre.
+- ☐ Lier 1-2 dans la liste et 2-3 dans le groupe.
+- ☐ Écouter le groupe, puis une seule de ses entrées. Mettre un effet sur l'entrée, un autre sur le groupe.
+- ☐ Glisser le groupe sur la timeline : le fantôme, puis le groupe ouvert, une zone par ligne.
+- ☐ Son [ o ] arme tout, son haut-parleur fait tout entendre. Enregistrer, puis annuler : tout part d'un coup.
+- ☐ Un ancien projet où 1-2 et 2-3 étaient réunies ensemble : seule 1-2 reste.
+
+**Fait** : codé le 29 décembre 2026, format 59. Prouvé sur carte simulée (`tools/scenario_input_groups.py`). Jamais écouté, jamais vu à l'écran. Rien ne s'entend dans un groupe neuf tant qu'on ne l'a pas demandé ; un groupe d'entrées ne se pose pas sur un groupe existant.

@@ -28,10 +28,10 @@ struct MidiInputsSection: View {
     @Perception.Bindable var viewModel: EditViewModel
     /// The list this section lives in takes the keyboard when a row is clicked.
     var focusList: () -> Void = {}
-
     /// Ticks left on the blue activity mark of each device: a note lights it for `activityTicks` polls (~280 ms), so a
     /// single short note is still seen.
-    @State private var activity: [String: Int] = [:]
+    /// Held by the panel: the groups' section shows the same.
+    @Binding var activity: [String: Int]
     /// Smoothed 0...1 level of the instrument each device is heard through (absent: no instrument, or not heard).
     @State private var instrumentLevels: [String: Float] = [:]
     /// The instruments the engine was asked to measure (so the request is renewed only when they change).
@@ -39,7 +39,7 @@ struct MidiInputsSection: View {
     /// The devices heard through their instrument (the engine owns it; read on the poll).
     @State private var heard: Set<String> = []
     /// The rectangle a plugin drag is hovering over.
-    @State private var dropTarget: RecordSource? = nil
+    @State private var dropTarget: InputSlot? = nil
     @State private var poll = Timer.publish(every: 0.07, on: .main, in: .common).autoconnect()
     /// 4 polls of 0.07 s.
     private static let activityTicks = 4
@@ -55,7 +55,7 @@ struct MidiInputsSection: View {
     /// The chains whose device is not there: (chain key, chain), in key order.
     private var dormant: [(key: String, chain: MidiInputChain)] {
         viewModel.inputChains.midi
-            .filter { !$0.value.isEmpty && viewModel.resolvedMidiInput($0.value.input) == nil }
+            .filter { InputChains.group(ofKey: $0.key) == nil && !$0.value.isEmpty && viewModel.resolvedMidiInput($0.value.input) == nil }
             .sorted { $0.key < $1.key }
             .map { (key: $0.key, chain: $0.value) }
     }
@@ -66,15 +66,7 @@ struct MidiInputsSection: View {
         Group {
             if !rows.isEmpty || !dormant.isEmpty {
                 VStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        Text(L("inputs.section.midi"))
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, InputRowStyle.horizontalPadding + 2)
-                            .padding(.top, 8).padding(.bottom, 4)
-                        Divider()
-                    }
+                    InputSectionHeader(title: L("inputs.section.midi"))
                     ForEach(rows, id: \.id) { d in WithPerceptionTracking { row(d) } }
                     ForEach(dormant, id: \.key) { item in WithPerceptionTracking { dormantRow(key: item.key, chain: item.chain) } }
                 }
@@ -92,7 +84,7 @@ struct MidiInputsSection: View {
     }
 
     private func row(_ d: MidiInputInfo) -> some View {
-        let source = RecordSource.midi(d.ref)
+        let source = InputSlot.list(.midi(d.ref))
         let hasInstrument = viewModel.midiChainKey(for: d).flatMap { viewModel.inputChains.midi[$0]?.instrument } != nil
         let on = heard.contains(d.id)
         // Read HERE (tracked) and captured by the popover's binding below: its `get` runs outside the body's tracking
@@ -139,9 +131,11 @@ struct MidiInputsSection: View {
                                                 shift: flags.contains(.shift), command: flags.contains(.command))
             // A plain click is the only selection; ⌘ and ⇧ keep the card's rows a drag may add.
             if !flags.contains(.command) && !flags.contains(.shift) { viewModel.selectedRecordInputs = [] }
+            viewModel.selectedGroupSlots = []
             selection = next
             viewModel.applyInputStripClick(source, shift: flags.contains(.shift), command: flags.contains(.command))
         }
+        .contextMenu { InputGroupMenuItem(viewModel: viewModel, row: .midi(d.ref)) }
         // An effect or an instrument dropped on the rectangle joins the chain (an instrument replaces the one it has).
         .onDrop(of: [.plainText], delegate: PluginStripDropDelegate(
             hintKey: "input:\(d.id)", viewModel: viewModel,
@@ -153,7 +147,7 @@ struct MidiInputsSection: View {
             get: { isOpen },
             set: { if !$0 && viewModel.openInputStrip == source { viewModel.openInputStrip = nil } }
         ), arrowEdge: .trailing) {
-            WithPerceptionTracking { InputStripPopup(viewModel: viewModel, source: source) }
+            WithPerceptionTracking { InputStripPopup(viewModel: viewModel, slot: source) }
         }
         .padding(.horizontal, InputRowStyle.horizontalPadding).padding(.vertical, InputRowStyle.stripSpacing / 2)
     }

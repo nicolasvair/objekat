@@ -55,6 +55,7 @@ extension EditViewModel {
             case .parentNotRecordable: key = "recordDrop.refused.parentNotRecordable"
             case .overlap:             key = "recordDrop.refused.overlap"
             case .tooShort:            key = "recordDrop.refused.tooShort"
+            case .inputGroupOnGroup:   key = "recordDrop.refused.inputGroupOnGroup"
             }
             refuse(L(key))
             return

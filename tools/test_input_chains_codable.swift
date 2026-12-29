@@ -90,6 +90,29 @@ enum InputChainsCodableTest {
         check("unreadable `plugins` leave the chain with none", (try? dec.decode(InputChains.self, from: Data(badFX.utf8)))?.midi["k"]?.plugins.isEmpty == true)
         check("allPlugins counts the FX behind an instrument", both.allPlugins.count == 3)
 
+        // The input groups (format 59).
+        let one = InputRef(first: 0, count: 1), two = InputRef(first: 1, count: 1), three = InputRef(first: 2, count: 1)
+        var g = InputGroup(name: "Batterie", inputs: [.midi(dev), .audio(one), .audio(two), .audio(three)], names: ["1": "Grosse caisse"])
+        let hostG = UUID()
+        var grouped = InputChains(audio: ["1": InputChain(hostID: hostA, plugins: [eq]),
+                                          g.id.uuidString: InputChain(hostID: g.id, plugins: [comp]),
+                                          g.key(.audio(one)): InputChain(hostID: hostB, plugins: [eq])],
+                                  midi: [g.key(.midi(dev)): MidiInputChain(hostID: hostG, input: dev, instrument: inst)], groups: [g])
+        let groupedBack = try dec.decode(InputChains.self, from: try enc.encode(grouped))
+        check("groups round trip, with their chains", groupedBack == grouped)
+        check("a chain's key says which group it is in", InputChains.group(ofKey: g.key(.audio(one))) == g.id
+              && InputChains.group(ofKey: "1") == nil && InputChains.group(ofKey: "1-2") == nil)
+        check("a chain of a group still names its input", InputChains.inputRef(forKey: g.key(.audio(one))) == one
+              && InputChains.inputRef(forKey: g.id.uuidString) == nil)
+        check("2-3 in the group, whatever the list does", g.pair(1) && g.audioInputs == [one, InputRef(first: 1, count: 2)])
+        check("... and not 1-2 with it", !g.pair(0) && !g.pair(1))
+        check("unpaired: the two are back in their place", g.unpair(1) && g.audioInputs == [one, two, three] && !g.unpair(1))
+        check("no input twice in a group", InputGroup(name: "x", inputs: [.audio(one), .audio(one), .audio(InputRef(first: 0, count: 2))]).inputs.count == 1)
+        check("a name of its own", g.rename(two, to: "Caisse claire") && g.names["2"] == "Caisse claire")
+        grouped.removeGroup(g.id)
+        check("ungrouped: the group's chains go, the list's stay", grouped.groups.isEmpty && grouped.audio.keys.sorted() == ["1"] && grouped.midi.isEmpty)
+        check("an old project has no group", oldBack?.groups.isEmpty == true)
+
         print("\(total - fails.count)/\(total) assertions passed")
         if !fails.isEmpty { exit(1) }
     }

@@ -138,9 +138,7 @@ extension EditViewModel {
         case .audio(let r): inSelection = selectedRecordInputs.contains(r)
         case .midi(let m): inSelection = selectedMidiInputs.contains(m.id)
         }
-        guard inSelection else { return [row] }
-        let midi = midiInputs.filter { selectedMidiInputs.contains($0.id) }.map { RecordSource.midi($0.ref) }
-        return midi + selectedRecordInputs.sorted().map { RecordSource.audio($0) }
+        return inSelection ? selectedListInputs : [row]
     }
 
     // MARK: Capturing with the armed zones

@@ -19,6 +19,13 @@ import UniformTypeIdentifiers
 // (the names are the receiver's to look up — a drop only needs the device). A mixed drag lists the MIDI
 // ones FIRST, then the card's: that is the order of the lanes they take.
 
+/// What a drag of the Inputs tab carries: inputs of the list, inputs of a group, or a group whole (no `sources`).
+struct InputDrag: Equatable {
+    var group: UUID? = nil
+    var sources: [RecordSource] = []
+    var isWholeGroup: Bool { group != nil && sources.isEmpty }
+}
+
 struct InputDragPayload: Codable, Equatable {
     var marker = "objekat.input"
     /// The inputs carried, in the order of the lanes they will take. Absent from the payload of the first
@@ -28,6 +35,8 @@ struct InputDragPayload: Codable, Equatable {
     var count: Int?
     /// The MIDI inputs carried (the engine's device ids), in the order of the lanes they will take, before `inputs`.
     var midi: [String]?
+    /// The input group they were taken from; with nothing else, that group whole.
+    var group: UUID?
 
     struct Item: Codable, Equatable {
         var first: Int
@@ -57,6 +66,13 @@ struct InputDragPayload: Codable, Equatable {
         return ids.map { RecordSource.midi(MidiInputRef(id: $0, name: "")) } + audio.map { RecordSource.audio($0) }
     }
 
+    /// The drag it stands for; nil when it is not an input's or holds something invalid.
+    var drag: InputDrag? {
+        let sources = sources
+        if !sources.isEmpty { return InputDrag(group: group, sources: sources) }
+        return marker == "objekat.input" && inputs == nil && first == nil && midi == nil && group != nil ? InputDrag(group: group) : nil
+    }
+
     /// What the payload carries; empty when it is not an input's (a wrong marker, an invalid channel).
     var refs: [InputRef] {
         guard marker == "objekat.input" else { return [] }
@@ -70,7 +86,7 @@ struct InputDragPayload: Codable, Equatable {
 final class InputDragSession {
     static let shared = InputDragSession()
 
-    private var carried: [RecordSource]?
+    private var carried: InputDrag?
 
     /// What a row's drag carries: the whole selection (in the order of the channels) when the row dragged
     /// is part of it, otherwise the row alone.
@@ -85,11 +101,16 @@ final class InputDragSession {
     func begin(_ rs: [InputRef]) -> NSItemProvider { begin(sources: rs.map { .audio($0) }) }
 
     /// The provider of a drag of sources that may be MIDI inputs (MIDI first, as the lanes will take them).
-    func begin(sources rs: [RecordSource]) -> NSItemProvider {
+    func begin(sources rs: [RecordSource]) -> NSItemProvider { begin(InputDrag(sources: rs)) }
+
+    func begin(_ drag: InputDrag) -> NSItemProvider {
+        let rs = drag.sources
         let ordered = rs.filter { if case .midi = $0 { return true } else { return false } }
             + rs.filter { if case .audio = $0 { return true } else { return false } }
-        carried = ordered
-        let data = (try? JSONEncoder().encode(InputDragPayload(sources: ordered))) ?? Data()
+        carried = InputDrag(group: drag.group, sources: ordered)
+        var payload = InputDragPayload(sources: ordered)
+        payload.group = drag.group
+        let data = (try? JSONEncoder().encode(payload)) ?? Data()
         let provider = NSItemProvider()
         provider.registerDataRepresentation(forTypeIdentifier: UTType.plainText.identifier,
                                             visibility: .all) { completion in
@@ -101,14 +122,14 @@ final class InputDragSession {
     func end() { carried = nil }
 
     /// The inputs being dragged; nil when there are none — or when no mouse button is down any more.
-    var current: [RecordSource]? {
+    var current: InputDrag? {
         if carried != nil, NSEvent.pressedMouseButtons == 0 { carried = nil }
         return carried
     }
 
     /// Reads the inputs off a provider (nil for anything else: a plugin, a file…).
     /// `done` runs on the main actor, with nil for anything that is not an input.
-    nonisolated static func read(_ provider: NSItemProvider, _ done: @escaping @MainActor ([RecordSource]?) -> Void) {
+    nonisolated static func read(_ provider: NSItemProvider, _ done: @escaping @MainActor (InputDrag?) -> Void) {
         guard provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
               !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else {
             Task { @MainActor in done(nil) }
@@ -116,8 +137,7 @@ final class InputDragSession {
         }
         provider.loadDataRepresentation(forTypeIdentifier: UTType.plainText.identifier) { data, _ in
             Task { @MainActor in
-                let sources = data.flatMap { try? JSONDecoder().decode(InputDragPayload.self, from: $0) }?.sources
-                done(sources?.isEmpty == false ? sources : nil)
+                done(data.flatMap { try? JSONDecoder().decode(InputDragPayload.self, from: $0) }?.drag)
             }
         }
     }

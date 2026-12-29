@@ -960,7 +960,9 @@ extension TimelineView {
                     }
                 case "g":
                     if flags.contains(.command) {
-                        if let sel = vm.timeSelection {
+                        if KeyboardClaim.shared.owner == .inputs {
+                            DispatchQueue.main.async { vm.groupSelectedInputs() }
+                        } else if let sel = vm.timeSelection {
                             DispatchQueue.main.async { vm.createGroupFromTimeSelection(sel) }
                         } else if !vm.selectedIDs.isEmpty {
                             DispatchQueue.main.async { vm.createGroupFromSelection(vm.selectedIDs) }

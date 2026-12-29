@@ -231,13 +231,7 @@ try:
         check("pairs 1+2 and 3+4: two stereo inputs besides the four monos",
               shape(lst) == [(0, 1), (1, 1), (2, 1), (3, 1), (0, 2), (2, 2)], shape(lst))
         lst = c.send("input.set_pairs", {"pairs": [1, 0]})
-        check("overlapping pairs (2+3, 1+2) COEXIST: both in force", lst["pairs"] == [0, 1], lst["pairs"])
-        check("overlap: both stereo inputs and the four monos are offered",
-              shape(lst) == [(0, 1), (1, 1), (2, 1), (3, 1), (0, 2), (1, 2)], shape(lst))
-        r = peaks(c, 0.5)
-        st = {d["first"]: d["peak_db"] for d in r["inputs"] if d["count"] == 2}
-        check("overlap: pair 1+2 reads channel 1 (-6 dB), pair 2+3 reads channel 3 (-12 dB): %s" % st,
-              abs(st.get(0, 0) - (-6.02)) <= 0.5 and abs(st.get(1, 0) - (-12.04)) <= 0.5, st)
+        check("overlapping pairs (2+3, 1+2): the first stays", lst["pairs"] == [0], lst["pairs"])
         lst = c.send("input.set_pairs", {"pairs": [3, 7, -1]})
         check("pairs outside the card are ignored: back to 4 monos", lst["pairs"] == [] and len(lst["inputs"]) == 4, lst)
         lst = c.send("input.set_pairs", {"pairs": [1]})
@@ -306,8 +300,8 @@ try:
 
         c.send("input.set_pairs", {"pairs": [0]})
         lst = c.send("input.list")
-        check("select: the tab lists the pair first, then the monos",
-              [(d["first"], d["count"]) for d in lst["record_inputs"]] == [(0, 2), (0, 1), (1, 1), (2, 1), (3, 1)],
+        check("select: the tab lists the pair in the place of its inputs",
+              [(d["first"], d["count"]) for d in lst["record_inputs"]] == [(0, 2), (2, 1), (3, 1)],
               lst["record_inputs"])
         check("selection: empty to begin with", c.send("input.selection")["count"] == 0)
         r = c.send("input.select", {"inputs": [{"first": 2}, {"first": 0, "count": 2}]})
@@ -318,11 +312,11 @@ try:
               refused(c, "input.select", inputs=[{"first": 3, "count": 2}]) == "bad_params")
         check("select: ...and the selection did not move", sel_shape(c.send("input.selection")) == [(0, 2), (2, 1)])
         check("select: a bad count is bad_params", refused(c, "input.select", inputs=[{"first": 1, "count": 3}]) == "bad_params")
-        r = c.send("input.select", {"inputs": [{"first": 0, "count": 2}, {"first": 1}]})
-        check("select: replaces (it does not add)", sel_shape(r) == [(0, 2), (1, 1)], r)
+        r = c.send("input.select", {"inputs": [{"first": 0, "count": 2}, {"first": 3}]})
+        check("select: replaces (it does not add)", sel_shape(r) == [(0, 2), (3, 1)], r)
         c.send("input.unpair", {"first": 0})
         check("unpair purges the selection of the pair it took apart (the mono stays)",
-              sel_shape(c.send("input.selection")) == [(1, 1)], c.send("input.selection"))
+              sel_shape(c.send("input.selection")) == [(3, 1)], c.send("input.selection"))
         c.send("input.set_pairs", {"pairs": [0]})
         c.send("input.select", {"inputs": [{"first": 0, "count": 2}, {"first": 3}]})
         c.send("input.set_pairs", {"pairs": []})
@@ -343,8 +337,8 @@ try:
         r = rename(claim="inputs")
         check("⌘R, the list holds the keyboard, ONE row: renames that input",
               r["target"] == "input" and (r["first"], r["count"]) == (0, 2)
-              and r["renaming_input"] == {"first": 0, "count": 2} and r["renaming_id"] is None, r)
-        c.send("input.select", {"inputs": [{"first": 1}, {"first": 2}]})
+              and (r["renaming_input"]["first"], r["renaming_input"]["count"]) == (0, 2) and r["renaming_id"] is None, r)
+        c.send("input.select", {"inputs": [{"first": 2}, {"first": 3}]})
         r = rename(claim="inputs")
         check("⌘R, the list holds the keyboard, TWO rows + an object: nothing, the object is NOT renamed",
               r["target"] == "none" and r["renaming_input"] is None and r["renaming_id"] is None, r)
@@ -352,7 +346,7 @@ try:
         r = rename(claim="inputs")
         check("⌘R, the list holds the keyboard, no row + an object: nothing, the object is NOT renamed",
               r["target"] == "none" and r["renaming_id"] is None, r)
-        c.send("input.select", {"inputs": [{"first": 1}]})
+        c.send("input.select", {"inputs": [{"first": 2}]})
         r = rename()
         check("⌘R without the claim, one row selected + one object: the object (as before)",
               r["target"] == "object" and r["id"] == obj_id and r["renaming_id"] == obj_id
@@ -381,7 +375,7 @@ try:
               r["target"] == "object" and r["renaming_stem"] is None, r)
 
         # the selection is the session's: a new tab starts empty
-        c.send("input.select", {"inputs": [{"first": 1}]})
+        c.send("input.select", {"inputs": [{"first": 2}]})
         c.send("tab.new")
         check("tab.new: the Inputs selection is empty", c.send("input.selection")["count"] == 0,
               c.send("input.selection"))

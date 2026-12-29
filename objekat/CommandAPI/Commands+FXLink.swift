@@ -271,8 +271,8 @@ extension CommandRegistry {
             switch target {
             case .fxLink(let id):     o["target"] = .string("fxlink");     o["id"] = .string(id.uuidString)
             case .stem(let id):       o["target"] = .string("stem");       o["id"] = .string(id.uuidString)
-            case .input(let ref):     o["target"] = .string("input");      o["id"] = .null
-                                      o["first"] = .int(ref.first);        o["count"] = .int(ref.count)
+            case .input(let slot):    o["target"] = .string("input");      o["id"] = .stringOrNull(slot.group?.uuidString)
+                                      o.merge(Self.inputSlotJSON(slot, vm: vm)) { a, _ in a }
             case .object(let id):     o["target"] = .string("object");     o["id"] = .string(id.uuidString)
             case .objects(let ids):   o["target"] = .string("objects");    o["id"] = .null
                                       o["ids"] = .array(ids.map { .string($0.uuidString) })
@@ -282,7 +282,7 @@ extension CommandRegistry {
             }
             o["renaming_fxlink"] = SynopticUIState.shared.renamingFXLinkID.map { .string($0.uuidString) } ?? .null
             o["renaming_stem"] = vm.renamingStemID.map { .string($0.uuidString) } ?? .null
-            o["renaming_input"] = vm.renamingInput.map { .object(["first": .int($0.first), "count": .int($0.count)]) } ?? .null
+            o["renaming_input"] = vm.renamingInput.map { .object(Self.inputSlotJSON($0, vm: vm)) } ?? .null
             o["renaming_id"] = vm.renamingID.map { .string($0.uuidString) } ?? .null
             o["renaming_list"] = vm.renamingListID.map { .string($0.uuidString) } ?? .null
             return .object(o)

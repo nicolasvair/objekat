@@ -16,21 +16,13 @@ extension EditViewModel {
     func monitorIcon(of item: SoundObject, channels: Int) -> RecordZoneIcon.MonitorState? {
         guard let record = recordZoneIcon(of: item, channels: channels) else { return nil }
         if record == .absent { return .absent }
-        return monitoredGroupIDs.contains(item.id) ? .on : .off
+        return recordZones(of: item).allSatisfy { monitoredGroupIDs.contains($0.id) || armRefusal(of: $0.id) != nil } ? .on : .off
     }
 
     /// Switches a zone's monitoring. nil on success, otherwise why not (the refusals of the arming). Switching off is
     /// always possible.
     @discardableResult
-    func setGroupMonitor(_ id: UUID, on: Bool) -> String? {
-        if on {
-            if let why = armRefusal(of: id) { return why }
-            if !monitoredGroupIDs.contains(id) { monitoredGroupIDs.insert(id) }
-        } else if monitoredGroupIDs.contains(id) {
-            monitoredGroupIDs.remove(id)
-        }
-        return nil
-    }
+    func setGroupMonitor(_ id: UUID, on: Bool) -> String? { setGroupMonitor(ids: [id], on: on)[id] }
 
     /// Several zones at once, each as `setGroupMonitor` would. Returns the refusals by id.
     @discardableResult
@@ -38,9 +30,10 @@ extension EditViewModel {
         var refusals: [UUID: String] = [:]
         var next = monitoredGroupIDs
         for id in ids {
-            if !on { next.remove(id) }
+            let zones = find(id: id).map { recordZones(of: $0).map(\.id) } ?? []       // itself, or the zones it holds
+            if !on { next.remove(id); next.subtract(zones) }
             else if let why = armRefusal(of: id) { refusals[id] = why }
-            else { next.insert(id) }
+            else { next.formUnion(zones.filter { armRefusal(of: $0) == nil }) }
         }
         if next != monitoredGroupIDs { monitoredGroupIDs = next }   // one write for all
         return refusals

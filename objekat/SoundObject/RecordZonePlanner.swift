@@ -86,6 +86,8 @@ enum RecordZonePlanner {
         case tooShort
         /// The selection's span would lie over an object of the lane.
         case overlap
+        /// An input group makes a group: it does not go into the input of one.
+        case inputGroupOnGroup
     }
 
     enum Plan: Equatable {

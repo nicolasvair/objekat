@@ -5,7 +5,6 @@
 | N° | Règle | Ce que fait le code |
 |---|---|---|
 | E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
-| E-MID-07 | I-MID-07, 08, 16, 17, M-MID-10, 22 à 24, S-MID-06 | Pas de groupe d'entrées ; les paires ont leur section en haut et laissent leurs deux entrées dans la liste ; 1-2 et 2-3 peuvent exister ensemble (`InputPairing.visibleInputs`). |
 
 Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
 

@@ -6,8 +6,8 @@ import UniformTypeIdentifiers
 /// The "Inputs" tab of the left panel: the sound card's recording inputs, as the project names them.
 ///
 /// Closed at launch — a button opens them (opening is what makes macOS ask for the microphone and
-/// switches AirPods to the call profile, so nothing here does it on its own). Then two sections, « Stereo
-/// inputs » ABOVE « Mono inputs » (a pair does not take its monos away; an empty section is not shown),
+/// switches AirPods to the call profile, so nothing here does it on its own). The input GROUPS at the top (@see
+/// InputGroupsSection), the MIDI inputs, then the card's in the order of the channels, a pair in the place of its two inputs:
 /// one RECTANGLE per input, a stem's strip (@see InputStrip): its number, its name with the badges of its effects, the
 /// monitor button and the listening level, and under them the level meter (one bar for a mono, two thin ones, L and R,
 /// for a pair). A click selects it and opens its popup, the synoptic of its effects (⌘ / ⇧ only select);
@@ -17,7 +17,8 @@ import UniformTypeIdentifiers
 /// removes it, ⇧ extends a contiguous range, ⌘A takes every row, ↑ / ↓ move it and ⇧↑ / ⇧↓ extend it — the
 /// arrows and ⌘A only while this list holds the keyboard (@see KeyboardClaim, `.inputs`). A click in the
 /// void under the rows empties it. The right-click menu works on the selection when the row is part of it,
-/// else on the row alone: two NEIGHBOURING monos can be linked as one stereo input, a pair can be removed.
+/// else on the row alone: two NEIGHBOURING monos can be linked as one stereo input, a pair can be removed, several inputs
+/// can be grouped (⌘G too).
 /// The names and the pairs belong to the project and are outside the undo (@see EditViewModel+Record);
 /// whether an input is being heard belongs to the engine and is not saved.
 ///
@@ -39,8 +40,10 @@ struct InputsPanelView: View {
         nonmutating set { viewModel.selectedRecordInputs = newValue }
     }
     @State private var failure: String? = nil
+    /// Ticks left on the mark of the notes seen on each MIDI input (@see MidiInputsSection).
+    @State private var midiActivity: [String: Int] = [:]
     /// The rectangle a plugin drag is hovering over (one id: a drop has one target).
-    @State private var dropTarget: RecordSource? = nil
+    @State private var dropTarget: InputSlot? = nil
     @FocusState private var listFocused: Bool
     @State private var poll = Timer.publish(every: 0.07, on: .main, in: .common).autoconnect()
 
@@ -53,7 +56,7 @@ struct InputsPanelView: View {
                 list
             } else {
                 // The MIDI inputs do not need the card: they are there while the audio inputs are closed.
-                MidiInputsSection(viewModel: viewModel, focusList: { listFocused = true })
+                otherSections
                 enableBar
                 Spacer(minLength: 0)
             }
@@ -63,7 +66,7 @@ struct InputsPanelView: View {
         .onAppear {
             tick()
             // ⌘A while this list holds the keyboard (@see KeyboardClaim.performSelectAll).
-            KeyboardClaim.shared.inputsSelectAll = { selection = ListClickSelection.all(ordered: orderedRows) }
+            KeyboardClaim.shared.inputsSelectAll = { viewModel.selectedGroupSlots = []; selection = ListClickSelection.all(ordered: orderedRows) }
         }
         .onDisappear {
             // The popup is another window: it does not outlive the panel that holds its rectangle.
@@ -71,6 +74,12 @@ struct InputsPanelView: View {
             KeyboardClaim.shared.release(.inputs)
             KeyboardClaim.shared.inputsSelectAll = nil
         }
+    }
+
+    /// What needs no card: the groups, then the MIDI inputs.
+    @ViewBuilder private var otherSections: some View {
+        InputGroupsSection(viewModel: viewModel, levels: levels, activity: midiActivity, focusList: { listFocused = true })
+        MidiInputsSection(viewModel: viewModel, focusList: { listFocused = true }, activity: $midiActivity)
     }
 
     // MARK: Closed
@@ -117,32 +126,25 @@ struct InputsPanelView: View {
 
     // MARK: Open
 
-    /// The rows as shown, top to bottom: every pair, then every mono. What ⇧ ranges and the arrows walk.
-    private var orderedRows: [InputRef] { stereoRows + monoRows }
-    private var monoRows: [InputRef] { viewModel.visibleRecordInputs.filter { !$0.isStereo } }
-    private var stereoRows: [InputRef] { viewModel.visibleRecordInputs.filter(\.isStereo) }
+    /// The rows as shown, top to bottom. What ⇧ ranges and the arrows walk.
+    private var orderedRows: [InputRef] { viewModel.visibleRecordInputs }
 
     private var list: some View {
-        let monos = monoRows, pairs = stereoRows
+        let rows = orderedRows
         return ScrollViewReader { proxy in WithPerceptionTracking {
             ScrollView {
                 // A VStack and not a LazyVStack: a rectangle that is not built cannot anchor its popup (`input.strip`,
                 // a popup opened by a script) nor take a drop; a card has a few dozen inputs at most.
                 VStack(spacing: 0) {
-                    // The MIDI inputs ABOVE the card's (@see MidiInputsSection).
-                    MidiInputsSection(viewModel: viewModel, focusList: { listFocused = true })
-                    if !pairs.isEmpty {
-                        sectionHeader(L("inputs.section.stereo"))
-                        ForEach(pairs, id: \.self) { ref in WithPerceptionTracking { row(ref) } }
-                    }
-                    if !monos.isEmpty {
-                        sectionHeader(L("inputs.section.mono"))
-                        ForEach(monos, id: \.self) { ref in WithPerceptionTracking { row(ref) } }
+                    otherSections
+                    if !rows.isEmpty {
+                        InputSectionHeader(title: L("inputs.section.audio"))
+                        ForEach(rows, id: \.self) { ref in WithPerceptionTracking { row(ref) } }
                     }
                     // Chains whose input is not on the card now (a smaller card, a pair taken apart): kept, greyed.
                     let absent = absentAudioChains
                     if !absent.isEmpty {
-                        sectionHeader(L("inputs.section.absent"))
+                        InputSectionHeader(title: L("inputs.section.absent"))
                         ForEach(absent, id: \.key) { item in WithPerceptionTracking { absentRow(key: item.key, count: item.count) } }
                     }
                     // The void under the rows: a click there empties the selection and ends a rename
@@ -173,7 +175,7 @@ struct InputsPanelView: View {
     private var absentAudioChains: [(key: String, count: Int)] {
         let listed = Set(viewModel.visibleRecordInputs.map(\.key))
         return viewModel.inputChains.audio
-            .filter { !$0.value.isEmpty && !listed.contains($0.key) }
+            .filter { InputChains.group(ofKey: $0.key) == nil && !$0.value.isEmpty && !listed.contains($0.key) }
             .sorted { $0.key < $1.key }
             .map { (key: $0.key, count: EditViewModel.flattenLeaves($0.value.plugins).count) }
     }
@@ -187,22 +189,6 @@ struct InputsPanelView: View {
             }
     }
 
-    /// A section's title: the zones' (the synoptic's) small grey semibold.
-    private func sectionHeader(_ title: String) -> some View {
-        VStack(spacing: 0) {
-            sectionTitle(title)
-            Divider()
-        }
-    }
-
-    private func sectionTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, InputRowStyle.horizontalPadding + 2).padding(.top, 8).padding(.bottom, 4)
-    }
-
     // MARK: Selecting
 
     /// A click on a row (or on its name with ⌘ / ⇧): the modifiers read at the click.
@@ -214,12 +200,18 @@ struct InputsPanelView: View {
 
     private func clickVoid() {
         viewModel.renamingInput = nil
+        viewModel.selectedGroupSlots = []
         selection = []
         listFocused = true
     }
 
     /// ↑ / ↓ (`delta` -1 / +1), ⇧ extending: the selection moves and the list follows it.
     private func step(_ delta: Int, extend: Bool, proxy: ScrollViewProxy) {
+        if !viewModel.selectedGroupSlots.isEmpty {
+            viewModel.selectedGroupSlots = ListClickSelection.move(current: viewModel.selectedGroupSlots, delta: delta,
+                                                                   ordered: viewModel.shownGroupSlots, extend: extend)
+            return
+        }
         let ordered = orderedRows
         let next = ListClickSelection.move(current: selection, delta: delta, ordered: ordered, extend: extend)
         if next != selection { selection = next }
@@ -229,17 +221,17 @@ struct InputsPanelView: View {
     }
 
     private func row(_ ref: InputRef) -> some View {
-        let source = RecordSource.audio(ref)
+        let source = InputSlot.list(.audio(ref))
         let isOpen = viewModel.openInputStrip == source
         let heard = monitored.contains(ref)
         return InputStrip(
             tint: viewModel.mainStemColor,
             name: viewModel.inputName(ref),
             // ⌘R on a rectangle whose popup is closed; with the popup open the field is its header's.
-            isRenaming: viewModel.renamingInput == ref && !isOpen,
+            isRenaming: viewModel.renamingInput == source && !isOpen,
             onRename: { value in
                 if let value { viewModel.renameInput(ref, to: value) }
-                if viewModel.renamingInput == ref { viewModel.renamingInput = nil }
+                if viewModel.renamingInput == source { viewModel.renamingInput = nil }
             },
             badges: viewModel.inputStripBadges(source),
             isSelected: selection.contains(ref),
@@ -266,6 +258,7 @@ struct InputsPanelView: View {
             // A plain click on a card input lets go of the MIDI rows (⌘ / ⇧ keep them for a mixed drag).
             let flags = NSEvent.modifierFlags
             if !flags.contains(.command) && !flags.contains(.shift) { viewModel.selectedMidiInputs = [] }
+            viewModel.selectedGroupSlots = []
             select(ref)
             viewModel.applyInputStripClick(source, shift: flags.contains(.shift), command: flags.contains(.command))
         }
@@ -283,7 +276,7 @@ struct InputsPanelView: View {
             get: { isOpen },
             set: { if !$0 && viewModel.openInputStrip == source { viewModel.openInputStrip = nil } }
         ), arrowEdge: .trailing) {
-            WithPerceptionTracking { InputStripPopup(viewModel: viewModel, source: source) }
+            WithPerceptionTracking { InputStripPopup(viewModel: viewModel, slot: source) }
         }
         .padding(.horizontal, InputRowStyle.horizontalPadding).padding(.vertical, InputRowStyle.stripSpacing / 2)
         .id(ref)
@@ -313,23 +306,10 @@ struct InputsPanelView: View {
     @ViewBuilder
     private func contextMenu(for ref: InputRef) -> some View {
         let target = selection.contains(ref) ? Array(selection) : [ref]
-        // Both always there, greyed with their reason (I-SYS-24); the pairs are fixed while a recording runs.
-        let first = InputPairing.pairableFirst(target).flatMap { viewModel.recordInputs.pairs.contains($0) ? nil : $0 }
-        let pairs = target.filter(\.isStereo)
-        let locked = viewModel.inputPairsLocked
-        Button(L("inputs.pair")) {
-            guard let first else { return }
-            viewModel.pairInputs(first: first)
-            selection = []
-        }
-        .disabled(first == nil || locked)
-        .help(locked ? L("inputs.pair.refused.recording") : first == nil ? L("inputs.pair.refused") : "")
-        Button(L("inputs.unpair")) {
-            for pair in pairs { viewModel.unpairInputs(first: pair.first) }
-            selection.subtract(pairs)
-        }
-        .disabled(pairs.isEmpty || locked)
-        .help(locked ? L("inputs.pair.refused.recording") : pairs.isEmpty ? L("inputs.unpair.refused") : "")
+        InputPairMenu(first: InputPairing.pairableFirst(target), pairs: target.filter(\.isStereo), locked: viewModel.inputPairsLocked,
+                      pair: { viewModel.pairInputs(first: $0); selection = [] },
+                      unpair: { for pair in $0 { viewModel.unpairInputs(first: pair.first) }; selection.subtract($0) })
+        InputGroupMenuItem(viewModel: viewModel, row: .audio(ref))
     }
 
     // MARK: Reading the engine

@@ -554,11 +554,13 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
         const int to = s == p.stems.end() ? master : s->second; const size_t me = p.nodes.size(); addItem (p, it, to);
         if (to != master && p.nodes[(size_t) to].muted == 1 && me < p.nodes.size()) p.nodes[me].muted = 1;      // le muet d'un stem est celui de chacun de ses objets
     }
-    // Les chaînes des entrées écoutées (l'app les ajoute au document) : sans fenêtre, droit dans le Main. L'écoute les branche (session.h).
-    p.lanes = juce::var();
+    // Les chaînes des entrées écoutées (l'app les ajoute au document) : sans fenêtre, dans le Main, ou dans le groupe d'entrées
+    // qui les tient (il vient avant elles). L'écoute les branche (session.h).
+    p.lanes = juce::var(); std::map<juce::String, int> inputGroups;
     for (int i = 0; i < d["inputHosts"].size(); ++i) {
         const auto h = d["inputHosts"][i]; OPNode n {}; n.kind = OP_GROUP; n.parent = master; n.speed = 1; n.start = -1e5; n.duration = 2e5; n.gain_db = (float) num (h, "gainDb");
-        const int k = addNode (p, n); addPlugins (p, p.fx[(size_t) k], h["instruments"], true); addPlugins (p, p.fx[(size_t) k], h["plugins"]); p.names[(size_t) k] = h["id"].toString();
+        if (auto g = inputGroups.find (h["parent"].toString()); g != inputGroups.end()) n.parent = g->second;
+        const int k = addNode (p, n); addPlugins (p, p.fx[(size_t) k], h["instruments"], true); addPlugins (p, p.fx[(size_t) k], h["plugins"]); p.names[(size_t) k] = h["id"].toString(); inputGroups[h["id"].toString()] = k;
     }
     // Une route qui fermerait une boucle est refusée, dans l'ordre du projet.
     auto reaches = [&] (int a, int b) {

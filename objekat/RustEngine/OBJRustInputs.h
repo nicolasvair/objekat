@@ -18,9 +18,10 @@
     std::vector<bool> open; for (int i = 0; i < n; ++i) open.push_back(active[i]);
     return objinput::describe(n, open, _inputPairs);
 }
+/// Whether the card has these channels open: a pair does not have to be one of the list (an input group has its own).
 - (BOOL)isLiveInputFirst:(NSInteger)first count:(NSInteger)count {
-    for (auto& d : [self inputLayout]) if (d.enabled && d.first == first && d.count == count) return YES;
-    return NO;
+    int open = 0; for (auto& d : [self inputLayout]) open += d.enabled && d.count == 1 && d.first >= first && d.first < first + count;
+    return count > 0 && open == count;
 }
 - (NSArray<NSDictionary<NSString*, id>*>*)audioInputDevices {
     NSMutableArray* out = [NSMutableArray array]; auto* dev = _cards->getCurrentAudioDevice(); if (!dev) return out;
@@ -42,10 +43,9 @@
 
 /// After every change of the card, of the pairs, or of what is wanted. It first forgets what no longer exists.
 - (void)syncInputMonitors {
-    std::set<std::pair<int, int>> live; for (auto& d : [self inputLayout]) if (d.enabled) live.insert({ d.first, d.count });
-    std::erase_if(_monitoredInputs, [&](auto& k) { return !live.count(k); });
-    std::erase_if(_armedInputs, [&](auto& k) { return !live.count(k); });
-    std::erase_if(_inputMonitorGains, [&](auto& k) { return !live.count(k.first); });
+    auto gone = [&](const std::pair<int, int>& k) { return ![self isLiveInputFirst:k.first count:k.second]; };
+    std::erase_if(_monitoredInputs, gone); std::erase_if(_armedInputs, gone);
+    std::erase_if(_inputMonitorGains, [&](auto& k) { return gone(k.first); });
     [self syncListening];
 }
 - (void)syncListening {
@@ -62,10 +62,17 @@
     };
     // A card input: through its chain when it has one (its level is then the chain's, after its FX), else straight to the Main.
     for (auto& key : _monitoredInputs) {
-        std::string host; for (auto& [id, h] : _hosts) if (h.device.empty() && h.input == key && there(id)) host = id;
+        std::string host; for (auto& [id, h] : _hosts) if ([self isListHost:id] && h.device.empty() && h.input == key && there(id)) host = id;
         add(host.empty() ? "*main" : host, key.first, key.second, nullptr, host.empty() ? _inputMonitorGains[key] : 0.0f, false);
     }
-    for (auto& [id, h] : _hosts) if (!h.device.empty() && _monitoredMidi.count(h.device) && _midi.count(h.device) && [self hostHasInstrument:id] && there(id)) add(id, 0, 0, door(h.device, id), 0, false);
+    for (auto& [id, h] : _hosts) if ([self isListHost:id] && !h.device.empty() && _monitoredMidi.count(h.device) && _midi.count(h.device) && [self hostHasInstrument:id] && there(id)) add(id, 0, 0, door(h.device, id), 0, false);
+    // An input of an input group: its chain, then the group's, which is where its node hangs. Its level is the node's.
+    for (auto& [id, g] : _groupInputs) {
+        auto it = _hosts.find(id); if (!g.heard || it == _hosts.end() || !there(id) || !there(g.group)) continue;
+        const auto& h = it->second;
+        if (h.device.empty()) { if ([self isLiveInputFirst:h.input.first count:h.input.second]) add(id, h.input.first, h.input.second, nullptr, 0, false); }
+        else if (_midi.count(h.device) && [self hostHasInstrument:id]) add(id, 0, 0, door(h.device, id), 0, false);
+    }
     // A group's own input goes in front of its chain, and is heard while the head is inside it: its window does that by itself.
     for (auto& [id, s] : _groupMonitors) {
         if (!s.midiDevice.empty()) { if (_midi.count(s.midiDevice)) add(id, 0, 0, door(s.midiDevice, id), 0, true); }
@@ -85,7 +92,7 @@
     if (![self audioInputsOpen]) return @"the inputs are closed";
     if (![self isLiveInputFirst:first count:count]) return @"no such input";
     _inputMonitorGains[{ (int) first, (int) count }] = db;
-    for (auto& [id, h] : _hosts) if (h.device.empty() && h.input == std::pair<int, int>((int) first, (int) count)) [self needDocument];
+    for (auto& [id, h] : _hosts) if ([self isListHost:id] && h.input == std::pair<int, int>((int) first, (int) count)) [self needDocument];
     [self syncInputMonitors];
     return nil;
 }
@@ -127,14 +134,31 @@
     return d;
 }
 - (NSDictionary<NSString*, id>*)monitorDelayFirst:(NSInteger)first count:(NSInteger)count {
-    juce::String to("*main"); for (auto& [id, h] : _hosts) if (h.device.empty() && h.input == std::pair<int, int>((int) first, (int) count) && _player->last && _player->last->find(juce::String(id)) >= 0) to = juce::String(id);
+    juce::String to("*main"); for (auto& [id, h] : _hosts) if ([self isListHost:id] && h.device.empty() && h.input == std::pair<int, int>((int) first, (int) count) && _player->last && _player->last->find(juce::String(id)) >= 0) to = juce::String(id);
     return [self delayTo:to keys:NO];
 }
 - (NSDictionary<NSString*, id>*)monitorDelayOfMidiInput:(NSString*)deviceID {
-    for (auto& [id, h] : _hosts) if (h.device == std::string(deviceID.UTF8String ?: "")) return [self delayTo:juce::String(id) keys:YES];
+    for (auto& [id, h] : _hosts) if ([self isListHost:id] && h.device == std::string(deviceID.UTF8String ?: "")) return [self delayTo:juce::String(id) keys:YES];
     return nil;
 }
 - (NSDictionary<NSString*, id>*)monitorDelayOfGroup:(NSString*)group midi:(BOOL)midi { return _player->last && _player->last->find(rustJ(group)) >= 0 ? [self delayTo:rustJ(group) keys:midi] : nil; }
+
+- (NSDictionary<NSString*, id>*)monitorDelayOfInputHost:(NSString*)host midi:(BOOL)midi { return [self delayTo:_player->last && _player->last->find(rustJ(host)) >= 0 ? rustJ(host) : juce::String("*main") keys:midi]; }
+
+// MARK: The input groups: an input's node hangs under its group's, the group's goes to the Main
+
+/// The input groups themselves carry no input and are in no list; an input of a group is not the list's of the same channel.
+- (BOOL)isListHost:(const std::string&)host { return !_groupInputs.count(host) && !_inputGroups.count(host); }
+- (void)setInputGroups:(NSArray<NSDictionary<NSString*, id>*>*)groups {
+    decltype(_groupInputs) inputs; decltype(_inputGroups) levels;
+    for (NSDictionary* g in groups) {
+        NSString* group = g[@"host"]; if (group.length == 0) continue; levels[group.UTF8String] = [g[@"db"] floatValue];
+        for (NSDictionary* i in g[@"inputs"]) if (NSString* host = i[@"host"]; host.length > 0) inputs[host.UTF8String] = { group.UTF8String, [i[@"db"] floatValue], (bool) [i[@"heard"] boolValue] };
+    }
+    if (inputs == _groupInputs && levels == _inputGroups) return;
+    _groupInputs.swap(inputs); _inputGroups.swap(levels); [self needDocument]; [self syncListening];
+}
+- (void)registerInputGroupHost:(NSString*)hostID { if (hostID.length == 0) return; _hosts[hostID.UTF8String]; [self needDocument]; [self syncListening]; }
 
 // MARK: The chains of the inputs: a node of the project's graph with no window, straight to the Main (host.cpp, `inputHosts`)
 
@@ -158,7 +182,7 @@
 }
 - (BOOL)inputHostIsLive:(NSString*)hostID {
     auto it = hostID.length ? _hosts.find(hostID.UTF8String) : _hosts.end(); if (it == _hosts.end()) return NO;
-    return !it->second.device.empty() || [self isLiveInputFirst:it->second.input.first count:it->second.input.second];
+    return !it->second.device.empty() || _inputGroups.count(it->first) || [self isLiveInputFirst:it->second.input.first count:it->second.input.second];
 }
 /// Something was mounted on a host: heard through the graph, so by the next document. A chain the document does not carry
 /// (`debug.input_host`) is kept here.
@@ -174,12 +198,15 @@
 - (void)layInputHosts:(const juce::var&)doc {
     auto* d = doc.getDynamicObject(); if (!d) return;
     juce::Array<juce::var> out; auto one = [](const juce::var& v) { juce::Array<juce::var> a; if (v.isObject()) a.add(v); return juce::var(a); };
-    for (auto& [id, h] : _hosts) {
+    // The groups first: an input names the node it hangs under.
+    for (bool groups : { true, false }) for (auto& [id, h] : _hosts) {
+        const auto level = _inputGroups.find(id); const auto in = _groupInputs.find(id); if (groups != (level != _inputGroups.end())) continue;
         auto* o = new juce::DynamicObject(); juce::var chain;
         if (auto* all = doc["inputChains"][h.device.empty() ? "audio" : "midi"].getDynamicObject()) for (auto& p : all->getProperties()) if (p.value["hostID"].toString() == juce::String(id)) chain = p.value;
         o->setProperty("id", juce::String(id)); o->setProperty("plugins", chain.isObject() ? chain["plugins"] : h.plugins);
         if (!h.device.empty()) o->setProperty("instruments", chain.isObject() ? one(chain["instrument"]) : h.instruments);
-        const float db = h.device.empty() ? (_inputMonitorGains.count(h.input) ? _inputMonitorGains[h.input] : 0.0f) : (_midiGains.count(h.device) ? _midiGains[h.device] : 0.0f);
+        if (in != _groupInputs.end()) o->setProperty("parent", juce::String(in->second.group));
+        const float db = groups ? level->second : in != _groupInputs.end() ? in->second.db : h.device.empty() ? (_inputMonitorGains.count(h.input) ? _inputMonitorGains[h.input] : 0.0f) : (_midiGains.count(h.device) ? _midiGains[h.device] : 0.0f);
         o->setProperty("gainDb", db); out.add(juce::var(o));
     }
     d->setProperty("inputHosts", juce::var(out));
@@ -242,7 +269,7 @@
     const std::string d = device.UTF8String;
     if (on) {
         if (!_midi.count(d)) return @"no such MIDI input";
-        bool has = false; for (auto& [id, h] : _hosts) has |= h.device == d && [self hostHasInstrument:id];
+        bool has = false; for (auto& [id, h] : _hosts) has |= [self isListHost:id] && h.device == d && [self hostHasInstrument:id];
         if (!has) return @"this MIDI input has no instrument";
         _monitoredMidi.insert(d);
     } else _monitoredMidi.erase(d);

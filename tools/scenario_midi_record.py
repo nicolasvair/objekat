@@ -171,7 +171,7 @@ def zone_status(c, gid):
     return next((z for z in c.send("rec.status")["zones"] if z["id"] == gid), None)
 
 
-before = digest()
+settings_before = digest()
 SOCK = "/tmp/objk-midi-%d.sock" % os.getpid()
 if os.path.exists(SOCK):
     os.remove(SOCK)
@@ -506,7 +506,7 @@ try:
                         raw += open(os.path.join(dp, f), errors="ignore").read()
                     except OSError:
                         pass
-        check("the file is session format 58", "OBJEKAT session — format 58." in raw)
+        check("the file is session format 59", "OBJEKAT session — format 59." in raw)
         check("... with recordMidiInput on the zone", '"recordMidiInput"' in raw)
         check("... and the zone's instrument under zoneInstruments", '"zoneInstruments"' in raw)
         c.send("project.open", {"path": path})
@@ -519,7 +519,7 @@ try:
     # ── I ------------------------------------------------------------------------------------------------
     section("I  Settings.xml")
     after = digest()
-    check("Settings.xml is byte for byte what it was", before == after, (before, after))
+    check("Settings.xml is byte for byte what it was", settings_before == after, (settings_before, after))
     if ERRS:
         print("\n  timing error, note start vs what was played: mean %+.0f ms, min %+.0f, max %+.0f (n=%d)"
               % (1000 * sum(ERRS) / len(ERRS), 1000 * min(ERRS), 1000 * max(ERRS), len(ERRS)))

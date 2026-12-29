@@ -176,18 +176,9 @@ struct DormantInputStrip: View {
 /// popup is open (`EditViewModel.openInputStrip`).
 struct InputStripPopup: View {
     @Perception.Bindable var viewModel: EditViewModel
-    let source: RecordSource
+    let slot: InputSlot
 
     private let popoverWidth: CGFloat = 300
-
-    private var hostID: UUID? {
-        switch source {
-        case .audio(let ref):
-            return viewModel.audioInputHostID(ref)
-        case .midi(let ref):
-            return MidiInputResolver.resolve(ref, in: viewModel.midiInputs).flatMap { viewModel.midiInputHostID($0) }
-        }
-    }
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
@@ -203,7 +194,7 @@ struct InputStripPopup: View {
             .padding(.horizontal, 12).padding(.vertical, 9)
             .background(viewModel.mainStemColor.opacity(0.20))
             Divider()
-            if let hostID {
+            if let hostID = viewModel.inputHostID(slot) {
                 SynopticBoundView(viewModel: viewModel, objectID: hostID, scrolls: true)
                     .frame(width: popoverWidth, height: 360)
                     .background(Color(nsColor: .windowBackgroundColor))
@@ -214,25 +205,19 @@ struct InputStripPopup: View {
 
     @ViewBuilder
     private var header: some View {
-        switch source {
-        case .audio(let ref):
-            if viewModel.renamingInput == ref {
-                // ⌘R while the popup is open (@see RenameShortcutRoute): leaving the field commits what was typed, Esc cancels.
-                MarkerRenameField(initial: viewModel.inputName(ref),
-                                  font: .caption.weight(.semibold),
-                                  commitsOnFocusLoss: true) { value in
-                    if let value { viewModel.renameInput(ref, to: value) }
-                    if viewModel.renamingInput == ref { viewModel.renamingInput = nil }
-                }
-            } else {
-                Text(verbatim: viewModel.inputName(ref))
-                    .font(.caption.weight(.semibold))
-                    .help(L("inputs.rename.help"))
+        if viewModel.renamingInput == slot {
+            // ⌘R while the popup is open (@see RenameShortcutRoute): leaving the field commits what was typed, Esc cancels.
+            MarkerRenameField(initial: viewModel.inputSlotName(slot),
+                              font: .caption.weight(.semibold),
+                              commitsOnFocusLoss: true) { value in
+                if let value { viewModel.renameInput(slot, to: value) }
+                if viewModel.renamingInput == slot { viewModel.renamingInput = nil }
             }
-        case .midi(let ref):
-            // The device's own name is its name (no rename).
-            Text(verbatim: MidiInputResolver.resolve(ref, in: viewModel.midiInputs)?.displayName ?? ref.name)
+        } else {
+            // A MIDI input goes by its device's own name (no rename).
+            Text(verbatim: viewModel.inputSlotName(slot))
                 .font(.caption.weight(.semibold))
+                .help(viewModel.canRenameInput(slot) ? L("inputs.rename.help") : "")
         }
     }
 }

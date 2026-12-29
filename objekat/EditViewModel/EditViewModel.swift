@@ -510,7 +510,7 @@ final class EditViewModel {
     /// The Inputs tab's row being renamed, if any. Same doors as `renamingID` (a click on the canvas, a tab
     /// switch, a click on another row or on the panel's void close it) and the same rule: leaving
     /// commits what was typed (@see MarkerRenameField). Session state, not the project's.
-    var renamingInput: InputRef? = nil
+    var renamingInput: InputSlot? = nil
     /// The Inputs tab's selected rows (@see ListClickSelection). Session state, like `renamingInput`: it
     /// lives HERE and not in the view so that ⌘R (@see RenameShortcutRoute) and the `input.select` /
     /// `input.selection` commands read the one selection the hand sees. Cleared with the rename at a tab
@@ -518,6 +518,14 @@ final class EditViewModel {
     var selectedRecordInputs: Set<InputRef> = []
     /// The MIDI rows selected in the same tab (the engine's device ids; @see MidiInputsSection).
     var selectedMidiInputs: Set<String> = []
+    /// The input groups selected, and their inputs. One selection at a time: a plain click in the list lets go of it.
+    var selectedGroupSlots: Set<InputSlot> = []
+    /// The input groups shown open, with their inputs. Session state.
+    var openInputGroups: Set<UUID> = []
+    /// The inputs of the groups heard (E-MID-07), and their listening levels in dB (a slot with no input: the group's).
+    /// SESSION state, not in the project file.
+    var heardGroupInputs: Set<InputSlot> = []
+    var groupInputGains: [InputSlot: Double] = [:]
     /// The stem whose FX popover is open in the toolbar (nil = none; the Main counts, it is a stem too).
     /// Held by the model, not by the toolbar's @State, so that ⌘R knows whether a popover is open.
     var openStemPopoverID: UUID? = nil {
@@ -534,10 +542,10 @@ final class EditViewModel {
     /// the model so that ⌘R and `input.strip` know it. Its `didSet` is the one door that holds the input's chain MOUNTED
     /// while the popup is open and lets it go when it closes (@see `syncOpenInputStripHost`), and takes the name field
     /// of a closed popup with it. Closed by a new project, a tab switch and the panel disappearing.
-    var openInputStrip: RecordSource? = nil {
+    var openInputStrip: InputSlot? = nil {
         didSet {
             guard openInputStrip != oldValue else { return }
-            if case .audio(let ref)? = oldValue, renamingInput == ref { renamingInput = nil }
+            if let oldValue, renamingInput == oldValue { renamingInput = nil }
             syncOpenInputStripHost()
         }
     }

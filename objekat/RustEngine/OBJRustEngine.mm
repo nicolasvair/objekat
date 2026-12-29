@@ -58,6 +58,8 @@ struct OBJRustMidiInput : juce::MidiInputCallback {
 };
 /// A chain laid on an input: a card's (`device` empty) or a MIDI one's.
 struct OBJRustInputHost { std::pair<int, int> input { -1, 0 }; std::string device; juce::var plugins, instruments; };
+/// An input of an input group: heard through its own chain, then through the group's.
+struct OBJRustGroupInput { std::string group; float db = 0; bool heard = false; auto operator<=>(const OBJRustGroupInput&) const = default; };
 struct OBJRustGroupMonitor { std::pair<int, int> audio { -1, 0 }; std::string midiDevice; };
 struct OBJRustTakenMidi { std::string device; int64_t clock; uint8_t b[3]; };
 /// The card's own word that something about it changed.
@@ -113,7 +115,7 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
     // What comes in (@see OBJRustInputs.h)
     OBJRustCardWatcher _cardWatcher; std::vector<int> _inputPairs;
     std::set<std::pair<int, int>> _monitoredInputs, _armedInputs; std::map<std::pair<int, int>, float> _inputMonitorGains;
-    std::map<std::string, OBJRustInputHost> _hosts; std::map<std::string, OBJRustGroupMonitor> _groupMonitors;
+    std::map<std::string, OBJRustInputHost> _hosts; std::map<std::string, OBJRustGroupInput> _groupInputs; std::map<std::string, float> _inputGroups; std::map<std::string, OBJRustGroupMonitor> _groupMonitors;
     std::map<std::string, std::shared_ptr<OBJRustMidiInput>> _midi; std::vector<std::shared_ptr<OBJRustMidiInput>> _midiList; std::shared_ptr<OBJRustMidiInput> _allMidi;
     std::map<std::string, OBJMidiActivityCore*> _midiActivity; std::unique_ptr<OBJControlMidiGate> _controlFilter; std::set<std::string> _monitoredMidi; std::map<std::string, float> _midiGains;
     juce::MidiDeviceListConnection _midiPorts;

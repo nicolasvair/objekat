@@ -38,8 +38,8 @@ extension EditViewModel {
     /// that resolves to it (the same rule as a zone's input).
     func midiChainKey(for device: MidiInputInfo) -> String? {
         if inputChains.midi[device.id] != nil { return device.id }
-        return inputChains.midi.first { _, chain in
-            MidiInputResolver.resolve(chain.input, in: midiInputs)?.id == device.id
+        return inputChains.midi.first { key, chain in
+            InputChains.group(ofKey: key) == nil && MidiInputResolver.resolve(chain.input, in: midiInputs)?.id == device.id
         }?.key
     }
 
@@ -113,12 +113,18 @@ extension EditViewModel {
         for ref in monitoredInputs {
             if let c = inputChains.audio[ref.key], !c.isEmpty { wanted.insert(c.hostID) }
         }
-        for chain in inputChains.midi.values where wantsListening(chain) { wanted.insert(chain.hostID) }
+        for (_, chain) in listMidiChains where wantsListening(chain) { wanted.insert(chain.hostID) }
+        for slot in heardGroupInputs { if let host = ensureInputHost(slot) { wanted.insert(host) } }
         // An editor open on one of its plugins holds a chain mounted: closing a popover must not take the window away.
         for host in mountedInputHosts where isInputHost(host) && hasOpenEditor(host) { wanted.insert(host) }
         wanted.formUnion(editorHeldInputHosts.values.filter { isInputHost($0) })
+        // An input of a group is heard through the group's own chain.
+        for host in wanted { if let group = inputGroup(ofHost: host) { wanted.insert(ensureInputHost(InputSlot(group: group))!) } }
         return wanted
     }
+
+    /// The MIDI chains of the list, without the groups'.
+    private var listMidiChains: [String: MidiInputChain] { inputChains.midi.filter { InputChains.group(ofKey: $0.key) == nil } }
 
     /// A MIDI input is heard by default as soon as it has an instrument (a card input is not): yes unless its
     /// device is absent or its speaker was switched off.
@@ -162,7 +168,8 @@ extension EditViewModel {
     // MARK: The popup of an input's rectangle
 
     /// The host of the strip `source` stands for, made (empty) if it had none; nil for a MIDI input that is not listed.
-    private func inputStripHost(_ source: RecordSource) -> UUID? {
+    private func inputStripHost(_ slot: InputSlot) -> UUID? {
+        guard slot.group == nil, let source = slot.source else { return ensureInputHost(slot) }
         switch source {
         case .audio(let ref):
             return ensureAudioInputHost(ref)
@@ -182,15 +189,20 @@ extension EditViewModel {
     }
 
     /// A click on an input's rectangle: opens its popup, closes it, or leaves it (@see InputStripClick).
-    func applyInputStripClick(_ source: RecordSource, shift: Bool, command: Bool) {
+    func applyInputStripClick(_ slot: InputSlot, shift: Bool, command: Bool) {
         openInputStrip = InputStripClick.popupAfter(
-            open: openInputStrip, clicked: source,
+            open: openInputStrip, clicked: slot,
             action: InputStripClick.popupAction(shift: shift, command: command))
     }
 
     /// The badges an input's rectangle carries after its name (@see ObjectFeatureBadges): the FX of a card input; the
     /// instrument's FX of a MIDI input (a lone instrument has none).
-    func inputStripBadges(_ source: RecordSource) -> [FeatureBadge] {
+    func inputStripBadges(_ slot: InputSlot) -> [FeatureBadge] {
+        guard slot.group == nil, let source = slot.source else {
+            let host = inputHostID(slot)
+            return ObjectFeatureBadges.badges(forInputChain: host.flatMap { inputChainPlugins($0) } ?? [],
+                                              instruments: host.flatMap { inputInstrument($0) }.map { [$0] } ?? [])
+        }
         switch source {
         case .audio(let ref):
             return ObjectFeatureBadges.badges(forInputChain: inputChains.audio[ref.key]?.plugins ?? [])
@@ -208,14 +220,16 @@ extension EditViewModel {
     /// and re-registers the ones whose input came back. Idempotent and cheap when nothing moved.
     func syncInputChains() {
         guard engine != nil else { return }
+        dropLostGroupState()
         let wanted = wantedInputHosts()
+        syncInputGroups()                                   // where each of them plays, before it is mounted
         for host in mountedInputHosts.subtracting(wanted) { unmountInputHost(host, capture: true) }
         // A chain forgotten by the model (an undo, a new project) leaves nothing mounted behind.
         for host in mountedInputHosts where !isInputHost(host) { unmountInputHost(host, capture: false) }
         for host in wanted { mountInputHost(host) }
         // A host that was already mounted (its popup open, the recording just over) is switched on here.
         let heard = heardMidiDeviceIDs
-        for chain in inputChains.midi.values where wantsListening(chain) {
+        for (_, chain) in listMidiChains where wantsListening(chain) {
             if let d = resolvedMidiInput(chain.input), !heard.contains(d.id) {
                 _ = engine?.setMidiInputMonitor(true, device: d.id)
             }
@@ -228,7 +242,13 @@ extension EditViewModel {
         guard let engine, let kind = inputHostKind(host) else { return }
         switch kind {
         case .audio(let key):
-            guard let ref = InputChains.inputRef(forKey: key) else { return }
+            guard let ref = InputChains.inputRef(forKey: key) else {      // the chain of a group itself
+                guard InputChains.group(ofKey: key) == host, !compiledInputHosts.contains(host) else { return }
+                engine.registerInputGroupHost(host.uuidString)
+                mountedInputHosts.insert(host); compiledInputHosts.insert(host)     // before: a compile mounts what is not
+                compileRack(objectID: host)
+                return
+            }
             if mountedInputHosts.contains(host), compiledInputHosts.contains(host),
                engine.inputHostIsLive(host.uuidString) { return }
             mountedInputHosts.insert(host)
@@ -261,7 +281,7 @@ extension EditViewModel {
                 if chain.instrument != nil || !chain.plugins.isEmpty { compiledInputHosts.insert(host) }
             }
             // The instrument is there now: the engine takes (or re-reads) the switch.
-            if wantsListening(chain) { _ = engine.setMidiInputMonitor(true, device: device.id) }
+            if InputChains.group(ofKey: deviceKey) == nil, wantsListening(chain) { _ = engine.setMidiInputMonitor(true, device: device.id) }
         }
     }
 
@@ -359,6 +379,7 @@ extension EditViewModel {
         // Listening to a MIDI input belongs to the project it was asked in: the engine's Edit outlives it.
         for device in heardMidiDeviceIDs { _ = engine?.setMidiInputMonitor(false, device: device) }
         openInputHosts = []
+        heardGroupInputs = []; groupInputGains = [:]
         if inputChains != chains { inputChains = chains }
     }
 
@@ -473,7 +494,11 @@ extension EditViewModel {
     func takeInstrumentOffInput(chainKey key: String) {
         guard let was = inputChains.midi[key], was.instrument != nil else { return }
         let host = was.hostID
-        engine?.setMidiInputMonitor(false, device: resolvedMidiInput(was.input)?.id ?? was.input.id)
+        if let group = InputChains.group(ofKey: key) {
+            heardGroupInputs.remove(InputSlot(group: group, source: .midi(was.input)))
+        } else {
+            engine?.setMidiInputMonitor(false, device: resolvedMidiInput(was.input)?.id ?? was.input.id)
+        }
         mutedMidiHosts.remove(host)                 // the next instrument is heard like a first one
         if mountedInputHosts.contains(host) { unmountInputHost(host, capture: true) }   // the FX keep their live states
         guard var chain = inputChains.midi[key] else { return }
@@ -548,13 +573,14 @@ extension EditViewModel {
     /// the FX behind it (MIDI).
     /// Independent: fresh ids, no parameter link and no FX link (a bin becomes its plugins), the live state when the chain is
     /// mounted and the model's otherwise. The input itself is untouched.
-    func inheritedChain(for source: RecordSource) -> InheritedChain {
+    func inheritedChain(for source: RecordSource, group: UUID? = nil) -> InheritedChain {
         switch source {
         case .audio(let ref):
-            guard let chain = inputChains.audio[ref.key], !chain.isEmpty else { return .none }
+            guard let chain = inputChains.audio[InputChains.key(source, group: group)], !chain.isEmpty else { return .none }
             return InheritedChain(plugins: independentCopies(capturingPluginStates(chain.plugins)))
         case .midi(let ref):
-            let key = inputChains.midi[ref.id] != nil ? ref.id
+            let own = InputChains.key(source, group: group)
+            let key = group != nil || inputChains.midi[own] != nil ? own
                 : resolvedMidiInput(ref).flatMap { midiChainKey(for: $0) }
             guard let key, let chain = inputChains.midi[key], !chain.isEmpty else { return .none }
             let live = capturingInputChain(chain)
@@ -563,7 +589,7 @@ extension EditViewModel {
         }
     }
 
-    private func independentCopies(_ plugins: [ObjectPlugin]) -> [ObjectPlugin] {
+    func independentCopies(_ plugins: [ObjectPlugin]) -> [ObjectPlugin] {
         plugins.flatMap { p -> [ObjectPlugin] in
             if p.isChannelPick { return [p.copiedChannelPick()] }
             if let block = p.fxBlock { return independentCopies(block.plugins) }

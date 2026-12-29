@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 58
+    static let formatVersion = 59
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -355,9 +355,9 @@ enum SessionSchema {
         "",
         "recordInputs — the sound card's RECORDING INPUTS as this project names them: { deviceName?,",
         "  pairs?, names? }. The card's channels are numbered from 1 on screen (0-based in `pairs`).",
-        "  pairs — the FIRST channel (0-based) of each declared stereo pair, ascending: [0, 1] = the",
-        "  pairs 1-2 and 2-3. Pairs may OVERLAP; a channel under a pair has no mono input of its own",
-        "  until the pair is removed. names — a custom name by input key: \"3\" for the mono input on",
+        "  pairs — the FIRST channel (0-based) of each declared stereo pair, ascending: [0, 2] = the",
+        "  pairs 1-2 and 3-4. A pair takes the place of its two channels. Before format 59 pairs could overlap: the",
+        "  first of the two is read, the other dropped. names — a custom name by input key: \"3\" for the mono input on",
         "  channel 3, \"1-2\" for the stereo pair of channels 1 and 2; an input with no entry is called",
         "  \"In 3\" / \"In 1-2\". deviceName is the card these were made on, INDICATIVE only: a project",
         "  opened on another card keeps the same channel numbers. Absent = no pair, no name (every",
@@ -372,6 +372,10 @@ enum SessionSchema {
         "  come back under another id: it is found again by its name). A chain is MOUNTED on the engine only",
         "  while its input is heard or open in an editor; the file keeps its plugin states either way. An empty",
         "  chain is not written. Part of the undo history.",
+        "  groups (format 59, optional) — the INPUT GROUPS, several inputs taken together, top to bottom: [{ id, name,",
+        "  inputs: [{ input: { first, count } } | { midi: { id, name } }], names? }]. names as in recordInputs, for this",
+        "  group only. A group's own effects are in `audio` under its id, those of one of its inputs in `audio` / `midi`",
+        "  under \"<group id>/<input key>\". A build before 59 loses the groups at its next save.",
         "recordInput — on a GROUP only: { first, count } the card input this group listens to when it is",
         "  armed for recording (first 0-based, count 1 = mono or 2 = stereo pair). A group with an input",
         "  is a RECORDING ZONE. Absent = none. The input is a channel number, not a device: if the card",

@@ -74,6 +74,16 @@ struct Main {
         check("a marker alone carries nothing",
               (try? JSONDecoder().decode(InputDragPayload.self, from: junk))?.sources.isEmpty == true)
 
+        // An input group.
+        let gid = UUID()
+        var whole = InputDragPayload(sources: []); whole.group = gid
+        check("a group whole", roundTrip(whole)?.drag == InputDrag(group: gid) && InputDrag(group: gid).isWholeGroup)
+        var some = InputDragPayload(sources: [.audio(a)]); some.group = gid
+        check("an input of a group", roundTrip(some)?.drag == InputDrag(group: gid, sources: [.audio(a)]))
+        check("inputs of the list", audioOnly.drag == InputDrag(sources: [.audio(a), .audio(b)]))
+        check("invalid inputs do not become the whole group", { var bad = badChannel; bad.group = gid; return bad.drag == nil }())
+        check("nothing carried: no drag", empty.drag == nil)
+
         if fails.isEmpty { print("OK  \(total) assertions"); exit(0) }
         print("\(fails.count) of \(total) failed"); exit(1)
     }

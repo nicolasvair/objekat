@@ -144,8 +144,8 @@ extension CommandRegistry {
         walk(vm.items)
         let heard = vm.heardMidiDeviceIDs
         let present = Set(vm.midiInputs.map(\.id))
-        let dormant: [JSONValue] = vm.inputChains.midi.values.compactMap { chain in
-            guard !chain.isEmpty, vm.resolvedMidiInput(chain.input) == nil else { return nil }
+        let dormant: [JSONValue] = vm.inputChains.midi.compactMap { key, chain in
+            guard InputChains.group(ofKey: key) == nil, !chain.isEmpty, vm.resolvedMidiInput(chain.input) == nil else { return nil }
             return .object(["host_id": .string(chain.hostID.uuidString),
                             "midi_input": .object(["id": .string(chain.input.id), "name": .string(chain.input.name)]),
                             "instrument": .stringOrNull(chain.instrument?.name),
@@ -225,7 +225,7 @@ extension CommandRegistry {
                  The RECTANGLES of the Inputs tab and their popup (docs/plan_groupes_midi.md). With `first` (+ `count`) \
                  or `midi` (an input id from `input.list.midi_inputs`) and `open` true (the default), opens that input's \
                  popup, as a click on its rectangle does: the chain is held mounted for as long as it is open, and a \
-                 popup already open elsewhere closes. `open: false` closes it. With no input: only reads. Answers \
+                 popup already open elsewhere closes. `group`: an input group, or its input. `open: false` closes it. With no input: only reads. Answers \
                  `open` (the open popup's input, or null), `host_id`, `mounted`, and `strips`: every rectangle the \
                  tab shows [{kind, first/count or id, name, selected, open, badges}]. `badges` are the sound list's \
                  (fx, fxLink, sidechainReception): a lone instrument has none. `invalid_state` for a card input the \
@@ -234,18 +234,21 @@ extension CommandRegistry {
                  params: [ParamSpec("first", "int", required: false, "First channel of a card input, 0-based."),
                           ParamSpec("count", "int", required: false, "1 (mono, default) or 2 (stereo pair)."),
                           ParamSpec("midi", "string", required: false, "A MIDI input id, instead of `first`."),
+                          ParamSpec("group", "uuid", required: false, "An input group: itself, or with `first` / `midi` its input."),
                           ParamSpec("open", "bool", required: false, "Open (default true) or close its popup.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
-            let asked: RecordSource?
-            if let midi = try p.optionalString("midi") {
-                asked = .midi(try Self.requireMidiDevice(midi, in: vm).ref)
+            let asked: InputSlot?
+            if p.raw["group"] != nil {
+                asked = try Self.inputSlot(p, vm: vm)
+            } else if let midi = try p.optionalString("midi") {
+                asked = .list(.midi(try Self.requireMidiDevice(midi, in: vm).ref))
             } else if try p.optionalInt("first") != nil {
                 let ref = try Self.inputRef(p)
                 guard vm.visibleRecordInputs.contains(ref) else {
                     throw CommandError(code: .invalid_state, message: "input \(ref.first)/\(ref.count) is not listed")
                 }
-                asked = .audio(ref)
+                asked = .list(.audio(ref))
             } else {
                 asked = nil
             }
@@ -256,28 +259,19 @@ extension CommandRegistry {
                     vm.openInputStrip = nil
                 }
             }
-            @MainActor func name(_ s: RecordSource) -> String {
-                switch s {
-                case .audio(let r): return vm.inputName(r)
-                case .midi(let r): return MidiInputResolver.resolve(r, in: vm.midiInputs)?.displayName ?? r.name
+            @MainActor func describe(_ slot: InputSlot) -> [String: JSONValue] {
+                var o = Self.inputSlotJSON(slot, vm: vm)
+                switch slot.source {
+                case .audio(let r)? where slot.group == nil: o["selected"] = .bool(vm.selectedRecordInputs.contains(r))
+                case .midi(let r)? where slot.group == nil: o["selected"] = .bool(vm.selectedMidiInputs.contains(r.id))
+                default: o["selected"] = .bool(vm.selectedGroupSlots.contains(slot))
                 }
-            }
-            @MainActor func describe(_ s: RecordSource) -> [String: JSONValue] {
-                var o: [String: JSONValue] = ["name": .string(name(s))]
-                switch s {
-                case .audio(let r):
-                    o["kind"] = .string("audio"); o["first"] = .int(r.first); o["count"] = .int(r.count)
-                    o["selected"] = .bool(vm.selectedRecordInputs.contains(r))
-                case .midi(let r):
-                    o["kind"] = .string("midi"); o["id"] = .string(r.id)
-                    o["selected"] = .bool(vm.selectedMidiInputs.contains(r.id))
-                }
-                o["open"] = .bool(vm.openInputStrip == s)
-                o["badges"] = .array(vm.inputStripBadges(s).map { .string(String(describing: $0)) })
+                o["open"] = .bool(vm.openInputStrip == slot)
+                o["badges"] = .array(vm.inputStripBadges(slot).map { .string(String(describing: $0)) })
                 return o
             }
-            let strips: [RecordSource] = vm.midiInputs.map { .midi($0.ref) }
-                + (vm.visibleRecordInputs.filter(\.isStereo) + vm.visibleRecordInputs.filter { !$0.isStereo }).map { .audio($0) }
+            let strips = vm.inputChains.groups.flatMap { g in [InputSlot(group: g.id)] + g.inputs.map { InputSlot(group: g.id, source: $0) } }
+                + vm.midiInputs.map { .list(.midi($0.ref)) } + vm.visibleRecordInputs.map { .list(.audio($0)) }
             var out: [String: JSONValue] = [
                 "strips": .array(strips.map { .object(describe($0)) }),
                 "open": vm.openInputStrip.map { .object(describe($0)) } ?? .null,
