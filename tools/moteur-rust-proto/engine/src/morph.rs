@@ -302,6 +302,8 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
             joins.push((j, k, i, side));
         } }
     }
+    // Un anneau que le neuf n'écrit plus (un stem quitte sa sortie de carte) : le trajet en lit encore un bloc, pour l'éteindre. Ou qu'il écrit de plus loin.
+    for (j, i) in to.iter().enumerate() { if let Some(i) = *i { extra[j] |= so(j).kind != FEED && !so(j).ring.is_null() && (nb(i).ring.is_null() || d.shape[i].lout > s.shape[j].lout); } }
     for &j in s.order.iter().rev() { if extra[j] { for x in &s.ins[j] { extra[x.0] = true; } } }
     let new: Vec<bool> = from.iter().map(|j| j.is_none()).collect();
     let class: Vec<u8> = (0..from.len()).map(|i| match from[i] { None => NEW, Some(_) if nb(i).kind == FEED => PLAIN /* il relit l'anneau : à une autre avance, ce n'est plus le même bloc */, Some(j) if extra[j] => if same[i] { REPLAY } else { DEFER }, _ if core[i] => PLAIN, _ => SINGLE }).collect();
@@ -411,6 +413,8 @@ pub unsafe extern "C" fn op_morph(dst: *mut Engine, src: *mut Engine, clock: i64
     // L'ancien, un bloc de plus : ce qui s'éteint, et ce qui le nourrit.
     let dump = [std::ptr::null_mut(); 2];
     if m.extra.iter().any(|x| *x) { s.mode.store(EXTRA, Relaxed); s.process(clock, dump, 0, Some(&m.extra)); s.mode.store(NORMAL, Relaxed); }
+    // Un nœud écrit son anneau en avance (un stem qui sort sur la carte et sert de clé à un autre, plus en retard) : le neuf a déjà ce bout-là.
+    for &(j, i) in &m.pairs { let (a, b) = (nb(i), so(j)); if a.kind != FEED && !a.ring.is_null() && !b.ring.is_null() && a.ring != b.ring { (*a.ring).follow(&*b.ring, clock); } }
     let blocks = if m.pure { ((m.depth as usize).div_ceil(n)).max(if m.cold { WARM } else { 0 }).min(prime as usize) as i64 } else { 0 }.min(clock.max(0) / n as i64);
     let wait = (m.depth - blocks * n as i64).max(0);
     m.end = clock + n as i64;

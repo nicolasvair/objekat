@@ -110,6 +110,13 @@ impl Ring {
         for (c, d) in [l, r].into_iter().enumerate() { for (i, d) in d.iter_mut().enumerate() { *d = *self.c[c][(pos + i as i64) as usize & m].get(); } }
         true
     }
+    /// Un anneau neuf prend la suite d'un autre : ce que celui-ci tient déjà à partir de `pos`. Personne d'autre n'écrit, le neuf n'est pas encore lu.
+    unsafe fn follow(&self, o: &Ring, pos: i64) {
+        let end = o.end.0.load(Acquire).min(pos + self.c[0].len().min(o.c[0].len()) as i64);
+        if end <= pos { return; }
+        for (x, y) in self.c.iter().zip(&o.c) { for p in pos..end { *x[p as usize & (x.len() - 1)].get() = *y[p as usize & (y.len() - 1)].get(); } }
+        self.end.0.store(end, Release);
+    }
 }
 #[no_mangle]
 pub extern "C" fn op_ring_create(len: i32) -> *mut Ring {
@@ -957,6 +964,8 @@ impl Shared {
             } }
             self.active[i].store(on, Relaxed);
             count += on as i32;
+            // Il ne joue pas (un stem muet sorti sur la carte) : son anneau reçoit du silence, sinon le trajet y compterait des blocs manqués.
+            if !on && only.map_or(true, |m| m[i]) && nd.kind != FEED && !nd.ring.is_null() && self.mode.load(Relaxed) != PRIME { (*nd.ring).write(pos + nd.lout, None, self.n); }
         }
         if let Some(m) = only { count = 0; for (a, &m) in self.active.iter().zip(m) { if !m { a.store(false, Relaxed); } count += a.load(Relaxed) as i32; } }
         self.remaining.0.store(count, SeqCst);

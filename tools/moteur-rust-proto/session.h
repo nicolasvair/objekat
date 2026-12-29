@@ -52,7 +52,7 @@ struct Graph {
 // lit ceux dont le bloc est plus grand, à travers des anneaux ; le trajet en direct les lit tous.
 struct Ring { void* r; explicit Ring (int len) : r (op_ring_create (len)) {} ~Ring() { op_ring_destroy (r); } };
 using RingKey = std::pair<int, int>;      // ce qui le reçoit (nœud du projet, ou nombre de nœuds + rang de l'envoi pour une clé), et l'étage qui l'écrit
-struct Stage { std::map<RingKey, std::shared_ptr<Ring>> rings; std::map<RingKey, int> feeds; int64_t lead = 0; Graph g; };      // rings : ceux qu'il écrit ; feeds : ses FEED
+struct Stage { std::map<RingKey, std::shared_ptr<Ring>> rings; std::map<RingKey, int> feeds, leads; int64_t lead = 0; Graph g; };      // rings : ceux qu'il écrit, leads : l'avance à laquelle on les lit ; feeds : ses FEED
 struct Pair {
     std::shared_ptr<Doc> doc; std::vector<std::shared_ptr<Stage>> st; Graph path; std::vector<Listen> listens; std::vector<char> live; std::vector<int> inputs; int64_t lead = 0; bool hasKeys() const { for (auto& l : listens) if (l.keys()) return true; return false; }
     Ring* ring (RingKey k) const { if ((size_t) k.second < st.size()) if (auto it = st[(size_t) k.second]->rings.find (k); it != st[(size_t) k.second]->rings.end()) return it->second.get(); return nullptr; }
@@ -218,7 +218,7 @@ struct Session {
         // Du plus petit bloc au plus grand : un étage doit savoir quelle avance prennent ceux qui le lisent.
         create (*D, path, H, 0, true); for (size_t k = 0; k < listens.size(); ++k) if (auto& l = listens[k]; l.keys()) op_set_keys (path.eng, P->inputs[k], l.door ? l.door->q : keys);
         for (int t = n; t-- > 0;) {
-            for (auto& f : feeds) if (f.t == t) { const int64_t lead = op_node_lead (G (f.e).eng, f.f); if (made (t)) { auto& x = G (t).nodes[(size_t) f.s]; x.lead = x.parent < 0 ? (int) lead : 0; auto& most = P->st[(size_t) t]->lead; most = std::max<int64_t> (most, x.lead); } }
+            for (auto& f : feeds) if (f.t == t) { const int64_t lead = op_node_lead (G (f.e).eng, f.f); if (made (t)) { auto& x = G (t).nodes[(size_t) f.s]; x.lead = x.parent < 0 ? (int) lead : 0; P->st[(size_t) t]->leads[f.k] = (int) lead; auto& most = P->st[(size_t) t]->lead; most = std::max<int64_t> (most, x.lead); } }
             if (made (t)) create (*D, G (t), D->S[(size_t) t], t == 0 ? workers : std::min (workers, 3));
         }
         for (auto& t : P->st) P->lead = std::max (P->lead, t->lead);
@@ -370,11 +370,11 @@ struct Session {
     bool busy() const { return step != rest || ! asked.empty(); }
     // Ce qui était live et ne le sera plus, plus les doubles de ce qui le reste : tout ce que le nouveau trajet lit.
     std::unique_ptr<Graph> buildTransit (Pair& a, Pair& b, int v) {
-        auto& D = *a.doc; auto& plan = D.plan; auto g = std::make_unique<Graph>(); std::vector<int> in (plan.nodes.size(), -1); std::vector<std::pair<int, Ring*>> rings; const int N = (int) in.size();
+        auto& D = *a.doc; auto& plan = D.plan; auto g = std::make_unique<Graph>(); std::vector<int> in (plan.nodes.size(), -1); std::vector<std::pair<int, Ring*>> rings; std::vector<std::pair<int, int>> leading; const auto& leads = b.st[(size_t) v]->leads; const int N = (int) in.size();
         for (int i = 0; i < N; ++i) if (a.live[(size_t) i]) {
             auto n = plan.nodes[(size_t) i]; n.key = realKey (D.slot[(size_t) i]); Ring* r = b.ring ({ i, v });
             if (! b.live[(size_t) i]) in[(size_t) i] = g->put (n, i); else if (r) in[(size_t) i] = g->put (twin (n, n.key), -1); else continue;
-            if (r) rings.push_back ({ in[(size_t) i], r });
+            if (r) { rings.push_back ({ in[(size_t) i], r }); leading.push_back ({ in[(size_t) i], leads.at ({ i, v }) }); }
         }
         for (int i = 0; i < N; ++i) if (in[(size_t) i] >= 0) {
             const bool stays = b.live[(size_t) i]; if (! stays && plan.nodes[(size_t) i].parent >= 0) g->nodes[(size_t) in[(size_t) i]].parent = in[(size_t) plan.nodes[(size_t) i].parent];
@@ -383,12 +383,13 @@ struct Session {
         for (size_t k = 0; k < plan.sends.size(); ++k) {
             const auto s = plan.sends[k]; const bool from = a.live[(size_t) s.from], to = a.live[(size_t) s.to]; const RingKey id { N + (int) k, v };
             if (from && ! b.live[(size_t) s.from]) {
-                if (s.key > 0 && b.live[(size_t) s.to]) { if (Ring* r = b.ring (id)) { const int d = g->put (keyDouble (D, s), -1); keyIn (*g, s, in, d); rings.push_back ({ d, r }); } }
+                if (s.key > 0 && b.live[(size_t) s.to]) { if (Ring* r = b.ring (id)) { const int d = g->put (keyDouble (D, s), -1); keyIn (*g, s, in, d); rings.push_back ({ d, r }); leading.push_back ({ d, leads.at (id) }); } }
                 else lay (*g, s, in);
             } else if (! from && to && s.key > 0 && ! b.live[(size_t) s.to]) for (int t = 0; t < (int) a.st.size(); ++t) if (Ring* r = a.ring ({ N + (int) k, t })) { const int f = g->put (keyFeed(), -1); keyOut (*g, s, f, in); rings.push_back ({ f, r }); }
         }
         bool root = false; for (auto& x : g->nodes) root |= x.kind == OP_MASTER && x.parent < 0;
         if (! root) { OPNode m {}; m.kind = OP_MASTER; m.parent = -1; m.speed = 1; g->put (m, -1); }      // rien ne s'en va (l'écoute était après le Main), ou pas le Main
+        for (auto& [i, n] : leading) if (auto& x = g->nodes[(size_t) i]; x.parent < 0) x.lead = n;      // comme la session (`build`) : ce qui reste en direct après eux retient encore ce son-là
         create (D, *g, H, 0, true); for (auto& [i, r] : rings) op_set_ring (g->eng, i, r->r);
         return g;
     }

@@ -5,10 +5,11 @@ l'app veulent aussi `OBJ_STRESS_APP`. Carte simulée, HOME cloné, aucune fenêt
 
 | Script | Ce qu'il fait |
 |---|---|
-| `fuzz.py EXE GRAINE N JOBS` | projets abîmés au hasard, joués et modifiés en route, sans l'app (`op-proto`). Une graine se rejoue |
+| `fuzz.py EXE GRAINE N JOBS` | projets abîmés au hasard, joués et modifiés en route, sans l'app (`op-proto`), « Latence complexe » une fois sur deux. Une graine se rejoue |
+| `latences.py GRAINE N JOBS [son\|prises\|retard\|coutures\|direct] [--reduit]` | « Latence complexe » : projets, blocs, latences, sorties, écoutes et gestes au hasard ; même son, mêmes places de prises et retard annoncé qu'option éteinte. `coutures` : les défauts déjà trouvés, un par un. `direct` : à l'heure, seul sur la machine |
 | `sizes.py EXE [cas]` | projets énormes, blocs et fréquences absurdes |
 | `media.py [cas]` | fichiers son malades : vides, tronqués, NaN, 64 canaux, fréquence folle, 3 milliards d'images |
-| `monkey.py GRAINE N SECONDES JOBS` | gestes au hasard dans l'app, tirés de la description que l'API donne d'elle-même |
+| `monkey.py GRAINE N SECONDES JOBS` | gestes au hasard dans l'app, tirés de la description que l'API donne d'elle-même. Une fois sur deux (toujours avec `OBJ_LATENCE=1`), « Latence complexe » : latences, sorties, écoutes, groupes d'entrées, prises |
 | `abuse.py [cas]` | cartes extrêmes, fichiers retirés en lecture, onglets, sorties brutales, rafales, mémoire |
 | `unplug.py [cas]` | un disque (image créée puis retirée) éjecté, arraché en lecture ou pendant un export ; un fichier réécrit sur place |
 | `op-proto rack` | les plugins s'ouvrent dans l'ordre du projet (`rack.h`) |

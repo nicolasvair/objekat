@@ -1,14 +1,18 @@
-"""Fuzz hors ligne du moteur : A joue, saute, boucle, devient B puis C, revient. run.py EXE GRAINE0 N JOBS [mutations]"""
+"""Fuzz hors ligne du moteur : A joue, saute, boucle, devient B puis C, revient. Une fois sur deux, « Latence complexe » : latences, sorties et écoutes au hasard. fuzz.py EXE GRAINE0 N JOBS [mutations]"""
 import sys,os,json,random,subprocess,time,resource,copy
-sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import mut, numpy as np
+sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); import mut, latences, numpy as np
 from concurrent.futures import ThreadPoolExecutor
 exe,s0,N,J=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),int(sys.argv[4]); M=int(sys.argv[5]) if len(sys.argv)>5 else 4
 W=os.environ["OBJ_STRESS_WORK"]+"/w"; os.makedirs(W,exist_ok=True); limit=float(os.environ.get("LIMITE","45"))
 def one(s):
-    r=random.Random(s); base=r.choice(mut.FILES); d=mut.load(base); h=[os.path.basename(base)[:-8]]; fs=[]
+    r=random.Random(s); base=r.choice(mut.FILES); d=mut.load(base); h=[os.path.basename(base)[:-8]]; fs=[]; rr=random.Random("latence %d"%s); on=rr.random()<.5
     for k in range(3):
         if k: d=copy.deepcopy(d)
-        h.append(mut.mutate(d,r,r.randint(1,M))); f=W+"/%d_%d.objekat"%(s,k); json.dump(d,open(f,"w")); fs.append(f)
+        h.append(mut.mutate(d,r,r.randint(1,M)))
+        if on:
+            try: d=latences.lay(d,rr)
+            except Exception: pass
+        f=W+"/%d_%d.objekat"%(s,k); json.dump(d,open(f,"w")); fs.append(f)
     ev=[]; t=0; sr=48000
     for _ in range(12):
         t+=r.choice([0,1,37,512,4000,9000]); q=r.random()
@@ -16,8 +20,9 @@ def one(s):
         elif q<.5: a=r.choice([0,r.randint(0,3*sr),-sr]); ev.append("%d loop %d %d"%(t,a,a+r.choice([0,1,3,200,sr,-5])))
         elif q<.85: ev.append("%d edit %s"%(t,r.choice(fs)))
         else: ev.append("%d stop"%t)
+    if on: ev=[z for e in ev for z in ([e,"%s %s %d %s"%(e.split()[0],rr.choice(["listen","unlisten"]),rr.randint(-1,3),rr.choice(["0","3 2","keys","31"]))] if rr.random()<.6 else [e])]
     ev.insert(0,"0 play 0"); o=W+"/%d.f32"%s
-    cmd=[exe,"session",fs[0],"--device=offline","--sr=%d"%r.choice([44100,48000,96000]),"--block=%d"%r.choice([32,64,256,512]),"--session-block=512","--input=silence","--seconds=1.6","--script="+"; ".join(ev),"--out="+o]
+    cmd=[exe,"session",fs[0],"--device=offline","--sr=%d"%r.choice([44100,48000,96000]),"--block=%d"%r.choice([32,64,256,512]),"--session-block=512","--input=silence","--seconds=1.6","--script="+"; ".join(ev),"--out="+o]+(["--complex=1","--pairs=3","--block=%d"%rr.choice(latences.BLOCKS),"--input-latency=%d"%rr.choice(latences.SIZES)] if on else [])
     t0=time.time(); p=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=open(W+"/%d.err"%s,"w")); peak=0; why=None
     import threading; buf=[]; th=threading.Thread(target=lambda:buf.append(p.stdout.read())); th.start()
     while p.poll() is None:
