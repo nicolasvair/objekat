@@ -7,6 +7,7 @@ Le moteur (`engine/`, compilé dans l'app) et son banc hors de l'app. Résultats
 ./verify.py --work DIR [--compat] [--hosts 2] [nom ...]      # son contre une référence déjà rendue (DIR : voir reference.py)
 build/op-proto live PROJET --hosts=2 --kill-after=2 --count-allocs
 ./check_session.py --work DIR PARTIE...                      # transport, écoute, enregistrement, MIDI (parties : les fonctions du fichier)
+./check_latences.py --work DIR PARTIE...                     # « Latence complexe » et sorties par paire : same listening delay edits change takes live pairs
 ./invariants/invariants.py --work DIR --count 20 [--reduce]  # ce qui ne doit pas changer le son, sur des projets au hasard
 ./sanitize.sh tsan && ./stress/tsan.py 0 8 2 [--app|--rt]    # courses entre fils ; temps réel du fil de la carte
 ./stress/mutants.py --work DIR --n 60                        # ce que les tests ne surveillent pas (stress/README.md)

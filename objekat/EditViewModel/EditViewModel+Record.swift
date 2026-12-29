@@ -18,6 +18,7 @@ extension EditViewModel {
     func setRecordInputs(_ config: RecordInputsConfig) {
         if recordInputs != config { recordInputs = config }
         engine?.setAudioInputStereoPairs(config.pairs.map { NSNumber(value: $0) })
+        dropUnlistedMonitors()
     }
 
     /// Changes the config through `change` (which answers whether it changed anything), pushes the
@@ -33,6 +34,8 @@ extension EditViewModel {
         }
         recordInputs = next
         engine?.setAudioInputStereoPairs(next.pairs.map { NSNumber(value: $0) })
+        dropUnlistedMonitors()
+        syncInputChains()
         isDirty = true
         return true
     }
@@ -52,11 +55,25 @@ extension EditViewModel {
     /// wide that nothing is cut — the pairs are channel NUMBERS, and a pair the present card cannot
     /// hold is "absent", not forgotten (it comes back with a card that has the channels). Validation
     /// against the real card is `InputPairing.visibleInputs`'s job, at the moment it is listed.
-    var recordChannelLimit: Int { recordChannelCount > 0 ? recordChannelCount : 1_000 }
+    var recordChannelLimit: Int { recordChannelCount > 0 ? recordChannelCount : InputPairing.anyCard }
+
+    /// A listening stops with its rectangle: a pair taken apart, an input that went into one.
+    private func dropUnlistedMonitors() {
+        guard recordChannelCount > 0 else { return }
+        let listed = Set(visibleRecordInputs)
+        for ref in monitoredInputs where !listed.contains(ref) { _ = engine?.setAudioInputMonitor(false, first: ref.first, count: ref.count) }
+    }
 
     /// The name shown for an input: the one the project gave it, else "In 3" / "In 1-2".
-    func inputName(_ ref: InputRef) -> String {
-        if let custom = recordInputs.customName(for: ref) { return custom }
+    func inputName(_ ref: InputRef) -> String { inputName(ref, names: recordInputs.names) }
+
+    /// The same among the names of a list or of a group: a pair with no name of its own shows its two inputs' (I-MID-08).
+    func inputName(_ ref: InputRef, names: [String: String]) -> String {
+        if let custom = names[ref.key] { return custom }
+        if ref.isStereo {
+            let two = ref.channels.map { InputRef(first: $0, count: 1) }
+            if two.contains(where: { names[$0.key] != nil }) { return two.map { inputName($0, names: names) }.joined(separator: " + ") }
+        }
         return ref.isStereo ? L("inputs.name.stereo", ref.first + 1, ref.first + 2)
                             : L("inputs.name.mono", ref.first + 1)
     }
@@ -122,6 +139,7 @@ extension EditViewModel {
     /// Hears (or stops hearing) an input in the mix. nil on success, otherwise why not.
     func setInputMonitor(_ ref: InputRef, on: Bool) -> String? {
         guard let engine else { return "no engine" }
+        if on, recordChannelCount > 0, !visibleRecordInputs.contains(ref) { return "no such input" }
         // The chain first when the input is about to be heard (no dry instant), after when it stops (E9).
         if on, let host = audioInputHostID(ref), inputChains.audio[ref.key]?.isEmpty == false { mountInputHost(host) }
         let why = engine.setAudioInputMonitor(on, first: ref.first, count: ref.count)
@@ -152,7 +170,7 @@ extension EditViewModel {
         }
     }
 
-    /// What the tab lists, in order: every pair (by first channel), then every mono.
+    /// What the tab lists, in the order of the channels, a pair in the place of its two inputs.
     var visibleRecordInputs: [InputRef] {
         InputPairing.visibleInputs(channelCount: recordChannelCount, pairs: recordInputs.pairs)
     }

@@ -153,19 +153,89 @@ extension CommandRegistry {
                  locked output card that is not there (nothing plays, no other card is taken), `unmet` the locked rate or \
                  buffer the card does not offer. `machine` is what is given back.
                  """,
-                 params: [ParamSpec("setting", "string", required: false, "output | input | rate | buffer."),
+                 params: [ParamSpec("setting", "string", required: false, "output | input | rate | buffer | other (the « complex latency » option and the latency of the inputs, together)."),
                           ParamSpec("on", "bool", required: false, "Lock or unlock. Default true.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             if let name = try p.optionalString("setting") {
                 guard let setting = AudioLocks.Setting(rawValue: name) else {
-                    throw CommandError(code: .bad_params, message: "setting '\(name)': output, input, rate or buffer")
+                    throw CommandError(code: .bad_params, message: "setting '\(name)': output, input, rate, buffer or other")
                 }
                 if let why = vm.setAudioLock(setting, try p.optionalBool("on") ?? true) {
                     throw CommandError(code: .invalid_state, message: why)
                 }
             }
             return Self.audioLocksPayload(vm.audioLocks)
+        }
+
+        register("audio.set_complex_latency",
+                 summary: """
+                 « Complex latency »: off (the default), what is heard live is computed at the card's buffer and all the rest at 512, or \
+                 the card's if it is larger. On, the inputs (`input_latency`), the Main and each stem that leaves by the card \
+                 (`stem.set_latency`) have their own. The sound goes down and comes back; the place of a take and the sound of an \
+                 export never change. Not remembered: only a choice in the menu is. Refused during a recording, or when the \
+                 project has it locked (`audio.lock`, `other`). With no argument: only the answer.
+                 """,
+                 params: [ParamSpec("on", "bool", required: false, "The option. Absent = as it is."),
+                          ParamSpec("input_latency", "int", required: false, "Of what is heard live, in samples: 0 (the card's), or a power of two up to 2048.")],
+                 undo: .none) { p in
+            let engine = try CommandContext.shared.requireEngine(), keeper = AudioLockKeeper.shared
+            var next = keeper.other
+            if let on = try p.optionalBool("on") { next.complexLatency = on }
+            if let n = try p.optionalInt("input_latency") {
+                guard LatencyChoice.isValid(n) else {
+                    throw CommandError(code: .bad_params, message: "input_latency \(n): 0, or a power of two from 16 to \(LatencyChoice.largest)")
+                }
+                next.inputLatency = n
+            }
+            if next != keeper.other {
+                try Self.requireCardFree(.other)
+                keeper.chooseOther(next, remember: false)
+            }
+            return Self.otherPayload(engine)
+        }
+
+        register("audio.outputs",
+                 summary: "The outputs of the card, by pair: `{pair, names, present}`, and the pairs the project goes to that the card does not have (`present: false`).",
+                 undo: .none) { _ in
+            let vm = try CommandContext.shared.requireViewModel(), engine = try CommandContext.shared.requireEngine()
+            let names = engine.outputChannelNames(), count = names.count / 2
+            var pairs = (0..<count).map { k -> JSONValue in
+                .object(["pair": .string(StemOutput.name(ofPair: k)), "names": .array([.string(names[2 * k]), .string(names[2 * k + 1])]), "present": .bool(true)])
+            }
+            let gone = Set(vm.stems.filter(vm.outputIsAbsent).compactMap { s -> Int? in if case .pair(let k) = vm.output(of: s) { return k } else { return nil } })
+            pairs += gone.sorted().map { .object(["pair": .string(StemOutput.name(ofPair: $0)), "names": .array([]), "present": .bool(false)]) }
+            return .object(["pairs": .array(pairs), "open": .int(AudioDeviceStatus.shared.snapshot.outputChannels / 2)])
+        }
+
+        register("audio.monitor_delay",
+                 summary: """
+                 The delay an input is heard with, or would be: the card both ways, the latency chosen and the plugins crossed, \
+                 `{samples, ms, card, chosen, plugins}`, and the plugin that adds the most (`worst` samples, `worst_ms`, \
+                 `worst_name`; absent when none does). Exactly one of `input`, `midi`, `group`. `delay: null` = nothing to hear \
+                 (inputs closed, no instrument, the group has no input).
+                 """,
+                 params: [ParamSpec("input", "string", required: false, "A card input, `1` or `1-2`."),
+                          ParamSpec("midi", "string", required: false, "The id of a MIDI input (`midi.inputs`)."),
+                          ParamSpec("group", "uuid", required: false, "A group that has an input.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let delay: MonitorDelay?
+            if let key = try p.optionalString("input") {
+                guard let ref = InputChains.inputRef(forKey: key) else { throw CommandError(code: .bad_params, message: "input '\(key)': 1, or 1-2") }
+                delay = vm.monitorDelay(of: ref)
+            } else if let id = try p.optionalString("midi") {
+                delay = vm.monitorDelay(ofMidiInput: id)
+            } else if let id = try p.optionalUUID("group") {
+                delay = vm.monitorDelay(ofGroup: id)
+            } else {
+                throw CommandError(code: .bad_params, message: "input, midi or group")
+            }
+            guard let d = delay else { return .object(["delay": .null]) }
+            var o: [String: JSONValue] = ["samples": .int(d.samples), "ms": .number(d.ms), "card": .int(d.card), "chosen": .int(d.chosen), "plugins": .int(d.plugins),
+                                          "text": .string(d.text)]
+            if let w = d.worst { o["worst"] = .int(w.samples); o["worst_ms"] = .number(w.ms); o["worst_name"] = .string(w.name) }
+            return .object(["delay": .object(o)])
         }
 
         // MARK: The virtual card (--virtual-audio)
@@ -220,12 +290,13 @@ extension CommandRegistry {
                  """,
                  params: [ParamSpec("on", "bool", "Start, or stop and write."),
                           ParamSpec("seconds", "number", required: false, "The longest it keeps. Default 30, at most 120."),
+                          ParamSpec("pair", "int", required: false, "The pair of outputs to keep: 1 (the default) = 1-2, 2 = 3-4…"),
                           ParamSpec("path", "string", required: false, "The file to write, on `on: false`.")],
                  undo: .none) { p in
             let engine = try CommandContext.shared.requireEngine()
             let on = try p.bool("on")
             let path = on ? nil : try p.string("path")
-            if let why = engine.captureVirtualOutput(on, seconds: try p.optionalDouble("seconds") ?? 30, to: path) {
+            if let why = engine.captureVirtualOutput(on, pair: max(0, (try p.optionalInt("pair") ?? 1) - 1), seconds: try p.optionalDouble("seconds") ?? 30, to: path) {
                 throw CommandError(code: .invalid_state, message: why)
             }
             return JSONValue.fromFoundation(engine.virtualAudioStatus())
@@ -323,6 +394,17 @@ extension CommandRegistry {
         }
     }
 
+    static func otherPayload(_ o: AudioLocks.Other) -> JSONValue {
+        .object(["complex_latency": .bool(o.complexLatency), "input_latency": .int(o.inputLatency)])
+    }
+
+    @MainActor
+    static func otherPayload(_ engine: OBJEngineCore) -> JSONValue {
+        let o = AudioLockKeeper.shared.other, card = AudioDeviceStatus.shared.snapshot.bufferSize
+        return .object(["complex_latency": .bool(o.complexLatency), "input_latency": .int(o.inputLatency),
+                        "input_latency_played": .int(o.complexLatency ? LatencyChoice.played(o.inputLatency, card: card) : card)])
+    }
+
     static func audioLocksPayload(_ l: AudioLocks) -> JSONValue {
         let k = AudioLockKeeper.shared
         return .object([
@@ -330,11 +412,12 @@ extension CommandRegistry {
             "input": l.input.map { .object(["uid": .stringOrNull($0.uid), "name": .stringOrNull($0.name)]) } ?? .null,
             "rate": l.sampleRate.map { .number($0) } ?? .null,
             "buffer": l.bufferSize.map { .int($0) } ?? .null,
+            "other": l.other.map(Self.otherPayload) ?? .null,
             "awaited_output": .stringOrNull(k.awaitedOutput),
             "awaited_input": .stringOrNull(k.awaitedInput),
             "unmet": .array(k.unmet.map(\.rawValue).sorted().map { .string($0) }),
             "machine": .object(["output": .stringOrNull(k.machine.output), "input": .stringOrNull(k.machine.input),
-                                "buffer": k.machine.buffer.map { .int($0) } ?? .null]),
+                                "buffer": k.machine.buffer.map { .int($0) } ?? .null, "other": Self.otherPayload(k.machine.other)]),
         ])
     }
 
@@ -358,6 +441,7 @@ extension CommandRegistry {
             "rate_decision": .string(s.rateDecision.apiName),
             "device_rate_before": .number(s.deviceRateBeforeDecision),
             "text": .string(status.text),
+            "other": Self.otherPayload(AudioLockKeeper.shared.other),
             "locks": Self.audioLocksPayload(CommandContext.shared.viewModel?.audioLocks ?? AudioLocks()),
             "generation": .int(status.generation),
             // The grey LABEL's own displayed string (@see `TitleBarDeviceLabel`, 4b) — never

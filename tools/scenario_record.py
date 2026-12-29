@@ -628,7 +628,7 @@ try:
         check("a format 33 file (no key anywhere) opens with every zone in \"mute\"", set(modes().values()) == {"mute"}, modes())
 
         # ── D: stereo pairs 1-2 and 2-3 ------------------------------------------------------------
-        section("D  pairs 1-2 and 2-3: the shared channel is identical")
+        section("D  zones on 1-2 and 2-3 (whatever the list pairs): the shared channel is identical")
         P2 = new_project(c, tmp, "p2")
         c.send("input.pair", {"first": 0})
         c.send("input.pair", {"first": 1})
@@ -694,7 +694,7 @@ try:
         section("E2 pairing refused while recording (invalid_state), the take is not lost, accepted again after")
         P3b = new_project(c, tmp, "p3b")
         c.send("input.pair", {"first": 0})
-        c.send("input.pair", {"first": 1})
+        c.send("input.pair", {"first": 2})
         r = c.send("rec.drop", {"inputs": [{"first": 0, "count": 2}, {"first": 1, "count": 2}, {"first": 2}],
                                 "lane": 0, "time": 0})
         grp = [d["group"] for d in r["drops"]]
@@ -706,9 +706,9 @@ try:
         c.send("rec.start")
         time.sleep(1.5)
         check("input.unpair refused during a recording (invalid_state)",
-              refused(c, "input.unpair", first=1) == "invalid_state")
+              refused(c, "input.unpair", first=2) == "invalid_state")
         check("input.pair refused during a recording (invalid_state)",
-              refused(c, "input.pair", first=2) == "invalid_state")
+              refused(c, "input.pair", first=1) == "invalid_state")
         check("input.set_pairs refused during a recording (invalid_state)",
               refused(c, "input.set_pairs", pairs=[]) == "invalid_state")
         check("the pairs did not move", c.send("input.list")["pairs"] == pairs_before, c.send("input.list")["pairs"])
@@ -722,9 +722,9 @@ try:
             wavs = [read_wav(t["path"]) for t in lt]
             check("... valid float32 WAVs, at least 2 s long", all(w[0] == 3 and w[3] == 32 and w[4].shape[0] / w[2] >= 2.0 for w in wavs),
                   [(w[0], w[3], w[4].shape[0] / w[2]) for w in wavs])
-        check("after the stop input.unpair is accepted again", refused(c, "input.unpair", first=1) is None
+        check("after the stop input.unpair is accepted again", refused(c, "input.unpair", first=2) is None
               and c.send("input.list")["pairs"] == [0])
-        check("... input.pair too", refused(c, "input.pair", first=1) is None)
+        check("... input.pair too", refused(c, "input.pair", first=2) is None)
         check("... and input.set_pairs", refused(c, "input.set_pairs", pairs=[]) is None
               and c.send("input.list")["pairs"] == [])
 

@@ -181,10 +181,11 @@ struct State {
     /// `audio.virtual.set_present`: the second card can be "unplugged" and "plugged back" (the list it publishes and
     /// the devices it creates follow). Main thread only.
     bool secondPresent = true;
-    /// `audio.virtual.capture`: what the card plays on its first two channels, interleaved, laid here while `captureAt` >= 0.
+    /// `audio.virtual.capture`: what the card plays on one pair (the first unless asked), interleaved, laid here while `captureAt` >= 0.
     /// Sized on the main thread before it is armed; the audio thread only writes in it, and stops by itself at the end.
     std::vector<float> capture;
     std::atomic<int64_t> captureAt { -1 };
+    std::atomic<int> capturePair { 0 };
     std::atomic<bool> capturing { false };
     bool secondOutPresent = true;
     /// The rate each card runs at (main, second output, second input), kept while it is not open, like a real card's.
@@ -514,9 +515,10 @@ private:
             if (auto& st = state(); nOut > 0 && st.capturing.load(std::memory_order_acquire))
             {
                 int64_t at = st.captureAt.load(std::memory_order_relaxed);
+                const int left = 2 * st.capturePair.load(std::memory_order_relaxed), right = std::min(left + 1, nOut - 1);
                 for (int j = 0; j < bs && 2 * at + 1 < (int64_t) st.capture.size(); ++j, ++at) {
-                    st.capture[(size_t) (2 * at)]     = outBuf[0][(size_t) j];
-                    st.capture[(size_t) (2 * at + 1)] = outBuf[(size_t) std::min(1, nOut - 1)][(size_t) j];
+                    st.capture[(size_t) (2 * at)]     = left < nOut ? outBuf[(size_t) left][(size_t) j] : 0.0f;
+                    st.capture[(size_t) (2 * at + 1)] = left < nOut ? outBuf[(size_t) right][(size_t) j] : 0.0f;
                 }
                 st.captureAt.store(at, std::memory_order_release);
             }

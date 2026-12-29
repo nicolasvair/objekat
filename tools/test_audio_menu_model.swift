@@ -19,7 +19,8 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
 
 @main struct Main {
     static func main() {
-        let labels = AudioMenuLabels(output: "Output", input: "Input", sameInputCard: "Same card as the output", sampleRate: "Rate", buffer: "Buffer", noOutputDevice: "none")
+        let labels = AudioMenuLabels(output: "Output", input: "Input", sameInputCard: "Same card as the output", sampleRate: "Rate", buffer: "Buffer", noOutputDevice: "none",
+                                     cardLatency: "Card latency", other: "Other", complexLatency: "Complex latency", complexLatencyHelp: "why")
         var s = AudioMenuState(outputDevices: ["Speakers", "Muse"], currentOutput: "Muse",
                                sampleRates: [44100, 48000, 88200], currentSampleRate: 48000,
                                bufferSizes: [14, 64, 96, 512, 4096], currentBufferSize: 512)
@@ -29,11 +30,11 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
         let secs = AudioMenuModel.sections(s, labels: labels)
         check("one untitled section", secs.count == 1 && secs[0].id == "audio" && secs[0].title == nil)
         let br = branches(s)
-        check("four branches, in order", br.map(\.id) == ["branch.output", "branch.input", "branch.rate", "branch.buffer"], "\(br.map(\.id))")
+        check("five branches, in order, Other last", br.map(\.id) == ["branch.output", "branch.input", "branch.rate", "branch.buffer", "branch.other"], "\(br.map(\.id))")
         check("they are branches, never choosable", br.allSatisfy { $0.role == .branch && !$0.isChoosable })
-        check("branch names are the labels", br.map(\.name) == ["Output", "Input", "Rate", "Buffer"])
+        check("branch names are the labels", br.map(\.name) == ["Output", "Input", "Rate", "Buffer", "Other"])
         check("details: card, same input card, rate, buffer",
-              br.map(\.detail) == ["Muse", "Same card as the output", "48 kHz", "512 — 10.7 ms"], "\(br.map(\.detail))")
+              br.map(\.detail) == ["Muse", "Same card as the output", "48 kHz", "512 — 10.7 ms", nil], "\(br.map(\.detail))")
         check("the open card is ticked, only it", br[0].children.map(\.checked) == [false, true])
         check("output children keep their ids", br[0].children.map(\.id) == ["out:Speakers", "out:Muse"])
         check("the rate is ticked", br[2].children.map(\.checked) == [false, true, false])
@@ -43,7 +44,18 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
         check("the section is not foldable", !secs[0].collapsible)
         check("buffer label has ms", br[3].children[1].name == "512 — 10.7 ms", br[3].children[1].name)
         let folded = TreePickerModel.seed(secs, opensCheckedBranches: false)
-        check("the popover opens on four folded lines", folded.nodes.isEmpty, "\(folded.nodes)")
+        check("the popover opens on five folded lines", folded.nodes.isEmpty, "\(folded.nodes)")
+
+        // « Latence complexe » (I-AUD-10, I-AUD-11)
+        check("the option: off, choosable, says why", br[4].children.count == 1 && !br[4].children[0].checked && br[4].children[0].isChoosable && br[4].children[0].help == "why")
+        check("a click on it asks for it", AudioMenuModel.action(forID: br[4].children[0].id) == .complexLatency)
+        var on = s; on.complexLatency = true; let brOn = branches(on)
+        check("on: ticked, said, and the buffer takes the card's name", brOn[4].children[0].checked && brOn[4].detail == "Complex latency" && brOn[3].name == "Card latency")
+        check("its padlock locks it", AudioMenuModel.setting(forBranch: "branch.other") == .other && brOn[4].padlock?.enabled == true)
+        on.locks.other = .init(complexLatency: true, inputLatency: 0)
+        check("closed: the row is greyed", branches(on)[4].padlock?.closed == true && !branches(on)[4].children[0].isChoosable)
+        on.locks = AudioLocks(); on.lockedReason = "recording"
+        check("during a recording: greyed with the reason", branches(on)[4].children[0].disabledReason == "recording" && branches(on)[4].padlock?.enabled == false)
 
         // a current buffer outside the list is kept
         s.currentBufferSize = 96
@@ -66,7 +78,7 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
         // nothing open
         let none = branches(AudioMenuState())
         check("no card: output and input stay, no rate, no buffer",
-              none.map(\.id) == ["branch.output", "branch.input"])
+              none.map(\.id) == ["branch.output", "branch.input", "branch.other"])
         check("no outputs: a note child, and the detail says none",
               none[0].children.map(\.role) == [.note] && none[0].children[0].name == "none" && none[0].detail == "none")
         check("no rate known: no detail guessed", branches(AudioMenuState(sampleRates: [44100]))[2].detail == nil)

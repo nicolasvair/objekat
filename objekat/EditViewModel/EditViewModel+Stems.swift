@@ -263,13 +263,59 @@ extension EditViewModel {
 
     /// The routing of a stem's output to the Main (master). false = a detached bus (no longer
     /// contributing to the main mix). Meaningless for the Main itself.
-    func setStemRouteToMain(_ stemID: UUID, on: Bool) {
+    @discardableResult
+    func setStemRouteToMain(_ stemID: UUID, on: Bool) -> String? {
         guard stemID != mainStemID,
               let i = stems.firstIndex(where: { $0.id == stemID }),
-              stems[i].routeToMain != on else { return }
+              stems[i].routeToMain != on else { return nil }
+        return setStemOutput(stemID, on ? .main : .none)
+    }
+
+    // MARK: - Where a bus goes, and its latency (I-AUD-12, I-AUD-14)
+
+    /// The Main leaves by a pair, always.
+    func output(of stem: Stem) -> StemOutput { stem.id == mainStemID ? .pair(stem.outputPair ?? 0) : stem.output }
+
+    /// The pairs the card has, by what is written on it. Behind an odd last channel, nothing.
+    var cardOutputPairs: Int { (engine?.outputChannelNames().count ?? 0) / 2 }
+
+    /// The pair chosen is not on the card: the Main then plays on the first, another stem is silent (S-AUD-09).
+    func outputIsAbsent(_ stem: Stem) -> Bool {
+        guard case .pair(let k) = output(of: stem), AudioDeviceStatus.shared.snapshot.name != nil else { return false }
+        return k > 0 && k >= cardOutputPairs
+    }
+
+    func absentOutputNote(_ stem: Stem) -> String? {
+        guard outputIsAbsent(stem), case .pair(let k) = output(of: stem) else { return nil }
+        return L(stem.id == mainStemID ? "stem.output.absent.main" : "stem.output.absent.stem", StemOutput.name(ofPair: k))
+    }
+
+    /// nil = done, otherwise why not, in the interface's words.
+    @discardableResult
+    func setStemOutput(_ stemID: UUID, _ next: StemOutput) -> String? {
+        guard let i = stems.firstIndex(where: { $0.id == stemID }) else { return nil }
+        let isMain = stemID == mainStemID
+        if isMain { guard case .pair = next else { return nil } }
+        guard output(of: stems[i]) != next else { return nil }
+        if let why = audioCardLock { return why }
         pushUndo()
-        stems[i].routeToMain = on
+        if isMain, case .pair(let k) = next { stems[i].outputPair = k == 0 ? nil : k } else { stems[i].output = next }
         isDirty = true
+        return nil
+    }
+
+    /// Does this bus have a latency of its own? One that goes to the Main follows the Main's.
+    func hasOwnLatency(_ stem: Stem) -> Bool { if case .pair = output(of: stem) { return true } else { return false } }
+
+    @discardableResult
+    func setStemLatency(_ stemID: UUID, _ frames: Int) -> String? {
+        guard let i = stems.firstIndex(where: { $0.id == stemID }), LatencyChoice.isValid(frames),
+              (stems[i].latency ?? LatencyChoice.usual) != frames else { return nil }
+        if let why = audioCardLock { return why }
+        pushUndo()
+        stems[i].latency = frames == LatencyChoice.usual ? nil : frames
+        isDirty = true
+        return nil
     }
 
     // MARK: - The bus mute (the "digit + M" shortcut)

@@ -210,6 +210,8 @@ extension EditViewModel {
         defer { photographingForRust = false; photographingForRustPlayback = false }
         var doc = underListening(projectDocument(items: items, consolidateDefinitions: Array(consolidateDefinitions.values)))
         doc.extensions = nil                  // nothing of it is heard
+        // A pair of outputs is opened when the project goes to it: before the document, so that it plays there at once.
+        rust.setOutputPairsNeeded(1 + (stems.map { if case .pair(let k) = output(of: $0) { return k } else { return 0 } }.max() ?? 0))
         // The paths are absolute in memory: the folder only serves a project that kept relative ones.
         RustDocumentFeed.shared.post(doc, folder: projectURL?.deletingLastPathComponent().path ?? NSTemporaryDirectory(), to: rust)
         withPerceptionTracking {

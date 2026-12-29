@@ -20,11 +20,11 @@ extension TimelineView {
     /// Inputs are hovering the timeline: lays the ghosts (one per input, on the lanes from the hand's
     /// downwards) and answers the cursor. nil when the drag in flight is not an input.
     func recordInputHover(at loc: CGPoint) -> DropOperation? {
-        guard let sources = InputDragSession.shared.current else { return nil }
+        guard let drag = InputDragSession.shared.current else { return nil }
         let p = recordDropPoint(at: loc)
-        let plans = viewModel.planRecordDrops(count: sources.count, displayLane: p.lane, time: p.time,
-                                              visibleSpanSecs: p.visibleSecs, pixelsPerSecond: pixelsPerSecond)
-        let ghosts = viewModel.recordDropGhosts(for: plans, sources: sources, displayLane: p.lane, time: p.time)
+        let plans = viewModel.planInputDrag(drag, displayLane: p.lane, time: p.time,
+                                            visibleSpanSecs: p.visibleSecs, pixelsPerSecond: pixelsPerSecond)
+        let ghosts = viewModel.recordDropGhosts(for: plans, drag: drag, displayLane: p.lane, time: p.time)
         if viewModel.recordDropGhosts != ghosts { viewModel.recordDropGhosts = ghosts }
         // Never `.forbidden`: the system would then swallow the drop, and nothing could say why (I-MID-15).
         return RecordZonePlanner.isRefused(plans) ? .move : .copy
@@ -41,9 +41,9 @@ extension TimelineView {
         let pps = pixelsPerSecond
         let vm = viewModel
         InputDragSession.shared.end()
-        InputDragSession.read(provider) { sources in
-            guard let sources else { return }
-            vm.dropRecordSources(sources, displayLane: p.lane, time: p.time,
+        InputDragSession.read(provider) { drag in
+            guard let drag else { return }
+            vm.dropInputs(drag, displayLane: p.lane, time: p.time,
                                  visibleSpanSecs: p.visibleSecs, pixelsPerSecond: pps)
         }
     }
@@ -52,20 +52,20 @@ extension TimelineView {
     func absentRecordIconHit(at point: CGPoint) -> Bool {
         let channels = AudioDeviceStatus.shared.snapshot.inputChannels
         return viewModel.laneEntries.contains { e in
-            guard e.item.recordSource != nil, viewModel.recordZoneIcon(of: e.item, channels: channels) == .absent else { return false }
+            guard e.item.isGroup, viewModel.recordZoneIcon(of: e.item, channels: channels) == .absent else { return false }
             let block = clipRect(for: e)
             return RecordZoneIcon.hitRect(in: block)?.contains(point) == true
                 || RecordZoneIcon.monitorHitRect(in: block)?.contains(point) == true
         }
     }
 
-    /// The zone whose [ o ] or speaker is under `point` (canvas coordinates), when it can be clicked: the
+    /// The zone (or the group holding zones) whose [ o ] or speaker is under `point` (canvas coordinates), when it can be clicked: the
     /// input is on the card. An absent one is not a button, the click is the block's.
     func recordIconHit(at point: CGPoint) -> (zone: UUID, button: RecordZoneIcon.Button)? {
         let channels = AudioDeviceStatus.shared.snapshot.inputChannels
-        for e in viewModel.laneEntries where e.item.recordSource != nil {
-            guard let state = viewModel.recordZoneIcon(of: e.item, channels: channels), state != .absent else { continue }
+        for e in viewModel.laneEntries where e.item.isGroup {
             let block = clipRect(for: e)
+            guard block.contains(point), let state = viewModel.recordZoneIcon(of: e.item, channels: channels), state != .absent else { continue }
             if RecordZoneIcon.hitRect(in: block)?.contains(point) == true { return (e.item.id, .record) }
             if RecordZoneIcon.monitorHitRect(in: block)?.contains(point) == true { return (e.item.id, .monitor) }
         }
@@ -81,9 +81,10 @@ extension TimelineView {
     }
 
     func isRecordButtonOn(_ button: RecordZoneIcon.Button, _ id: UUID) -> Bool {
+        let item = viewModel.find(id: id), channels = AudioDeviceStatus.shared.snapshot.inputChannels
         switch button {
-        case .record: return viewModel.armedGroupIDs.contains(id)
-        case .monitor: return viewModel.monitoredGroupIDs.contains(id)
+        case .record: return item.flatMap { viewModel.recordZoneIcon(of: $0, channels: channels) } == .armed
+        case .monitor: return item.flatMap { viewModel.monitorIcon(of: $0, channels: channels) } == .on
         }
     }
 }

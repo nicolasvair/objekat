@@ -159,13 +159,16 @@ extension CommandRegistry {
                  """,
                  params: [ParamSpec("action", "string", "reset | mark | dump | stats"),
                           ParamSpec("label", "string", required: false, "For 'mark'."),
-                          ParamSpec("path", "string", required: false, "For 'dump'.")]) { p in
+                          ParamSpec("path", "string", required: false, "For 'dump'."),
+                          ParamSpec("pair", "int", required: false, "For 'reset': the pair of outputs kept, 1 (the default) = 1-2.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             guard let engine = vm.engine else {
                 throw CommandError(code: .invalid_state, message: "no engine")
             }
             switch try p.string("action") {
-            case "reset": return .object(["ok": .bool(engine.audioProbeReset())])
+            case "reset":
+                engine.audioProbePair = max(0, (try p.optionalInt("pair") ?? 1) - 1)
+                return .object(["ok": .bool(engine.audioProbeReset())])
             case "mark":  engine.audioProbeMark(try p.string("label")); return .object(["ok": .bool(true)])
             case "dump":  return .object(["ok": .bool(engine.audioProbeDump(toPath: try p.string("path")))])
             case "stats": return JSONValue.fromFoundation(engine.audioProbeStats())

@@ -4,7 +4,7 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 
 ## Stems
 
-- **M-MIX-01** Un stem porte : nom, couleur, format, plugins, sortie vers le Main (oui par défaut), sortie sur la carte s'il est détaché (M-AUD-11), mute.
+- **M-MIX-01** Un stem porte : nom, couleur, format, plugins, sortie, mute. La sortie du Main est une paire de la carte ; celle d'un autre stem est le Main (au départ), une paire de la carte, ou rien (M-AUD-11). Un ancien projet garde ses stems détachés du Main, sans sortie.
 - **M-MIX-02** Le Main est le premier stem. On ne peut ni le supprimer, ni le déplacer, ni le muter ; il s'affiche toujours « Main ».
 - **M-MIX-03** Un nom par défaut « Stem N » suit le rang du stem. Un nom tapé ne change jamais tout seul, sauf s'il a lui-même la forme « Stem N ».
 - **M-MIX-04** Le bac FX link d'un stem suit son nom par défaut, sauf s'il est nommé à la main.
@@ -28,8 +28,8 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 - **M-MIX-16** Une courbe sur le niveau remplace le réglage à la main. L'arrêt l'emporte sur la courbe.
 - **M-MIX-17** Un objet atteint les aux de son stem et ceux du Main, à toute profondeur de groupe.
 - **M-MIX-18** Un envoi est refusé vers : soi-même, un objet qui n'est pas un aux, un aux d'un autre stem, un aux contenu dans l'objet qui envoie, ou s'il ferme une boucle. Un stem et le Main n'envoient pas.
-- **M-MIX-19** Un aux envoie comme un autre objet : seule une vraie boucle le refuse. **[écart E-MIX-07]**
-- **M-MIX-20** Une boucle, c'est du son qui revient à son point de départ. Deux groupes peuvent s'envoyer l'un à l'autre si aucun son ne tourne en rond. **[écart E-MIX-07]**
+- **M-MIX-19** Un aux envoie comme un autre objet, sauf vers un aux contenu dans un groupe de son niveau : c'est refusé. On peut ranger les aux dans un groupe : les objets y envoient (M-MIX-17), et ses aux s'envoient entre eux.
+- **M-MIX-20** Les boucles se jugent entre groupes entiers : quand un groupe envoie dans un autre, l'autre ne peut pas envoyer dans le premier, même si aucun son ne tourne en rond.
 - **M-MIX-21** Un geste qui fermerait une boucle demande : couper l'envoi ou la clé en cause, ou annuler le geste. Envois et clés comptent ensemble. L'API refuse par défaut.
 - **M-MIX-22** Un geste qui rend un envoi impossible demande avant, en nommant l'objet et l'aux : continuer ou annuler. L'envoi reste alors dans le projet, éteint, avec sa raison ; il ne se rallume jamais seul.
 - **M-MIX-23** Supprimer un aux supprime les envois vers lui et leurs courbes, dans la même annulation.
@@ -54,4 +54,4 @@ Interface : [../interface/mixage.md](../interface/mixage.md) · Son : [../moteur
 ## Enregistrement et annulation
 
 - **M-MIX-35** Le mute (objet, stem) est enregistré et annulable. Le solo n'est ni enregistré, ni annulable, et ne modifie pas le projet.
-- **M-MIX-36** Créer, supprimer, renommer, recolorer, déplacer, détacher ou muter un stem s'annule en un pas.
+- **M-MIX-36** Créer, supprimer, renommer, recolorer, déplacer ou muter un stem, changer sa sortie ou sa latence, s'annule en un pas.

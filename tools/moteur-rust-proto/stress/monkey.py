@@ -1,4 +1,5 @@
-"""Un singe devant l'app : gestes tirés au hasard d'après la description que l'API donne d'elle-même, en lecture. singe.py MOTEUR GRAINE0 N SECONDES [JOBS]"""
+"""Un singe devant l'app : gestes tirés au hasard d'après la description que l'API donne d'elle-même, en lecture. monkey.py GRAINE0 N SECONDES [JOBS]
+Une fois sur deux, « Latence complexe » : l'option, les latences, les sorties, les entrées écoutées et leurs groupes, les prises. OBJ_LATENCE=1 : toujours."""
 import sys; sys.path.insert(0,__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from lib import *
 import re,shutil,subprocess,socket,numpy as np; import mut
@@ -12,10 +13,10 @@ W={"transport.play":25,"transport.stop":8,"transport.seek":25,"edit.undo":30,"ed
 IDENT=[("AudioUnit:Effects/aufx,lpas,appl","AudioUnit"),("AudioUnit:Effects/aufx,dely,appl","AudioUnit"),("AudioUnit:Effects/aufx,lmtr,appl","AudioUnit"),("compressor","TracktionInternal"),("4bandEq","TracktionInternal"),("reverb","TracktionInternal"),("delay","TracktionInternal"),("chorus","TracktionInternal")]
 FILES=[f for f in mut.FILES if "consolide" not in f]
 def session(seed):
-    r=random.Random(seed); base=r.choice(FILES); D="/tmp/singe_%s_%d"%(eng,seed); shutil.rmtree(D,ignore_errors=True); shutil.copytree(os.path.dirname(base),D); proj=D+"/"+os.path.basename(base)
+    r=random.Random(seed); u=random.Random("latence %d"%seed); lat=u.random()<.5 or os.environ.get("OBJ_LATENCE")=="1"; base=r.choice(FILES); D="/tmp/singe_%s_%d"%(eng,seed); shutil.rmtree(D,ignore_errors=True); shutil.copytree(os.path.dirname(base),D); proj=D+"/"+os.path.basename(base)
     log=open(S+"/w/singe_%s_%d.log"%(eng,seed),"w"); n=ok=0; last=""; t0=time.time(); worst=(0,""); out=""
     try:
-        with Run(eng,"g%s%d"%(eng[0],seed),bs=r.choice([64,128,256,512,1024])) as q:
+        with Run(eng,"g%s%d"%(eng[0],seed),bs=("%d,in:4,out:%d"%(u.choice([32,64,128,256,1024]),u.choice([2,4,6]))) if lat else r.choice([64,128,256,512,1024])) as q:
             q.c._sock.settimeout(90)
             def go(c,p,quiet=True):
                 nonlocal n,ok,last,worst
@@ -71,9 +72,39 @@ def session(seed):
                     if nm in("name","text"): return r.choice(["a","","é"*300])
                     if nm=="face": return r.choice(["gain","gain_pan_mute"])
                     return r.choice(["a","0","1"])
+                def drop(on):
+                    x=go("rec.drop",{"lane":u.randint(8,20),"time":u.uniform(0,3),"first":u.randint(0,3),"count":1,"visible_secs":20}) or {}
+                    h=x.get("group") or x.get("id") or (x.get("groups") or [None])[0]; h=h.get("id") if isinstance(h,dict) else h
+                    if h: go("rec.arm",{"group":h,"on":True}); go("rec.monitor",{"group":h,"on":on})
+                def latency():
+                    SZ=[0,16,32,64,128,256,512,1024,2048]; z=u.random(); st=lambda:u.choice(ids.get("stem") or ["x"]); on=u.random()<.6; f=u.choice([dict(first=u.randint(0,3)),dict(first=u.choice([0,2]),count=2)])
+                    if z<.05: go("input.enable",{})
+                    elif z<.12: go("audio.set_complex_latency",{"on":u.random()<.75,"input_latency":u.choice(SZ)})
+                    elif z<.32: go("stem.set_latency",{"id":st(),"frames":u.choice(SZ)})
+                    elif z<.50: go("stem.set_output",{"id":st(),"output":u.choice(["main","none","1-2","3-4","5-6","7-8"])})
+                    elif z<.68: go("input.monitor",dict(f,on=on))
+                    elif z<.72:
+                        go("input.group.create",{"inputs":[{"first":0,"count":u.choice([1,2])},{"first":u.choice([2,3])}]})
+                    elif z<.80:
+                        live=[g["id"] for g in (go("input.group.list",{}) or {}).get("groups",[])]
+                        if live: go("input.group.monitor",dict({"group":u.choice(live),"on":on},**(dict(first=0) if u.random()<.3 else {})))
+                    elif z<.84:
+                        x=go("input.host",f) or {}; h=x.get("host_id")
+                        if h: i=u.choice(IDENT); go("plugin.add",{"host":h,"identifier":i[0],"format":i[1]})
+                    elif z<.87: drop(on)
+                    elif z<.90: go("audio.set_buffer_size",{"frames":u.choice(SZ[2:])}); go("input.enable",{})
+                    elif z<.94:
+                        go("input.enable",{}); drop(on)
+                        if go("rec.start",{}) is None: go("project.save_as",{"path":D+"/s%d/s.objekat"%n}); go("rec.start",{})
+                        for _ in range(u.randint(0,3)): go(u.choice(["input.monitor","input.group.list"]),dict(f,on=on)); time.sleep(u.uniform(0,.3))
+                        go("rec.stop",{})
+                    elif z<.97: [go("edit.undo",{}) for _ in range(u.randint(1,8))]
+                    else: go("transport.play",{"seconds":u.uniform(0,3)})
+                if lat: go("input.enable",{}); go("audio.set_complex_latency",{"on":True,"input_latency":u.choice([0,64,512])})
                 refresh(); exp=0
                 while time.time()-t0<T+15 and time.time()-t0-0<T+15:
                     if n%14==13: refresh()
+                    if lat and u.random()<.4: latency(); continue
                     z=r.random(); hp=r.choice(ids.get("hp") or [(r.choice(ids.get("object") or ["x"]),"x")])
                     if z<.05: i=r.choice(IDENT); h=r.choice((ids.get("object") or ["x"])+(ids.get("stem") or [])); go("plugin.add",{"host":h,"identifier":i[0],"format":i[1]}); continue
                     if z<.08: go("object.add",{"path":r.choice([D+"/samples/"+f for f in os.listdir(D+"/samples")]),"lane":r.randint(0,8),"start":r.uniform(-.5,4)}); continue

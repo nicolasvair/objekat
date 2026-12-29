@@ -496,7 +496,7 @@ one SwiftUI subtree, so this is the number a layer is paid in. The layers that u
 are now ONE Canvas each, culled to the viewport, no longer report (`lane_rows` and `range_masks` and
 `piano_roll_tints` since E1).
 
-`perf.audio_probe {action: "stats"}` summarises what the audio probe recorded since the last `reset` (app launched
+`perf.audio_probe {action: "reset", pair?}` keeps the outputs of a pair (1, the default, = 1-2). `perf.audio_probe {action: "stats"}` summarises what the audio probe recorded since the last `reset` (app launched
 with `OBJ_AUDIO_PROBE=1`; add `OBJ_AUDIO_PROBE_MUTE=1` to measure without sound): `probe.cpu_mean` / `cpu_p99` / `cpu_max`
 (the figure compared to the 0.98 limit), `late_callbacks` (a gap between two callbacks above
 1.5 blocks), `max_gap_ms`, `muted_blocks` (cpu above 0.98: the next block is cut), `block_size`, `sample_rate`. It also
@@ -2713,6 +2713,13 @@ A **stem has no level** (nor the Main): `stem.set_gain` always answers `invalid_
 gain stage in its chain (`plugin.add_gain_stage {host: <stem>, face: "gain", gain_db}`). `stem.recolor` takes `color_index`
 (0…8) or `color_hex` (`"#RRGGBB"`; one of the palette's is taken as the palette's); `stem.list` answers both.
 
+`stem.set_output {id, output}` — `main` (the default), a pair of the card (`1-2`, `3-4`…), or `none` (computed, heard nowhere).
+The Main only takes a pair. A pair the card does not have is kept and answered `output_absent: true`: the Main then plays on 1-2,
+another stem is silent. `stem.set_latency {id, frames}` — how far ahead a stem that leaves by the card (the Main too) is computed
+while « complex latency » is on: 0 (the card's), or a power of two up to 2048, 512 to begin with; answers `latency` (the choice) and
+`played` (never less than the card's). `stem.list` carries `output`, `output_absent`, `latency`, `own_latency`. Both are undone in one
+step, and refused during a recording. `stem.route_to_main` = `set_output` with `main` or `none`.
+
 ### Solo, and the windows it holds open
 
 `solo.set` puts objects into the **confirmed** solo layer (`on: false` takes them out), exactly as
@@ -2918,11 +2925,19 @@ file as it was — `tools/scenario_virtual_audio.py` asserts it by hash.
   `announced_output_latency` = `input_latency` / `output_latency` plus one buffer each, the way
   CoreAudio reports them; their sum equals `loopback_delay`). `{"active": false}` on a normal
   launch (and under `--no-audio`).
-* `audio.virtual.capture {on, seconds?, path?}` — keeps what the card PLAYS (`on: true`, 30 s by default, 120 at most), then
+* `audio.virtual.capture {on, seconds?, path?, pair?}` (`pair`: 1, the default, = outputs 1-2, 2 = 3-4…) — keeps what the card PLAYS (`on: true`, 30 s by default, 120 at most), then
   writes it to `path` (`on: false`; stereo, 32-bit float). The only proof of what is heard while playing: an export renders again.
-* `audio.lock {setting?, on?}` — the padlocks of the audio menu (`output`, `input`, `rate`, `buffer`): locks what is in
+* `audio.lock {setting?, on?}` — the padlocks of the audio menu (`output`, `input`, `rate`, `buffer`, `other` = the « complex latency » option and the latency of the inputs, together): locks what is in
   force now to the project, or gives it back to the machine. Under a lock, the matching `audio.set_*` is refused.
   `audio.status.locks` carries the same answer (`awaited_output`: the locked card is not there, nothing plays).
+* `audio.set_complex_latency {on?, input_latency?}` — off (the default), what is heard live is computed at the card's buffer and the rest
+  at 512, or the card's if it is larger. On, the inputs (`input_latency`: 0 = the card's, or a power of two up to 2048), the Main and each
+  stem that leaves by the card (`stem.set_latency`) have their own. Neither an export nor the place of a take changes. Not remembered by the
+  machine (only the menu is), refused during a recording or under the project's lock. Also `audio.status.other`.
+* `audio.outputs` — the pairs of the card, `{pair, names, present}`, plus those the project goes to and the card does not have; `open` =
+  how many pairs are open (a pair is opened when a project goes to it: the card is reopened, the playback goes on).
+* `audio.monitor_delay {input | midi | group}` — the delay an input is heard with, or would be: `{samples, ms, card, chosen, plugins,
+  worst, worst_ms, worst_name, text}`, or `delay: null` when nothing can be heard. `text` is what the speaker says on hover.
 * `audio.virtual.set_present {present, card?, broken?}` (`broken`, with `card: output`: listed, but it refuses to open) (`card: output` = the second OUTPUT card, `out2:N`, at the rate `sr2:`) — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
   or rejoins the list the audio system publishes, like a card pulled from the machine. `invalid_state` outside
   `--virtual-audio`. Answers like `audio.virtual.status`.
@@ -2968,7 +2983,7 @@ synthetic-navigation ones (`input.scroll`, `input.record.*`, ...) and share only
   `{index, name, first, count, stereo, enabled}` (`first` 0-based, `count` 1 or 2).
   `engine_devices` is everything the engine describes: **2N - 1 devices for N channels** (N monos,
   then N - 1 neighbouring pairs), enabled or not. `record_inputs` is what the Inputs tab lists —
-  every declared pair, then the monos no pair holds — each `{first, count, stereo, name, custom,
+  in the order of the channels, a pair in the place of its two monos — each `{first, count, stereo, name, custom,
   monitored}`: `name` is the project's (`custom` when one was typed, else "In 3" / "In 1-2"),
   `monitored` whether it is being heard, `monitor_gain_db` its LISTENING level in dB (0 until
   `input.set_monitor_gain` set one). All are empty while closed, `--no-audio` included — never
@@ -2977,9 +2992,8 @@ synthetic-navigation ones (`input.scroll`, `input.record.*`, ...) and share only
   peak_db}]}`: the peak of each channel since the PREVIOUS call, in dB (floor -120), then cleared,
   so poll at the rate you want to see. A stereo input reports the louder of its two channels.
 * `input.set_pairs {pairs: [int]}` — which neighbouring channels form ONE stereo input (the FIRST
-  channel of each pair, 0-based). A paired channel's mono is no longer offered, but pairs may
-  OVERLAP (`[0, 1]` = channels 1+2 and 2+3: both stereo inputs exist, and channel 2 is read by each
-  independently); a pair outside the card is ignored; `[]` goes back to all-mono. The pairs belong
+  channel of each pair, 0-based). A pair takes the place of its two monos. Of two
+  pairs that overlap the first is kept (format 59; an input group may hold the other one); a pair outside the card is ignored; `[]` goes back to all-mono. The pairs belong
   to the PROJECT (`recordInputs.pairs`, format 33): outside the undo, but the project is marked
   modified. While the inputs are closed they are kept as given (a pair the card cannot hold is
   just not offered). The pure rule is `objekat/Shared/OBJInputLayout.h`, asserted by
@@ -3031,7 +3045,7 @@ undo). These are the doors of the drop, the assignment, the arming and the recor
   `parent`, `target`, `lane`, `group`). One undo point for the lot; the new zones end up selected.
 * `input.select {inputs: [{first, count?}]}` — REPLACES the Inputs tab's selection (`[]` empties it);
   `invalid_state` while the inputs are closed, `bad_params` for an input the tab does not list. No undo.
-* `input.selection` — the selected inputs, in the tab's order (stereo first). Read-only.
+* `input.selection` — the selected inputs, in the tab's order. Read-only.
 
 **Input chains (FX on a card input, an instrument on a MIDI input).** An input can carry a chain of its own: FX for a
 card input (`inputChains.audio`, keyed like the names, "3" or "1-2"), ONE instrument for a MIDI input,
@@ -3085,6 +3099,15 @@ dormant.
   host; and always `an input's chain does not change during a recording`, `this input is not on the card now`, `this MIDI
   input is not here now`. Drops of plugins on an input's rectangle go through the same door (`PluginStripDropDelegate`, shared
   by the stems and the inputs, which refuses an input being dragged); `dry_run` and `outcome` carry the reason.
+* **Input groups (`input.group.*`, format 59).** Several inputs taken together, saved in `inputChains.groups`, each with a
+  COPY of the names, pairs and effects of the list, independent from there. `list`, `create {inputs, name?}`, `selected`
+  (⌘G), `ungroup {group}`, `rename {group, first?/count?, name}`, `pair` / `unpair {group, first}`: one undo point each,
+  refused during a recording except `rename`. `monitor {group, first?/count?|midi?, on}` and `set_monitor_gain {…, db}`: with
+  no input, the group itself; not saved, nothing is heard until asked. `host {group, first?/count?|midi?, open?}` gives the id
+  `plugin.*` and `instrument.*` take. An input is heard through its own chain, then its group's, then the Main.
+  `rec.drop {input_group, lane, time}` drops the whole group on ONE lane (a group with its effects, one zone per input);
+  with `inputs`, only those. Over an existing group: `inputGroupOnGroup`. `rec.arm` / `rec.monitor` on a group that only holds
+  zones act on them. `input.strip` takes `group` too.
 * `input.set_monitor_gain {midi, db}` — the same listening level for a MIDI input: an ObjGain after its instrument and its
   FX (the "listening" gain is remembered by identity, the user's gain stages are ObjGains too). −24…+24 dB, hearing only,
   NOT saved. `monitor_gain_db` in `input.list.midi_inputs`.
@@ -4050,6 +4073,7 @@ definition's current wave); only the definition's current wave counts (fixed 20 
 | `tools/scenario_markers.py` | markers / regions / comments: 78 assertions, including a cut, a reverse, an undo, a reload, the marks as snap targets, a region cropped and a mark that does not catch on itself |
 | `tools/scenario_group_comments.py` | comments held by a group (Lot D): trim, cut, ripple, disband, heal, clipboard, mixed selection, time selection, cross-tab paste, format 43 and its migration, consolidated objects; T1-T39 of the plan, written and NOT yet run |
 | `tools/scenario_import_folder.py` | `object.import_folder`: a folder → one folded group, hierarchy kept; 43 assertions (stacked / end to end, bounds heard through an export, one undo, save / reopen, into an open group and its stem, refusals, depth and size bounds) |
+| `tools/scenario_input_groups.py` | the input groups: copies, independence, hearing, file, drop, takes, undo |
 | `tools/scenario_plugin_selection.py` | several plugin cards at once: 58 assertions (order, one undo per batch, stems, move/copy/link) |
 | `tools/scenario_plugin_state_undo.py` | undoing a plugin's state: 10 assertions, a built-in and (with `--external=IDENTIFIER`) an AU — the value comes back, the plugin answers straight away, and the undo stays under 150 ms, which no reload can |
 | `tools/scenario_stem_plugin_state.py` | the state of a plugin on a bus (Main, stem) is written into the file and does not leak between projects sharing the Main's UUID (V1/V2, Save As, copies, tabs): 39 assertions, launches its own headless instances (`--app=PATH`); the external half (Pro-Q 4 by default) needs a DEBUG build |

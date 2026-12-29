@@ -76,8 +76,8 @@ enum RecordTakeMode: String, Codable, CaseIterable, Sendable {
 struct RecordInputsConfig: Codable, Equatable, Sendable {
     /// The card the pairs and names were made on. INDICATIVE only: nothing is matched against it.
     var deviceName: String? = nil
-    /// The FIRST channel (0-based) of each declared stereo pair, ascending. Pairs may overlap:
-    /// 1-2 and 2-3 are two inputs, both listed (decision 4).
+    /// The FIRST channel (0-based) of each declared stereo pair, ascending. An input is in ONE pair at most (M-MID-22):
+    /// 1-2 and 2-3 do not live together here; the other one can be made in an input group.
     var pairs: [Int] = []
     /// Custom names by `InputRef.key`. An input without an entry is called by its default name.
     var names: [String: String] = [:]
@@ -95,7 +95,8 @@ struct RecordInputsConfig: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         deviceName = try? c.decodeIfPresent(String.self, forKey: .deviceName)
-        pairs = (try? c.decodeIfPresent([Int].self, forKey: .pairs)) ?? []
+        // A project from before format 59 may hold overlapping pairs: the first one stays.
+        pairs = InputPairing.validate((try? c.decodeIfPresent([Int].self, forKey: .pairs)) ?? [], channelCount: InputPairing.anyCard)
         names = (try? c.decodeIfPresent([String: String].self, forKey: .names)) ?? [:]
     }
 
@@ -111,10 +112,11 @@ struct RecordInputsConfig: Codable, Equatable, Sendable {
     // MARK: Editing (each returns whether anything changed)
 
     /// Declares the pair (`first`, `first + 1`). False when it does not fit a card of `channelCount`
-    /// channels or already exists.
+    /// channels, or when one of the two is already in a pair.
     @discardableResult
     mutating func pair(_ first: Int, channelCount: Int) -> Bool {
-        guard first >= 0, first + 1 < channelCount, !pairs.contains(first) else { return false }
+        guard first >= 0, first + 1 < channelCount,
+              !pairs.contains(where: { abs($0 - first) < 2 }) else { return false }
         pairs = (pairs + [first]).sorted()
         return true
     }
@@ -154,21 +156,22 @@ struct RecordInputsConfig: Codable, Equatable, Sendable {
 enum InputPairing {
 
     /// The declared pairs that can exist on a card of `channelCount` channels: each one's two
-    /// channels inside the card, ascending, no duplicate. Overlap is allowed.
+    /// channels inside the card, ascending. Of two that share a channel, the first stays.
     static func validate(_ firsts: [Int], channelCount: Int) -> [Int] {
         var out: [Int] = []
-        for f in firsts.sorted() where f >= 0 && f + 1 < channelCount && out.last != f { out.append(f) }
+        for f in firsts.sorted() where f >= 0 && f + 1 < channelCount && (out.last.map { f - $0 >= 2 } ?? true) { out.append(f) }
         return out
     }
 
-    /// What the Inputs tab lists: every valid pair FIRST (by first channel), then EVERY mono. A pair does
-    /// not take its monos away (same rule as the engine, `objinput::describe`): 2-3 can still be made
-    /// after 1-2, and the monos are what one picks to make a pair.
+    /// A bound no card reaches: the pairs are channel NUMBERS, checked against the real card when they are listed.
+    static let anyCard = 1_000
+
+    /// What the Inputs tab lists, in the order of the channels: a pair takes the place of its two inputs (I-MID-08).
     static func visibleInputs(channelCount: Int, pairs: [Int]) -> [InputRef] {
-        guard channelCount > 0 else { return [] }
-        let valid = validate(pairs, channelCount: channelCount)
-        return valid.map { InputRef(first: $0, count: 2) }
-            + (0 ..< channelCount).map { InputRef(first: $0, count: 1) }
+        let valid = Set(validate(pairs, channelCount: channelCount))
+        return (0 ..< max(0, channelCount)).compactMap { ch in
+            valid.contains(ch) ? InputRef(first: ch, count: 2) : valid.contains(ch - 1) ? nil : InputRef(first: ch, count: 1)
+        }
     }
 
     /// Two selected inputs that can become a stereo pair: both MONO, on neighbouring channels.
@@ -179,12 +182,12 @@ enum InputPairing {
         return s[1].first == s[0].first + 1 ? s[0].first : nil
     }
 
-    /// Whether `ref` still exists on a card of `channelCount` channels holding `pairs`.
-    static func isPresent(_ ref: InputRef, channelCount: Int, pairs: [Int]) -> Bool {
-        visibleInputs(channelCount: channelCount, pairs: pairs).contains(ref)
+    /// Whether a card of `channelCount` channels has the channels of `ref`, paired in the list or not: a zone and an
+    /// input group read the card by themselves.
+    static func isPresent(_ ref: InputRef, channelCount: Int) -> Bool {
+        ref.first >= 0 && ref.first + ref.count <= channelCount
     }
 }
-
 
 // MARK: - The MIDI inputs, as the PROJECT knows them (rec3-midi)
 
@@ -271,4 +274,12 @@ enum MidiInputResolver {
 enum RecordSource: Hashable, Sendable {
     case audio(InputRef)
     case midi(MidiInputRef)
+}
+
+/// One rectangle of the Inputs tab: an input of the list, an input of a group, or a group itself (`source` nil).
+struct InputSlot: Hashable, Sendable {
+    var group: UUID? = nil
+    var source: RecordSource? = nil
+
+    static func list(_ source: RecordSource) -> InputSlot { InputSlot(source: source) }
 }

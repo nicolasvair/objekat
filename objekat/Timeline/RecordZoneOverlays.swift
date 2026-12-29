@@ -194,7 +194,8 @@ struct ArmedRecordZonesOverlay: View {
 
     @ViewBuilder private var perceivedBody: some View {
         // Nothing armed: no view at all (and `armedRecordZones` answers at once).
-        let armed = viewModel.armedRecordZones
+        let zones = viewModel.armedRecordZones
+        let armed = zones.isEmpty ? [] : zones + viewModel.armedZoneHolders
         ZStack(alignment: .topLeading) {
             ForEach(armed, id: \.self) { id in WithPerceptionTracking {
                 if let e = viewModel.laneEntry(forID: id) {

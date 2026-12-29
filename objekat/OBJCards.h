@@ -42,18 +42,48 @@
 
 // MARK: The output card, always a real one, always heard
 
-/// A setup that opens a card other than the one it describes: the first pair (I-AUD-06), at the rate the card already runs at
+/// A setup that opens a card other than the one it describes: its first pairs, at the rate the card already runs at
 /// (0, @see AudioDeviceManager::chooseBestSampleRate), inputs closed. Nothing of the channels of the card before may stay: an
 /// aggregate's output window, kept on a real card, opens channels it does not have, and nothing is heard.
+/// How many pairs of outputs are open: what the project sends to (@see -setOutputPairsNeeded:), the first one always.
+static int objOutputPairs = 1;
 static void objOutputAlone(juce::AudioDeviceManager::AudioDeviceSetup& setup, const juce::String& name) {
     setup.outputDeviceName = name;
     setup.useDefaultOutputChannels = false;
     setup.outputChannels.clear();
-    setup.outputChannels.setRange(0, 2, true);
+    setup.outputChannels.setRange(0, 2 * objOutputPairs, true);        // a card that has fewer opens what it has
     setup.sampleRate = 0;
     setup.inputDeviceName = {};
     setup.inputChannels.clear();
     setup.useDefaultInputChannels = false;
+}
+
+/// The pairs of the output card, whatever is open.
+- (NSArray<NSString*>*)outputChannelNames {
+    NSMutableArray* out = [NSMutableArray array]; auto* dev = [self cards].getCurrentAudioDevice();
+    if (dev == nullptr || !dev->isOpen()) return out;
+    const auto names = dev->getOutputChannelNames();
+    // Behind an aggregate, the outputs before the window are the input card's.
+    for (int i = _aggregate ? std::max(0, dev->getActiveOutputChannels().findNextSetBit(0)) : 0; i < names.size(); ++i) { const auto n = names[i]; [out addObject:[NSString stringWithUTF8String:n.toRawUTF8()] ?: @""]; }
+    return out;
+}
+
+/// The project sends to a pair that is not open yet: the card is reopened with it. Never fewer than before, so that going back and forth costs one cut.
+- (void)setOutputPairsNeeded:(NSInteger)pairs {
+    pairs = std::clamp<NSInteger>(pairs, 1, 32);
+    if (pairs <= objOutputPairs || _recordingActive) return;
+    objOutputPairs = (int) pairs;
+    if (![self outputIsOpen]) return;
+    auto& dm = [self cards]; auto setup = dm.getAudioDeviceSetup(); const auto open = dm.getCurrentAudioDevice()->getActiveOutputChannels();
+    const int first = std::max(0, open.findNextSetBit(0)), n = std::min(2 * (int) pairs, dm.getCurrentAudioDevice()->getOutputChannelNames().size() - first);
+    if (n <= open.countNumberOfSetBits()) return;
+    NSLog(@"[OBJ] outputs opened: %d channels", n);
+    const BOOL wasPlaying = [self isCurrentlyPlaying];
+    [self stop];
+    const auto before = setup;
+    setup.useDefaultOutputChannels = false; setup.outputChannels.clear(); setup.outputChannels.setRange(first, n, true);
+    if (const auto err = dm.setAudioDeviceSetup(setup, true); err.isNotEmpty()) { NSLog(@"[OBJ] ERROR opening the outputs: %s", err.toRawUTF8()); dm.setAudioDeviceSetup(before, true); }
+    if (wasPlaying) [self playAgain];
 }
 
 - (BOOL)outputIsOpen {
@@ -730,12 +760,9 @@ static bool objOutputInputsAreSeparate(juce::AudioDeviceManager& dm)
     _aggregateIsVirtual = cards.isVirtual;
     _aggregateRealSetup = before;
 
-    // The output channels: the same COUNT as on the real card, shifted to the window.
+    // The output channels: the same as on the real card, shifted to the window.
     juce::BigInteger outMask;
-    const juce::BigInteger realOut = cur->getActiveOutputChannels();
-    for (int i = 0; i < win.outCount; ++i)
-        if (realOut[i]) outMask.setBit(win.outFirst + i);
-    if (outMask.isZero()) outMask.setRange(win.outFirst, std::min(2, win.outCount), true);
+    outMask.setRange(win.outFirst, std::min(2 * objOutputPairs, win.outCount), true);
 
     auto setup = before;
     setup.outputDeviceName = aggName;
@@ -1103,7 +1130,7 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
 // MARK: Virtual card (--virtual-audio)
 
 /// Test hook (`audio.virtual.capture`): starts keeping what the card plays, or stops and writes it (32-bit float, stereo).
-- (NSString* _Nullable)captureVirtualOutput:(BOOL)on seconds:(double)seconds to:(NSString* _Nullable)path {
+- (NSString* _Nullable)captureVirtualOutput:(BOOL)on pair:(NSInteger)pair seconds:(double)seconds to:(NSString* _Nullable)path {
     auto& st = objvirtual::state();
     if (!st.active) return @"the virtual card is not active (launch with --virtual-audio)";
     auto* dev = [self cards].getCurrentAudioDevice();
@@ -1111,7 +1138,7 @@ static double objBtNow() { return [NSProcessInfo processInfo].systemUptime; }
     if (on) {
         if (st.capturing.load()) return @"already capturing";
         st.capture.assign((size_t) (2 * std::clamp(seconds, 1.0, 120.0) * dev->getCurrentSampleRate()), 0.0f);
-        st.captureAt = 0;
+        st.captureAt = 0; st.capturePair = (int) std::max<NSInteger>(0, pair);
         st.capturing.store(true, std::memory_order_release);
         return nil;
     }

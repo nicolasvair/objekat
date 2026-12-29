@@ -25,6 +25,16 @@ final class AudioOutputDevice {
     /// The buffer chosen in the menu, for the engine that does not read Settings.xml (the Rust one).
     func rememberBufferSize(_ frames: Int) { UserDefaults.standard.set(frames, forKey: "pref.bufferSize") }
 
+    /// The « Other » category of the audio menu (M-AUD-12): the machine's, never a project's.
+    var other: AudioLocks.Other {
+        .init(complexLatency: UserDefaults.standard.bool(forKey: "pref.complexLatency"),
+              inputLatency: LatencyChoice.isValid(UserDefaults.standard.integer(forKey: "pref.inputLatency")) ? UserDefaults.standard.integer(forKey: "pref.inputLatency") : 0)
+    }
+    func rememberOther(_ o: AudioLocks.Other) {
+        UserDefaults.standard.set(o.complexLatency, forKey: "pref.complexLatency")
+        UserDefaults.standard.set(o.inputLatency, forKey: "pref.inputLatency")
+    }
+
     private init() {
         name = UserDefaults.standard.string(forKey: "pref.outputDevice") ?? ""
     }

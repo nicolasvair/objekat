@@ -1085,7 +1085,7 @@ extension EditViewModel {
     enum RenameShortcutTarget: Equatable {
         case fxLink(UUID)       // the signal view's selection designates ONE bin: its inline field opens
         case stem(UUID)         // a stem's popover is open: the name in its header becomes a field
-        case input(InputRef)    // the Inputs list holds the keyboard on ONE selected row
+        case input(InputSlot)   // the Inputs list holds the keyboard on ONE selected row
         case object(UUID)       // the one selected object (its field in the sound list when the list holds the keyboard)
         case objects([UUID])    // several selected objects: renamed together, numbered in time order
         case annotation(UUID)   // the one selected marker / region / comment
@@ -1126,16 +1126,16 @@ extension EditViewModel {
     /// Returns what it did (the headless scenario reads it).
     @discardableResult
     func performRenameShortcut() -> RenameShortcutTarget {
-        let situation = RenameShortcutRoute.Situation<InputRef>(
+        let situation = RenameShortcutRoute.Situation<InputSlot>(
             fxLink: pluginSurfaceHasKeyboard ? fxLinkDesignatedBySelection() : nil,
             fxLinkHost: selectedPluginHostID,
             openStem: openStemPopoverID,
             mainStem: mainStemID,
             inputPopupOpen: openInputStrip != nil,
-            openInput: { if case .audio(let ref)? = openInputStrip { return ref } else { return nil } }(),
+            openInput: openInputStrip.flatMap { canRenameInput($0) ? $0 : nil },
             openInputHost: openInputStripHost,
             inputsHoldKeyboard: KeyboardClaim.shared.owner == .inputs,
-            selectedInputs: Array(selectedRecordInputs),
+            selectedInputs: selectedRecordInputs.map { .list(.audio($0)) } + selectedGroupSlots.filter { canRenameInput($0) },
             selectedObject: selectedIDs.count == 1 ? selectedIDs.first : nil,
             selectedObjects: Array(selectedIDs),
             // The same shortcut for a marker's name, a region's and a comment's text: one gesture to name

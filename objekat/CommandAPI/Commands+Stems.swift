@@ -26,6 +26,11 @@ extension CommandRegistry {
                     "color_hex": stem.colorHex.map { .string(ObjectColorChoice.format($0)) } ?? .null,
                     "muted": .bool(stem.muted),
                     "route_to_main": .bool(stem.routeToMain),
+                    "output": .string(vm.output(of: stem).apiName),
+                    // The pair chosen is not on the card: the Main plays on 1-2, another stem is silent.
+                    "output_absent": .bool(vm.outputIsAbsent(stem)),
+                    "latency": .int(stem.latency ?? LatencyChoice.usual),
+                    "own_latency": .bool(vm.hasOwnLatency(stem)),
                     "plugin_count": .int(stem.plugins.filter { !$0.isChannelPick }.count),
                 ])
             }
@@ -170,15 +175,60 @@ extension CommandRegistry {
                             "muted": .bool(vm.stems.first { $0.id == id }?.muted ?? false)])
         }
 
+        register("stem.set_output",
+                 summary: """
+                 Where a stem leaves: `main` (the default), a pair of the card's outputs (`1-2`, `3-4`…), or `none` (computed, heard \
+                 nowhere). The Main only takes a pair. A pair the card does not have is kept and answered `output_absent`: the Main \
+                 then plays on 1-2, another stem is silent. Refused during a recording.
+                 """,
+                 params: [ParamSpec("id", "uuid", "Target stem."),
+                          ParamSpec("output", "string", "main | none | 1-2 | 3-4 | …")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try CommandAdapters.existingStem(try p.uuid("id"), in: vm)
+            let text = try p.string("output")
+            guard let output = StemOutput(apiName: text) else {
+                throw CommandError(code: .bad_params, message: "output '\(text)': main, none, or a pair (1-2, 3-4…)")
+            }
+            if id == vm.mainStemID, output == .main || output == .none {
+                throw CommandError(code: .invalid_state, message: "the Main leaves by a pair of the card")
+            }
+            if let why = vm.setStemOutput(id, output) { throw CommandError(code: .invalid_state, message: why) }
+            guard let stem = vm.stems.first(where: { $0.id == id }) else { return .null }
+            return .object(["id": .string(id.uuidString), "output": .string(vm.output(of: stem).apiName),
+                            "output_absent": .bool(vm.outputIsAbsent(stem)), "route_to_main": .bool(stem.routeToMain)])
+        }
+
+        register("stem.set_latency",
+                 summary: """
+                 « Complex latency »: how far ahead a stem that leaves by the card is computed, in samples (the Main too); 0 = the \
+                 card's own. Kept while the option is off (`audio.set_complex_latency`) and while the stem goes to the Main, whose \
+                 latency it then follows. `played`: what it is now, never less than the card's. Refused during a recording.
+                 """,
+                 params: [ParamSpec("id", "uuid", "Target stem."),
+                          ParamSpec("frames", "int", "0, or a power of two up to 2048. 512 to begin with.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try CommandAdapters.existingStem(try p.uuid("id"), in: vm)
+            let frames = try p.int("frames")
+            guard LatencyChoice.isValid(frames) else {
+                throw CommandError(code: .bad_params, message: "frames \(frames): 0, or a power of two from 16 to \(LatencyChoice.largest)")
+            }
+            if let why = vm.setStemLatency(id, frames) { throw CommandError(code: .invalid_state, message: why) }
+            let kept = vm.stems.first { $0.id == id }?.latency ?? LatencyChoice.usual
+            return .object(["id": .string(id.uuidString), "latency": .int(kept),
+                            "played": .int(LatencyChoice.played(kept, card: AudioDeviceStatus.shared.snapshot.bufferSize))])
+        }
+
         register("stem.route_to_main",
-                 summary: "Sums (or not) the stem's bus into the main mix.",
+                 summary: "Sums (or not) the stem's bus into the main mix. The same as `stem.set_output` with `main` or `none`.",
                  params: [ParamSpec("id", "uuid", "Target stem."),
                           ParamSpec("on", "bool", "true = summed into the Main.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try CommandAdapters.existingStem(try p.uuid("id"), in: vm)
             let on = try p.bool("on")
-            vm.setStemRouteToMain(id, on: on)
+            if let why = vm.setStemRouteToMain(id, on: on) { throw CommandError(code: .invalid_state, message: why) }
             return .object(["id": .string(id.uuidString),
                             "route_to_main": .bool(vm.stems.first { $0.id == id }?.routeToMain ?? true)])
         }

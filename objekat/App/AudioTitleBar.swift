@@ -130,12 +130,15 @@ struct AudioSettingsMenu: View {
             currentInput: snap.inputDeviceUID,
             inputNote: inputNote(snap, error: inputError ?? refusedInput),
             overloadNote: notices.cuts > 0 ? L("audio.menu.overload") : nil,
+            complexLatency: keeper.other.complexLatency,
             lockedReason: lockedReason,
             locks: locks, awaitedOutput: keeper.awaitedOutput, awaitedInput: keeper.awaitedInput, unmet: keeper.unmet)
         return AudioMenuModel.sections(state, labels: AudioMenuLabels(
             output: L("audio.menu.device"), input: L("audio.menu.input"),
             sameInputCard: L("audio.menu.input.same"), sampleRate: L("audio.menu.sampleRate"),
             buffer: L("audio.menu.buffer"), noOutputDevice: L("audio.menu.noDevice"),
+            cardLatency: L("audio.menu.cardLatency"), other: L("audio.menu.other"),
+            complexLatency: L("audio.menu.complexLatency"), complexLatencyHelp: L("audio.menu.complexLatency.help"),
             padlockOpen: L("audio.lock.help.open"), padlockClosed: L("audio.lock.help.closed"),
             lockedRow: L("audio.lock.row"), absent: { L("audio.lock.absent", $0) },
             absentOutputNote: L("audio.lock.absent.output.note"), absentInputNote: L("audio.lock.absent.input.note"),
@@ -183,6 +186,10 @@ struct AudioSettingsMenu: View {
             AudioLockKeeper.shared.noteBuffer(frames)
             if !OBJEngineCore.isVirtualAudio() { AudioOutputDevice.shared.rememberBufferSize(frames) }
             viewModel.engine?.setBufferSize(frames)
+        case .complexLatency:
+            var next = AudioLockKeeper.shared.other
+            next.complexLatency.toggle()
+            AudioLockKeeper.shared.chooseOther(next, remember: true)
         case nil:
             break
         }

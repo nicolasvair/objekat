@@ -5,7 +5,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 ## Barre des stems
 
 - **I-MIX-01** Une bande par stem, Main en premier : numéro (1 à 9), nom, VU, fond à la couleur du stem.
-- **I-MIX-02** Clic sur une bande : ouvre la vue du signal du stem, avec sa case « vers le Main » (absente pour le Main).
+- **I-MIX-02** Clic sur une bande : ouvre la vue du signal du stem, avec le choix de sa sortie (I-AUD-14).
 - **I-MIX-03** « + » crée un stem, sans ouvrir sa vue.
 - **I-MIX-04** Glisser une bande la réordonne. Le Main ne bouge pas et rien ne passe devant lui.
 - **I-MIX-05** Clic droit : renommer, supprimer, couleur (9, et « + » pour une couleur libre, comme sur les objets). Le Main n'a que la couleur. Supprimer demande confirmation et dit ce qui est perdu.
@@ -19,7 +19,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 
 - **I-MIX-11** Couleur selon le niveau : gris sous -40 dB, bleu vers -30, vert de -18 à -12, orange à -6, rouge à 0 dBFS. Les VU des plugins et des entrées changent de couleur aux mêmes niveaux : vert jusqu'à -12, orange vers -6, rouge à 0.
 - **I-MIX-12** Montée immédiate, retour en une seconde environ.
-- **I-MIX-13** Voyant de saturation mémorisé dès 0 dBFS, seulement sur le Main et les stems détachés. Un clic l'éteint.
+- **I-MIX-13** Voyant de saturation mémorisé dès 0 dBFS, seulement sur le Main et les stems qui ne vont pas vers lui. Un clic l'éteint.
 
 ## Touches
 

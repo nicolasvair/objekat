@@ -302,6 +302,8 @@ extension EditViewModel {
         renamingInput = nil
         selectedRecordInputs = []
         selectedMidiInputs = []
+        selectedGroupSlots = []
+        openInputGroups = []
         openStemPopoverID = nil
         renamingStemID = nil
         renamingListID = nil

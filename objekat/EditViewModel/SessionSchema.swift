@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 57
+    static let formatVersion = 59
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -128,6 +128,11 @@ enum SessionSchema {
         "  integer, wins over it), a chain, a mute and routeToMain — NO LEVEL, the Main neither: a gain stage at the end",
         "  of its plugins gives it one. Up to format 56 a stem had a gainDb (opening the file turns it into that gain",
         "  stage) and the palette had a tenth colour at index 7 (kept as a colorHex; 8 and 9 became 7 and 8).",
+        "  Since format 58 a bus also says where it leaves: outputPair, the pair of the sound card's outputs, counted from 0",
+        "  (0 = outputs 1-2). For the main bus, absent = 0. For another stem it is read only when routeToMain is false: absent =",
+        "  no output, the stem is computed and heard nowhere (what routeToMain false meant before 58). A pair the card does not",
+        "  have stays written: the main bus then plays on 1-2, another stem is silent. latency: the « complex latency » chosen",
+        "  for that bus, in samples (0 = the card's own; absent = 512), read only by an app that has the option on.",
         "sends — sends towards an aux object: { auxID, levelDb, enabled, tap?, refusal? }. ONE per (object, aux). Since",
         "  format 21 an object reaches ANY aux of its own stem or of the Main, in any group at any depth",
         "  (a send to an aux in another stem, to a non-aux, or that would make the aux's return run before",
@@ -350,9 +355,9 @@ enum SessionSchema {
         "",
         "recordInputs — the sound card's RECORDING INPUTS as this project names them: { deviceName?,",
         "  pairs?, names? }. The card's channels are numbered from 1 on screen (0-based in `pairs`).",
-        "  pairs — the FIRST channel (0-based) of each declared stereo pair, ascending: [0, 1] = the",
-        "  pairs 1-2 and 2-3. Pairs may OVERLAP; a channel under a pair has no mono input of its own",
-        "  until the pair is removed. names — a custom name by input key: \"3\" for the mono input on",
+        "  pairs — the FIRST channel (0-based) of each declared stereo pair, ascending: [0, 2] = the",
+        "  pairs 1-2 and 3-4. A pair takes the place of its two channels. Before format 59 pairs could overlap: the",
+        "  first of the two is read, the other dropped. names — a custom name by input key: \"3\" for the mono input on",
         "  channel 3, \"1-2\" for the stereo pair of channels 1 and 2; an input with no entry is called",
         "  \"In 3\" / \"In 1-2\". deviceName is the card these were made on, INDICATIVE only: a project",
         "  opened on another card keeps the same channel numbers. Absent = no pair, no name (every",
@@ -367,6 +372,10 @@ enum SessionSchema {
         "  come back under another id: it is found again by its name). A chain is MOUNTED on the engine only",
         "  while its input is heard or open in an editor; the file keeps its plugin states either way. An empty",
         "  chain is not written. Part of the undo history.",
+        "  groups (format 59, optional) — the INPUT GROUPS, several inputs taken together, top to bottom: [{ id, name,",
+        "  inputs: [{ input: { first, count } } | { midi: { id, name } }], names? }]. names as in recordInputs, for this",
+        "  group only. A group's own effects are in `audio` under its id, those of one of its inputs in `audio` / `midi`",
+        "  under \"<group id>/<input key>\". A build before 59 loses the groups at its next save.",
         "recordInput — on a GROUP only: { first, count } the card input this group listens to when it is",
         "  armed for recording (first 0-based, count 1 = mono or 2 = stereo pair). A group with an input",
         "  is a RECORDING ZONE. Absent = none. The input is a channel number, not a device: if the card",
@@ -418,6 +427,8 @@ enum SessionSchema {
         "  the tab in front: { output, input: { uid, name }, sampleRate, bufferSize }, each optional = not locked. output is the",
         "  card's name; input.uid absent = the output card's own inputs. A locked output card that is not there leaves the",
         "  project silent: it is waited for, no other is taken. A build before 57 ignores the key. Outside the undo history.",
+        "  Since format 58, other: { complexLatency, inputLatency } — the « complex latency » option and the latency of what is",
+        "  heard live (samples, 0 = the card's own), locked together.",
         "customScripts (format 48, optional) — the project's custom scripts (folder « Custom Scripts »), by script folder:",
         "  { folder: { enabled, controls: { name: source }, devices: [ { id, name } ], oscPrefixes: [ \"/a\", \"/b/*\" ] } }.",
         "  A named control is bound to a source (as in controlMappings); a whole device / an OSC prefix hands the script",

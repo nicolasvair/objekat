@@ -21,6 +21,7 @@ struct Desk {
     var open: String? = "Speakers"
     var buffer = 512
     var input: String? = nil
+    var other = AudioLocks.Other()
     var steps: [AudioLockStep] = []
 
     var cards: AudioCards {
@@ -31,6 +32,7 @@ struct Desk {
         c.systemOutput = "Speakers"
         c.output = open
         c.input = input
+        c.other = other
         if let o = open { c.rate = rate[o]!; c.buffer = buffer; c.rates = rates[o]!; c.buffers = buffers[o]! }
         return c
     }
@@ -49,6 +51,7 @@ struct Desk {
                 rate[open!] = r
             case .buffer(let b): buffer = b
             case .input(let i): input = i
+            case .other(let o): other = o
             }
         }
     }
@@ -126,8 +129,17 @@ struct Desk {
         d.open = "Speakers"; m.learn(from: d.cards, under: L(output: "Speakers"))
         check("but one that is no longer there is", m.input == nil)
 
+        // The « Other » category: the option and the latency of the inputs, together, whatever the card.
+        d = Desk(); m = AudioMachine(); was = L(); d.other = .init(complexLatency: true, inputLatency: 128); show(L())
+        show(L(other: .init())); check("locked off: the project's", d.other == .init() && d.steps == [.other(.init())])
+        show(L()); check("and the machine's given back, both", d.other == .init(complexLatency: true, inputLatency: 128))
+        d.plugged = ["Speakers"]; show(L(output: "Apollo", other: .init(complexLatency: true, inputLatency: 512)))
+        check("taken even while the card is waited for", d.open == nil && d.other.inputLatency == 512)
+        var o = L(); check("no card open: it can be locked all the same", o.close(.other, on: d.cards) && o.other == d.other && o.holds(.other))
+        o.open(.other); check("and unlocked", o.isEmpty)
+
         // The file.
-        let full = L(output: "Apollo", input: .init(uid: nil, name: nil), sampleRate: 44100, bufferSize: 128)
+        let full = L(output: "Apollo", input: .init(uid: nil, name: nil), sampleRate: 44100, bufferSize: 128, other: .init(complexLatency: true, inputLatency: 256))
         let back = try! JSONDecoder().decode(L.self, from: JSONEncoder().encode(full))
         check("written and read back, « same card » included", back == full && back.holds(.input))
 
@@ -144,19 +156,21 @@ struct Desk {
                 } else {
                     m.learn(from: d.cards, under: was)
                     was = L(output: pick([nil, "Apollo", "Old"]), input: pick([nil, .init(uid: nil), .init(uid: "mic", name: "MIC")]),
-                            sampleRate: pick([nil, 44100, 48000, 96000]), bufferSize: pick([nil, 64, 256, 1024]))
+                            sampleRate: pick([nil, 44100, 48000, 96000]), bufferSize: pick([nil, 64, 256, 1024]),
+                            other: pick([nil, .init(), .init(complexLatency: true, inputLatency: 64)]))
                 }
                 d.settle(was, &m)
                 let c = d.cards
-                let good = d.steps.count <= 5 && (AudioLockRules.awaitedOutput(was, c) != nil ? d.open == nil
+                let good = d.steps.count <= 6 && (AudioLockRules.awaitedOutput(was, c) != nil ? d.open == nil
                     : (was.output ?? "Speakers") == d.open
+                    && d.other == (was.other ?? start.other)
                     && (was.sampleRate == nil || c.rate == was.sampleRate || !c.rates.contains(was.sampleRate!))
                     && (was.bufferSize == nil || c.buffer == was.bufferSize || !c.buffers.contains(was.bufferSize!)))
                 if !good { check("round \(round)", false, "\(was) → \(d.open ?? "-") \(d.steps)"); break }
             }
             d.plugged = start.plugged
             for o: String? in ["Apollo", "Old", nil] { m.learn(from: d.cards, under: was); was = L(output: o); d.settle(was, &m) }
-            if d.open != "Speakers" || d.rate != start.rate || d.buffer != 512 || d.input != nil {
+            if d.open != "Speakers" || d.rate != start.rate || d.buffer != 512 || d.input != nil || d.other != start.other {
                 check("round \(round): the machine is as it was", false, "\(d.open ?? "-") \(d.rate) \(d.buffer) \(d.input ?? "-")"); break
             }
         }

@@ -93,7 +93,10 @@ uint32_t op_stream_failed (const void*);     // combien de lectures ce fichier a
 void op_stream_stats (int64_t out[4]);       // octets en mémoire, pages lues, refus du disque, pages rendues muettes
 int32_t op_prefetch (const void* engine, const void* map, int64_t clock, int32_t span);
 int32_t op_process (void*, int64_t clock, float* l, float* r, uint64_t deadline);  // rend le nombre de chaînes en retard ou mortes
+void     op_output (void*, int32_t node, float* l, float* r);      // une autre sortie du même bloc : une paire de la carte
 int32_t op_adopt (void* dst, void* src, int64_t clock, int32_t edit);                         // dst continue ce que src a laissé à cette horloge
+int32_t op_reach (const OPNode* nodes, int32_t num_nodes, const OPSend* sends, int32_t num_sends, int32_t node, int32_t* worst);   // retard jusqu'à la sortie de ce qui entre dans `node` ; worst[2] : l'effet qui en prend le plus, et combien
+void    op_handoff (void* dst, void* src);              // dst repart ailleurs, après un silence : les notes tenues et les effets internes suivent
 // Même chose quand le graphe a changé (morph.rs) : ce qui est touché est raccordé en un bloc, le reste continue au bit près.
 int32_t op_morph_prepare (void* dst, void* src, int32_t* twice);                // à l'avance, anneaux posés ; rend le nombre de nœuds touchés ; twice : ceux dont les plugins verront un bloc deux fois
 int64_t op_morph (void* dst, void* src, int64_t clock, int32_t prime);             // rend l'horloge jusqu'où dst se sert encore de src

@@ -116,9 +116,8 @@ extension CommandRegistry {
         register("input.set_pairs",
                  summary: """
                  Declares which neighbouring channels form ONE stereo input: `pairs` lists the FIRST \
-                 channel of each (0 = channels 1+2, 2 = channels 3+4). A paired channel KEEPS its mono \
-                 (the monos always stay offered), and pairs may OVERLAP (0 and 1 = channels 1+2 and 2+3: both stereo inputs \
-                 exist, channel 2 is read by each), a pair outside the card is ignored. `[]` goes \
+                 channel of each (0 = channels 1+2, 2 = channels 3+4). A pair takes the place of its two \
+                 inputs; of two pairs that overlap the first is kept, a pair outside the card is ignored. `[]` goes \
                  back to all-mono. Answers like `input.list` (`pairs` = the ones in force). The pairs \
                  are kept IN THE PROJECT (`recordInputs`), outside the undo, and mark it modified. \
                  While the inputs are closed they are kept as given: a pair the card cannot hold is \
@@ -140,8 +139,8 @@ extension CommandRegistry {
         }
 
         register("input.pair",
-                 summary: "Reads channels `first` and `first + 1` (0-based) as ONE stereo input, next to the " +
-                          "pairs already declared. A no-op when it exists already. `invalid_state` while a recording " +
+                 summary: "Reads channels `first` and `first + 1` (0-based) as ONE stereo input, in the place " +
+                          "of the two. A no-op when one of them is in a pair already. `invalid_state` while a recording " +
                           "is running. Answers like `input.list`.",
                  params: [ParamSpec("first", "int", "First channel of the pair, 0-based.")],
                  undo: .none) { p in
@@ -155,7 +154,7 @@ extension CommandRegistry {
 
         register("input.unpair",
                  summary: "Takes the stereo pair that starts on channel `first` (0-based) apart: its two monos " +
-                          "are offered again (unless another pair holds them). The names are kept. `invalid_state` " +
+                          "are offered again. The names are kept. `invalid_state` " +
                           "while a recording is running.",
                  params: [ParamSpec("first", "int", "First channel of the pair, 0-based.")],
                  undo: .none) { p in
@@ -207,6 +206,7 @@ extension CommandRegistry {
                                        message: "input \(missing.first)/\(missing.count) is not listed")
                 }
             }
+            if !refs.isEmpty { vm.selectedGroupSlots = [] }
             vm.selectedRecordInputs = refs
             return Self.inputSelectionPayload(vm)
         }
@@ -285,6 +285,7 @@ extension CommandRegistry {
 
         registerRecordZoneCommands()
         registerRecordMidiCommands()
+        registerInputGroupCommands()
     }
 
     /// The pairing is fixed while a recording runs (changing it would stop the take and lose it).
@@ -319,13 +320,17 @@ extension CommandRegistry {
                  than the floor: refused. In an open group's sub-lane the zone is a sub-group. `time` is \
                  NOT snapped (the hand's gesture snaps; the machine's door is exact). `dry_run` plans \
                  without changing anything. One undo point for a change, none for a refusal. \
-                 `outcome`: create | assign | refuse (`reason` says why). A zone CREATED from an input that carries FX (card input) or an instrument (MIDI input) starts with an independent copy of it (new ids, live state, no link) and says so in `inherited` {fx, instrument}; a zone that already exists is never changed.
+                 `outcome`: create | assign | refuse (`reason` says why). A zone CREATED from an input that carries FX (card input) or an instrument (MIDI input) starts with an independent copy of it (new ids, live state, no link) and says so in `inherited` {fx, instrument}; a zone that already exists is never changed. \
+                 `input_group` alone: a new group of its name, with its effects and one zone per input, on ONE lane; \
+                 refused over an existing group (`inputGroupOnGroup`).
                  """,
                  params: [ParamSpec("first", "int", required: false, "First channel of the input, 0-based."),
                           ParamSpec("count", "int", required: false, "1 (mono, default) or 2 (stereo pair)."),
                           ParamSpec("midi", "string", required: false, "A MIDI input id, instead of first / count."),
                           ParamSpec("inputs", "array<object>", required: false,
                                     "Several inputs [{first, count?} | {midi}], instead of first / count."),
+                          ParamSpec("input_group", "uuid", required: false,
+                                    "An input group: dropped whole, or the `inputs` of it alone."),
                           ParamSpec("lane", "int", "Display lane under the cursor."),
                           ParamSpec("time", "number", "Instant under the cursor, seconds."),
                           ParamSpec("visible_secs", "number", required: false,
@@ -338,19 +343,19 @@ extension CommandRegistry {
             let time = try p.double("time")
             let visible = try p.double("visible_secs", or: 100)
             let pps = vm.pixelsPerSecond
+            let from = p.raw["input_group"] == nil ? nil : try Self.inputGroup(p, key: "input_group", vm: vm)
+            if let from, p.raw["inputs"] == nil {
+                if try p.bool("dry_run", or: false) {
+                    return Self.recordPlanJSON(vm.planInputGroupDrop(displayLane: lane, time: time, visibleSpanSecs: visible,
+                                                                     pixelsPerSecond: pps), group: nil, applied: false)
+                }
+                let r = vm.dropInputGroup(from.id, displayLane: lane, time: time, visibleSpanSecs: visible, pixelsPerSecond: pps)
+                return Self.recordPlanJSON(r.plan, group: r.group, applied: r.group != nil)
+            }
             if p.raw["inputs"] != nil {
-                var refs: [RecordSource] = []
-                for (k, e) in try p.array("inputs").enumerated() {
-                    if let id = e["midi"]?.stringValue {
-                        refs.append(.midi(try Self.midiRef(id: id, vm: vm)))
-                        continue
-                    }
-                    guard let first = e["first"]?.intValue, first >= 0,
-                          [1, 2].contains(e["count"]?.intValue ?? 1) else {
-                        throw CommandError(code: .bad_params,
-                                           message: "inputs[\(k)]: needs 'midi', or 'first' >= 0 and 'count' 1 or 2")
-                    }
-                    refs.append(.audio(InputRef(first: first, count: e["count"]?.intValue ?? 1)))
+                let refs = try Self.inputSources(p, group: from, vm: vm)
+                if let from, !refs.allSatisfy(from.inputs.contains) {
+                    throw CommandError(code: .not_found, message: "no such input in this group")
                 }
                 guard !refs.isEmpty else { throw CommandError(code: .bad_params, message: "'inputs' is empty") }
                 if try p.bool("dry_run", or: false) {
@@ -358,7 +363,7 @@ extension CommandRegistry {
                                                    visibleSpanSecs: visible, pixelsPerSecond: pps)
                     return Self.recordPlansJSON(plans, groups: [], lane: lane, applied: false)
                 }
-                let r = vm.dropRecordSources(refs, displayLane: lane, time: time, visibleSpanSecs: visible,
+                let r = vm.dropRecordSources(refs, group: from?.id, displayLane: lane, time: time, visibleSpanSecs: visible,
                                              pixelsPerSecond: pps)
                 return Self.recordPlansJSON(r.plans, groups: r.groups, lane: lane,
                                             applied: !RecordZonePlanner.isRefused(r.plans))
@@ -772,7 +777,7 @@ extension CommandRegistry {
         return .object(o)
     }
 
-    /// The Inputs tab's selection, in the tab's order (every pair, then every mono).
+    /// The Inputs tab's selection, in the tab's order.
     @MainActor
     static func inputSelectionPayload(_ vm: EditViewModel) -> JSONValue {
         let chosen = vm.visibleRecordInputs.filter { vm.selectedRecordInputs.contains($0) }
@@ -804,7 +809,7 @@ extension CommandRegistry {
         ])
     }
 
-    /// What the Inputs tab lists — every pair, then every mono — with the NAME the project
+    /// What the Inputs tab lists, in the order of the channels, with the NAME the project
     /// gives each (`custom` = a name was typed, else the default) and whether it is being heard.
     /// Empty while the inputs are closed (the card's channels are unknown).
     @MainActor

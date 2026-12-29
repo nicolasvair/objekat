@@ -2,22 +2,17 @@
 
 ## Écarts : décidés, pas encore dans le code
 
-| N° | Règle | Ce que fait le code |
-|---|---|---|
-| E-MIX-07 | M-MIX-19, M-MIX-20 | Les boucles sont jugées entre groupes entiers : deux groupes qui s'envoient l'un à l'autre, ou un aux qui envoie vers un aux contenu dans un groupe de son niveau, sont refusés même sans vraie boucle. |
-| E-MID-07 | I-MID-07, 08, 16, 17, M-MID-10, 22 à 24, S-MID-06 | Pas de groupe d'entrées ; les paires ont leur section en haut et laissent leurs deux entrées dans la liste ; 1-2 et 2-3 peuvent exister ensemble (`InputPairing.visibleInputs`). |
-| E-AUD-07 | I-AUD-06, 10 à 14, M-MIX-01, S-MIX-05, M-AUD-10, 11, S-AUD-07, 08 | Aucun réglage, et un stem détaché n'a pas de sortie. Le moteur sépare déjà les deux, avec une session fixe à 512 ou plus (`player.h`, `sessionBlock`). |
-
-Détail, avec les endroits du code : [ecarts_design.md](ecarts_design.md).
+Aucun pour le moment. Ceux du système de design : [ecarts_design.md](ecarts_design.md).
 
 ## Questions : à trancher
 
-- **Q-AUD-03** (M-AUD-03) Un micro Bluetooth tourne à 16 ou 24 kHz : avec une sortie à 48 kHz, il est refusé. Le laisser entrer, converti par macOS ?
+Aucune pour le moment.
 
 ## Mis de côté
 
 Voulu, à étudier avant de décider :
 
+- Boucles jugées sur le trajet réel du son (M-MIX-19, M-MIX-20) : deux groupes pourraient s'envoyer l'un à l'autre, et un aux envoyer dans un groupe voisin. Demande de changer l'ordre de calcul du moteur ; des envois muets d'anciens projets se mettraient à sonner.
 - Effets audio ajoutés par une extension. Un programme à part est trop lent pour le son ; pistes : un petit langage audio exécuté par Objekat, ou un assemblage des plugins internes.
 - Images dans les stems : un stem pourrait recevoir des images en plus du son, pour exporter la vidéo par couches (change M-MIX-07). Pas prioritaire.
 - Changer la durée d'un son sans changer sa hauteur (S-EDI-05). Le moteur actuel n'a aucune bibliothèque pour cela ; il en faudrait une compatible AGPLv3.

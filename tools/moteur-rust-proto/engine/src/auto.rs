@@ -84,6 +84,9 @@ pub struct Auto {
     opens: i64,
     /// Horloge où le lissage continue ; ailleurs, il est refait.
     next: i64,
+    /// Le geste de transport qu'on suivait, et la timeline où il en était : un départ ailleurs part au niveau exact (S-MIX-08), un tour de la boucle de lecture non.
+    seg: u64,
+    at: i64,
     hold: i64,
     /// Le pas sur lequel se cale l'ouverture : la grille, ou le bloc de Tracktion avec `compat`.
     pub snap: i64,
@@ -95,14 +98,14 @@ pub struct Auto {
 impl Auto {
     pub unsafe fn new(c: &[OPCurve], base: [f32; PARAMS], send: bool, sr: f64, g: i64, opens: i64) -> Option<Auto> {
         let curves: Vec<_> = c.iter().filter(|c| c.num > 0).map(|c| (c.param as usize, std::slice::from_raw_parts(c.points, c.num as usize).to_vec())).collect();
-        (!curves.is_empty()).then_some(Auto { curves, base, send, sr, g, phase: 0, opens, next: i64::MIN, hold: i64::MIN, snap: g, carry: None })
+        (!curves.is_empty()).then_some(Auto { curves, base, send, sr, g, phase: 0, opens, next: i64::MIN, seg: 0, at: i64::MIN, hold: i64::MIN, snap: g, carry: None })
     }
     pub fn read(&self, t: i64) -> [f32; PARAMS] {
         let mut v = self.base;
         for (k, p) in &self.curves { v[*k] = value(p, t as f64 / self.sr); }
         v
     }
-    pub fn resume(&mut self, o: &Auto) { self.next = o.next; self.hold = o.hold; }
+    pub fn resume(&mut self, o: &Auto) { self.next = o.next; self.seg = o.seg; self.at = o.at; self.hold = o.hold; }
 
     fn aim(&self, r: &mut [Ramp; 2], t: i64) {
         let v = self.read(t);
@@ -143,12 +146,16 @@ impl Auto {
         if k.into > 0 && t >= at { self.aim(r, t); for r in r.iter_mut() { r.skip(k.into); } }
     }
 
-    pub fn run(&mut self, r: &mut [Ramp; 2], clock: i64, ticks: &[OPTick], a: &mut [f32], b: &mut [f32]) {
+    pub fn run(&mut self, r: &mut [Ramp; 2], clock: i64, runs: &[Run], ticks: &[OPTick], a: &mut [f32], b: &mut [f32]) {
         if let Some(t) = self.carry {
             if self.next == i64::MIN { self.aim(r, t); for r in r.iter_mut() { r.land(); } }
         } else if clock != self.next { self.seed(r, &ticks[0]); }
+        let mut fresh = self.next != clock;
         self.next = clock + a.len() as i64;
         for k in ticks {
+            let (u, t) = (&runs[k.run as usize], k.t + k.into as i64);
+            if !fresh && self.carry.is_none() && u.playing && u.seg != self.seg && t != self.at { self.seed(r, k); }
+            (fresh, self.seg, self.at) = (false, u.seg, if u.playing { t + k.len as i64 } else { t });
             // Chaque tour d'une boucle de groupe part au niveau exact, comme le premier.
             if k.turn > 0 && self.carry.is_none() { self.seed(r, k); }
             let w = k.off as usize..(k.off + k.len) as usize;
@@ -180,7 +187,7 @@ mod tests {
             let mut k = [OPTick::default(); TICKS];
             let n = ticks(&[Run { len: block, t, playing: true, ..Run::default() }], a.g, 0, &mut k);
             let (mut x, mut y) = (vec![1.0; block], vec![1.0; block]);
-            a.run(&mut r, t, &k[..n], &mut x, &mut y);
+            a.run(&mut r, t, &[Run { len: block, t, playing: true, ..Run::default() }], &k[..n], &mut x, &mut y);
             v.extend(x);
             t += block as i64;
         }

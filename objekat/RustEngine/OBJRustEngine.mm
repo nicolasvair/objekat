@@ -58,6 +58,8 @@ struct OBJRustMidiInput : juce::MidiInputCallback {
 };
 /// A chain laid on an input: a card's (`device` empty) or a MIDI one's.
 struct OBJRustInputHost { std::pair<int, int> input { -1, 0 }; std::string device; juce::var plugins, instruments; };
+/// An input of an input group: heard through its own chain, then through the group's.
+struct OBJRustGroupInput { std::string group; float db = 0; bool heard = false; auto operator<=>(const OBJRustGroupInput&) const = default; };
 struct OBJRustGroupMonitor { std::pair<int, int> audio { -1, 0 }; std::string midiDevice; };
 struct OBJRustTakenMidi { std::string device; int64_t clock; uint8_t b[3]; };
 /// The card's own word that something about it changed.
@@ -68,14 +70,15 @@ struct OBJRustCardCallback : juce::AudioIODeviceCallback {
     std::shared_ptr<Player> player; std::vector<float> spare; std::function<void()> changed; juce::AudioDeviceManager* cards = nullptr; double usage = 0; std::vector<int> active;      // active : the card's channel of each input handed over
     void audioDeviceIOCallbackWithContext(const float* const* in, int numIn, float* const* out, int numOut, int n,
                                           const juce::AudioIODeviceCallbackContext&) override {
+        const int pairs = player ? player->x.pairs : 1;
         if ((size_t) n * 2 > spare.size()) { for (int c = 0; c < numOut; ++c) if (out[c]) juce::FloatVectorOperations::clear(out[c], n); return; }
-        float* l = numOut > 0 && out[0] ? out[0] : spare.data();
-        float* r = numOut > 1 && out[1] ? out[1] : spare.data() + n;
+        // Two channels per open pair; what the card does not have is computed for nothing.
+        float* to[2 * Player::kIn]; for (int c = 0; c < 2 * pairs; ++c) to[c] = c < numOut && out[c] ? out[c] : spare.data() + (c % 2) * n;
         const float* at[Player::kIn] = {}; for (size_t i = 0; i < active.size() && (int) i < numIn; ++i) if (active[i] < Player::kIn) at[active[i]] = in[i];
         // The computer cannot keep up: this block is given up (S-AUD-06), and the next one tried again.
         const bool cut = usage > objoverload::limit().load(std::memory_order_relaxed);
-        if (player && !cut) player->callback(at, l, r, n); else { juce::FloatVectorOperations::clear(l, n); juce::FloatVectorOperations::clear(r, n); }
-        for (int c = 2; c < numOut; ++c) if (out[c]) juce::FloatVectorOperations::clear(out[c], n);
+        if (player && !cut) player->callback(at, to, n); else for (int c = 0; c < std::min(2 * pairs, numOut); ++c) if (out[c]) juce::FloatVectorOperations::clear(out[c], n);
+        for (int c = 2 * pairs; c < numOut; ++c) if (out[c]) juce::FloatVectorOperations::clear(out[c], n);
         if (cut) { objoverload::blockCut(); usage = std::min(0.9, usage * 0.99); } else if (cards) usage = cards->getCpuUsage();
     }
     void audioDeviceAboutToStart(juce::AudioIODevice* d) override { spare.assign((size_t) std::max(8192, d->getCurrentBufferSizeSamples()) * 2, 0.0f); active.clear(); const auto a = d->getActiveInputChannels(); for (int c = a.findNextSetBit(0); c >= 0; c = a.findNextSetBit(c + 1)) active.push_back(c); if (changed) changed(); }
@@ -97,8 +100,10 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
     OBJRustCardCallback _card;
     std::shared_ptr<Player> _player;
     std::mutex _playerLock;                       // `_player` is read by the reading queue
+    BOOL _complexLatency; NSInteger _inputLatency, _audioProbePair;      // « Latence complexe », the latency of what is heard live (0 : the card's)
     std::atomic<uint64_t> _asked;                 // the last document asked for
-    NSData* _json; NSString* _folder;             // it, to open again when the card changes
+    NSData* _json; NSString* _folder;             // the one that plays
+    NSData* _askedJson; NSString* _askedFolder;   // the last one asked for, under _playerLock: what another player opens again
     double _tempo; NSInteger _num, _den; double _loopA, _loopB; BOOL _noCard;
     std::vector<double> _parseMs, _readMs, _fitMs;    // main thread
     BOOL _unswept;                                   // documents have gone since the sounds were last looked over
@@ -110,7 +115,7 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
     // What comes in (@see OBJRustInputs.h)
     OBJRustCardWatcher _cardWatcher; std::vector<int> _inputPairs;
     std::set<std::pair<int, int>> _monitoredInputs, _armedInputs; std::map<std::pair<int, int>, float> _inputMonitorGains;
-    std::map<std::string, OBJRustInputHost> _hosts; std::map<std::string, OBJRustGroupMonitor> _groupMonitors;
+    std::map<std::string, OBJRustInputHost> _hosts; std::map<std::string, OBJRustGroupInput> _groupInputs; std::map<std::string, float> _inputGroups; std::map<std::string, OBJRustGroupMonitor> _groupMonitors;
     std::map<std::string, std::shared_ptr<OBJRustMidiInput>> _midi; std::vector<std::shared_ptr<OBJRustMidiInput>> _midiList; std::shared_ptr<OBJRustMidiInput> _allMidi;
     std::map<std::string, OBJMidiActivityCore*> _midiActivity; std::unique_ptr<OBJControlMidiGate> _controlFilter; std::set<std::string> _monitoredMidi; std::map<std::string, float> _midiGains;
     juce::MidiDeviceListConnection _midiPorts;
@@ -126,6 +131,7 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
 
 @synthesize isDocumentInFlight = _isDocumentInFlight, onNeedsDocument = _onNeedsDocument, onPhotograph = _onPhotograph, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onPluginHand = _onPluginHand, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
 @synthesize onAudioDeviceChanged = _onAudioDeviceChanged, onInputCardLost = _onInputCardLost, onRecordingFinished = _onRecordingFinished, onMidiDevicesChanged = _onMidiDevicesChanged, onControlMidiEvents = _onControlMidiEvents;
+@synthesize audioProbePair = _audioProbePair;
 @synthesize onARAContentChanged = _onARAContentChanged, onARATransportRequest = _onARATransportRequest;
 
 // MARK: The launch
@@ -186,14 +192,24 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
     return self;
 }
 
+- (void)setComplexLatency:(BOOL)on inputLatency:(NSInteger)frames {
+    if (_complexLatency == on && _inputLatency == frames) return;
+    _complexLatency = on; _inputLatency = frames; if (_player) [self fitPlayerToCard];
+}
+- (BOOL)complexLatency { return _complexLatency; }
+
 /// A player is made for ONE rate and ONE block size: another card setting is another player, which opens the document again.
 - (void)fitPlayerToCard { [self makePlayer:NO]; }
 - (void)makePlayer:(BOOL)anyway {
     auto* dev = _cards->getCurrentAudioDevice();
     const double sr = dev ? dev->getCurrentSampleRate() : 48000.0; const int h = Player::block(dev ? dev->getCurrentBufferSizeSamples() : 512);
-    if (sr <= 0 || h <= 0 || (!anyway && _player && _player->sr == sr && _player->H == h)) return;
+    const oprust::Setup setup { (bool) _complexLatency, (int) _inputLatency, std::clamp(dev ? dev->getActiveOutputChannels().countNumberOfSetBits() / 2 : 1, 1, (int) Player::kIn) };
+    if (sr <= 0 || h <= 0 || (!anyway && _player && _player->sr == sr && _player->H == h && _player->setup == setup)) return;
     if (_recordingActive) [self stop];
-    auto next = std::make_shared<Player>(sr, h, _formats);
+    auto next = std::make_shared<Player>(sr, h, _formats, setup);
+    // The same card, still playing: the sound goes down, then comes back up. A card that has just been reopened was silent already.
+    const bool same = !anyway && !_noCard && _player && _player->sr == sr && _player->H == h && _player->setup.pairs == setup.pairs && dev && dev->isPlaying();
+    if (same) { next->soft.store(_player->playing); _player->hush.store(true); for (int k = 0; k < 100 && !_player->hushed.load(); ++k) juce::Thread::sleep(1); }
     auto* rack = _rack.get(); auto* bay = _bay.get(); next->x.ara = true; next->x.lend = [rack, bay](const oprust::PluginDef& d, const juce::String& id) { if (d.ara) return bay->lend(d, id); auto g = rack->lend(d, id); return g ? oprust::Doc::Open { {}, g->p, g->last, g->serial } : oprust::Doc::Open {}; };
     next->x.taps = _taps.get(); next->x.ear = OBJRustTaps::hear;
     if (_player) { next->playing = false; next->want = std::llround((double) _player->head() / _player->sr * sr); if (_player->playing) next->play(); else next->seek(next->want);
@@ -205,15 +221,19 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
     _card.player = _player;
     if (!_noCard) _cards->addAudioCallback(&_card);
     [self syncListening];
-    NSLog(@"[RUST] lecture à %.0f Hz, bloc %d, session %d", sr, h, _player->S);
-    if (_json) { NSData* j = [_json retain]; NSString* f = [_folder retain];
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ [self openDocument:j folder:f]; [j release]; [f release]; }); }
+    NSLog(@"[RUST] lecture à %.0f Hz, bloc %d, session %d, écoute %d, paires %d%s", sr, h, _player->S, _player->B, setup.pairs, setup.complex ? ", latence complexe" : "");
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ [self openDocument:nil folder:nil]; });
 }
 
 // MARK: The document
 
+/// No `json`: the last one asked for, again. It is chosen with its place in the queue, so an older state never comes back over a newer one.
 - (void)openDocument:(NSData*)json folder:(NSString*)folder {
-    const uint64_t mine = ++_asked;
+    uint64_t mine;
+    { std::lock_guard<std::mutex> h(_playerLock);
+        if (json) { NSData* j = [json copy]; NSString* f = [folder copy]; [_askedJson release]; [_askedFolder release]; _askedJson = j; _askedFolder = f; }
+        else if (!_askedJson) return;
+        json = [[_askedJson retain] autorelease]; folder = [[_askedFolder retain] autorelease]; mine = ++_asked; }
     std::lock_guard<std::mutex> g(_reading);
     if (mine != _asked.load()) return;                    // a newer state is behind this one
     std::shared_ptr<Player> p; { std::lock_guard<std::mutex> h(_playerLock); p = _player; }
@@ -325,7 +345,7 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
 
 // MARK: Diagnostic: `perf.audio_probe` — reset records the output from the next start on, dump writes it (f32 stereo)
 
-- (BOOL)audioProbeReset { _player->record(60); _parseMs.clear(); _readMs.clear(); _fitMs.clear(); _rack->worstOpen = _rack->worstClose = _rack->worstState = 0; return YES; }
+- (BOOL)audioProbeReset { _player->tapePair = std::clamp((int) _audioProbePair, 0, _player->x.pairs - 1); _player->record(60); _parseMs.clear(); _readMs.clear(); _fitMs.clear(); _rack->worstOpen = _rack->worstClose = _rack->worstState = 0; return YES; }
 /// "fresh": a new player on the same card, the same instances prepared again — nothing left of what has been played.
 - (void)audioProbeMark:(NSString*)label { if ([label isEqual:@"fresh"]) [self makePlayer:YES]; }
 - (BOOL)audioProbeDumpToPath:(NSString*)path { return _player->dump(path.UTF8String); }
@@ -333,8 +353,8 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
     auto& p = *_player;
     auto list = [](const std::vector<double>& v) { NSMutableArray* a = [NSMutableArray array]; for (double d : v) [a addObject:@(d)]; return a; };
     // The clock on both sides of the head: a check of the head has to know which block it was read in.
-    const int64_t c0 = p.x.now.load(), h = p.head(), c1 = p.x.now.load();
-    return @{ @"engine": @"rust", @"head": @(h), @"clock_after": @(c1), @"probe_installed": @YES, @"sampleRate": @(p.sr), @"block": @(p.H), @"session_block": @(p.S), @"ready": @((BOOL) p.ready.load()),
+    const int64_t c0 = p.card.heard(), h = p.head(), c1 = p.card.heard();
+    return @{ @"engine": @"rust", @"head": @(h), @"clock_after": @(c1), @"probe_installed": @YES, @"sampleRate": @(p.sr), @"block": @(p.H), @"session_block": @(p.S), @"input_block": @(p.B), @"input_delay": @(p.card.D), @"complex_latency": @((BOOL) p.setup.complex), @"output_pairs": @(p.setup.pairs), @"card_late": @(p.card.late.load()), @"resets": @(p.probe.resets.load()), @"ready": @((BOOL) p.ready.load()),
               @"clock": @(c0), @"from": @(p.from.load()), @"kept": @(p.kept.load()), @"blocks": @(p.blocks.load()), @"late_callbacks": @(p.late.load()), @"odd_blocks": @(p.oddBlocks.load()),
               @"missed": @(p.probe.missed.load()), @"edits": @(p.probe.edits.load()), @"plugins": @(p.last ? p.last->owned.size() : 0), @"fresh_plugins": @(p.last ? p.last->fresh : 0),
               @"disk": ({ int64_t d[4]; op_stream_stats(d); @[@(d[0]), @(d[1]), @(d[2]), @(d[3])]; }),      // bytes held, pages read, refused by the disk, played as silence

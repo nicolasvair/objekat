@@ -54,8 +54,7 @@ extension EditViewModel {
     /// Whether the card has `ref` right now. The channel count is `AudioDeviceStatus`'s — observable, and
     /// 0 while the inputs are closed, so a project opened before "Enable inputs" has every zone greyed.
     func isRecordInputPresent(_ ref: InputRef) -> Bool {
-        InputPairing.isPresent(ref, channelCount: AudioDeviceStatus.shared.snapshot.inputChannels,
-                               pairs: recordInputs.pairs)
+        InputPairing.isPresent(ref, channelCount: AudioDeviceStatus.shared.snapshot.inputChannels)
     }
 
     // MARK: Arming
@@ -63,14 +62,18 @@ extension EditViewModel {
     /// How the [o] of a zone looks, nil when there is none (no input, or a group that cannot record).
     /// `channels` is the card's input channel count, read ONCE by the caller for a whole pass.
     func recordZoneIcon(of item: SoundObject, channels: Int) -> RecordZoneIcon.State? {
-        guard let source = item.recordSource, Self.isRecordableZone(item) else { return nil }
+        let zones = recordZones(of: item)
+        if zones.isEmpty { return nil }
+        let there = zones.filter { isRecordSourcePresent($0.recordSource!, channels: channels) }
+        if there.isEmpty { return .absent }
+        return there.allSatisfy { armedGroupIDs.contains($0.id) } ? .armed : .idle
+    }
+
+    private func isRecordSourcePresent(_ source: RecordSource, channels: Int) -> Bool {
         switch source {
-        case .audio(let ref):
-            guard InputPairing.isPresent(ref, channelCount: channels, pairs: recordInputs.pairs) else { return .absent }
-        case .midi(let ref):
-            guard resolvedMidiInput(ref) != nil else { return .absent }
+        case .audio(let ref): return InputPairing.isPresent(ref, channelCount: channels)
+        case .midi(let ref): return resolvedMidiInput(ref) != nil
         }
-        return armedGroupIDs.contains(item.id) ? .armed : .idle
     }
 
     /// Why this group cannot be armed; nil when it can.
@@ -78,7 +81,11 @@ extension EditViewModel {
         guard let item = find(id: id) else { return "unknown object" }
         guard item.isGroup else { return "only a group can record" }
         guard Self.isRecordableZone(item) else { return "an infinite, looping or consolidated group cannot record" }
-        guard let source = item.recordSource else { return "the group has no input" }
+        guard let source = item.recordSource else {
+            let zones = recordZones(of: item)
+            if zones.isEmpty { return "the group has no input" }
+            return zones.contains { armRefusal(of: $0.id) == nil } ? nil : armRefusal(of: zones[0].id)
+        }
         guard isRecordSourcePresent(source) else {
             if case .midi = source { return "the group's MIDI input is not there" }
             return "the group's input is not on the card (or the inputs are closed)"
@@ -89,12 +96,10 @@ extension EditViewModel {
     /// Arms or disarms. nil on success, otherwise why not. Disarming is always possible.
     @discardableResult
     func setArmed(_ id: UUID, on: Bool) -> String? {
-        if on {
-            if let why = armRefusal(of: id) { return why }
-            if !armedGroupIDs.contains(id) { armedGroupIDs.insert(id) }
-        } else if armedGroupIDs.contains(id) {
-            armedGroupIDs.remove(id)
-        }
+        if on, let why = armRefusal(of: id) { return why }
+        let zones = find(id: id).map { recordZones(of: $0).map(\.id) } ?? []       // itself, or the zones it holds
+        let next = on ? armedGroupIDs.union(zones.filter { armRefusal(of: $0) == nil }) : armedGroupIDs.subtracting(zones + [id])
+        if next != armedGroupIDs { armedGroupIDs = next }
         return nil
     }
 
@@ -260,6 +265,14 @@ extension EditViewModel {
         }
     }
 
+    /// The ghosts of a drag: a whole input group makes one block, on one lane.
+    func recordDropGhosts(for plans: [RecordZonePlanner.Plan], drag: InputDrag, displayLane: Int, time: Double) -> [RecordDropGhost] {
+        guard drag.isWholeGroup, case .create(let start, let end, _)? = plans.first else {
+            return recordDropGhosts(for: plans, sources: drag.sources, displayLane: displayLane, time: time)
+        }
+        return [RecordDropGhost(kind: .create, displayLane: displayLane, start: start, end: end, name: inputSlotName(InputSlot(group: drag.group)))]
+    }
+
     /// The ghosts of a drop of several inputs, one per lane: all red as soon as one lane is refused.
     func recordDropGhosts(for plans: [RecordZonePlanner.Plan], refs: [InputRef], displayLane: Int,
                           time: Double) -> [RecordDropGhost] {
@@ -292,7 +305,7 @@ extension EditViewModel {
     /// Gives the zone `id` the chain `chain` copied from an input. A new zone was born with its FX (they went through
     /// `placeClip`); the instrument goes in once the zone is in place, because the group rule needs its place to answer. A refused instrument leaves the zone without one, with the usual alert.
     /// Records what was copied for `rec.drop`.
-    private func giveInheritedChain(_ chain: InheritedChain, to id: UUID) {
+    func giveInheritedChain(_ chain: InheritedChain, to id: UUID) {
         guard !chain.isNothing else { return }
         var instrumentName: String? = nil
         if let inst = chain.instrument, !refusesInstrument(on: id) {
@@ -319,9 +332,9 @@ extension EditViewModel {
     }
 
     /// The same drop, with sources that may be MIDI inputs (a mixed drag: one lane per source, in the order
-    /// given). A MIDI source makes a zone with the MIDI input and no instrument yet.
+    /// given). `group`: the input group they were taken from, whose names and effects they carry.
     @discardableResult
-    func dropRecordSources(_ refs: [RecordSource], displayLane: Int, time: Double, visibleSpanSecs: Double,
+    func dropRecordSources(_ refs: [RecordSource], group: UUID? = nil, displayLane: Int, time: Double, visibleSpanSecs: Double,
                            pixelsPerSecond pps: Double) -> (plans: [RecordZonePlanner.Plan], groups: [UUID?]) {
         let plans = planRecordDrops(count: refs.count, displayLane: displayLane, time: time,
                                     visibleSpanSecs: visibleSpanSecs, pixelsPerSecond: pps)
@@ -351,7 +364,7 @@ extension EditViewModel {
         let copies: [InheritedChain] = plans.indices.map { i in
             switch plans[i] {
             case .create:
-                return inheritedChain(for: refs[i])
+                return inheritedChain(for: refs[i], group: group)
             case .assign, .refuse:
                 return .none
             }
@@ -380,7 +393,7 @@ extension EditViewModel {
                 // group name (@see `RecordZoneName`). `placeClip` puts it where the lane says — at the top
                 // level, or inside the open group whose sub-lanes contain it (the same rule as the planner's).
                 var zone = SoundObject(startTime: start, duration: end - start, lane: displayLane + i,
-                                       label: nil, kind: .group(children: [], isExpanded: false))
+                                       label: zoneLabel(for: ref, group: group), kind: .group(children: [], isExpanded: false))
                 zone.recordSource = ref
                 // A NEW zone starts with a copy of what its input carries (E11): the FX of a card input, the FX AND the
                 // instrument of a MIDI input. The FX are on the zone before it is placed (the add compiles them as a paste).
