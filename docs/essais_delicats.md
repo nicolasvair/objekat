@@ -234,19 +234,20 @@ Pas prouvé : le dessin lui-même (rien n'a été regardé), l'écoute, une vrai
 
 **Fait par la nuit** : codé, branche locale `delicat/E-CTL-04`. Deux exemples à copier dans le dossier des extensions : `tools/example-tool-extension` (touche N, numérote les objets cliqués) et `tools/example-panel-extension` (une liste à cocher, gardée dans le projet). Prouvé sur les deux moteurs, sans fenêtre : extension tuée, bloquée ou incohérente ; projet enregistré sans elle, mêmes données au retour ; deux extensions pour une touche. Pas prouvé : le bouton, la fenêtre du panneau et le vrai clic, jamais vus.
 
-## 14. E-AUD-07 — Latence séparée
+## 14. E-AUD-07 — Sorties et latence complexe
 
-**Change** : la carte tourne à petite latence pour ce que tu joues, la session à une plus grande. Un stem détaché peut sortir sur sa propre paire, avec sa latence.
+**Change** : le Main et les stems choisissent leur sortie. Avec « Latence complexe », les entrées, le Main et les stems sortis sur la carte ont chacun leur latence.
 **Danger** : prises mal calées, clic quand on allume ou coupe une écoute, stems décalés entre eux.
 **À prouver au moment de coder**, sur carte simulée : option allumée ou éteinte, même son exporté et même place des prises ; retard de l'écoute égal à celui affiché.
 
 **Tes essais**, sur l'Apollo
-- ☐ Projet lourd, carte à 32 ou 64, session à 1024 : la lecture ne craque pas et tu t'entends sans retard gênant.
+- ☐ Projet lourd, carte à 32 ou 64, Main à 1024 : la lecture ne craque pas et tu t'entends sans retard gênant.
 - ☐ Chanter à travers un groupe avec plugins, en lecture puis à l'arrêt. Allumer et couper l'écoute en lecture : pas de clic.
 - ☐ Survoler le haut-parleur : le retard annoncé correspond à ce que tu sens. Poser un limiteur sur le Main : il est désigné.
 - ☐ Enregistrer un clic par câble : la prise tombe sur le clic.
-- ☐ Stem détaché vers les sorties 3-4 (casque), avec une autre latence : il reste calé sur le Main.
-- ☐ Bouger un volume en lecture, session à 1024 : le petit retard est-il acceptable ?
-- ☐ Changer la latence de session en lecture.
+- ☐ Stem sorti sur 3-4 (casque), avec une autre latence : il reste calé sur le Main.
+- ☐ Bouger un volume en lecture, Main à 1024 : le petit retard est-il acceptable ?
+- ☐ Changer la latence du Main, puis celle des entrées, en lecture.
+- ☐ Main sur 3-4, puis ouvrir le projet sur les haut-parleurs du Mac : il sort par 1-2 et le dit.
 
 **Fait** : pas encore codé.

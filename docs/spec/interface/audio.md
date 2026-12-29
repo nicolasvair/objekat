@@ -12,15 +12,16 @@ Modèle : [../modele/audio.md](../modele/audio.md) · Son : [../moteur/audio.md]
 
 ## Cartes
 
-- **I-AUD-06** Le menu audio choisit sortie, entrée, fréquence et taille de bloc. Le Main sort par la paire 1-2 de la carte ; un stem détaché peut avoir sa propre sortie (I-AUD-14).
+- **I-AUD-06** Le menu audio choisit sortie, entrée, fréquence et taille de bloc, puis une catégorie « Autre », tout en bas (I-AUD-10). La paire de sorties de chaque stem se choisit sur le stem (I-AUD-14). **[écart E-AUD-07]**
 - **I-AUD-07** L'entrée est par défaut « Même carte que la sortie ».
 - **I-AUD-08** La barre de titre dit quand la carte est absente ou arrêtée. Une fréquence changée d'office, une entrée refusée ou un son coupé par surcharge met une pastille orange sur le bouton du menu audio ; un clic ouvre le menu, qui donne le détail.
 - **I-AUD-09** À droite de chaque réglage du menu audio, un cadenas le verrouille au projet (M-AUD-08). Ouvert, il est presque transparent et apparaît quand le pointeur approche ; fermé, il reste visible. Une info-bulle l'explique.
 
-## Latence séparée
+## Sorties et latence complexe
 
-- **I-AUD-10** Une option de la fenêtre Réglages (⌘,), éteinte par défaut, sépare la latence de la carte son de celle de la session (M-AUD-10). Son info-bulle dit pourquoi : s'entendre presque sans retard, même quand la session est lourde. **[écart E-AUD-07]**
-- **I-AUD-11** Option allumée, la taille de bloc du menu audio s'appelle « Latence de la carte son ». Son cadenas (I-AUD-09) ne verrouille qu'elle : la latence de session est toujours celle du projet. **[écart E-AUD-07]**
-- **I-AUD-12** La latence de session se lit et se règle dans la barre du haut du Main, en échantillons et en millisecondes. Un stem détaché qui a une sortie sur la carte a la sienne au même endroit ; un stem qui va vers le Main n'en montre pas. **[écart E-AUD-07]**
+- **I-AUD-10** La catégorie « Autre » du menu audio contient l'option « Latence complexe », éteinte par défaut (M-AUD-10). Son info-bulle dit pourquoi l'allumer : s'entendre presque sans retard, même quand la session est lourde. Un cadenas verrouille la catégorie au projet, comme les autres (I-AUD-09). **[écart E-AUD-07]**
+- **I-AUD-11** Option allumée, la taille de bloc du menu audio s'appelle « Latence de la carte son ». **[écart E-AUD-07]**
+- **I-AUD-12** Option allumée, le Main et chaque stem sorti directement sur la carte ont un sélecteur de latence, dans la barre du haut de leur vue du signal. Choix : « min », la latence de la carte son, puis les tailles au-dessus, jusqu'à 2048, en échantillons et en millisecondes. Un stem qui va vers le Main, ou nulle part, n'en a pas. Option éteinte, aucun sélecteur. **[écart E-AUD-07]**
 - **I-AUD-13** Le haut-parleur d'une entrée ou d'un groupe dit, au survol, le retard réel de l'écoute, plugins compris, et le plugin qui en ajoute le plus. **[écart E-AUD-07]**
-- **I-AUD-14** La vue du signal d'un stem détaché choisit sa sortie : aucune, au départ, ou une paire de la carte. Si la carte n'a pas cette paire, le stem se tait et le dit ; le choix est gardé. **[écart E-AUD-07]**
+- **I-AUD-14** La vue du signal d'un stem choisit sa sortie. Le Main : une paire de la carte. Un autre stem : « vers le Main », au départ, une paire de la carte, ou « pas de sortie ». Une paire que la carte n'a pas reste choisie et marquée absente (S-AUD-09). **[écart E-AUD-07]**
+- **I-AUD-15** Option allumée, l'onglet Entrées a en haut un seul sélecteur de latence, valable pour toute l'écoute : entrées, claviers MIDI et groupes. Mêmes choix que I-AUD-12, « min » par défaut. **[écart E-AUD-07]**
