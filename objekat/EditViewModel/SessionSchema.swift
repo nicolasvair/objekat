@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 57
+    static let formatVersion = 58
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -128,6 +128,11 @@ enum SessionSchema {
         "  integer, wins over it), a chain, a mute and routeToMain — NO LEVEL, the Main neither: a gain stage at the end",
         "  of its plugins gives it one. Up to format 56 a stem had a gainDb (opening the file turns it into that gain",
         "  stage) and the palette had a tenth colour at index 7 (kept as a colorHex; 8 and 9 became 7 and 8).",
+        "  Since format 58 a bus also says where it leaves: outputPair, the pair of the sound card's outputs, counted from 0",
+        "  (0 = outputs 1-2). For the main bus, absent = 0. For another stem it is read only when routeToMain is false: absent =",
+        "  no output, the stem is computed and heard nowhere (what routeToMain false meant before 58). A pair the card does not",
+        "  have stays written: the main bus then plays on 1-2, another stem is silent. latency: the « complex latency » chosen",
+        "  for that bus, in samples (0 = the card's own; absent = 512), read only by an app that has the option on.",
         "sends — sends towards an aux object: { auxID, levelDb, enabled, tap?, refusal? }. ONE per (object, aux). Since",
         "  format 21 an object reaches ANY aux of its own stem or of the Main, in any group at any depth",
         "  (a send to an aux in another stem, to a non-aux, or that would make the aux's return run before",
@@ -418,6 +423,8 @@ enum SessionSchema {
         "  the tab in front: { output, input: { uid, name }, sampleRate, bufferSize }, each optional = not locked. output is the",
         "  card's name; input.uid absent = the output card's own inputs. A locked output card that is not there leaves the",
         "  project silent: it is waited for, no other is taken. A build before 57 ignores the key. Outside the undo history.",
+        "  Since format 58, other: { complexLatency, inputLatency } — the « complex latency » option and the latency of what is",
+        "  heard live (samples, 0 = the card's own), locked together.",
         "customScripts (format 48, optional) — the project's custom scripts (folder « Custom Scripts »), by script folder:",
         "  { folder: { enabled, controls: { name: source }, devices: [ { id, name } ], oscPrefixes: [ \"/a\", \"/b/*\" ] } }.",
         "  A named control is bound to a source (as in controlMappings); a whole device / an OSC prefix hands the script",

@@ -35,11 +35,14 @@ struct InputStrip<Leading: View, Gain: View, Meter: View>: View {
     /// A MIDI input without an instrument has nothing to hear: its speaker is inert.
     var canListen: Bool = true
     var listenHelp: String = ""
+    /// The delay it is heard with (I-AUD-13), asked for when the pointer comes: it walks the project's chains.
+    var listenDelay: () -> MonitorDelay? = { nil }
     var nameHelp: String = ""
     var onListen: () -> Void = {}
     /// The leading column, `InputRowStyle.leadingWidth` wide: the number, the keys glyph, or the computer keyboard's
     /// button with its octave selector.
     @ViewBuilder let leading: () -> Leading
+    @State private var delay: MonitorDelay?
     @ViewBuilder let gain: () -> Gain
     @ViewBuilder let meter: () -> Meter
 
@@ -88,7 +91,8 @@ struct InputStrip<Leading: View, Gain: View, Meter: View>: View {
         .foregroundStyle(heard ? Color.accentColor : Color.secondary)
         .opacity(canListen ? 1 : 0.5)
         .disabled(!canListen)
-        .help(listenHelp)
+        .onHover { if $0 { delay = listenDelay() } }
+        .help(delay.map { listenHelp + "\n" + $0.text } ?? listenHelp)
     }
 }
 

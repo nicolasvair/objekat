@@ -56,6 +56,22 @@ struct Stem: Identifiable, Codable, Equatable {
     /// no longer contributes to the Main, and its VU stays readable). Not applicable to the Main.
     var routeToMain: Bool = true
 
+    /// The pair of outputs of the card the bus leaves by, from 0 (format 58). The Main: nil = the first. Another stem: read
+    /// only while `routeToMain` is false, nil = no output. Kept when the card does not have it (S-AUD-09).
+    var outputPair: Int? = nil
+    /// « Latence complexe »: the latency chosen, in samples; 0 = the card's, nil = the usual one (@see LatencyChoice). Kept
+    /// while the option is off, and while the stem goes to the Main.
+    var latency: Int? = nil
+
+    /// Where the bus goes. For the Main, always a pair (`isMain` is the list's to say, @see EditViewModel.output(of:)).
+    var output: StemOutput {
+        get { routeToMain ? .main : outputPair.map(StemOutput.pair) ?? .none }
+        set {
+            routeToMain = newValue == .main
+            if case .pair(let k) = newValue { outputPair = k } else { outputPair = nil }
+        }
+    }
+
     /// Bus mute: cuts the output of the stem (all of its objects at once), without
     /// touching the items' `isMuted` or the gain. The Main is not mutable (always false).
     var muted: Bool = false
@@ -79,7 +95,7 @@ struct Stem: Identifiable, Codable, Equatable {
 
     // Backwards-compatible decoding: absent FX fields (projects earlier than INC 2) ⇒ neutral values.
     enum CodingKeys: String, CodingKey {
-        case id, name, colorIndex, colorHex, format, gainDb, plugins, chainInGainDb, chainOutGainDb, routeToMain, muted
+        case id, name, colorIndex, colorHex, format, gainDb, plugins, chainInGainDb, chainOutGainDb, routeToMain, muted, outputPair, latency
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -94,6 +110,8 @@ struct Stem: Identifiable, Codable, Equatable {
         legacyChainOutGainDb = try c.decodeIfPresent(Float.self, forKey: .chainOutGainDb) ?? 0
         routeToMain   = try c.decodeIfPresent(Bool.self, forKey: .routeToMain) ?? true
         muted         = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
+        outputPair    = try c.decodeIfPresent(Int.self, forKey: .outputPair).flatMap { (0..<StemOutput.mostPairs).contains($0) ? $0 : nil }
+        latency       = try c.decodeIfPresent(Int.self, forKey: .latency).flatMap { LatencyChoice.isValid($0) ? $0 : nil }
     }
     /// The legacy trims and the legacy gain are never written (they are gain stages, @see LegacyGainMigration, StemFormat57).
     func encode(to encoder: Encoder) throws {
@@ -106,6 +124,8 @@ struct Stem: Identifiable, Codable, Equatable {
         try c.encode(plugins, forKey: .plugins)
         try c.encode(routeToMain, forKey: .routeToMain)
         try c.encode(muted, forKey: .muted)
+        try c.encodeIfPresent(outputPair, forKey: .outputPair)
+        try c.encodeIfPresent(latency, forKey: .latency)
     }
 }
 

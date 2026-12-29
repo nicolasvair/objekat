@@ -113,6 +113,29 @@
     return out;
 }
 
+/// What an input takes to be heard (I-AUD-13): the card both ways, the latency chosen, the plugins crossed. The same sum the
+/// engine works from (`Session::reach`), whether it is being heard or not.
+- (NSDictionary<NSString*, id>*)delayTo:(const juce::String&)name keys:(BOOL)keys {
+    auto* dev = _cards->getCurrentAudioDevice(); if (!dev || !dev->isOpen()) return nil;
+    const auto& last = _player->last; int node = last && name != "*main" ? last->find(name) : -1;
+    if (last && name == "*main") for (size_t i = 0; i < last->plan.nodes.size() && node < 0; ++i) if (last->plan.nodes[i].kind == OP_MASTER) node = (int) i;
+    const auto r = last ? oprust::Session::reach(*last, node) : oprust::Session::Reach();
+    const int in = dev->getInputLatencyInSamples(); if (!keys && in <= 0) return nil;       // the inputs are closed
+    const int card = dev->getOutputLatencyInSamples() + (keys ? _player->H : in), total = card + (int) _player->card.D + r.samples;
+    NSMutableDictionary* d = [NSMutableDictionary dictionaryWithDictionary:@{ @"samples": @(total), @"ms": @(1000.0 * total / _player->sr), @"card": @(card), @"chosen": @(_player->card.D), @"plugins": @(r.samples) }];
+    if (r.plugin && r.plugin->p) { d[@"worst"] = @(r.worst); d[@"worstName"] = rustNS(r.plugin->p->getName()); d[@"worstMs"] = @(1000.0 * r.worst / _player->sr); }
+    return d;
+}
+- (NSDictionary<NSString*, id>*)monitorDelayFirst:(NSInteger)first count:(NSInteger)count {
+    juce::String to("*main"); for (auto& [id, h] : _hosts) if (h.device.empty() && h.input == std::pair<int, int>((int) first, (int) count) && _player->last && _player->last->find(juce::String(id)) >= 0) to = juce::String(id);
+    return [self delayTo:to keys:NO];
+}
+- (NSDictionary<NSString*, id>*)monitorDelayOfMidiInput:(NSString*)deviceID {
+    for (auto& [id, h] : _hosts) if (h.device == std::string(deviceID.UTF8String ?: "")) return [self delayTo:juce::String(id) keys:YES];
+    return nil;
+}
+- (NSDictionary<NSString*, id>*)monitorDelayOfGroup:(NSString*)group midi:(BOOL)midi { return _player->last && _player->last->find(rustJ(group)) >= 0 ? [self delayTo:rustJ(group) keys:midi] : nil; }
+
 // MARK: The chains of the inputs: a node of the project's graph with no window, straight to the Main (host.cpp, `inputHosts`)
 
 - (BOOL)hostHasInstrument:(const std::string&)host { for (auto& k : _rack->keysOf(juce::String(host))) if (auto h = _rack->find(k); h && h->instrument) return YES; return NO; }
@@ -170,15 +193,15 @@
     if (_controlFilter->consume(in->id, in->name, m) || m.getRawDataSize() > 3) return;
     std::shared_ptr<Player> p; { std::lock_guard<std::mutex> g(_playerLock); p = _player; }
     std::shared_ptr<OBJRustMidiInput> all;
-    { std::lock_guard<std::mutex> g(_midiLock); if (mirror) all = _allMidi; [self deliver:m from:*in at:p->x.clockAt(t)]; }
-    if (all) { _controlFilter->consume(all->id, all->name, m); std::lock_guard<std::mutex> g(_midiLock); [self deliver:m from:*all at:p->x.clockAt(t)]; }
+    { std::lock_guard<std::mutex> g(_midiLock); if (mirror) all = _allMidi; [self deliver:m from:*in at:p->x.clockAt(t) early:p->x.keyShift]; }
+    if (all) { _controlFilter->consume(all->id, all->name, m); std::lock_guard<std::mutex> g(_midiLock); [self deliver:m from:*all at:p->x.clockAt(t) early:p->x.keyShift]; }
 }
-/// `_midiLock` held.
-- (void)deliver:(const juce::MidiMessage&)m from:(OBJRustMidiInput&)in at:(int64_t)clock {
+/// `_midiLock` held. `clock`: the card's; `early`: how far ahead of it the live path is computed.
+- (void)deliver:(const juce::MidiMessage&)m from:(OBJRustMidiInput&)in at:(int64_t)clock early:(int64_t)early {
     const auto* b = m.getRawData(); const int n = m.getRawDataSize(); if (n < 1 || b[0] < 0x80 || b[0] >= 0xf0) return;
     if (m.isNoteOn()) in.activity.noteOn(m.getNoteNumber(), m.getVelocity()); else if (m.isNoteOff()) in.activity.noteOff(m.getNoteNumber(), 0);
     const uint8_t x = n > 1 ? b[1] : 0, y = n > 2 ? b[2] : 0; const std::string id = in.id.toStdString();
-    for (auto& [k, d] : _doors) if (k.first == id && d->open.load()) op_midi_in_push(d->q, clock, b[0], x, y);
+    for (auto& [k, d] : _doors) if (k.first == id && d->open.load()) op_midi_in_push(d->q, clock - early, b[0], x, y);
     if (_midiTaking) _midiTaken.push_back({ id, clock, { b[0], x, y } });
 }
 - (NSArray<NSDictionary<NSString*, id>*>*)midiInputDevices {
@@ -312,9 +335,9 @@
 }
 static NSArray* rustJournal(const std::vector<std::pair<double, double>>& j) { NSMutableArray* a = [NSMutableArray array]; for (auto& p : j) [a addObject:@{ @"clock": @(p.first), @"timeline": @(p.second) }]; return a; }
 - (NSArray<NSDictionary<NSString*, NSNumber*>*>*)lastRecordJournal { return _lastJournal ?: @[]; }
-- (NSArray<NSDictionary<NSString*, NSNumber*>*>*)recordJournalNow { return _recordingActive ? rustJournal([self journalTo:_player->x.now.load()]) : @[]; }
+- (NSArray<NSDictionary<NSString*, NSNumber*>*>*)recordJournalNow { return _recordingActive ? rustJournal([self journalTo:_player->card.heard()]) : @[]; }
 - (NSDictionary<NSString*, NSNumber*>*)recordPassNow {
-    const auto j = _recordingActive ? [self journalTo:_player->x.now.load()] : std::vector<std::pair<double, double>>(); if (j.empty()) return nil;
+    const auto j = _recordingActive ? [self journalTo:_player->card.heard()] : std::vector<std::pair<double, double>>(); if (j.empty()) return nil;
     return @{ @"start": @(j.back().second), @"clock": @(j.back().first), @"laps": @((NSInteger) j.size() - 1) };
 }
 
@@ -333,7 +356,7 @@ static NSArray* rustJournal(const std::vector<std::pair<double, double>>& j) { N
     for (auto& t : takes) if (![self isLiveInputFirst:t.first count:t.count]) return @"an input is not on the card";
     auto* dev = _cards->getCurrentAudioDevice(); if (!dev || !_player->ready.load()) return @"no playback context";
     [self fitPlayerToCard];
-    _takeLatency = dev->getOutputLatencyInSamples(); _player->x.delay = dev->getInputLatencyInSamples() + _takeLatency;
+    _takeLatency = dev->getOutputLatencyInSamples() + _player->card.D; _player->x.delay = dev->getInputLatencyInSamples() + _takeLatency;
     for (auto& t : takes) juce::File(juce::String::fromUTF8(t.path.c_str())).getParentDirectory().createDirectory();
     if (!_player->arm(takes)) return @"the transport could not start recording";
     _takeZones = zones; _recordCard = objRecordCardSignature(*_cards);

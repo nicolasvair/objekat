@@ -11,13 +11,21 @@ struct AudioLocks: Codable, Equatable {
         var name: String?
     }
 
-    enum Setting: String, CaseIterable { case output, input, rate, buffer }
+    /// The « Other » category of the menu, one padlock for both (M-AUD-12).
+    struct Other: Codable, Equatable {
+        var complexLatency = false
+        /// Of what is heard live, in samples; 0 = the card's (@see LatencyChoice).
+        var inputLatency = 0
+    }
+
+    enum Setting: String, CaseIterable { case output, input, rate, buffer, other }
 
     /// The output card, by its name (what the audio menu and the engine know it by).
     var output: String?
     var input: Input?
     var sampleRate: Double?
     var bufferSize: Int?
+    var other: Other?
 
     var isEmpty: Bool { self == AudioLocks() }
 
@@ -27,6 +35,7 @@ struct AudioLocks: Codable, Equatable {
         case .input:  return input != nil
         case .rate:   return sampleRate != nil
         case .buffer: return bufferSize != nil
+        case .other:  return other != nil
         }
     }
 
@@ -36,17 +45,20 @@ struct AudioLocks: Codable, Equatable {
         case .input:  input = nil
         case .rate:   sampleRate = nil
         case .buffer: bufferSize = nil
+        case .other:  other = nil
         }
     }
 
     /// Closes the padlock on what is in force now. False when there is nothing to lock (no card open).
     mutating func close(_ s: Setting, on cards: AudioCards) -> Bool {
+        if s == .other { other = cards.other; return true }          // no card has a say in it
         guard let card = cards.output else { return false }
         switch s {
         case .output: output = card
         case .input:  input = Input(uid: cards.input, name: cards.inputs.first { $0.uid == cards.input }?.name)
         case .rate:   guard cards.rate > 0 else { return false }; sampleRate = cards.rate
         case .buffer: guard cards.buffer > 0 else { return false }; bufferSize = cards.buffer
+        case .other:  break
         }
         return true
     }
@@ -69,6 +81,8 @@ struct AudioCards: Equatable {
     var buffer: Int = 0
     var rates: [Double] = []
     var buffers: [Int] = []
+    /// What the engine is set to, card or not.
+    var other = AudioLocks.Other()
 }
 
 /// The settings of the MACHINE, kept while a project holds its own: what is given back where there is no lock (M-AUD-09).
@@ -76,11 +90,13 @@ struct AudioMachine: Equatable {
     var output: String? = nil
     var input: String? = nil
     var buffer: Int? = nil
+    var other = AudioLocks.Other()
     /// The rate each card ran at before a project imposed one, by card. Only the cards one was imposed on.
     var rates: [String: Double] = [:]
 
     /// What is in force and is not a project's belongs to the machine.
     mutating func learn(from cards: AudioCards, under locks: AudioLocks) {
+        if locks.other == nil { other = cards.other }
         guard let card = cards.output else { return }
         if locks.output == nil {
             output = card
@@ -101,6 +117,7 @@ enum AudioLockStep: Equatable {
     case rate(Double)
     case buffer(Int)
     case input(String?)
+    case other(AudioLocks.Other)
 }
 
 enum AudioLockRules {
@@ -128,6 +145,8 @@ enum AudioLockRules {
     /// The one next thing to do for the project in front to have its settings; nil = nothing more. Asked again after each step,
     /// since what a card offers is only known once it is open.
     static func next(_ locks: AudioLocks, _ machine: AudioMachine, _ cards: AudioCards) -> AudioLockStep? {
+        let other = locks.other ?? machine.other
+        if cards.other != other { return .other(other) }
         if awaitedOutput(locks, cards) != nil { return cards.output == nil ? nil : .close }
 
         let remembered = machine.output.flatMap { cards.outputs.contains($0) ? $0 : nil }

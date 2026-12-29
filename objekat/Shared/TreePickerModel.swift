@@ -28,6 +28,8 @@ struct TreePickerNode: Identifiable, Equatable {
     var checked: Bool = false
     /// Why the row cannot be chosen: it stays visible, greyed, with this sentence as its help.
     var disabledReason: String? = nil
+    /// What the row does, when its name does not say it all.
+    var help: String? = nil
     var children: [TreePickerNode] = []
     /// False = not choosable whatever the role (a `header` and a `note` are never choosable).
     var selectable: Bool = true

@@ -786,6 +786,8 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // configuration de parallélisme du moteur : clés `threads`/`workgroup` (toujours présentes, même
 // sans sonde), clé `probe` absente sans OBJ_AUDIO_PROBE (`probe_installed` = NO). Plan multi-cœur, étape 0.
 - (NSDictionary * _Nonnull)audioProbeStats;
+/// The pair of outputs `-audioProbeReset` keeps (0 = the first).
+@property (nonatomic) NSInteger audioProbePair;
 // Compteur d'xruns : nombre de rappels audio dont le calcul a dépassé la durée du bloc
 // (juce::AudioDeviceManager::getXRunCount, sans aucune sonde ni variable d'environnement). Cumulé
 // depuis l'ouverture du device : JUCE le remet à zéro quand le device est rouvert (rate, buffer,
@@ -863,6 +865,14 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (NSArray<NSNumber*>*)availableBufferSizes;       // frames
 - (NSInteger)currentBufferSize;                    // frames (0 si aucun device)
 - (void)setBufferSize:(NSInteger)frames;
+/// « Latence complexe » (I-AUD-10): off, everything but what is heard live is computed at 512 or more. On, each stem that leaves by the
+/// card, and what is heard live, has its own latency. `frames`: the inputs' (0 = the card's). The sound goes down and comes back.
+- (void)setComplexLatency:(BOOL)on inputLatency:(NSInteger)frames;
+- (BOOL)complexLatency;
+/// The names of the output card's channels, open or not (empty without a card).
+- (NSArray<NSString*>* _Nonnull)outputChannelNames;
+/// How many pairs of outputs the project sends to; the card is reopened when one is missing. Only ever more. Nothing during a recording.
+- (void)setOutputPairsNeeded:(NSInteger)pairs;
 - (void)setOverloadLimit:(double)limit;            // a test's: the load above which the sound is cut (0.98)
 
 // Le device de sortie RÉELLEMENT en usage — jamais la config demandée, jamais le choix persisté.
@@ -904,8 +914,8 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (BOOL)outputCardIsHeld;
 /// TEST HOOK (`audio.virtual.set_present`): "unplugs" or "plugs back" the virtual second card.
 - (NSString* _Nullable)setVirtualInputCardPresent:(BOOL)present;
-/// TEST HOOK (`audio.virtual.capture`): keeps what the virtual card plays, then writes it.
-- (NSString* _Nullable)captureVirtualOutput:(BOOL)on seconds:(double)seconds to:(NSString* _Nullable)path;
+/// TEST HOOK (`audio.virtual.capture`): keeps what the virtual card plays on one pair (0 = the first), then writes it.
+- (NSString* _Nullable)captureVirtualOutput:(BOOL)on pair:(NSInteger)pair seconds:(double)seconds to:(NSString* _Nullable)path;
 /// The same for the second OUTPUT card (`out2:N`).
 - (NSString* _Nullable)setVirtualOutputCardPresent:(BOOL)present;
 /// TEST HOOK: the second output card stays listed and refuses to open, until the next call above.
@@ -950,6 +960,11 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 - (void)setAudioInputStereoPairs:(NSArray<NSNumber*>* _Nonnull)firstChannels;
 /// The pairs actually in force (declared, inside the card, sorted, no duplicate).
 - (NSArray<NSNumber*>* _Nonnull)audioInputStereoPairs;
+/// The delay an input is heard with, or would be (I-AUD-13): `samples`, `ms`, and its parts `card`, `chosen` (what the latency of the inputs adds),
+/// `plugins`; `worst`, `worstMs`, `worstName`: the plugin that adds the most, absent when none does. nil without a card, or a node not in the project.
+- (NSDictionary<NSString*, id>* _Nullable)monitorDelayFirst:(NSInteger)first count:(NSInteger)count;
+- (NSDictionary<NSString*, id>* _Nullable)monitorDelayOfMidiInput:(NSString* _Nonnull)deviceID;
+- (NSDictionary<NSString*, id>* _Nullable)monitorDelayOfGroup:(NSString* _Nonnull)group midi:(BOOL)midi;
 /// MONITORING: hears an input (`first`/`count` as `audioInputDevices` gives them) in the mix, through
 /// a hidden track of the Edit that the model knows nothing about — so the app's solo, which works on
 /// the model's gains, does not silence it. nil on success, otherwise why not (inputs closed, no such

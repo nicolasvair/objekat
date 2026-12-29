@@ -157,6 +157,7 @@ struct StemStripsToolbarView: View {
                     isClipping: clippedStems.contains(stem.id),
                     blinkOn: blinkOn,
                     isDropTarget: dropTargetStemID == stem.id,
+                    absentOutput: viewModel.absentOutputNote(stem),
                     isBeingDragged: dragStemID == stem.id,
                     label: label,
                     onClearClip: { clippedStems.remove(stem.id) }
@@ -395,6 +396,8 @@ private struct StemStripButton: View {
     /// hand lets go. The border carries it (it is already the strip's 'open' signal), so a bus
     /// reads the same whether one is opening it or dropping onto it.
     var isDropTarget: Bool = false
+    /// The pair of outputs chosen is not on the card: what is said of it (S-AUD-09).
+    var absentOutput: String? = nil
     /// This strip is the one currently being reordered by drag (@see
     /// `StemStripsToolbarView.handleStemDragChanged`): dimmed, with an accent border, while its
     /// PREVIEW slot elsewhere in the bar shows where it would land.
@@ -445,6 +448,11 @@ private struct StemStripButton: View {
                     .strikethrough(stem.muted, color: .secondary)
                     .lineLimit(1)
             }
+            if absentOutput != nil {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.orange)
+            }
             // A muted bus (the 'N + M' shortcut): the dot is replaced by a 'muted' icon.
             if stem.muted {
                 Image(systemName: "speaker.slash.fill")
@@ -468,7 +476,8 @@ private struct StemStripButton: View {
         // The number is the keyboard shortcut's; it is missing beyond 9, where there is none left.
         .help(L("stem.strip.help", isMain ? L("stem.main.name") : stem.name)
               + (number.map { " \($0)" } ?? "")
-              + (stem.muted ? " " + L("stem.strip.mutedSuffix") : ""))
+              + (stem.muted ? " " + L("stem.strip.mutedSuffix") : "")
+              + (absentOutput.map { "\n" + $0 } ?? ""))
         // A latched clip LED, laid over the VU dot (the strip's right edge).
         // A dedicated button → it catches the acknowledging click without opening the FX popover underneath.
         .overlay(alignment: .trailing) {
@@ -504,6 +513,10 @@ private struct StemFXPopover: View {
     // A width fitted to the VERTICAL signal view (the old 540 was sized for the horizontal one).
     private let popoverWidth: CGFloat = 300
 
+    /// « Latence complexe » is on, and this bus leaves by the card (I-AUD-12).
+    private var hasLatency: Bool { AudioLockKeeper.shared.other.complexLatency && viewModel.hasOwnLatency(stem) }
+    private var hasMoreInHeader: Bool { hasLatency || viewModel.outputIsAbsent(stem) }
+
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
     @ViewBuilder private var perceivedBody: some View {
@@ -535,19 +548,30 @@ private struct StemFXPopover: View {
 
                 Spacer(minLength: 12)
 
-                if !isMain {
-                    Toggle(L("stem.routeToMain"), isOn: Binding(
-                        get: { stem.routeToMain },
-                        set: { viewModel.setStemRouteToMain(stem.id, on: $0) }
-                    ))
-                    .toggleStyle(.checkbox)
-                    .font(.caption2)
-                    .help(L("stem.routeToMain.help"))
+                StemOutputPicker(viewModel: viewModel, stem: stem)
+            }
+            .padding(.horizontal, 12).padding(.top, 9)
+            .padding(.bottom, hasMoreInHeader ? 5 : 9)
+            .background(stem.color.opacity(0.20))
+
+            if hasMoreInHeader { VStack(alignment: .leading, spacing: 5) {
+                if hasLatency {
+                    HStack(spacing: 6) {
+                        Text(L("latency.title")).font(.caption2)
+                        Spacer(minLength: 12)
+                        LatencyPicker(chosen: stem.latency ?? LatencyChoice.usual, help: L("latency.stem.help"), locked: viewModel.audioCardLock) {
+                            if let why = viewModel.setStemLatency(stem.id, $0) { viewModel.refuse(why) }
+                        }
+                    }
+                }
+                if let note = viewModel.absentOutputNote(stem) {
+                    Text(note).font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.bottom, 9)
             // A header taking the stem's colour, the Main included (consistent with its strip's background).
-            .background(stem.color.opacity(0.20))
+            .background(stem.color.opacity(0.20)) }
 
             Divider()
 

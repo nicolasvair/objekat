@@ -235,7 +235,7 @@ struct TreePickerPopover: View {
             }
             .buttonStyle(TreePickerRowStyle())
             .disabled(!n.isChoosable)
-            .help(n.disabledReason ?? "")
+            .help(n.disabledReason ?? n.help ?? "")
         }
         .padding(.leading, CGFloat(depth) * 14)
     }

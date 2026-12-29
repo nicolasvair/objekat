@@ -108,6 +108,7 @@ struct MidiInputsSection: View {
             heard: on,
             canListen: hasInstrument,
             listenHelp: hasInstrument ? L("inputs.midiMonitor.help") : L("inputs.midiMonitor.none.help"),
+            listenDelay: { hasInstrument ? viewModel.monitorDelay(ofMidiInput: d.id) : nil },
             onListen: {
                 _ = viewModel.setMidiInputMonitor(d, on: !on)
                 tick()

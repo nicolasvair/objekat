@@ -18,6 +18,8 @@ final class AudioLockKeeper {
     /// The locked rate or buffer the card does not offer.
     private(set) var unmet: Set<AudioLocks.Setting> = []
     private(set) var locks = AudioLocks()
+    /// The « Other » category in force: the project's when it is locked, else the machine's.
+    private(set) var other = AudioLocks.Other()
 
     @PerceptionIgnored private(set) var machine = AudioMachine()
     @PerceptionIgnored private weak var engine: OBJEngineCore?
@@ -41,7 +43,24 @@ final class AudioLockKeeper {
     /// Without any audio, a lock is only a line of the file: nothing is opened, nothing is waited for.
     private var active: Bool { engine != nil && !LaunchArguments.process.noAudio }
 
-    func attach(_ engine: OBJEngineCore) { self.engine = engine }
+    func attach(_ engine: OBJEngineCore) {
+        self.engine = engine
+        // The machine's « Other »: a test fixture neither reads nor writes it. `apply` comes right behind.
+        guard !OBJEngineCore.isVirtualAudio(), active else { return }
+        setOther(AudioOutputDevice.shared.other)
+    }
+
+    private func setOther(_ o: AudioLocks.Other) {
+        engine?.setComplexLatency(o.complexLatency, inputLatency: o.inputLatency)
+        if other != o { other = o }
+    }
+
+    /// A choice in the « Other » category, or in the Inputs tab. `remember`: a hand's, never a script's (M-AUD-02).
+    func chooseOther(_ o: AudioLocks.Other, remember: Bool) {
+        if remember, !OBJEngineCore.isVirtualAudio(), locks.other == nil { AudioOutputDevice.shared.rememberOther(o) }
+        setOther(o)
+        chosen()
+    }
 
     // MARK: The project in front
 
@@ -103,6 +122,8 @@ final class AudioLockKeeper {
             case .buffer(let frames):
                 _ = stopTransport?()
                 engine.setBufferSize(frames)
+            case .other(let o):
+                setOther(o)
             case .input(let uid):
                 let why = engine.setInputDevice(uid)
                 AudioDeviceStatus.shared.inputAttempt(why)
@@ -165,6 +186,7 @@ final class AudioLockKeeper {
         guard let engine else { return AudioCards() }
         let live = engine.audioDeviceSnapshot()
         var c = AudioCards()
+        c.other = other
         c.outputs = engine.availableOutputDevices()
         c.inputs = engine.availableInputDevices().compactMap { d in
             guard let uid = d["uid"] as? String, let name = d["name"] as? String else { return nil }

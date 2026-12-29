@@ -48,6 +48,7 @@ struct InputsPanelView: View {
 
     @ViewBuilder private var perceivedBody: some View {
         VStack(alignment: .leading, spacing: 0) {
+            InputLatencyBar(viewModel: viewModel)
             if open {
                 list
             } else {
@@ -246,6 +247,7 @@ struct InputsPanelView: View {
             isDropTarget: dropTarget == source,
             heard: heard,
             listenHelp: L("inputs.monitor.help"),
+            listenDelay: { viewModel.monitorDelay(of: ref) },
             nameHelp: L("inputs.rename.help"),
             onListen: {
                 _ = viewModel.setInputMonitor(ref, on: !heard)

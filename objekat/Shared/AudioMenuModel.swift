@@ -28,6 +28,8 @@ struct AudioMenuState: Equatable {
     var inputNote: String? = nil
     /// One sentence under the buffers: the sound was cut, the computer being overloaded.
     var overloadNote: String? = nil
+    /// « Latence complexe » is on.
+    var complexLatency = false
     /// Why nothing can be changed for now (a recording is running, M-AUD-07): every row is greyed with it.
     var lockedReason: String? = nil
     /// The settings locked to the project (M-AUD-08): their rows are greyed until the padlock is opened.
@@ -52,6 +54,11 @@ struct AudioMenuLabels: Equatable {
     var sampleRate: String
     var buffer: String
     var noOutputDevice: String
+    /// The buffer's name once « Latence complexe » is on (I-AUD-11).
+    var cardLatency: String = ""
+    var other: String = ""
+    var complexLatency: String = ""
+    var complexLatencyHelp: String = ""
     /// The padlock's tooltips, and why the rows under a closed one are greyed.
     var padlockOpen: String = ""
     var padlockClosed: String = ""
@@ -73,6 +80,8 @@ enum AudioMenuAction: Equatable {
     case input(String?)
     case sampleRate(Double)
     case buffer(Int)
+    /// Turns « Latence complexe » on or off.
+    case complexLatency
 }
 
 enum AudioMenuModel {
@@ -83,6 +92,7 @@ enum AudioMenuModel {
     private static let sameInputRow = "in-same"
     private static let ratePrefix = "rate:"
     private static let bufferPrefix = "buf:"
+    static let complexLatencyID = "other-complex"
 
     static func outputID(_ name: String) -> String { outPrefix + name }
     static func inputID(_ uid: String?) -> String { uid.map { inPrefix + $0 } ?? sameInputRow }
@@ -96,6 +106,7 @@ enum AudioMenuModel {
         case "branch.input":  return .input
         case "branch.rate":   return .rate
         case "branch.buffer": return .buffer
+        case "branch.other":  return .other
         default: return nil
         }
     }
@@ -107,6 +118,7 @@ enum AudioMenuModel {
         if id.hasPrefix(inPrefix) { return .input(String(id.dropFirst(inPrefix.count))) }
         if id.hasPrefix(ratePrefix), let hz = Double(id.dropFirst(ratePrefix.count)) { return .sampleRate(hz) }
         if id.hasPrefix(bufferPrefix), let n = Int(id.dropFirst(bufferPrefix.count)) { return .buffer(n) }
+        if id == complexLatencyID { return .complexLatency }
         return nil
     }
 
@@ -166,17 +178,20 @@ enum AudioMenuModel {
                                checked: $0 == state.currentBufferSize)
             }
             branches.append(.branch(
-                "branch.buffer", labels.buffer,
+                "branch.buffer", state.complexLatency ? labels.cardLatency : labels.buffer,
                 detail: state.currentBufferSize > 0
                     ? formatBuffer(state.currentBufferSize, sampleRate: state.currentSampleRate) : state.locks.bufferSize.map(String.init),
                 startsOpen: !notes.isEmpty, children: choices + notes))
         }
+        branches.append(.branch("branch.other", labels.other, detail: state.complexLatency ? labels.complexLatency : nil,
+                                children: [TreePickerNode(id: complexLatencyID, name: labels.complexLatency,
+                                                          checked: state.complexLatency, help: labels.complexLatencyHelp)]))
         for b in branches.indices {
             guard let setting = setting(forBranch: branches[b].id) else { continue }
             let closed = state.locks.holds(setting)
             branches[b].padlock = TreePickerPadlock(closed: closed,
                                                     help: state.lockedReason ?? (closed ? labels.padlockClosed : labels.padlockOpen),
-                                                    enabled: state.lockedReason == nil && (closed || state.currentOutput != nil))
+                                                    enabled: state.lockedReason == nil && (closed || setting == .other || state.currentOutput != nil))
             if let reason = state.lockedReason ?? (closed ? labels.lockedRow : nil) {
                 for r in branches[b].children.indices where branches[b].children[r].role == .choice {
                     branches[b].children[r].disabledReason = reason

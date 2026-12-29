@@ -922,6 +922,98 @@
         }
       }
     },
+    "audio.menu.cardLatency": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio device latency"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latencia de la tarjeta de sonido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latence de la carte son"
+          }
+        }
+      }
+    },
+    "audio.menu.complexLatency": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complex latency"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latencia compleja"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latence complexe"
+          }
+        }
+      }
+    },
+    "audio.menu.complexLatency.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hear yourself with almost no delay, even when the session is heavy: live inputs, the Main and the stems sent to the audio device each have their own latency."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para escucharse casi sin retardo, incluso con una sesión pesada: la escucha de las entradas, el Main y los stems que salen por la tarjeta tienen cada uno su latencia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour s’entendre presque sans retard, même quand la session est lourde : l’écoute des entrées, le Main et les stems sortis sur la carte ont chacun leur latence."
+          }
+        }
+      }
+    },
+    "audio.menu.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otros"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autre"
+          }
+        }
+      }
+    },
     "audio.menu.sampleRate": {
       "extractionState": "manual",
       "localizations": {
@@ -14975,6 +15067,190 @@
         }
       }
     },
+    "latency.inputs": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitoring latency"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latencia de la escucha"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latence de l’écoute"
+          }
+        }
+      }
+    },
+    "latency.inputs.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For everything heard live: inputs, MIDI keyboards and groups. Smaller, the delay is shorter; larger, the sound is less likely to drop out."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para todo lo que se escucha en directo: entradas, teclados MIDI y grupos. Menor, el retardo es más corto; mayor, hay menos riesgo de cortes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour tout ce qui s’écoute en direct : entrées, claviers MIDI et groupes. Plus petite, le retard est plus court ; plus grande, le son risque moins de se couper."
+          }
+        }
+      }
+    },
+    "latency.kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choice kept: %@. It is smaller than the audio device’s latency, which is used instead."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elección conservada: %@. Es menor que la latencia de la tarjeta de sonido, que se usa en su lugar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choix gardé : %@. Il est plus petit que la latence de la carte son, qui est jouée à sa place."
+          }
+        }
+      }
+    },
+    "latency.min": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "min (%@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mín. (%@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "min (%@)"
+          }
+        }
+      }
+    },
+    "latency.stem.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Larger, playback copes with a heavier session; a change made during playback is heard with this delay."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mayor, la reproducción soporta una sesión más pesada; un ajuste hecho durante la reproducción se oye con este retardo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus grande, la lecture supporte une session plus lourde ; un réglage fait en lecture s’entend avec ce retard."
+          }
+        }
+      }
+    },
+    "latency.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latency"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latence"
+          }
+        }
+      }
+    },
+    "monitor.delay": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitoring delay: %.1f ms."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retardo de la escucha: %.1f ms."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retard de l’écoute : %.1f ms."
+          }
+        }
+      }
+    },
+    "monitor.delay.worst": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monitoring delay: %1$.1f ms. The plugin that adds the most: %2$@ (%3$.1f ms)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retardo de la escucha: %1$.1f ms. El plugin que más añade: %2$@ (%3$.1f ms)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retard de l’écoute : %1$.1f ms. Le plugin qui en ajoute le plus : %2$@ (%3$.1f ms)."
+          }
+        }
+      }
+    },
     "inputs.monitor.help": {
       "extractionState": "manual",
       "localizations": {
@@ -28453,48 +28729,163 @@
         }
       }
     },
-    "stem.routeToMain": {
+    "stem.output.absent.main": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "route to main"
+            "value": "The audio device has no outputs %@: the Main plays on 1-2. The choice is kept."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "route to main"
+            "value": "La tarjeta no tiene las salidas %@: el Main sale por 1-2. La elección se conserva."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "route to main"
+            "value": "La carte n’a pas les sorties %@ : le Main sort par 1-2. Le choix est gardé."
           }
         }
       }
     },
-    "stem.routeToMain.help": {
+    "stem.output.absent.stem": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Route to main stem"
+            "value": "The audio device has no outputs %@: this stem is not heard. The choice is kept."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Route to main stem"
+            "value": "La tarjeta no tiene las salidas %@: este stem no se oye. La elección se conserva."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Route to main stem"
+            "value": "La carte n’a pas les sorties %@ : ce stem ne s’entend pas. Le choix est gardé."
+          }
+        }
+      }
+    },
+    "stem.output.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where this stem goes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por dónde sale este stem"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Où sort ce stem"
+          }
+        }
+      }
+    },
+    "stem.output.main": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To the Main"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al Main"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vers le Main"
+          }
+        }
+      }
+    },
+    "stem.output.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No output"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin salida"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de sortie"
+          }
+        }
+      }
+    },
+    "stem.output.pair": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outputs %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salidas %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorties %@"
+          }
+        }
+      }
+    },
+    "stem.output.pair.absent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outputs %@ (not there)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salidas %@ (ausentes)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorties %@ (absentes)"
           }
         }
       }
