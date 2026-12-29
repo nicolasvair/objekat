@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Preuves du transport, de l'écoute et de l'enregistrement, sans Tracktion :  ./check_session.py --work DIR PARTIE...
-La timeline attendue est recalculée ICI, à partir des gestes, et comparée au rendu d'une traite du même projet."""
+La timeline attendue est recalculée ICI, à partir des gestes, et comparée au rendu d'une traite du même projet.
+OP_EXTRA="--complex=1" : les mêmes preuves, « Latence complexe » allumée."""
 import argparse, atexit, glob, json, os, shutil, subprocess, sys, tempfile
 import numpy as np
-HERE = os.path.dirname(os.path.abspath(__file__)); BUILD = os.environ.get("OP_BUILD", HERE + "/build"); BIN = BUILD + "/op-proto"
+HERE = os.path.dirname(os.path.abspath(__file__)); BUILD = os.environ.get("OP_BUILD", HERE + "/build"); BIN = BUILD + "/op-proto"; EXTRA = os.environ.get("OP_EXTRA", "").split()
 a = argparse.ArgumentParser(); a.add_argument("--work", required=True); a.add_argument("parts", nargs="+"); o = a.parse_args()
 bad = 0; T = tempfile.mkdtemp(prefix="opsess"); os.environ["TMPDIR"] = T
 def say(ok, *m):
@@ -41,7 +42,7 @@ def proj(n):
     return write(n, p)
 def f32(p): return np.fromfile(p, "<f4").reshape(-1, 2).T
 def run(*x):
-    p = subprocess.run([BIN, *map(str, x)], capture_output=True, text=True); assert p.returncode == 0, (x, p.returncode, p.stderr[-400:]); return json.loads(p.stdout[p.stdout.index('{"'):])      # certains plugins écrivent aussi là
+    p = subprocess.run([BIN, *map(str, x), *(EXTRA if x[0] == "session" else [])], capture_output=True, text=True); assert p.returncode == 0, (x, p.returncode, p.stderr[-400:]); return json.loads(p.stdout[p.stdout.index('{"'):])      # certains plugins écrivent aussi là
 def render(n, seconds=8, *x):
     run("render", proj(n), T + "/r.f32", "--seconds=%g" % seconds, "--block=512", *x); return f32(T + "/r.f32")
 def sess(n, script, seconds, *x):
@@ -119,7 +120,7 @@ def eight(P): return P + " " + ",".join(str(i) for i in range(8))
 SPY = dict(os.environ, DYLD_INSERT_LIBRARIES=BUILD + "/spy.dylib")
 def long(n, seconds, *x):
     """E2, E5, E7 : 8 entrées, en temps réel, écoute comprise si demandée ; espion d'allocations et de verrous."""
-    seconds = float(seconds); P = T + "/p"; x = [y.replace("@", ":") for y in x]; stall = any("stall" in y for y in x); b = [BIN, "session", proj(n), "--device=paced", "--seconds=%g" % seconds, "--count-allocs", "--script=0 loop 4704000 5174400; 0 play 4704000; 9600 arm %s; 24000 rec; %d stop" % (eight(P), (seconds - .5) * 48000), *x]
+    seconds = float(seconds); P = T + "/p"; x = [y.replace("@", ":") for y in x]; stall = any("stall" in y for y in x); b = [BIN, "session", proj(n), "--device=paced", "--seconds=%g" % seconds, "--count-allocs", *EXTRA, "--script=0 loop 4704000 5174400; 0 play 4704000; 9600 arm %s; 24000 rec; %d stop" % (eight(P), (seconds - .5) * 48000), *x]
     p = subprocess.run(b, capture_output=True, text=True, env=SPY); assert p.returncode == 0, p.stderr[-300:]; j = json.loads(p.stdout); k = takes(j); same = []
     for i, e in enumerate(k): x_, _ = wav(e["rec"]); same.append(noise_ok(e, j, x_, i) and x_.shape[1] == e["c1"] - e["c0"]); os.remove(e["rec"])
     wit = "--witness" in x; good = len(k) == 8 and all(same) and not any(e["lost"] for e in k)
@@ -217,7 +218,7 @@ def tiers(k):
     say(len([e for e in j["log"] if "toggled" in e]) == 12 and tog <= max(again, block, -120) + 3 and click < 1.3, "%s : rejoué %s dB, bloc 32 au lieu de 512 %s dB, 12 bascules %s dB ; marche la plus raide × %.2f" % (name, again, block, tog, click))
     ann = sum(ja["latencies"][:len(k)]); imp = [sess(n, "0 stop", 3, "--input=" + i, "--listen=0:0")[1] for i in ("impulse", "silence")]; x = np.abs(imp[0] - imp[1]).max(0); first = np.flatnonzero(x > 1e-5)
     print("       latence annoncée %d ; l'impulsion : première trace à %s, sommet à %d ; écouté, le départ glisse de %d" % (ann, first[0] - 48005 if len(first) else "-", int(x.argmax()) - 48005, s))
-    p = subprocess.run([BIN, "session", n, "--device=paced", "--seconds=10", "--count-allocs", "--listen=0:0", "--script=" + head], capture_output=True, text=True, env=SPY); r = json.loads(p.stdout[p.stdout.index('{"'):])
+    p = subprocess.run([BIN, "session", n, "--device=paced", "--seconds=10", "--count-allocs", *EXTRA, "--listen=0:0", "--script=" + head], capture_output=True, text=True, env=SPY); r = json.loads(p.stdout[p.stdout.index('{"'):])
     say(r["over_budget"] == 0 and r["alloc_engine"] == 0, "   temps réel, 10 s à 32 : 99,9 %% %s, pire %s %% du budget, hors budget %d ; allocations moteur %d, plugins %d" % (r["p999"], r["max"], r["over_budget"], r["alloc_engine"], r["alloc_plugin"]))
 
 def piano(more=()):
@@ -253,7 +254,7 @@ def spy(what):
     """E7, là où le fil audio fait autre chose que jouer : bascules, sauts, boucle, clavier."""
     if what == "midi": n = piano(); sw = "20000 listen 0 keys; 60000 unlisten 0 keys; 90000 listen 0 keys; 120000 seek 30000; 150000 stop; 160000 play 0"; k = "--keys=" + ",".join("%d:%d:5000" % (25000 + 1500 * i, 40 + i % 30) for i in range(90))
     else: n = proj(what); sw = "; ".join("%d %s 0 0" % (20000 + 14000 * k, ("listen", "unlisten")[k % 2]) for k in range(10)) + "; 170000 seek 5000"; k = "--keys="
-    p = subprocess.run([BIN, "session", n, "--device=paced", "--seconds=5", "--count-allocs", "--script=0 loop 24000 60000; 0 play 0; " + sw, k], capture_output=True, text=True, env=SPY); j = json.loads(p.stdout)
+    p = subprocess.run([BIN, "session", n, "--device=paced", "--seconds=5", "--count-allocs", *EXTRA, "--script=0 loop 24000 60000; 0 play 0; " + sw, k], capture_output=True, text=True, env=SPY); j = json.loads(p.stdout)
     say(j["alloc_engine"] == j["locks"] == j["file_io"] == 0 and j["over_budget"] == 0, "%s : %d bascules, %d touches ; allocations moteur %d (plugins %d), verrous %d, fichier %d ; hors budget %d, pire bloc %s %%, manqués %d" % (what, sum("toggled" in e for e in j["log"]), len(j["played"]), j["alloc_engine"], j["alloc_plugin"], j["locks"], j["file_io"], j["over_budget"], j["max"], j["feed_missed"]))
 def shifted(n):
     """Début des rendus : le même projet décalé de 1,024 s donne le même son (un amorçage manqué se verrait ici)."""
@@ -467,7 +468,7 @@ def burst(f, t="", mode="paced", seconds="10", listen="", seed="1", kinds=""):
     if mode == "offline":
         x = ["--listen=" + listen.replace("@", ":"), "--input=silence"] if listen else []; j, y = sess(first, script, seconds, *x); _, b = sess(last, "0 play %d" % (t * 48000), seconds); W = edits(j)[-1]; d = (y - b)[:, W + 96000:]
         say(db(d) <= -100 and j["feed_missed"] == 0, "%s : %d gestes, %d raccords, manqués %d, 2 s après le dernier : écart %s dB (son %s dB), à deux passages %d, %d touchés [%s]" % (os.path.basename(f), len(names), len(edits(j)), j["feed_missed"], db(d), db(b[:, W + 96000:]), j["twice"], j["touched"], " ".join(names))); return
-    p = subprocess.run([BIN, "session", first, "--device=paced", "--seconds=%g" % seconds, "--count-allocs", "--script=" + script] + (["--listen=" + listen.replace("@", ":")] if listen else []), capture_output=True, text=True, env=SPY); assert p.returncode == 0, p.stderr[-500:]; open(T + "/../op_spy.txt", "w").write(p.stderr); j = json.loads(p.stdout[p.stdout.index('{"'):])
+    p = subprocess.run([BIN, "session", first, "--device=paced", "--seconds=%g" % seconds, "--count-allocs", *EXTRA, "--script=" + script] + (["--listen=" + listen.replace("@", ":")] if listen else []), capture_output=True, text=True, env=SPY); assert p.returncode == 0, p.stderr[-500:]; open(T + "/../op_spy.txt", "w").write(p.stderr); j = json.loads(p.stdout[p.stdout.index('{"'):])
     say(j["over_budget"] == j["feed_missed"] == j["alloc_engine"] == j["locks"] == j["file_io"] == 0 and len(edits(j)) > 5, "%s%s : %d gestes, %d raccords ; hors budget %d, pire bloc %s %%, manqués %d ; allocations moteur %d (plugins %d), verrous %d, fichier %d ; ouverture la plus longue %s ms, instances %d, notes tenues %d, à deux passages %d" % (os.path.basename(f), " écoute" if listen else "", len(names), len(edits(j)), j["over_budget"], j["max"], j["feed_missed"], j["alloc_engine"], j["alloc_plugin"], j["locks"], j["file_io"], j["open_ms"], j["instances"], j.get("held", 0), j["twice"]))
 def clicks(f, seed="1", seconds="7", listen=""):
     """G4 sur une rafale : autour de chaque raccord, la marche la plus raide, comparée à celles que le projet d'avant et celui d'après ont
@@ -560,7 +561,7 @@ def touche():
     say(ms and max(ms) <= 50 and any("died" in h for h in j["hosts"]) and sum(j["silent_calls"]) > 0 and db((y - b)[:, end]) <= -100 and db((a - b)[:, end]) > -60, "réglage touché : remonté en %s ms ; hôte tué ensuite (%d appels muets), 1,2 s après écart au même réglage sans panne %s dB (le réglage pèse %s dB) ; %s" % ([round(m, 1) for m in ms], sum(j["silent_calls"]), db((y - b)[:, end]), db((a - b)[:, end]), j["hosts"]))
 def direct(n="groupes", seconds="5", *x):
     """Étape 9, cadencé au bloc 32 : tout le trajet écouté passe par des plugins isolés ; un hôte meurt au milieu. Le fil audio n'alloue ni ne verrouille, et ne dépasse jamais."""
-    p = subprocess.run([BIN, "session", proj(n), "--device=paced", "--seconds=" + seconds, "--count-allocs", "--isole=2", "--listen=0:0", "--script=0 loop 24000 60000; 0 play 0; 120000 kill 0; 170000 seek 5000"] + [y.replace("@", ":") for y in x], capture_output=True, text=True, env=SPY); assert p.returncode == 0, p.stderr[-400:]; j = json.loads(p.stdout[p.stdout.index('{"live'):])
+    p = subprocess.run([BIN, "session", proj(n), "--device=paced", "--seconds=" + seconds, "--count-allocs", *EXTRA, "--isole=2", "--listen=0:0", "--script=0 loop 24000 60000; 0 play 0; 120000 kill 0; 170000 seek 5000"] + [y.replace("@", ":") for y in x], capture_output=True, text=True, env=SPY); assert p.returncode == 0, p.stderr[-400:]; j = json.loads(p.stdout[p.stdout.index('{"live'):])
     say(j["alloc_engine"] == j["locks"] == j["file_io"] == 0 and j["over_budget"] == 0 and any("died" in h for h in j["hosts"]), "%s : %d nœuds en direct, %d plugins isolés ; allocations moteur %d, verrous %d, fichier %d ; bloc p99 %s %%, pire %s %%, hors budget %d ; hôte tué puis revenu %s ; appels muets %s" % (n, j["live_nodes"], j["plugins"], j["alloc_engine"], j["locks"], j["file_io"], j["p99"], j["max"], j["over_budget"], [h for h in j["hosts"] if "died" in h], j["silent_calls"]))
 for part in o.parts:
     f, *x = part.split(":"); globals()[f](*x)

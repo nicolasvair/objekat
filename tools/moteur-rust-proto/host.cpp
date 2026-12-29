@@ -161,6 +161,8 @@ struct Plan {
     std::vector<SendDef> pending; std::vector<juce::String> keySources; std::map<juce::String, int> marks;     // la source de chaque clé (numéro - 1), un numéro par aux visé d'un marqueur
     std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; std::deque<std::vector<OPKnot>> warps; std::deque<std::vector<OPFold>> folds; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
     juce::File folder; bool loadAudio = true, ara = false;      // ara : l'app sait ouvrir une source ARA ; sinon l'objet joue son fichier
+    // Ce qui sort droit sur la carte : le Main, et chaque stem qui a une paire à lui. `pair` -1 : la carte ne l'a pas, il joue sans s'entendre. `latency` : échantillons, 0 = celle de la carte.
+    struct Root { int node, pair, latency; }; std::vector<Root> roots; int pairs = 1;      // pairs : combien la carte en a d'ouvertes
     std::set<juce::String> played, onObjects;      // un id de plugin = une instance : en double (projet abîmé), seul le premier hôte du fichier l'a
 };
 // Les plugins que portent les objets : ils passent avant ceux des stems, posés les premiers dans le graphe mais écrits après.
@@ -535,9 +537,11 @@ static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, boo
     for (int i = 0; i < d["fxLinks"].size(); ++i) p.links[d["fxLinks"][i]["id"].toString()] = d["fxLinks"][i];
     p.tempo = num (d, "tempo", 120); auto& clock = *p.transport; clock.bpm = p.tempo; clock.sr = p.sr; clock.num = (int) num (d, "timeSigNumerator", 4); clock.den = std::max (1, (int) num (d, "timeSigDenominator", 4)); const auto stems = d["stems"]; int master = -1;
     auto stem = [&] (const juce::var& s, int parent) {
-        OPNode n {}; n.kind = parent < 0 ? OP_MASTER : OP_STEM; n.parent = parent; n.speed = 1;
-        n.muted = (bool) s["muted"] ? 1 : p.wetOnly.contains (s["id"].toString()) || p.detach && parent >= 0 && ! s["routeToMain"].isVoid() && ! (bool) s["routeToMain"] ? 2 : 0;
-        const int k = addNode (p, n); addPlugins (p, p.fx[(size_t) k], s["plugins"]); p.stems[s["id"].toString()] = k; p.names[(size_t) k] = "stem " + s["id"].toString(); return k;
+        OPNode n {}; n.kind = parent < 0 ? OP_MASTER : OP_STEM; n.parent = parent; n.speed = 1; const bool away = parent >= 0 && ! s["routeToMain"].isVoid() && ! (bool) s["routeToMain"], out = p.detach && away && ! s["outputPair"].isVoid();
+        n.muted = (bool) s["muted"] ? 1 : p.wetOnly.contains (s["id"].toString()) || p.detach && away && ! out ? 2 : 0; if (out) n.parent = -1;
+        const int k = addNode (p, n); addPlugins (p, p.fx[(size_t) k], s["plugins"]); p.stems[s["id"].toString()] = k; p.names[(size_t) k] = "stem " + s["id"].toString();
+        if (out || parent < 0) { const int q = s["outputPair"].isVoid() ? 0 : (int) s["outputPair"]; p.roots.push_back ({ k, q >= 0 && q < p.pairs ? q : parent < 0 ? 0 : -1, s["latency"].isVoid() ? 512 : std::max (0, (int) s["latency"]) }); }
+        return k;
     };
     pluginsOnObjects (d["items"], p.onObjects);
     for (int i = 0; i < stems.size(); ++i) if (stems[i]["name"].toString() == "Main") master = stem (stems[i], -1);

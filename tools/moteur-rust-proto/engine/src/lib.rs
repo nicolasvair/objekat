@@ -224,6 +224,44 @@ fn before(fx: &[OPFx], id: i32, mark: bool, n: usize) -> Option<i64> {
     None
 }
 
+fn behind(f: &[OPFx], s: &OPSend, n: usize) -> i64 { match s.tap { TAP_INPUT => 0, TAP_MARK => before(f, s.mark, true, n).expect("marqueur"), _ => latency_of(f, n) } }
+fn ahead(f: &[OPFx], s: &OPSend, n: usize) -> i64 { if s.key > 0 { before(f, s.key, false, n).expect("clé") } else { 0 } }
+
+/// Le retard que prend, jusqu'à la sortie, ce qui entre dans `node` : les plugins traversés, par le plus long de ses chemins. Le même calcul que l'avance de
+/// `op_create`, sans rien créer. `worst` reçoit l'effet qui en ajoute le plus (son `id`, -1 s'il n'y en a pas) et combien.
+#[no_mangle]
+pub unsafe extern "C" fn op_reach(nodes: *const OPNode, num_nodes: i32, sends: *const OPSend, num_sends: i32, node: i32, worst: *mut i32) -> i32 {
+    fn sl<'a, T>(p: *const T, n: i32) -> &'a [T] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(p, n as usize) } } }
+    let (nodes, sends) = (sl(nodes, num_nodes), sl(sends, num_sends));
+    let fx = |i: usize| sl(nodes[i].fx, nodes[i].num_fx);
+    struct Way { lout: i64, next: Option<usize> }
+    fn way(i: usize, nodes: &[OPNode], sends: &[OPSend], fx: &dyn Fn(usize) -> &'static [OPFx], seen: &mut Vec<Option<Way>>) -> i64 {
+        if let Some(w) = &seen[i] { return w.lout; }
+        let mut w = Way { lout: 0, next: None };
+        if nodes[i].parent >= 0 { let p = nodes[i].parent as usize; w = Way { lout: way(p, nodes, sends, fx, seen) + latency_of(fx(p), 0), next: Some(p) }; }
+        for s in sends.iter().filter(|s| s.from as usize == i) {
+            let t = s.to as usize;
+            let x = way(t, nodes, sends, fx, seen) + latency_of(fx(t), 0) - ahead(fx(t), s, 0) - (latency_of(fx(i), 0) - behind(fx(i), s, 0));
+            if x > w.lout { w = Way { lout: x, next: Some(t) }; }
+        }
+        let l = w.lout;
+        seen[i] = Some(w);
+        l
+    }
+    fn heaviest(fx: &[OPFx], best: &mut (i32, i32)) {
+        for f in fx {
+            if f.kind == RACK { if let Some(v) = voices_of(f).into_iter().max_by_key(|v| latency_of(v, 0)) { heaviest(v, best); } }
+            else if f.latency > best.1 { *best = (f.id, f.latency); }
+        }
+    }
+    let mut seen: Vec<Option<Way>> = (0..nodes.len()).map(|_| None).collect();
+    let total = way(node as usize, nodes, sends, &fx, &mut seen) + latency_of(fx(node as usize), 0);
+    let (mut best, mut at) = ((-1, 0), Some(node as usize));
+    while let Some(i) = at { heaviest(fx(i), &mut best); at = seen[i].as_ref().and_then(|w| w.next); }
+    (*worst, *worst.add(1)) = best;
+    total as i32
+}
+
 unsafe fn build_fx(fx: &[OPFx], sides: &[i32], hosts: &[OPHost], sr: f64, n: usize, opens: i64, mut phase: Option<i64>) -> Vec<Slot> {
     fx.iter().map(|f| {
         let entry = phase;
@@ -991,8 +1029,8 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
 
     // La latence que le signal d'un envoi a déjà traversée, et ce qui attend celui qu'il va trouver.
     let fx_of = |i: usize| sl(nodes[i].fx, nodes[i].num_fx);
-    let behind = |s: &OPSend, m: usize| { let f = fx_of(s.from as usize); match s.tap { TAP_INPUT => 0, TAP_MARK => before(f, s.mark, true, m).expect("marqueur"), _ => latency_of(f, m) } };
-    let ahead = |s: &OPSend| if s.key > 0 { before(fx_of(s.to as usize), s.key, false, n).expect("clé") } else { 0 };
+    let behind = |s: &OPSend, m: usize| behind(fx_of(s.from as usize), s, m);
+    let ahead = |s: &OPSend| ahead(fx_of(s.to as usize), s, n);
 
     // L'avance de chacun, en partant du master.
     let lat: Vec<i64> = nodes.iter().map(|x| latency_of(sl(x.fx, x.num_fx), n)).collect();
@@ -1141,6 +1179,18 @@ pub unsafe extern "C" fn op_process(e: *mut Engine, pos: i64, l: *mut f32, r: *m
     (*e).s.process(pos, [l, r], deadline, None)
 }
 
+/// Une autre sortie que celle que rend `op_process` : ce qu'un nœud a donné au dernier bloc (une paire de la carte). Sur le fil qui vient de le calculer.
+#[no_mangle]
+pub unsafe extern "C" fn op_output(e: *mut Engine, node: i32, l: *mut f32, r: *mut f32) {
+    let s: &Shared = &(*e).s;
+    let nd = &*s.nodes[node as usize].get();
+    let on = s.active[node as usize].load(Relaxed) && !nd.outs[0].silent;
+    for (c, d) in [l, r].into_iter().enumerate() {
+        let o = std::slice::from_raw_parts_mut(d, s.n);
+        if on { o.copy_from_slice(&nd.outs[0].buf[c]) } else { o.fill(0.0) }
+    }
+}
+
 /// `dst` reprend à l'horloge `clock` ce que `src` a laissé là : rampes, compresseurs, lecteurs, lignes à retard. Les plugins,
 /// eux, sont les mêmes instances. `edit` : les faders vont à leur nouvelle valeur au lieu de garder l'ancienne. Ni allocation ni verrou : le fil audio s'en sert. Ni l'un ni l'autre ne doit tourner.
 /// Un nœud se reconnaît à sa clé (paire : lui-même, impaire : son double sans effet, qui n'a que ses arêtes). Rend le
@@ -1180,6 +1230,27 @@ pub unsafe extern "C" fn op_adopt(dst: *mut Engine, src: *mut Engine, clock: i64
         }
     }
     count
+}
+
+/// Repartir ailleurs, après un silence, avec un autre partage en moteurs : `dst` ne reprend de `src` que ce qui ne tient pas à l'horloge, les notes que tient
+/// chaque instrument (reconnu par son instance) et l'état des effets internes. Ni l'un ni l'autre ne doit tourner.
+#[no_mangle]
+pub unsafe extern "C" fn op_handoff(dst: *mut Engine, src: *mut Engine) {
+    let (d, s): (&Shared, &Shared) = (&(*dst).s, &(*src).s);
+    let instrument = |fx: &[Slot]| fx.iter().find(|x| matches!(x.fx, Fx::Instrument(..) | Fx::Remote { post: Some(_), .. })).map(|x| x.print);
+    for a in &d.nodes {
+        let a = &mut *a.get();
+        let Some(p) = instrument(&a.fx).filter(|_| a.player.is_some()) else { continue };
+        if let Some(b) = s.nodes.iter().map(|b| &*b.get()).find(|b| b.player.is_some() && instrument(&b.fx) == Some(p)) { a.player = b.player; }
+    }
+    for &(key, i) in d.keys.iter().filter(|k| d.key[k.1] & 1 == 0) {
+        let Ok(k) = s.keys.binary_search_by_key(&key, |x| x.0) else { continue };
+        let j = s.keys[k].1;
+        if s.key[j] != d.key[i] { continue; }
+        let (a, b) = (&mut *d.nodes[i].get(), &*s.nodes[j].get());
+        if let (Some(x), Some(y)) = (&mut a.tail, &b.tail) { *x = *y; }
+        for x in &mut a.fx { if let Some(y) = b.fx.iter().find(|y| y.print == x.print) { adopt_fx(std::slice::from_mut(x), std::slice::from_ref(y), i64::MIN + 1); } }
+    }
 }
 
 #[no_mangle]

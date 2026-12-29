@@ -12,19 +12,20 @@ static int appBench (std::map<std::string, std::string>& a, const std::vector<st
     std::mutex cardLock, playerLock, reading, inbox, midiLock; std::shared_ptr<Player> player; std::atomic<bool> stop { false }; std::atomic<int> wantDoc { -1 };
     std::deque<std::pair<std::shared_ptr<Player>, std::shared_ptr<Doc>>> arrived; std::shared_ptr<KeyDoor> door;
     int H = (int) opt ("block", 256); std::atomic<long> rendered { 0 }; std::atomic<bool> loud { false };
+    const Setup setup { opt ("complex", 0) != 0, (int) opt ("input-latency", 0), std::max (1, (int) opt ("pairs", 1)) };
     auto make = [&] (int h) {
-        auto next = std::make_shared<Player> (sr, h, fm); if (player) { next->want = player->head(); if (player->playing) next->play(); else next->seek (next->want); }
+        auto next = std::make_shared<Player> (sr, h, fm, setup); if (player) { next->want = player->head(); if (player->playing) next->play(); else next->seek (next->want); }
         std::lock_guard<std::mutex> c (cardLock); { std::lock_guard<std::mutex> g (playerLock); std::swap (player, next); } if (next) next->halt(); return next;
     };
     make (H);
     // La carte : JUCE tient son verrou pendant le rappel, comme ici.
     std::thread card ([&] { std::vector<float> l (4096), z (4096); const float* in[Player::kIn] = { z.data(), z.data() };
-        while (! stop.load()) { int h; { std::lock_guard<std::mutex> g (cardLock); h = player->H; std::vector<float> rr ((size_t) h); player->callback (in, l.data(), rr.data(), h); for (int i = 0; i < h; ++i) if (l[(size_t) i] != 0) { loud.store (true); break; } } rendered.fetch_add (h); usleep ((useconds_t) (1e6 * h / sr)); } });
+        while (! stop.load()) { int h; { std::lock_guard<std::mutex> g (cardLock); h = player->H; std::vector<std::vector<float>> rr ((size_t) (2 * setup.pairs), std::vector<float> ((size_t) h)); std::vector<float*> to { l.data() }; for (size_t k = 1; k < rr.size(); ++k) to.push_back (rr[k].data()); player->callback (in, to.data(), h); for (int i = 0; i < h; ++i) if (l[(size_t) i] != 0) { loud.store (true); break; } } rendered.fetch_add (h); usleep ((useconds_t) (1e6 * h / sr)); } });
     std::thread reader ([&] { while (! stop.load()) { const int k = wantDoc.exchange (-1); if (k < 0) { usleep (500); continue; }
         std::shared_ptr<Doc> D; std::shared_ptr<Player> p; { std::lock_guard<std::mutex> g (reading); { std::lock_guard<std::mutex> h (playerLock); p = player; } D = p->read (juce::JSON::parse (files[(size_t) k]), files[(size_t) k].getParentDirectory(), {}); }
         std::lock_guard<std::mutex> g (inbox); arrived.push_back ({ std::move (p), std::move (D) }); } });
     std::thread midi ([&] { juce::Random q ((juce::int64) opt ("seed", 0) + 1); while (! stop.load()) { usleep ((useconds_t) (1000 + q.nextInt (8000)));
-        std::shared_ptr<Player> p; { std::lock_guard<std::mutex> g (playerLock); p = player; } const auto n = (uint8_t) (48 + q.nextInt (24)); const int64_t c = p->x.clockAt (mach_absolute_time());
+        std::shared_ptr<Player> p; { std::lock_guard<std::mutex> g (playerLock); p = player; } const auto n = (uint8_t) (48 + q.nextInt (24)); const int64_t c = p->x.keyAt (mach_absolute_time());
         std::lock_guard<std::mutex> g (midiLock); if (door && door->open.load()) op_midi_in_push (door->q, c, q.nextBool() ? 0x90 : 0x80, n, 90); } });
     wantDoc.store (0); bool taking = false; int gestures = 0, opened = 0, takes = 0, cards = 0; long probes = 0; double sum = 0; const auto end = juce::Time::getMillisecondCounterHiRes() + 1000 * opt ("seconds", 3);
     std::shared_ptr<Doc> shown;
