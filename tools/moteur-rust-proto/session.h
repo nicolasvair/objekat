@@ -428,6 +428,8 @@ struct Session {
     // suivant, où ce serait pareil. `awaited`, posé AVANT de regarder : son prochain bloc nous rappelle (`man`).
     std::atomic<bool> awaited { false };
     bool early (int t) { awaited.store (true); if (T[(size_t) t].pos.load() < now.load() + std::min<int64_t> (4 * H, H + lookOf (t))) return true; awaited.store (false); return false; }
+    // Juste après un saut, un étage peut être en avance sur le premier, qui a plus à refaire : il ne s'arrêterait jamais à W, déjà passé. On attend.
+    bool overtaken() { awaited.store (true); const int64_t top = T[0].pos.load(); for (int t = 1; t < tiers.load(); ++t) if (T[(size_t) t].pos.load() > top) return true; awaited.store (false); return false; }
     void toggle() {
         if (step == rest) {
             if (asked.empty()) settle();
@@ -473,7 +475,7 @@ struct Session {
             if (work.valid()) { if (work.wait_for (std::chrono::seconds (0)) != std::future_status::ready) return; work.get(); }
             if (reset) { gateDown.store (true); step = dipping; }
             else if (on) {
-                if (edit) { for (int t = 0; t < tiers.load(); ++t) if (early (t)) return; } else if (early (v)) return;
+                if (edit) { for (int t = 0; t < tiers.load(); ++t) if (early (t)) return; if (overtaken()) return; } else if (early (v)) return;
                 if (edit) { int k = 0; for (int64_t c = written(); c < written() + (int64_t) (0.25 * sr); c += kPeek) { for (auto& t : next->st) k += op_prefetch (t->g.eng, map, c, kPeek); k += op_prefetch (next->path.eng, map, c, kPeek); } if (! warm (k)) return; }
                 needP.store (INT64_MIN); swapEdit.store (edit); swapTrans.store (nullptr);
                 if (edit) { const int n = tiers.load(); Hold h (*this, 0, 1); swapAt.store (written()); for (int t = 1; t < n; ++t) T[(size_t) t].stop.store (swapAt.load()); turn = 0; pass (0); step = cascade; }

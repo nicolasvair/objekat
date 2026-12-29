@@ -363,11 +363,25 @@ def same(n, *x):
     say(len(edits(j)) == 8 and db(a) > -60 and not d.any() and not j["feed_missed"], "%s %s : 8 remplacements par le même, écart %s dB, %d nœud(s) touché(s), %d instances, 1er %s" % (n, " ".join(x), db(d), j["touched"], j["instances"], next(iter(np.flatnonzero(np.abs(d).max(0))), None)))
 
 def joint(n, kinds="ajouter,supprimer,deplacer,couper,rogner,muet,grouper"):
-    """G2, G3, G5 : sans effets, le son est le fondu des deux projets joués d'une traite, et rien d'autre."""
+    """G2, G3, G5 : sans effets, le son est le fondu des deux projets joués d'une traite, et rien d'autre. Un muet, lui, coupe en 5 ms (S-MIX-08)."""
     q = dry(n); p = json.load(open(q)); play = "0 play 0"; _, a = sess(q, play, 5)
     for g in kinds.split(","):
-        f = write(n, geste(p, g)); _, b = sess(f, play, 5); j, x = sess(q, play + "; 72000 edit " + f, 5); W = edits(j)[0]; k = np.clip((np.arange(x.shape[1]) - W + .5) / 512, 0, 1); d = np.abs(x - (a * (1 - k) + b * k)).max(0)
+        f = write(n, geste(p, g)); _, b = sess(f, play, 5); j, x = sess(q, play + "; 72000 edit " + f, 5); W = edits(j)[0]; k = np.clip((np.arange(x.shape[1]) - W + .5) / (240 if g[:4] == "muet" else 512), 0, 1); d = np.abs(x - (a * (1 - k) + b * k)).max(0)
         say(db(d) <= -100, "%s, %s : écart au fondu attendu %s dB, avant et 2 s après %s dB, l'autre version différait de %s dB, touchés %d" % (n, g, db(d), db(np.r_[d[:W], d[W + 96000:]]), db((a - b)[:, W:]), j["touched"]))
+
+def ouvre():
+    """S-MIX-08 : la lecture démarre à la bonne valeur. Un aux et un groupe veillent avant qu'un son leur arrive : si leur volume bouge pendant ce temps, ils ouvrent
+    quand même droit au nouveau ; et leur courbe, après un saut en lecture, se lit d'emblée là où l'on est."""
+    e = json.load(open(proj("envois"))); aux = dict(next(x for x in e["items"] if x["kind"]["type"] == "aux"), plugins=[]); clip = dict(next(x for x in e["items"] if x["kind"]["type"] == "clip"), plugins=[], startTime=1.0013)
+    grp = top(json.load(open(proj("groupes"))))[0]; k = fresh(clip); k["sends"] = []; grp = dict(fresh(grp), startTime=0, duration=4, plugins=[], automation=[]); grp["kind"]["children"] = [k]
+    for name, items in (("aux", [aux, clip]), ("groupe", [grp])):
+        q = dict(e, items=copy.deepcopy(items)); q["items"][0]["volume"] = -30; a = copy.deepcopy(q); a["items"][0]["volume"] = 0; a, q = write("envois", a), write("envois", q)
+        for at in (4000, 30000): j, y = sess(a, "0 play 0; %d edit %s" % (at, q), 2.5); _, b = sess(q, "0 play 0", 2.5); d = db(y[:, 48000:] - b[:, 48000:]); say(len(edits(j)) == 1 and db(b) > -60 and d <= -120, "%s qui attend, volume baissé à %d : écart %s dB (son %s dB)" % (name, at, d, db(b)))
+        c = dict(e, items=copy.deepcopy(items)); c["items"][0]["automation"] = [{"param": {"type": "volume"}, "points": [{"t": 0, "v": 0, "c": 0}, {"t": 1.2, "v": 0, "c": 0}, {"t": 1.4, "v": -40, "c": 0}]}]; f = write("envois", c)
+        for to in (52800, 72000):
+            _, b = sess(f, "0 play %d" % to, 3); z = clocks(_, "play")[0]; r = []
+            for at in range(90000, 91100, 157): j, y = sess(f, "0 play 0; %d seek %d" % (at, to), 3); k = clocks(j, "seek")[0]; r.append(db(y[:, k:k + 24000] - b[:, z:z + 24000]))
+            say(max(r) <= -100, "%s automatisé, sauts en lecture vers %d : écart au même départ %s dB (son %s dB)" % (name, to, max(r), db(b)))
 
 def neutral(*names):
     """Un geste qui ne change pas le son, là où il y a des délais, des réverbes, des racks : identique jusqu'au bout. Un plugin qui verrait

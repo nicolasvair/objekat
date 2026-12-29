@@ -179,6 +179,9 @@ def coutures(s):
     for nm, f0, more in (("écoute coupée", two, ["40000 listen 1 2 1", "60000 listen 0 2 1", "100000 unlisten 0 2 1"]), ("écoute du Main", two, ["40000 listen 0 2 1", "100000 unlisten 0 2 1"]), ("même projet, clé", keyed, ["50500 edit " + keyed]), ("clé, écoute", keyed, ["50500 listen 0 2 1", "100000 unlisten 0 2 1"])):
         _, A = go(f0, ["0 play 0"], 4, "%d-a" % s, X); j, B = go(f0, ["0 play 0"] + more, 4, "%d-b" % s, X); v = db(A - B); note.append("%s" % v)
         if v > -90 or j["feed_missed"]: why.append("%s : écart %s dB, manqués %d" % (nm, v, j["feed_missed"]))
+    # Une modification du projet à l'instant d'un saut : le petit étage, en avance sur le grand, attendait pour toujours une horloge déjà passée. Aucun montage
+    # simple ne le refait : c'est cette graine-là. Si le tirage des projets change, la vérifier sur un moteur sans `overtaken` (session.h), ou en chercher une autre.
+    if s == 0: why += son(8089)[0]
     return why, "carte %d, option %s, latence %d : %s" % (h, "allumée" if s % 2 else "éteinte", lat, " ".join(note)), -240
 
 def direct(s):

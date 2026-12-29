@@ -644,7 +644,7 @@ impl Shared {
                 let mut two = [tap.level; 2];
                 let mut k = [OPTick::default(); TICKS];
                 let m = ticks(time, a.g, a.phase, &mut k);
-                a.run(&mut two, pos, &k[..m], ol, or);
+                a.run(&mut two, pos, time, &k[..m], ol, or);
                 tap.level = two[0];
                 return;
             }
@@ -693,7 +693,7 @@ impl Shared {
                 let mut k = [OPTick::default(); TICKS];
                 let m = ticks_in(&r_out, a.g, a.phase, if a.carry.is_some() { n as i64 } else { 0 }, &mut k);
                 if a.carry.is_some() { for x in &mut k[..m] { let (a, b) = nd.env.as_ref().unwrap().inside(&r_out[x.run as usize]); x.turn = -((a == b) as i32); } }
-                a.run(&mut nd.gain, pos, &k[..m], l, r);
+                a.run(&mut nd.gain, pos, &r_out, &k[..m], l, r);
             } else {
                 auto::gain_to(&mut nd.gain, f32::from_bits(g[0].load(Relaxed)), f32::from_bits(g[1].load(Relaxed)), sr);
                 if slept { nd.gain[0].land(); nd.gain[1].land(); }
@@ -704,6 +704,12 @@ impl Shared {
             for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_POST && t.bare) { send(t, o, l, r, None, &r_out, false); }
             if let Some(e) = &nd.env { shut(e, &r_out, old_out.as_ref().map(|(e, u)| (*e, u)), l, r); }
             if nd.kind == SEND { for u in r_out.iter().filter(|u| u.pre) { for c in [&mut *l, &mut *r] { c[u.off..u.off + u.len].fill(0.0); } } }
+        }
+        if !any && mode == NORMAL && nd.auto.is_none() {
+            // Il tourne sans rien rendre encore : il ouvrira droit à son niveau (S-MIX-08), même si le volume a bougé pendant qu'il ne jouait pas.
+            let g = &self.gains[i];
+            auto::gain_to(&mut nd.gain, f32::from_bits(g[0].load(Relaxed)), f32::from_bits(g[1].load(Relaxed)), sr);
+            nd.gain[0].land(); nd.gain[1].land();
         }
         if any { level(false, l, r); }
         for (t, o) in nd.taps.iter_mut().zip(sends.iter_mut()).filter(|(t, _)| t.kind == TAP_POST && !(t.bare && any)) {
@@ -781,7 +787,7 @@ impl Shared {
                     dsp::tame(l);
                     dsp::tame(r);
                 }
-                Fx::Gain(g) => match auto { Some(a) => a.run(g, pos, &k[..m], l, r), None => { g[0].apply(l); g[1].apply(r); } },
+                Fx::Gain(g) => match auto { Some(a) => a.run(g, pos, &local(map, clock, n, folds), &k[..m], l, r), None => { g[0].apply(l); g[1].apply(r); } },
                 Fx::Mark => {}
                 Fx::Pick(1) => r.copy_from_slice(l),
                 Fx::Pick(2) => l.copy_from_slice(r),
