@@ -195,6 +195,70 @@ extension CommandRegistry {
             return Self.otherPayload(engine)
         }
 
+        register("audio.set_plugin_isolation",
+                 summary: """
+                 « Isolate plugins »: an isolated plugin lives in another process; its crash is a silence of a few tens of ms. `mode`: \
+                 `off` (the default), `all`, `unmonitored` (all but what is heard live: input chains, the Main, whatever a monitored \
+                 signal crosses), `chosen` (the kinds of `plugins`). ARA and built-in effects never are. Same rules as \
+                 `audio.set_complex_latency`. With no argument: only the answer.
+                 """,
+                 params: [ParamSpec("mode", "string", required: false, "off, all, unmonitored or chosen. Absent = as it is."),
+                          ParamSpec("plugins", "array", required: false, "The identifiers chosen, as `plugin.available` gives them.")],
+                 undo: .none) { p in
+            let engine = try CommandContext.shared.requireEngine(), keeper = AudioLockKeeper.shared
+            var next = keeper.other
+            if let m = try p.optionalString("mode") {
+                guard let mode = AudioLocks.Other.Isolation(rawValue: m) else {
+                    throw CommandError(code: .bad_params, message: "mode \(m): off, all, unmonitored or chosen")
+                }
+                next.isolation = mode
+            }
+            if p.raw["plugins"] != nil { next.isolated = Array(Set(try p.array("plugins").compactMap(\.stringValue))).sorted() }
+            if next != keeper.other {
+                try Self.requireCardFree(.other)
+                keeper.chooseOther(next, remember: false)
+            }
+            return Self.otherPayload(engine)
+        }
+
+        register("plugin.isolation",
+                 summary: """
+                 What the isolated plugins are doing: `mode`, `hosts` (process ids), `falls` (hosts lost), `not_answering` (`request`, \
+                 `name`, `seconds`), and by plugin id `isolated`, `opening`, `off`, `alive`, `silent_blocks`, `latency`. `stop`: switches off \
+                 the plugin of that `request`. `restart`: another chance to one that is off.
+                 """,
+                 params: [ParamSpec("stop", "int", required: false, "A `request` of `not_answering`."),
+                          ParamSpec("restart", "uuid", required: false, "A plugin that is off.")],
+                 undo: .none) { p in
+            let engine = try CommandContext.shared.requireEngine()
+            if let request = try p.optionalInt("stop") { engine.stopPluginNotAnswering(request) }
+            if let id = try p.optionalUUID("restart"), !engine.restartIsolatedPlugin(id.uuidString) {
+                throw CommandError(code: .invalid_state, message: "\(id.uuidString) is not off")
+            }
+            return JSONValue.fromFoundation(engine.pluginIsolationInfo())
+        }
+
+        register("debug.isolation_menu",
+                 summary: "The « Isolate » line of a plugin card's right click, `menu`: null when there is none (another mode, a built-in), else `name`, `on`, `refusal`.",
+                 params: [ParamSpec("host", "uuid", "The object, stem or input that carries it."), ParamSpec("plugin", "uuid", "The plugin.")],
+                 undo: .none) { p in
+            let m = try CommandContext.shared.requireViewModel().pluginIsolationMenu(try p.uuid("plugin"), host: try p.uuid("host"))
+            return .object(["menu": m.map { .object(["name": .string($0.name), "on": .bool($0.isOn), "refusal": $0.refusal.map { .string($0) } ?? .null]) } ?? .null])
+        }
+
+        register("debug.isolation_fault",
+                 summary: "Breaks an isolated plugin's host: `crash`, `hang` (in the sound), `freeze`, `abort` (out of it, the second naming nobody), `latency` (`value` samples more), `freeze_open` (its next opening).",
+                 params: [ParamSpec("plugin", "uuid", "An isolated plugin."), ParamSpec("fault", "string", "One of the above."),
+                          ParamSpec("value", "int", required: false, "For `latency`.")],
+                 undo: .none) { p in
+            let engine = try CommandContext.shared.requireEngine()
+            let id = try p.uuid("plugin")
+            guard engine.debugIsolationFault(try p.string("fault"), forPlugin: id.uuidString, value: try p.optionalInt("value") ?? 0) else {
+                throw CommandError(code: .invalid_state, message: "no such fault, or \(id.uuidString) is not isolated")
+            }
+            return .object([:])
+        }
+
         register("audio.outputs",
                  summary: "The outputs of the card, by pair: `{pair, names, present}`, and the pairs the project goes to that the card does not have (`present: false`).",
                  undo: .none) { _ in
@@ -395,14 +459,16 @@ extension CommandRegistry {
     }
 
     static func otherPayload(_ o: AudioLocks.Other) -> JSONValue {
-        .object(["complex_latency": .bool(o.complexLatency), "input_latency": .int(o.inputLatency)])
+        .object(["complex_latency": .bool(o.complexLatency), "input_latency": .int(o.inputLatency),
+                 "isolation": .string(o.isolation.rawValue), "isolated": .array(o.isolated.map { .string($0) })])
     }
 
     @MainActor
     static func otherPayload(_ engine: OBJEngineCore) -> JSONValue {
         let o = AudioLockKeeper.shared.other, card = AudioDeviceStatus.shared.snapshot.bufferSize
         return .object(["complex_latency": .bool(o.complexLatency), "input_latency": .int(o.inputLatency),
-                        "input_latency_played": .int(o.complexLatency ? LatencyChoice.played(o.inputLatency, card: card) : card)])
+                        "input_latency_played": .int(o.complexLatency ? LatencyChoice.played(o.inputLatency, card: card) : card),
+                        "isolation": .string(o.isolation.rawValue), "isolated": .array(o.isolated.map { .string($0) })])
     }
 
     static func audioLocksPayload(_ l: AudioLocks) -> JSONValue {

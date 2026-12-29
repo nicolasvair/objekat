@@ -29,6 +29,7 @@ namespace oprust {
 #include <set>
 
 #include "OBJRustTaps.h"
+#include "OBJRustPluginHost.h"
 
 using oprust::Player;
 
@@ -65,6 +66,9 @@ struct OBJRustTakenMidi { std::string device; int64_t clock; uint8_t b[3]; };
 /// The card's own word that something about it changed.
 struct OBJRustCardWatcher : juce::ChangeListener { std::function<void()> said; void changeListenerCallback(juce::ChangeBroadcaster*) override { said(); } };
 
+/// The window of an isolated plugin, in its host: what we know of it, and the strip of ours under it.
+struct OBJRustAwayWindow { NSRect frame = NSZeroRect; bool visible = true; NSPanel* panel = nil; };
+
 /// The card hands its blocks to whichever player is in place. `player` changes only while the card does not call.
 struct OBJRustCardCallback : juce::AudioIODeviceCallback {
     std::shared_ptr<Player> player; std::vector<float> spare; std::function<void()> changed; juce::AudioDeviceManager* cards = nullptr; double usage = 0; std::vector<int> active;      // active : the card's channel of each input handed over
@@ -95,6 +99,9 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
     std::map<juce::String, juce::String> _authority;                                     // FX link -> the member that carried the last change
     std::map<juce::String, std::pair<int, std::map<std::string, bool>>> _widths; std::set<juce::String> _refused;
     std::map<juce::String, std::unique_ptr<juce::DocumentWindow>> _windows; std::set<juce::String> _contentWatched;
+    // The plugins that live in another process (@see OBJRustIsolated.h)
+    oprust::Hosts* _sandbox; NSInteger _isolation; std::set<juce::String> _isolated, _moving; std::map<juce::String, OBJRustAwayWindow> _awayWindows;
+    std::atomic<bool> _newsAsked; std::map<int, double> _toldStuck; BOOL _awaitingPlugins, _editorsAway;
     std::unique_ptr<juce::AudioDeviceManager> _cards;
     std::unique_ptr<OBJRustTaps> _taps;           // before the player: its graphs write to it
     OBJRustCardCallback _card;
@@ -130,7 +137,7 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
 }
 
 @synthesize isDocumentInFlight = _isDocumentInFlight, onNeedsDocument = _onNeedsDocument, onPhotograph = _onPhotograph, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onPluginHand = _onPluginHand, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
-@synthesize onAudioDeviceChanged = _onAudioDeviceChanged, onInputCardLost = _onInputCardLost, onRecordingFinished = _onRecordingFinished, onMidiDevicesChanged = _onMidiDevicesChanged, onControlMidiEvents = _onControlMidiEvents;
+@synthesize onAudioDeviceChanged = _onAudioDeviceChanged, onInputCardLost = _onInputCardLost, onRecordingFinished = _onRecordingFinished, onMidiDevicesChanged = _onMidiDevicesChanged, onControlMidiEvents = _onControlMidiEvents, onPluginNotAnswering = _onPluginNotAnswering;
 @synthesize audioProbePair = _audioProbePair;
 @synthesize onARAContentChanged = _onARAContentChanged, onARATransportRequest = _onARATransportRequest;
 
@@ -162,11 +169,13 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
     [self installCardTypes];
     __unsafe_unretained OBJEngineCore* me = self;
     _rack->leaving = [me](const juce::String& key) { [me closePluginEditor:rustNS(key)]; };
+    _rack->away = [me](const oprust::Held& h) { return [me isolates:h] ? me->_sandbox : nullptr; };
     _tender = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(_tender, DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC, 20 * NSEC_PER_MSEC);
     dispatch_source_set_event_handler(_tender, ^{ [me tendPlugins]; }); dispatch_resume(_tender);
     NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
-    [nc addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification*) { [me editorsFollowApp:NO]; }];
+    [nc addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification*) { [me appLeft]; }];
+    [[[NSWorkspace sharedWorkspace] notificationCenter] addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:nil usingBlock:^(NSNotification*) { if (me->_sandbox && !NSApp.isActive) [me appLeft]; }];
     [nc addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification*) { [me editorsFollowApp:YES]; }];
     // The card's thread or the main one: the player is rebuilt on the main thread, never here.
     _card.changed = [me] { dispatch_async(dispatch_get_main_queue(), ^{ [me fitPlayerToCard]; }); };
@@ -255,6 +264,13 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
     for (int k : toOpen) dispatch_sync(dispatch_get_main_queue(), ^{
         const auto& d = rawDoc->plan.plugins[(size_t) k]; if (auto h = _rack->find(d.uid); h && mine == _asked.load()) _rack->open(*h);
     });
+    // Those that open in another process: this document waits for them, not for ever, and not once a newer one is asked for.
+    if (!toOpen.empty()) {
+        __block bool more = false; const double until = juce::Time::getMillisecondCounterHiRes() + 10000;
+        do { dispatch_sync(dispatch_get_main_queue(), ^{ more = false; for (int k : toOpen) if (auto h = _rack->find(rawDoc->plan.plugins[(size_t) k].uid)) more |= !_rack->arrive(*h); _awaitingPlugins = more; }); if (more) juce::Thread::sleep(5); }
+        while (more && mine == _asked.load() && juce::Time::getMillisecondCounterHiRes() < until);
+        if (more) dispatch_sync(dispatch_get_main_queue(), ^{ _awaitingPlugins = NO; });
+    }
     // The main thread owns a player's end: a state read for one that has gone is dropped there.
     auto* held = new std::pair<std::shared_ptr<Player>, std::shared_ptr<oprust::Doc>>(std::move(p), std::move(doc));
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -329,6 +345,8 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
 - (NSInteger)getTimeSigDenominator { return _den; }
 - (void)setTimeSig:(NSInteger)n denominator:(NSInteger)d { _num = n; _den = d; }
 
+static NSWindow* rustWindow(juce::DocumentWindow& w);
+#include "OBJRustIsolated.h"
 #include "OBJRustPlugins.h"
 #include "OBJRustAra.h"
 #include "OBJRustInputs.h"

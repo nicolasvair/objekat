@@ -712,6 +712,7 @@ final class EditViewModel {
                     return self.editorBottomBandView(host: host, plugin: plugin)
                 }
             }
+            wirePluginIsolation()
             engine?.onPluginHand = { [weak self] key, event, parameter in
                 guard let self, let id = UUID(uuidString: key), let event = PluginHandEvent(rawValue: event) else { return }
                 self.pluginHandSaid(id, event, parameter: parameter)
@@ -2191,6 +2192,8 @@ final class EditViewModel {
     var redoStack: [EditSnapshot] = []
 
     var availablePlugins: [AvailablePlugin] = []
+    /// The question about an isolated plugin that does not answer is on screen.
+    @PerceptionIgnored var isAskingAboutPlugin = false
     var isScanning: Bool = false {
         didSet { if !isScanning { scanProgress = nil } }
     }

@@ -20,7 +20,7 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
 @main struct Main {
     static func main() {
         let labels = AudioMenuLabels(output: "Output", input: "Input", sameInputCard: "Same card as the output", sampleRate: "Rate", buffer: "Buffer", noOutputDevice: "none",
-                                     cardLatency: "Card latency", other: "Other", complexLatency: "Complex latency", complexLatencyHelp: "why")
+                                     cardLatency: "Card latency", other: "Other", complexLatency: "Complex latency", complexLatencyHelp: "why", isolation: "Isolate")
         var s = AudioMenuState(outputDevices: ["Speakers", "Muse"], currentOutput: "Muse",
                                sampleRates: [44100, 48000, 88200], currentSampleRate: 48000,
                                bufferSizes: [14, 64, 96, 512, 4096], currentBufferSize: 512)
@@ -47,11 +47,28 @@ func check(_ label: String, _ ok: Bool, _ detail: String = "") {
         check("the popover opens on five folded lines", folded.nodes.isEmpty, "\(folded.nodes)")
 
         // « Latence complexe » (I-AUD-10, I-AUD-11)
-        check("the option: off, choosable, says why", br[4].children.count == 1 && !br[4].children[0].checked && br[4].children[0].isChoosable && br[4].children[0].help == "why")
+        check("the option: off, choosable, says why", br[4].children.count == 2 && !br[4].children[0].checked && br[4].children[0].isChoosable && br[4].children[0].help == "why")
         check("a click on it asks for it", AudioMenuModel.action(forID: br[4].children[0].id) == .complexLatency)
         var on = s; on.complexLatency = true; let brOn = branches(on)
         check("on: ticked, said, and the buffer takes the card's name", brOn[4].children[0].checked && brOn[4].detail == "Complex latency" && brOn[3].name == "Card latency")
         check("its padlock locks it", AudioMenuModel.setting(forBranch: "branch.other") == .other && brOn[4].padlock?.enabled == true)
+        // « Isoler les plugins » (I-AUD-16)
+        typealias Mode = AudioLocks.Other.Isolation
+        let modes = br[4].children[1]
+        check("isolation: a line of its own, four modes, off ticked", modes.role == .branch && modes.detail == "off" && modes.children.map(\.checked) == [true, false, false, false])
+        check("a click on a mode asks for it", modes.children.map { AudioMenuModel.action(forID: $0.id) } == Mode.allCases.map { .isolation($0) })
+        check("no external plugin: said", modes.children[3].children.map(\.role) == [.note] && modes.children[1].children.isEmpty)
+        var iso = s; iso.isolatable = [.init(identifier: "x,1", name: "One"), .init(identifier: "x,2", name: "Two")]; iso.isolated = ["x,2"]; iso.isolation = .chosen
+        var kinds = branches(iso)[4].children[1].children[3].children
+        check("the chosen kinds are ticked", kinds.map(\.name) == ["One", "Two"] && kinds.map(\.checked) == [false, true] && AudioMenuModel.action(forID: kinds[0].id) == .isolatedPlugin("x,1"))
+        check("the line says it", branches(iso)[4].detail == "Isolate")
+        iso.isolation = .all; kinds = branches(iso)[4].children[1].children[3].children
+        check("another mode: none is ticked", kinds.allSatisfy { !$0.checked })
+        iso.locks.other = .init(); let shut = branches(iso)[4].children[1].children
+        check("locked: the modes and the kinds are greyed", shut.allSatisfy { !$0.isChoosable } && shut[3].children.allSatisfy { !$0.isChoosable })
+        var hand = AudioLocks.Other(); hand.toggleIsolated("b"); hand.toggleIsolated("a")
+        check("ticking a kind turns the mode on", hand.isolation == .chosen && hand.isolated == ["a", "b"])
+        hand.toggleIsolated("b"); check("and unticks it", hand.isolated == ["a"])
         on.locks.other = .init(complexLatency: true, inputLatency: 0)
         check("closed: the row is greyed", branches(on)[4].padlock?.closed == true && !branches(on)[4].children[0].isChoosable)
         on.locks = AudioLocks(); on.lockedReason = "recording"

@@ -869,6 +869,17 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// card, and what is heard live, has its own latency. `frames`: the inputs' (0 = the card's). The sound goes down and comes back.
 - (void)setComplexLatency:(BOOL)on inputLatency:(NSInteger)frames;
 - (BOOL)complexLatency;
+/// « Isoler les plugins » (I-AUD-16): 0 none, 1 the whole session, 2 all but what is heard live, 3 the kinds of `identifiers`. An
+/// isolated plugin lives in another process: its crash is a silence of a few tens of ms, not the end of the app.
+- (void)setPluginIsolation:(NSInteger)mode identifiers:(NSArray<NSString*>* _Nonnull)identifiers;
+/// An isolated plugin has not answered for ten seconds; said again every minute. `request` is for `stopPluginNotAnswering:`.
+@property (nonatomic, copy, nullable) void (^onPluginNotAnswering)(NSInteger request, NSString* _Nonnull name);
+/// Switches it off, and restarts its host without it.
+- (void)stopPluginNotAnswering:(NSInteger)request;
+/// Another chance to a plugin switched off after its crashes, or by hand. NO: it was not off.
+- (BOOL)restartIsolatedPlugin:(NSString* _Nonnull)key;
+- (NSDictionary* _Nonnull)pluginIsolationInfo;
+- (BOOL)debugIsolationFault:(NSString* _Nonnull)fault forPlugin:(NSString* _Nonnull)key value:(NSInteger)value;
 /// The names of the output card's channels, open or not (empty without a card).
 - (NSArray<NSString*>* _Nonnull)outputChannelNames;
 /// How many pairs of outputs the project sends to; the card is reopened when one is missing. Only ever more. Nothing during a recording.
@@ -1185,6 +1196,9 @@ FOUNDATION_EXPORT NSString* _Nonnull const OBJInputCardAwaitedReason;
 /// The output card, or the chosen input card, is itself a group of devices: no aggregate can be made with it.
 FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsOutputIsGroupReason;
 FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsInputIsGroupReason;
+
+/// The host process of an isolated plugin (`objekat pluginhost …`, launched by the engine only). Never returns.
+FOUNDATION_EXPORT void objRunPluginHost(int argc, const char* _Nullable const* _Nonnull argv);
 
 @interface OBJEngineCore (VolumeEject)
 // A volume is about to go (an eject OBJEKAT approved, a drive pulled): the clips on it have just been

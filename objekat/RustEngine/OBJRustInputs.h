@@ -79,6 +79,7 @@
         else if ([self isLiveInputFirst:s.audio.first count:s.audio.second]) add(id, s.audio.first, s.audio.second, nullptr, 0, true);
     }
     { std::lock_guard<std::mutex> g(_midiLock); _doors.swap(doors); }
+    [self keepListeningNear:want];
     _player->listen(std::move(want));
 }
 - (NSString* _Nullable)setAudioInputMonitor:(BOOL)on first:(NSInteger)first count:(NSInteger)count {

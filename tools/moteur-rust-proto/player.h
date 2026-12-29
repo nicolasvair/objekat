@@ -29,11 +29,13 @@ struct Player {
     static int block (int h) { int k = 1; while (h / k > kMaxLen || h % k) ++k; return h / k; }
     static int sessionBlock (int h) { return h >= 512 ? h : (512 + h - 1) / h * h; }
     Player (double rate, int h, juce::AudioPluginFormatManager& fm, Setup u = {}) : sr (rate), H (h), setup (u), B (Front::blockOf (h, u.complex ? u.inputs : 0)), S (u.complex ? Front::latencyOf (B, kMost) : sessionBlock (h)), x (rate, B, S, false, 6), card (set (x, u), h, u.complex ? u.inputs : 0) {
-        x.formats = &fm; x.paced = true; line.periodMs = 1000.0 * B / sr; line.rt = true; card.begin = [this] { threadStart (&line, -1); }; card.end = [this] { threadStop (&line, -1); }; x.nudge = [this] { wake(); }; x.hire();
+        x.formats = &fm; x.paced = true; line.periodMs = 1000.0 * B / sr; line.rt = true; patient (line, 0.6 * line.periodMs); card.begin = [this] { threadStart (&line, -1); }; card.end = [this] { threadStop (&line, -1); }; x.nudge = [this] { wake(); }; x.hire();
         card.start ([this] (int64_t c) { if (x.passBlock (c) || hurry.load()) wake(); }); driver = std::thread ([this] { run(); });
     }
     static Session& set (Session& x, const Setup& u) { x.complex = u.complex; x.pairs = std::max (1, u.pairs); return x; }
     Ctx line;
+    // Un fil qui appelle un plugin isolé ne l'attend pas au-delà de son bloc.
+    static void patient (Ctx& c, double ms) { if (gAway) { c.wakeMs = gAway->wakeMs; c.budgetMs = ms; } }
     // La carte ne nous appelle plus.
     ~Player() { halt(); last.reset(); first.reset(); x.newest.reset(); x.doc.reset(); }
     void halt() { quit.store (true); wake(); if (driver.joinable()) driver.join(); card.stop(); x.dismiss(); }                 // après lui, plus personne ne joue ses plugins
@@ -83,7 +85,7 @@ struct Player {
     bool brief() { std::lock_guard<std::mutex> g (lock); return ! cmds.empty() && (cmds.front().verb == kCut || (cmds.front().verb == kPunch && x.seg.playing)); }
     void drive() { x.collect(); for (Cmd c; x.busy() && brief() && take (c);) exec (c); for (Cmd c; ! x.busy() && warm() && take (c);) { exec (c); x.toggle(); } x.drive (&quit); x.log.clear(); x.maps.clear(); hurry.store (x.busy() || x.coldSince > 0); tell(); }
     void run() {
-        Ctx mine; mine.periodMs = 1000.0 * B / sr; mine.rt = true; threadStart (&mine, -1); setRole (0);
+        Ctx mine; mine.periodMs = 1000.0 * B / sr; mine.rt = true; patient (mine, 1000.0 * S / sr); threadStart (&mine, -1); setRole (0);
         while (! quit.load()) {
             const uint32_t t = tick.load();
             if (! x.pair) {

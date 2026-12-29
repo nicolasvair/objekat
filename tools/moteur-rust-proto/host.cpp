@@ -768,6 +768,7 @@ static std::unique_ptr<juce::AudioPluginInstance> openInstance (juce::AudioPlugi
 }
 #include "remote.h"
 static std::unique_ptr<Hosts> gHosts;      // --isole=G : les plugins s'ouvrent ailleurs
+static Hosts* gAway = nullptr;             // les hôtes de l'écoute, ceux du banc ou de l'app : ce que les fils audio attendent d'eux (budget, réveil)
 // `have` : une instance déjà ouverte, qui joue peut-être ; on ne fait que la rebrancher.
 static Plug makePlugin (juce::AudioPluginFormatManager& fm, const PluginDef& d, double sr, int block, juce::String& err, std::shared_ptr<juce::AudioPluginInstance> have = {}) {
     std::shared_ptr<juce::AudioPluginInstance> p = std::move (have); if (! p) p = gHosts && ! Effect::kind (d.identifier) ? gHosts->open (d, err) : openInstance (fm, d, sr, block, err);
@@ -788,12 +789,12 @@ static thread_local bool tlJoined = false;
 static void threadStart (void* c, int32_t) {
     auto& x = *(Ctx*) c;
     if (x.rt) makeRealtime (std::min (x.periodMs, x.wakeMs));
-    tlBudgetMs = x.budgetMs; flushDenormals();
+    tlBudgetMs = x.budgetMs; tlAudio = true; flushDenormals();
     if (x.wg) { tlJoined = os_workgroup_join (x.wg, &tlToken) == 0; if (! tlJoined) x.joinFailures++; }
     tlMidi = new juce::MidiBuffer(); tlMidi->ensureSize (32768); tlSlice = new juce::MidiBuffer(); tlSlice->ensureSize (32768); setRole (1);
 }
 static void threadStop (void* c, int32_t) {
-    setRole (0); delete tlMidi; delete tlSlice; tlMidi = tlSlice = nullptr;
+    setRole (0); tlAudio = false; delete tlMidi; delete tlSlice; tlMidi = tlSlice = nullptr;
     if (tlJoined) { os_workgroup_leave (((Ctx*) c)->wg, &tlToken); tlJoined = false; }
 }
 // Les notes qui sonnent dans chaque instrument, vues d'ici : à la fin il ne doit en rester aucune.
@@ -988,7 +989,7 @@ int main (int argc, char** argv) {
 
     // --- les plugins d'ici, puis le graphe
     juce::AudioPluginFormatManager fm; juce::addHeadlessDefaultFormatsToManager (fm);
-    if (const int g = (int) opt ("isole", 0)) { gHosts = std::make_unique<Hosts> (argv[0], g, sr, block, ! render, wgPort, opt ("hang-ms", render ? 20000 : 1500)); gHosts->prefetch (plan.plugins, [] (auto&) { return true; }); }
+    if (const int g = (int) opt ("isole", 0)) { gHosts = std::make_unique<Hosts> (argv[0], g, sr, block, ! render, wgPort, opt ("hang-ms", render ? 20000 : 1500)); gAway = gHosts.get(); gHosts->prefetch (plan.plugins, [] (auto&) { return true; }); }
     std::vector<std::vector<OPFx>> fx (plan.nodes.size()); FxBuild built; int chain = 0; std::vector<std::unique_ptr<juce::AudioPluginInstance>> older;
     int nodeNow = 0;
     auto leaf = [&] (const FxDef& f, std::vector<OPFx>& to) {
@@ -1070,7 +1071,7 @@ int main (int argc, char** argv) {
         const double ms = ticksToMs (mach_absolute_time()) - t0;
         L.resize (total); R.resize (total); threadStop (&ctx, -1);
         head(); printf (",\"render_ms\":%.1f,\"missed\":%ld}\n", ms, missed);
-        op_destroy (eng); cleanup(); ctx.plugins.clear(); gHosts.reset(); if (map) op_map_destroy (map); if (gMidiLog) fclose (gMidiLog);
+        op_destroy (eng); cleanup(); ctx.plugins.clear(); gAway = nullptr; gHosts.reset(); if (map) op_map_destroy (map); if (gMidiLog) fclose (gMidiLog);
         return writeWav (pos[2], L, R, sr) ? 0 : 7;
     }
 
@@ -1133,7 +1134,7 @@ int main (int argc, char** argv) {
             real ? dev->getName().toRawUTF8() : "paced", periodMs, pct.size(), q (.5), q (.99), q (.999), pct.back(), over, late, lateGaps, xrun1 - xrun0, (cpu1 - cpu0) / wall, hostCpu / wall, std::sqrt (energy / (2.0 * block * (double) pct.size())), ctx.joinFailures.load(), held);
     if (countAllocs) printf (",\"alloc_selftest\":%ld,\"alloc_engine\":%ld,\"alloc_plugin\":%ld", selfTest, gAllocEngine.load(), gAllocPlugin.load());
     if (killed) printf (",\"blocks_after_death\":%ld,\"other_chains_bad_blocks\":%ld", afterDeath, badAfter);
-    printf ("}\n"); ctx.plugins.clear(); gHosts.reset();
+    printf ("}\n"); ctx.plugins.clear(); gAway = nullptr; gHosts.reset();
     return 0;
 }
 #endif

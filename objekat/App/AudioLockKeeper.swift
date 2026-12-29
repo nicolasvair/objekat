@@ -52,6 +52,7 @@ final class AudioLockKeeper {
 
     private func setOther(_ o: AudioLocks.Other) {
         engine?.setComplexLatency(o.complexLatency, inputLatency: o.inputLatency)
+        engine?.setPluginIsolation(o.isolation.engineMode, identifiers: o.isolated)
         if other != o { other = o }
     }
 

@@ -290,6 +290,7 @@ struct SynopticView: View {
                         if c.plugin.gainStage == nil, let menu = actions.channelMenu?(c.plugin.id) {
                             channelsMenu(menu, plugin: c.plugin.id)
                         }
+                        SynopticIsolationMenuItem(plugin: c.plugin.id, actions: actions)
                     }
                     .position(x: c.frame.midX, y: c.frame.midY)
             } }
@@ -964,6 +965,7 @@ struct SynopticView: View {
                             onDropPlugin: instrumentSlotRefusal == nil ? actions.onInstrumentSlotDrop : nil,
                             width: w
                         )
+                        .contextMenu { SynopticIsolationMenuItem(plugin: inst.id, actions: actions) }
                         .frame(width: w, height: slot.height)
                         .position(x: slot.minX + w / 2 + CGFloat(i) * (w + gap), y: slot.midY)
                     }

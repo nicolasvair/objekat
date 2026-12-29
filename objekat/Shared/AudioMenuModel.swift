@@ -30,6 +30,10 @@ struct AudioMenuState: Equatable {
     var overloadNote: String? = nil
     /// « Latence complexe » is on.
     var complexLatency = false
+    /// « Isoler les plugins » : the mode, the kinds chosen, and those that can be (the project's, and the chosen ones).
+    var isolation = AudioLocks.Other.Isolation.off
+    var isolated: Set<String> = []
+    var isolatable: [AudioMenuPluginKind] = []
     /// Why nothing can be changed for now (a recording is running, M-AUD-07): every row is greyed with it.
     var lockedReason: String? = nil
     /// The settings locked to the project (M-AUD-08): their rows are greyed until the padlock is opened.
@@ -47,6 +51,12 @@ struct AudioMenuInputCard: Equatable {
     var name: String
 }
 
+/// A kind of plugin of the menu: its identifier is its identity.
+struct AudioMenuPluginKind: Equatable {
+    var identifier: String
+    var name: String
+}
+
 struct AudioMenuLabels: Equatable {
     var output: String
     var input: String
@@ -59,6 +69,10 @@ struct AudioMenuLabels: Equatable {
     var other: String = ""
     var complexLatency: String = ""
     var complexLatencyHelp: String = ""
+    var isolation: String = ""
+    var isolationMode: (AudioLocks.Other.Isolation) -> String = { $0.rawValue }
+    var isolationHelp: (AudioLocks.Other.Isolation) -> String = { $0.rawValue }
+    var noIsolatable: String = ""
     /// The padlock's tooltips, and why the rows under a closed one are greyed.
     var padlockOpen: String = ""
     var padlockClosed: String = ""
@@ -82,6 +96,9 @@ enum AudioMenuAction: Equatable {
     case buffer(Int)
     /// Turns « Latence complexe » on or off.
     case complexLatency
+    case isolation(AudioLocks.Other.Isolation)
+    /// Adds or takes away a kind of plugin among those isolated.
+    case isolatedPlugin(String)
 }
 
 enum AudioMenuModel {
@@ -93,6 +110,10 @@ enum AudioMenuModel {
     private static let ratePrefix = "rate:"
     private static let bufferPrefix = "buf:"
     static let complexLatencyID = "other-complex"
+    private static let isolationPrefix = "other-isolation:"
+    private static let isolatedPrefix = "other-plugin:"
+    static func isolationID(_ m: AudioLocks.Other.Isolation) -> String { isolationPrefix + m.rawValue }
+    static func isolatedPluginID(_ identifier: String) -> String { isolatedPrefix + identifier }
 
     static func outputID(_ name: String) -> String { outPrefix + name }
     static func inputID(_ uid: String?) -> String { uid.map { inPrefix + $0 } ?? sameInputRow }
@@ -119,6 +140,8 @@ enum AudioMenuModel {
         if id.hasPrefix(ratePrefix), let hz = Double(id.dropFirst(ratePrefix.count)) { return .sampleRate(hz) }
         if id.hasPrefix(bufferPrefix), let n = Int(id.dropFirst(bufferPrefix.count)) { return .buffer(n) }
         if id == complexLatencyID { return .complexLatency }
+        if id.hasPrefix(isolationPrefix) { return AudioLocks.Other.Isolation(rawValue: String(id.dropFirst(isolationPrefix.count))).map(AudioMenuAction.isolation) }
+        if id.hasPrefix(isolatedPrefix) { return .isolatedPlugin(String(id.dropFirst(isolatedPrefix.count))) }
         return nil
     }
 
@@ -183,9 +206,12 @@ enum AudioMenuModel {
                     ? formatBuffer(state.currentBufferSize, sampleRate: state.currentSampleRate) : state.locks.bufferSize.map(String.init),
                 startsOpen: !notes.isEmpty, children: choices + notes))
         }
-        branches.append(.branch("branch.other", labels.other, detail: state.complexLatency ? labels.complexLatency : nil,
+        let isolating = state.isolation != .off
+        let on = [state.complexLatency ? labels.complexLatency : nil, isolating ? labels.isolation : nil].compactMap { $0 }
+        branches.append(.branch("branch.other", labels.other, detail: on.isEmpty ? nil : on.joined(separator: ", "),
                                 children: [TreePickerNode(id: complexLatencyID, name: labels.complexLatency,
-                                                          checked: state.complexLatency, help: labels.complexLatencyHelp)]))
+                                                          checked: state.complexLatency, help: labels.complexLatencyHelp),
+                                           isolationBranch(state, labels: labels)]))
         for b in branches.indices {
             guard let setting = setting(forBranch: branches[b].id) else { continue }
             let closed = state.locks.holds(setting)
@@ -193,12 +219,30 @@ enum AudioMenuModel {
                                                     help: state.lockedReason ?? (closed ? labels.padlockClosed : labels.padlockOpen),
                                                     enabled: state.lockedReason == nil && (closed || setting == .other || state.currentOutput != nil))
             if let reason = state.lockedReason ?? (closed ? labels.lockedRow : nil) {
-                for r in branches[b].children.indices where branches[b].children[r].role == .choice {
-                    branches[b].children[r].disabledReason = reason
-                }
+                disable(&branches[b].children, reason)
             }
         }
         return [TreePickerSection(id: "audio", title: nil, nodes: branches, collapsible: false)]
+    }
+
+    /// The four modes; the kinds of plugins hang under the last one, which its chevron opens.
+    private static func isolationBranch(_ state: AudioMenuState, labels: AudioMenuLabels) -> TreePickerNode {
+        let kinds = state.isolatable.isEmpty ? [.note("other-isolation.none", labels.noIsolatable)] : state.isolatable.map {
+            TreePickerNode(id: isolatedPluginID($0.identifier), name: $0.name,
+                           checked: state.isolation == .chosen && state.isolated.contains($0.identifier))
+        }
+        return .branch("other-isolation", labels.isolation, detail: labels.isolationMode(state.isolation),
+                       children: AudioLocks.Other.Isolation.allCases.map { m in
+            TreePickerNode(id: isolationID(m), name: labels.isolationMode(m), checked: m == state.isolation,
+                           help: labels.isolationHelp(m), children: m == .chosen ? kinds : [])
+        })
+    }
+
+    private static func disable(_ nodes: inout [TreePickerNode], _ reason: String) {
+        for i in nodes.indices {
+            if nodes[i].role == .choice { nodes[i].disabledReason = reason }
+            disable(&nodes[i].children, reason)
+        }
     }
 
     // MARK: Buffer sizes

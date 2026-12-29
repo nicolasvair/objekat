@@ -343,6 +343,8 @@ struct SynopticBoundView: View {
             sidechainBadge: { viewModel.sidechainBadge(plugin: $0, host: objectID) },
             channelMenu: { viewModel.channelMenuState(pluginID: $0, host: objectID) },
             onSetChannelVariant: { viewModel.setChannelVariantFromHand($1, pluginID: $0, host: objectID) },
+            isolationMenu: { viewModel.pluginIsolationMenu($0, host: objectID) },
+            onToggleIsolation: { viewModel.togglePluginIsolationFromHand($0, host: objectID) },
             onSetCableChannels: { point, choice in
                 guard let loc = locations[point.seriesID] else { return }
                 viewModel.setCableChannels(host: objectID, location: loc, index: point.index, choice: choice,

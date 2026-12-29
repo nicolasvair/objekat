@@ -101,6 +101,11 @@ void objSetPluginEditorTitleAccessoryProvider(NSView* (^b)(NSString*)) { auto ol
 void objSetPluginEditorLockViewProvider(NSView* (^b)(NSString*)) { auto old = gPluginEditorLockViewProvider; gPluginEditorLockViewProvider = [b copy]; [old release]; }
 void objSetPluginEditorPlacementProvider(BOOL (^b)(NSString*, NSSize, NSPoint*)) { auto old = gPluginEditorPlacementProvider; gPluginEditorPlacementProvider = [b copy]; [old release]; }
 void objSetPluginEditorFrameRecorder(void (^b)(NSString*, NSRect)) { auto old = gPluginEditorFrameRecorder; gPluginEditorFrameRecorder = [b copy]; [old release]; }
+BOOL objPluginKeyFallback(NSEvent* e) { return gPluginKeyFallback ? gPluginKeyFallback(e) : NO; }
+NSView* objPluginEditorAccessory(NSString* key) { return gPluginEditorAccessoryProvider ? gPluginEditorAccessoryProvider(key) : nil; }
+NSView* objPluginEditorTitleAccessory(NSString* key) { return gPluginEditorTitleAccessoryProvider ? gPluginEditorTitleAccessoryProvider(key) : nil; }
+BOOL objPlacePluginEditor(NSString* key, NSSize size, NSPoint* origin) { return gPluginEditorPlacementProvider ? gPluginEditorPlacementProvider(key, size, origin) : NO; }
+void objRecordPluginEditorFrame(NSString* key, NSRect frame) { if (gPluginEditorFrameRecorder) gPluginEditorFrameRecorder(key, frame); }
 
 struct OBJPluginEditorWindow : public juce::DocumentWindow {
     std::function<void()> onClose;

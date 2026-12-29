@@ -277,7 +277,7 @@ extension EditViewModel {
     private func noteAbsentPlugins(_ failed: Set<UUID>, among plugins: [ObjectPlugin]) {
         let leaves = Self.pluginLeaves(plugins)
         // The engine says in `failed` the ones it cannot load.
-        let empty = leaves.filter { !$0.isBuiltIn && engine?.pluginInstanceState($0.id.uuidString) == 3 }.map(\.id)
+        let empty = leaves.filter { !$0.isBuiltIn && engine?.pluginInstanceState($0.id.uuidString) == 3 && isolatedPluginOff($0.id) == nil }.map(\.id)
         guard !failed.isEmpty || !empty.isEmpty || !absentPluginIDs.isEmpty else { return }
         let now = absentPluginIDs.subtracting(leaves.map(\.id)).union(failed).union(empty)
         if now != absentPluginIDs { absentPluginIDs = now }
@@ -313,7 +313,7 @@ extension EditViewModel {
         guard token == projectLoadToken else { return }
         let states = everyPluginLeaf.filter { !$0.isBuiltIn && $0.isEnabled }
             .map { ($0, engine?.pluginInstanceState($0.id.uuidString) ?? 0) }
-        let found = states.filter { $0.1 == 3 && !absentPluginIDs.contains($0.0.id) }.map(\.0)
+        let found = states.filter { $0.1 == 3 && !absentPluginIDs.contains($0.0.id) && isolatedPluginOff($0.0.id) == nil }.map(\.0)
         if !found.isEmpty {
             absentPluginIDs.formUnion(found.map(\.id))
             pendingMissingPluginsReport = (pendingMissingPluginsReport ?? []).union(found.map { "\($0.name) [\($0.formatName)]" })
@@ -1050,7 +1050,7 @@ extension EditViewModel {
     }
 
     func pluginLoadError(pluginID: UUID) -> String? {
-        absentPluginIDs.contains(pluginID) ? L("plugins.absent.reason") : engine?.pluginLoadError(pluginID.uuidString)
+        absentPluginIDs.contains(pluginID) ? L("plugins.absent.reason") : isolatedPluginOff(pluginID) ?? engine?.pluginLoadError(pluginID.uuidString)
     }
 
     /// The audio level measured (0..1) at the output of a plugin in the rack (the synoptic meter).

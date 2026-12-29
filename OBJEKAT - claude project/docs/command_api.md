@@ -2927,13 +2927,19 @@ file as it was — `tools/scenario_virtual_audio.py` asserts it by hash.
   launch (and under `--no-audio`).
 * `audio.virtual.capture {on, seconds?, path?, pair?}` (`pair`: 1, the default, = outputs 1-2, 2 = 3-4…) — keeps what the card PLAYS (`on: true`, 30 s by default, 120 at most), then
   writes it to `path` (`on: false`; stereo, 32-bit float). The only proof of what is heard while playing: an export renders again.
-* `audio.lock {setting?, on?}` — the padlocks of the audio menu (`output`, `input`, `rate`, `buffer`, `other` = the « complex latency » option and the latency of the inputs, together): locks what is in
+* `audio.lock {setting?, on?}` — the padlocks of the audio menu (`output`, `input`, `rate`, `buffer`, `other` = the « complex latency » option, the latency of the inputs and the isolation of the plugins, together): locks what is in
   force now to the project, or gives it back to the machine. Under a lock, the matching `audio.set_*` is refused.
   `audio.status.locks` carries the same answer (`awaited_output`: the locked card is not there, nothing plays).
 * `audio.set_complex_latency {on?, input_latency?}` — off (the default), what is heard live is computed at the card's buffer and the rest
   at 512, or the card's if it is larger. On, the inputs (`input_latency`: 0 = the card's, or a power of two up to 2048), the Main and each
   stem that leaves by the card (`stem.set_latency`) have their own. Neither an export nor the place of a take changes. Not remembered by the
   machine (only the menu is), refused during a recording or under the project's lock. Also `audio.status.other`.
+* `audio.set_plugin_isolation {mode?, plugins?}` — « isolate plugins »: `off` (the default), `all`, `unmonitored` (all but what is heard live), `chosen` (the
+  identifiers of `plugins`). Same rules as `audio.set_complex_latency`. Also `audio.status.other`.
+* `plugin.isolation {stop?, restart?}` — what the isolated plugins are doing: `mode`, `hosts` (pids), `falls`, `not_answering` (`request`, `name`, `seconds`), `plugins`.
+  `stop`: switches off the plugin of a `request`; `restart`: another chance to a plugin that is off.
+* `debug.isolation_menu {host, plugin}` — the « Isolate » line of a plugin card's right click (`null`: none, another mode than `chosen`).
+* `debug.isolation_fault {plugin, fault, value?}` — breaks an isolated plugin's process: `crash`, `hang`, `freeze`, `abort`, `latency`, `freeze_open`.
 * `audio.outputs` — the pairs of the card, `{pair, names, present}`, plus those the project goes to and the card does not have; `open` =
   how many pairs are open (a pair is opened when a project goes to it: the card is reopened, the playback goes on).
 * `audio.monitor_delay {input | midi | group}` — the delay an input is heard with, or would be: `{samples, ms, card, chosen, plugins,
