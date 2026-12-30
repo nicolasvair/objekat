@@ -78,7 +78,7 @@ Modèle : [../modele/edition.md](../modele/edition.md) · Courbes et fondus : [c
 - **I-TIM-45** Déposer un dossier crée des groupes imbriqués. Au-delà de 200 fichiers on demande ; au plus 2 000 fichiers et 8 niveaux.
 - **I-TIM-50** Le Finder a une recherche et une pré-écoute.
 - **I-TIM-51** Le Finder a des pastilles de dossiers, dessinées comme les catégories de plugins. Au départ il n'y en a aucune ; « + » demande un dossier et crée la pastille à la couleur suivante. Une pastille a toujours un dossier et porte son nom, ou celui qu'on lui donne.
-- **I-TIM-52** Un clic montre le dossier où on l'avait laissé ; un double-clic sur la pastille affichée replie tout. On la fait glisser pour la déplacer.
+- **I-TIM-52** Un clic montre le dossier où on l'avait laissé ; un double-clic sur la pastille affichée replie tout. On la fait glisser pour la déplacer. Rangée trop longue : elle défile comme celle des stems, « + » compris, avec un fondu et un chevron du côté caché.
 - **I-TIM-53** Clic droit : renommer, couleur, changer de dossier, supprimer (avec confirmation). Rien n'est renommé ni effacé sur le disque.
 - **I-TIM-54** Une pastille dont le dossier est introuvable reste, grisée ; un clic demande où il est.
 

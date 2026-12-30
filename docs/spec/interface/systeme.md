@@ -56,7 +56,7 @@ Exceptions : l'échelle des VU (I-MIX-11), les courbes de sonie avec leur légen
 - **I-SYS-30** Une fenêtre séparée sert à ce qu'on garde ouvert en travaillant. Elle retrouve sa place, celle d'un script comprise.
 - **I-SYS-31** Une alerte bloquante sert seulement à une question ou à un échec qu'on ne peut pas ignorer. Un geste refusé donne un petit message près du pointeur, qui s'efface seul.
 - **I-SYS-32** Une icône a un seul sens. Un bouton sans texte a une aide au survol, avec son raccourci.
-- **I-SYS-43** Un choix parmi plusieurs, dans le synoptique et les stems, a un seul sélecteur : la valeur à gauche, le double chevron à droite, le fond à la couleur de ce qui est choisi s'il en a une. Un clic ouvre le menu, le choix en cours coché. Réglage verrouillé : grisé, l'aide au survol dit pourquoi.
+- **I-SYS-43** Un choix parmi plusieurs, dans le synoptique et les stems, a un seul sélecteur : la valeur à gauche, le double chevron à droite, sur fond neutre. Un clic ouvre le menu, le choix en cours coché. Réglage verrouillé : grisé, l'aide au survol dit pourquoi.
 
 ## Mesures
 

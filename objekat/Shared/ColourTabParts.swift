@@ -1,8 +1,8 @@
 import SwiftUI
 
-// MARK: - What the colour tab bars share (plugin categories, Finder slots)
+// MARK: - What the colour tab bars share (stems, plugin categories, Finder slots)
 
-/// The "+" at the end of a colour tab bar.
+/// The "+" at the end of a colour tab bar, and of the stem bar.
 struct AddColourTabButton: View {
     let help: String
     let action: () -> Void

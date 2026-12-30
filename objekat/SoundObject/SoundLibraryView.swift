@@ -1160,9 +1160,6 @@ private struct FinderSlotsBar: View {
     @State private var drag: ColourTabDrag? = nil
     @State private var frames: [String: CGRect] = [:]
     @State private var renaming: String? = nil
-    /// The chips' own width: the scroll view takes no more, so the "+" follows the last chip, and stays
-    /// in sight once the row scrolls.
-    @State private var rowWidth: CGFloat = 0
 
     private static let spacing: CGFloat = 4
     private nonisolated static let space = "finderSlotTabs"
@@ -1171,25 +1168,17 @@ private struct FinderSlotsBar: View {
 
     @ViewBuilder private var perceivedBody: some View {
         let row = slots.slots
-        let activeID = slots.activeID
-        HStack(spacing: Self.spacing) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Self.spacing) {
-                        ForEach(Array(row.enumerated()), id: \.element.id) { position, slot in WithPerceptionTracking {
-                            tab(slot, position: position, row: row)
-                        } }
-                    }
-                    .coordinateSpace(name: Self.space)
-                    .onGeometryChangeCompat(for: CGFloat.self, of: { $0.size.width }) { rowWidth = $0 }
-                }
-                .frame(maxWidth: rowWidth)
-                .onChangeCompat(of: activeID) { _, id in
-                    if let id { withAnimation { proxy.scrollTo(id) } }
-                }
+        let ground = Color(nsColor: .underPageBackgroundColor)
+        // The stem bar's own row: the "+" scrolls with the chips, hidden with the end of the row.
+        FadingScrollRow(count: row.count, floorWidth: 44, ground: ground, moreHelp: L("library.slot.more"),
+                        revealed: slots.activeID) {
+            HStack(spacing: Self.spacing) {
+                ForEach(Array(row.enumerated()), id: \.element.id) { position, slot in WithPerceptionTracking {
+                    tab(slot, position: position, row: row)
+                } }
+                AddColourTabButton(help: L("library.slot.add.help")) { vm.addSlot() }
             }
-            // No Spacer: it would take half of the room from the scroll view before the row is full.
-            AddColourTabButton(help: L("library.slot.add.help")) { vm.addSlot() }
+            .coordinateSpace(name: Self.space)
         }
         .frame(minHeight: 22)
         .padding(.horizontal, 10)

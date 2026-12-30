@@ -239,13 +239,13 @@ struct ObjectInspectorView: View {
     // MARK: Zones (the signal view's, @see AudioFileZoneView / ClipMixZoneView / SendsZoneView / StemsZoneView)
 
     /// A zone's frame: the signal view's rounded rectangle, dashed for a branch (the sends).
-    private func zone<C: View>(dashed: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
+    private func zone<C: View>(dashed: Bool = false, tint: Color? = nil, @ViewBuilder _ content: () -> C) -> some View {
         content()
             .padding(.horizontal, 10).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.06)))
+            .background(RoundedRectangle(cornerRadius: 10).fill(StripStyle.zoneFill(tint)))
             .overlay(RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.secondary.opacity(0.35),
+                .strokeBorder(StripStyle.zoneBorder(tint),
                               style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : [])))
     }
 
@@ -652,11 +652,11 @@ struct ObjectInspectorView: View {
         let current = snap.uniformStemID                              // nil = mixed values
         let stem = current.flatMap { id in viewModel.stems.first { $0.id == id } }
         func name(_ s: Stem) -> String { s.id == viewModel.mainStemID ? L("stem.main.name") : s.name }
-        return zone {
+        return zone(tint: stem?.color) {
             HStack(spacing: 8) {
                 zoneTitle(L("synoptic.zone.stems"))
                 SelectorChip(title: current == nil ? L("inspector.stem.mixedValues") : stem.map(name) ?? "—",
-                             tint: stem?.color, fills: true, help: L("synoptic.stem.help")) {
+                             fills: true, help: L("synoptic.stem.help")) {
                     SelectorMenu.stems(viewModel.stems.map { ($0.id, name($0)) }, current: current) { id in
                         viewModel.edit { viewModel.assignStemSelected(stemID: id) }
                     }

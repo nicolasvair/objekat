@@ -66,4 +66,4 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 
 ## Sélecteurs
 
-- **I-MIX-42** Le stem d'un objet, la sortie d'un stem et sa latence se choisissent avec le même sélecteur (I-SYS-43). Celui du stem prend la couleur du stem. Sélection de stems différents : « valeurs multiples », sans couleur.
+- **I-MIX-42** Le stem d'un objet, la sortie d'un stem et sa latence se choisissent avec le même sélecteur (I-SYS-43). Dans le synoptique, toute la zone Stems prend la couleur du stem, le sélecteur reste neutre. Sélection de stems différents : « valeurs multiples », sans couleur.

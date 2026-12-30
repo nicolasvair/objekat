@@ -824,8 +824,8 @@ struct BusHeadZoneView: View {
 
 // MARK: - The 'stems' zone (output): choosing the destination stem
 //
-// It only shows and selects (creating and renaming stems happen in the toolbar). The selector takes the
-// chosen stem's colour (@see SelectorChip).
+// It only shows and selects (creating and renaming stems happen in the toolbar). The whole ZONE
+// takes the chosen stem's colour, with a strip's fill and border (@see StripStyle).
 
 struct StemsZoneView: View {
     let rect: CGRect
@@ -837,9 +837,9 @@ struct StemsZoneView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color.secondary.opacity(0.06))
+                .fill(StripStyle.zoneFill(current?.color))
                 .overlay(RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(Color.secondary.opacity(0.35), lineWidth: 1))
+                    .strokeBorder(StripStyle.zoneBorder(current?.color), lineWidth: 1))
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)
 
@@ -849,7 +849,7 @@ struct StemsZoneView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                SelectorChip(title: current?.name ?? "—", tint: current?.color, help: L("synoptic.stem.help")) {
+                SelectorChip(title: current?.name ?? "—", help: L("synoptic.stem.help")) {
                     SelectorMenu.stems(stems.map { ($0.id, $0.name) }, current: current?.id, choose: onAssign)
                 }
             }

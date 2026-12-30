@@ -21,6 +21,14 @@ enum StripStyle {
         isOpen ? 0.55 : (isSelected ? 0.42 : 0.30)
     }
 
+    /// A ZONE at a stem's colour (the synoptic's stems zone): a quiet strip's fill and border; nil = neutral.
+    static func zoneFill(_ tint: Color?) -> Color {
+        tint?.opacity(fillOpacity(isOpen: false)) ?? Color.secondary.opacity(0.06)
+    }
+    static func zoneBorder(_ tint: Color?) -> Color {
+        tint?.opacity(0.55) ?? Color.secondary.opacity(0.35)
+    }
+
     static func borderColor(tint: Color, isOpen: Bool, isDropTarget: Bool, isBeingDragged: Bool,
                             isSelected: Bool = false) -> Color {
         if isBeingDragged || isDropTarget || isOpen || isSelected { return Color.accentColor }

@@ -4,8 +4,8 @@ import SwiftUI
 // MARK: - The selector: one choice among several, said on a chip (I-SYS-43)
 //
 // THE selector of the synoptic and of the stems: the stem, a bus's output, a latency, a recording input. The value on
-// the left, the double chevron on the right, the colour of what is chosen when it has one. A click drops the menu
-// with the current choice ticked, laid over the chip.
+// the left, the double chevron on the right. A click drops the menu with the current choice ticked, laid over the
+// chip.
 //
 // WHY NOT `Menu` OR `Picker`. On macOS the borderless style of a `Menu` keeps only an image and a text of its
 // label: the background and the colour drawn there never showed, and the chevron went to the LEFT. A `Picker`
@@ -22,8 +22,6 @@ enum SelectorEntry {
 struct SelectorChip: View {
     let title: String
     var icon: String? = nil
-    /// The colour of what is chosen (a stem's). nil = neutral.
-    var tint: Color? = nil
     /// What is chosen is not there: its name stays, greyed.
     var isDimmed = false
     var isEnabled = true
@@ -50,8 +48,8 @@ struct SelectorChip: View {
         }
         .padding(.horizontal, 7)
         .frame(height: Self.height)
-        .background(RoundedRectangle(cornerRadius: 6).fill((tint ?? .secondary).opacity(tint == nil ? 0.18 : 0.35)))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder((tint ?? .secondary).opacity(tint == nil ? 0.45 : 0.7)))
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.18)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.45)))
         .opacity(isEnabled ? 1 : 0.5)
         .accessibilityHidden(true)      // the press surface speaks for it
         .overlay(SelectorPressSurface(title: title, isEnabled: isEnabled, help: help, entries: entries))
