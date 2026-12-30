@@ -16861,6 +16861,29 @@
         }
       }
     },
+    "library.slot.more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more folders"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver más carpetas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir les dossiers suivants"
+          }
+        }
+      }
+    },
     "library.slot.remove.confirm.info": {
       "extractionState": "manual",
       "localizations": {

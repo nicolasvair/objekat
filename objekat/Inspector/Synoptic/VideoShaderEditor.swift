@@ -61,13 +61,13 @@ struct VideoShaderEditor: View {
             if let p = effect.params.first(where: { $0.key == VideoShader.mixKey }) {
                 Divider()
                 HStack(spacing: 8) {
-                    Menu(L((shader.mix ?? .blend).labelKey)) {
-                        ForEach(VideoShader.Mix.allCases, id: \.self) { m in
-                            Button(L(m.labelKey)) { viewModel.setVideoEffectMix(effect.id, of: objectID, m) }
+                    let mix = shader.mix ?? .blend
+                    SelectorChip(title: L(mix.labelKey), help: L("video.fx.shader.mix.help")) {
+                        VideoShader.Mix.allCases.map { m in
+                            .choice(L(m.labelKey), isOn: m == mix) { viewModel.setVideoEffectMix(effect.id, of: objectID, m) }
                         }
                     }
                     .fixedSize()
-                    .help(L("video.fx.shader.mix.help"))
                     VideoEffectParamRow(viewModel: viewModel, objectID: objectID, effect: effect, param: p,
                                         shown: "\(Int((effect.value(p.key) * 100).rounded())) %")
                 }

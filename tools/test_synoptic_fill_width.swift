@@ -2,7 +2,8 @@ import SwiftUI
 
 // Standalone test of the synoptic's width rule (I-PLG-22, `SynopticLayout.widening`): with room to spare the
 // content takes 75 % of the visible width; already wider, it keeps its minimum widths; heights never move; the
-// branches, wires, '+', drop zones and sends follow.
+// branches, wires, '+', drop zones and sends follow; the input and stems zones, and a card whose name is whole, keep
+// their width.
 //
 //     swiftc -parse-as-library -o /tmp/t_fill \
 //         ../objekat/Inspector/Synoptic/SynopticGraph.swift \
@@ -82,8 +83,11 @@ enum FillWidthTest {
                     check(near(contentWidth(wide), 1600 * 0.75), "\(label): 75 % of the room, got \(contentWidth(wide))")
                     check(near(wide.canvasSize.height, least.canvasSize.height), "\(label): the height does not change")
                     check(zip(wide.placement.cards, least.placement.cards).allSatisfy {
-                        $0.frame.width > $1.frame.width && near($0.frame.height, $1.frame.height) && near($0.frame.minY, $1.frame.minY) },
-                          "\(label): every card widens, on its line")
+                        near($0.frame.width, $1.frame.width) && near($0.frame.height, $1.frame.height) && near($0.frame.minY, $1.frame.minY) },
+                          "\(label): a card whose name is whole keeps its width, on its line")
+                    check(wide.inputZone.map { near($0.width, least.inputZone!.width) } ?? true, "\(label): the input zone keeps its width")
+                    if framed { check(near(wide.stemsZone!.width, least.stemsZone!.width) && near(wide.stemsZone!.midX, wide.clipZone!.midX),
+                                      "\(label): the stems zone keeps its width, centred") }
                     if let f = wide.objectFrame {
                         check(near(f.width, wide.audioZone!.width) && near(f.width, wide.clipZone!.width), "\(label): head and mixer keep the frame's width")
                     }
@@ -91,6 +95,12 @@ enum FillWidthTest {
                 }
             }
         }
+        // A name the minimum width cuts: its card takes the room its name needs, and no more.
+        let long = SynopticPlugin(name: String(repeating: "Long name ", count: 8), category: .eq)
+        let cut = series([SynopticNode(id: UUID(), kind: .plugin(long))])
+        func width(_ available: CGFloat?) -> CGFloat { S.diagram(for: cut, objectFrame: false, available: available).placement.cards[0].frame.width }
+        check(near(width(nil), S.audioZoneW) && S.wholeCardWidth(for: long) > S.audioZoneW, "a long name is cut at the minimum")
+        check(near(width(4000), S.wholeCardWidth(for: long)), "with room, the card is as wide as its name, got \(width(4000))")
         check(S.widening(content: 300, available: nil) == 1 && S.widening(content: 300, available: 0) == 1, "an unknown room widens nothing")
         print(failures == 0 ? "OK — \(total) checks" : "\(failures) of \(total) FAILED")
         exit(failures == 0 ? 0 : 1)

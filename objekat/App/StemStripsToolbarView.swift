@@ -67,20 +67,9 @@ struct StemStripsToolbarView: View {
     // @State (and not `let`): the toolbar is rebuilt ~20 times a second by the playhead; a `let`
     // timer would be reset before 0.07 s → it would never fire (a frozen VU).
     @State private var vuPoll = Timer.publish(every: 0.07, on: .main, in: .common).autoconnect()
-    // Compact mode only. `contentSize` is the strips row's NATURAL size, measured inside the
-    // scroll view (where nothing constrains it horizontally): it is what the bar may grow to and
-    // never past, so a wide toolbar does not hand the scroll view empty room to fill. `overflow`
-    // says which edges hide something, two Bools and not the raw offset — the offset moves on
-    // every scrolled frame, the Bools only when an edge is reached or left.
-    @State private var contentSize: CGSize = .zero
-    @State private var overflow = StemBarOverflow()
-    @State private var scrollPosition = ScrollPositionCompat()
-
     /// The narrowest a compact bar is squeezed to: about one compact strip (the Main's), so the
     /// bar never collapses to nothing and still says there is a mixer there to scroll.
     private static let compactFloorWidth: CGFloat = 44
-    /// The width of the fade laid over an edge hiding content.
-    private static let overflowFadeWidth: CGFloat = 18
 
     // The VU's release coefficient (applied on every 0.07 s tick): the ballistics are shared with the
     // synoptic's plugin cards (@see VUBallistics).
@@ -221,18 +210,10 @@ struct StemStripsToolbarView: View {
             // popover does NOT open in its wake: creating a bus is a routing gesture, not an act of
             // chain editing — the strip is there, and one opens it when one needs it (a click on it for
             // the FX or the name).
-            Button {
+            AddColourTabButton(help: L("stem.add.help")) {
                 viewModel.addStem(name: "Stem \(viewModel.stems.count + 1)",
                                   colorIndex: viewModel.stems.count % ObjekatPalette.stems.count)
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .semibold))
-                    .frame(width: 18, height: 18)
-                    .background(RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.secondary.opacity(0.08)))
             }
-            .buttonStyle(.plain)
-            .help(L("stem.add.help"))
         }
         .coordinateSpace(name: "stemBar")
         .animation(.easeInOut(duration: 0.15), value: previewOrder)
@@ -240,81 +221,9 @@ struct StemStripsToolbarView: View {
 
     // MARK: - Compact mode: a squeezable, scrollable bar
 
-    // The bar's width bounds, pulled out of `compactBar` (the type-checker, again). While nothing
-    // has been measured yet they are nil — the frame then passes the proposal through for that one
-    // pass — rather than 0, which would lay the bar out empty.
-    private var compactMaxWidth: CGFloat? {
-        contentSize.width > 0 ? contentSize.width : nil
-    }
-    private var compactMinWidth: CGFloat? {
-        contentSize.width > 0 ? min(contentSize.width, Self.compactFloorWidth) : nil
-    }
-
-    /// COMPRESSIBLE and never greedy: the frame lets the bar take up to its content's natural
-    /// width and no more (a horizontal scroll view on its own would swallow every point the
-    /// toolbar offers it — and the parent gives this view `.layoutPriority(1)`, so it would be
-    /// offered them first), and squeezes it below that down to about one strip when the window
-    /// is narrow. The height is the row's own, a horizontal scroll view being otherwise free to
-    /// grow vertically too.
     private var compactBar: some View {
-        let scrollDriver = ScrollDriverCompat(position: $scrollPosition, onGeometry: { geometry in
-            let newValue = StemBarOverflow(geometry: geometry)
-            if newValue != overflow { overflow = newValue }
-        })
-        return ScrollView(.horizontal, showsIndicators: false) {
-            stripsRow
-                .onGeometryChangeCompat(for: CGSize.self, of: { $0.size }) { size in
-                    contentSize = size
-                }
-                .scrollBridgeCompat(scrollDriver)
-        }
-        .scrollDriverCompat(scrollDriver)
-        // The row's own height, and never more: a horizontal scroll view is otherwise greedy on
-        // BOTH axes, and before the first measurement it would take height from the timeline.
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(minWidth: compactMinWidth, idealWidth: compactMaxWidth, maxWidth: compactMaxWidth)
-        .overlay(alignment: .leading) {
-            if overflow.leading { overflowHint(.leading) }
-        }
-        .overlay(alignment: .trailing) {
-            if overflow.trailing { overflowHint(.trailing) }
-        }
-        // A stem just created lands at the END of the bar, beside the '+': bring that end into
-        // view, so the gesture's result is seen and the '+' stays under the hand for the next one.
-        .onChangeCompat(of: viewModel.stems.count) { oldCount, newCount in
-            guard newCount > oldCount else { return }
-            withAnimation(.easeInOut(duration: 0.2)) { scrollPosition.scrollTo(edge: .trailing) }
-        }
-    }
-
-    /// An edge hiding content: the strips fade into the toolbar's own background, and a chevron
-    /// says there is more that way. The fade is deaf to the mouse (the strip under it keeps its
-    /// clicks, drops and right click); the chevron is a button that goes all the way to that end
-    /// — to the '+' on the right, to the Main on the left — which is what one scrolls for.
-    private func overflowHint(_ edge: HorizontalEdge) -> some View {
-        let isLeading = edge == .leading
-        let background = Color(nsColor: .windowBackgroundColor)
-        let stops: [Color] = isLeading ? [background, background.opacity(0)]
-                                       : [background.opacity(0), background]
-        let symbol = isLeading ? "chevron.compact.left" : "chevron.compact.right"
-        let target: Edge = isLeading ? .leading : .trailing
-        return ZStack(alignment: isLeading ? .leading : .trailing) {
-            LinearGradient(colors: stops, startPoint: .leading, endPoint: .trailing)
-                .allowsHitTesting(false)
-            Button {
-                withAnimation(.easeInOut(duration: 0.25)) { scrollPosition.scrollTo(edge: target) }
-            } label: {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 10)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(L("stem.strip.more"))
-        }
-        .frame(width: Self.overflowFadeWidth)
+        FadingScrollRow(count: viewModel.stems.count, floorWidth: Self.compactFloorWidth,
+                        ground: Color(nsColor: .windowBackgroundColor), moreHelp: L("stem.strip.more")) { stripsRow }
     }
 
     // MARK: - Reordering the bar by drag
@@ -355,26 +264,6 @@ struct StemStripsToolbarView: View {
         guard let from = frozenOrder.firstIndex(where: { $0.id == stem.id }) else { return }
         let target = StemReorder.targetIndex(pointerX: pointerX, frames: frozenFrames, dragged: from)
         viewModel.moveStem(id: stem.id, toIndex: target)
-    }
-}
-
-// MARK: - Which edges of the compact bar hide something
-
-/// Read off the scroll view's geometry. Half a point of tolerance: a scroll resting exactly on an
-/// edge can report a sub-pixel remainder, and a chevron flickering over nothing would be worse
-/// than none.
-/// `nonisolated` + `Sendable`: it is built inside `onScrollGeometryChange`'s transform, off the
-/// main actor (@see the same reason on `WorkspaceTabBar`'s geometry values).
-private nonisolated struct StemBarOverflow: Equatable, Sendable {
-    var leading: Bool = false
-    var trailing: Bool = false
-
-    init() {}
-
-    init(geometry: ScrollGeometryCompat) {
-        let offset = geometry.contentOffset.x
-        leading = offset > 0.5
-        trailing = offset + geometry.containerSize.width < geometry.contentSize.width - 0.5
     }
 }
 

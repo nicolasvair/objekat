@@ -311,24 +311,14 @@ struct PianoRollView: View {
     /// Which expression the band shows (the clip's own first), and its pencil.
     private var expressionControls: some View {
         HStack(spacing: 2) {
-            Menu {
-                let held = object.midiExpressions.map(\.kind)
-                Button(L("midi.expression.velocity")) { viewModel.showMidiVelocities(inClip: object.id) }
-                Divider()
-                ForEach(held, id: \.code) { k in expressionItem(k) }
-                if !held.isEmpty { Divider() }
-                ForEach(EditViewModel.usualMidiExpressions.filter { !held.contains($0) }, id: \.code) { k in expressionItem(k) }
-                Divider()
-                Button(L("pianoRoll.expression.hide")) { viewModel.showMidiExpression(nil, inClip: object.id) }
-                    .disabled(expressionKind == nil && !showsVelocities)
-            } label: {
-                Text(showsVelocities ? L("midi.expression.velocity")
-                     : expressionKind.map(EditViewModel.midiExpressionName) ?? L("pianoRoll.expression"))
-                    .font(.system(size: 9)).foregroundColor(.white.opacity(0.85))
+            // The strip is dark in both themes: the chip takes its dark colours.
+            SelectorChip(title: showsVelocities ? L("midi.expression.velocity")
+                         : expressionKind.map(EditViewModel.midiExpressionName) ?? L("pianoRoll.expression"),
+                         height: 16) { [kind = expressionKind, velocities = showsVelocities] in
+                expressionEntries(kind: kind, velocities: velocities)
             }
-            .menuStyle(.borderlessButton)
-            .controlSize(.mini)
             .fixedSize()
+            .environment(\.colorScheme, .dark)
             if expressionKind != nil || showsVelocities {
                 stripButton(viewModel.midiExpressionPencil ? "pencil.circle.fill" : "pencil") { viewModel.midiExpressionPencil.toggle() }
                     .help(L("pianoRoll.expression.pencil"))
@@ -336,8 +326,25 @@ struct PianoRollView: View {
         }
     }
 
-    private func expressionItem(_ k: MidiExpressionKind) -> some View {
-        Button(EditViewModel.midiExpressionName(k)) { viewModel.showMidiExpression(k, inClip: object.id) }
+    /// The velocities, the kinds the clip holds, the usual others, then « hide ».
+    private func expressionEntries(kind: MidiExpressionKind?, velocities: Bool) -> [SelectorEntry] {
+        func line(_ k: MidiExpressionKind) -> SelectorEntry {
+            .choice(EditViewModel.midiExpressionName(k), isOn: !velocities && k == kind) {
+                viewModel.showMidiExpression(k, inClip: object.id)
+            }
+        }
+        let held = object.midiExpressions.map(\.kind)
+        var list: [SelectorEntry] = [
+            .choice(L("midi.expression.velocity"), isOn: velocities) { viewModel.showMidiVelocities(inClip: object.id) },
+            .divider,
+        ]
+        list += held.map(line)
+        if !held.isEmpty { list.append(.divider) }
+        list += EditViewModel.usualMidiExpressions.filter { !held.contains($0) }.map(line)
+        list.append(.divider)
+        list.append(.choice(L("pianoRoll.expression.hide"), isOn: false,
+                            isEnabled: kind != nil || velocities) { viewModel.showMidiExpression(nil, inClip: object.id) })
+        return list
     }
 
     private func stripButton(_ systemName: String, _ action: @escaping () -> Void) -> some View {

@@ -298,29 +298,35 @@ struct VideoLUTPicker: View {
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
+    /// The looks, the project's files, then the import. Read at the click.
+    private var entries: [SelectorEntry] {
+        var list: [SelectorEntry] = VideoLUTLook.allCases.map { look in
+            .choice(L(look.labelKey), isOn: effect.lut?.builtin == look.rawValue) {
+                viewModel.setVideoEffectLUT(effect.id, of: objectID, .look(look))
+            }
+        }
+        let files = projectFiles
+        if !files.isEmpty {
+            let chosen = effect.lut?.path.map { URL(fileURLWithPath: $0, isDirectory: false).standardizedFileURL.path }
+            list.append(.divider)
+            list += files.map { url in
+                .choice(url.deletingPathExtension().lastPathComponent, isOn: url.standardizedFileURL.path == chosen) {
+                    viewModel.setVideoEffectLUT(effect.id, of: objectID, .file(url.path))
+                }
+            }
+        }
+        list.append(.divider)
+        list.append(.choice(L("video.fx.lut.import"), isOn: false) { importCube() })
+        return list
+    }
+
     private var content: some View {
         let failure = VideoLUTStore.shared.failure(effect.lut)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(L("video.fx.lut.table")).frame(width: 100, alignment: .leading)
-                Menu(currentName) {
-                    ForEach(VideoLUTLook.allCases, id: \.self) { look in
-                        Button(L(look.labelKey)) { viewModel.setVideoEffectLUT(effect.id, of: objectID, .look(look)) }
-                    }
-                    let files = projectFiles
-                    if !files.isEmpty {
-                        Divider()
-                        ForEach(files, id: \.self) { url in
-                            Button(url.deletingPathExtension().lastPathComponent) {
-                                viewModel.setVideoEffectLUT(effect.id, of: objectID, .file(url.path))
-                            }
-                        }
-                    }
-                    Divider()
-                    Button(L("video.fx.lut.import")) { importCube() }
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
+                SelectorChip(title: currentName) { entries }
+                    .fixedSize()
                 Spacer(minLength: 0)
             }
             if let failure {

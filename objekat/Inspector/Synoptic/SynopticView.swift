@@ -948,8 +948,12 @@ struct SynopticView: View {
                     // Several instruments play IN PARALLEL: their cards share the slot side by side, and a small
                     // '+' in the zone's corner adds one more (@see EditViewModel.addInstrument).
                     let n = CGFloat(midiInstruments.count), gap: CGFloat = 4
-                    let w = (slot.width - gap * (n - 1)) / n
+                    let share = (slot.width - gap * (n - 1)) / n
+                    // A card takes of its share what its name needs; the row of them stays centred.
+                    let widths = midiInstruments.map { min(share, SynopticLayout.wholeCardWidth(for: $0)) }
+                    let left = slot.midX - (widths.reduce(0, +) + gap * (n - 1)) / 2
                     ForEach(Array(midiInstruments.enumerated()), id: \.element.id) { i, inst in
+                        let w = widths[i]
                         SynopticCardView(
                             plugin: inst,
                             isSelected: selectedInstrumentID == inst.id,
@@ -970,7 +974,7 @@ struct SynopticView: View {
                         )
                         .contextMenu { SynopticIsolationMenuItem(plugin: inst.id, actions: actions) }
                         .frame(width: w, height: slot.height)
-                        .position(x: slot.minX + w / 2 + CGFloat(i) * (w + gap), y: slot.midY)
+                        .position(x: left + widths[..<i].reduce(0, +) + CGFloat(i) * gap + w / 2, y: slot.midY)
                     }
                     if instrumentSlotRefusal == nil {
                         Button { actions.onAddInstrument?() } label: {
@@ -994,7 +998,7 @@ struct SynopticView: View {
                         }
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                        .frame(width: slot.width, height: slot.height)
+                        .frame(width: SynopticLayout.cardW, height: slot.height)
                         .background(RoundedRectangle(cornerRadius: 6)
                             .strokeBorder(instrumentSlotTargeted
                                             ? Color.accentColor

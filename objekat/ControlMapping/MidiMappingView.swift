@@ -365,19 +365,17 @@ struct MidiMappingView: View {
     private func takeoverCell(_ row: ControlMappingRow) -> some View {
         let m = row.mapping
         if ControlMapping.allowsContinuous(source: m.source, target: m.target) {
-            Picker("", selection: Binding(
-                get: { m.takeover },
-                set: { new in
-                    viewModel.updateControlMapping(id: row.id) { $0.takeover = new }
-                    refreshRow(row.id)
-                })) {
-                Text(L("mapping.window.row.takeover.scaled")).tag(ControlMapping.Takeover.scaled)
-                Text(L("mapping.window.row.takeover.jump")).tag(ControlMapping.Takeover.jump)
+            SelectorChip(title: takeoverLabel(m.takeover), isEnabled: ControlExpert.offersTakeover(m),
+                         help: L("mapping.window.row.takeover.help")) {
+                [ControlMapping.Takeover.scaled, .jump].map { t in
+                    .choice(takeoverLabel(t), isOn: t == m.takeover) {
+                        guard t != m.takeover else { return }
+                        viewModel.updateControlMapping(id: row.id) { $0.takeover = t }
+                        refreshRow(row.id)
+                    }
+                }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .disabled(!ControlExpert.offersTakeover(m))
-            .help(L("mapping.window.row.takeover.help"))
+            .fixedSize()
         } else {
             Text("—").foregroundColor(.secondary)
         }
@@ -433,6 +431,13 @@ struct MidiMappingView: View {
         }
     }
 
+    private func takeoverLabel(_ takeover: ControlMapping.Takeover) -> String {
+        switch takeover {
+        case .scaled: return L("mapping.window.row.takeover.scaled")
+        case .jump:   return L("mapping.window.row.takeover.jump")
+        }
+    }
+
     /// Literal keys on purpose: `xcstrings.py orphans` reads the code for them, and a key built by concatenation is invisible to it.
     private func modeLabel(_ mode: ControlMapping.Mode) -> String {
         switch mode {
@@ -450,19 +455,17 @@ struct MidiMappingView: View {
         if modes.isEmpty {
             Text("—").foregroundColor(.secondary)
         } else {
-            Picker("", selection: Binding(
-                get: { row.mapping.effectiveMode },
-                set: { new in
-                    viewModel.updateControlMapping(id: row.id) { $0 = ControlExpert.settingMode(new, on: $0) }
-                    refreshRow(row.id)
-                })) {
-                ForEach(modes, id: \.self) { mode in
-                    Text(modeLabel(mode)).tag(mode)
+            let current = row.mapping.effectiveMode
+            SelectorChip(title: modeLabel(current), help: L("mapping.window.row.mode.help")) {
+                modes.map { mode in
+                    .choice(modeLabel(mode), isOn: mode == current) {
+                        guard mode != current else { return }
+                        viewModel.updateControlMapping(id: row.id) { $0 = ControlExpert.settingMode(mode, on: $0) }
+                        refreshRow(row.id)
+                    }
                 }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .help(L("mapping.window.row.mode.help"))
+            .fixedSize()
         }
     }
 

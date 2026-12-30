@@ -3,9 +3,9 @@ import SwiftUI
 
 // MARK: - The selector: one choice among several, said on a chip (I-SYS-43)
 //
-// THE selector of the synoptic and of the stems: the stem, a bus's output, a latency, a recording input. The value on
-// the left, the double chevron on the right, the colour of what is chosen when it has one. A click drops the menu
-// with the current choice ticked, laid over the chip.
+// THE selector of the app: every drop-down choice (a stem, an output, a latency, a mode of an effect…). The value on
+// the left, the double chevron on the right. A click drops the menu with the current choice ticked, laid over the
+// chip.
 //
 // WHY NOT `Menu` OR `Picker`. On macOS the borderless style of a `Menu` keeps only an image and a text of its
 // label: the background and the colour drawn there never showed, and the chevron went to the LEFT. A `Picker`
@@ -13,7 +13,7 @@ import SwiftUI
 
 /// One line of a selector's menu.
 enum SelectorEntry {
-    case choice(String, isOn: Bool, run: () -> Void)
+    case choice(String, isOn: Bool, isEnabled: Bool = true, run: () -> Void)
     /// The name of the choices that follow, or a word that cannot be chosen.
     case header(String)
     case divider
@@ -22,18 +22,22 @@ enum SelectorEntry {
 struct SelectorChip: View {
     let title: String
     var icon: String? = nil
-    /// The colour of what is chosen (a stem's). nil = neutral.
-    var tint: Color? = nil
     /// What is chosen is not there: its name stays, greyed.
     var isDimmed = false
     var isEnabled = true
     /// Takes all the width it is given, instead of its text's.
     var fills = false
-    let help: String
+    var help = ""
+    /// Smaller in a strip that has no room for the usual one.
+    var height = SelectorChip.height
     /// Read at the click, so that the menu says what is true then.
     let entries: () -> [SelectorEntry]
 
     static let height: CGFloat = 20
+
+    /// A `.disabled` set higher up greys the chip as well: the press surface is AppKit's and would not see it.
+    @Environment(\.isEnabled) private var environmentEnabled
+    private var isLive: Bool { isEnabled && environmentEnabled }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -49,12 +53,12 @@ struct SelectorChip: View {
             Image(systemName: "chevron.up.chevron.down").font(.system(size: 9)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 7)
-        .frame(height: Self.height)
-        .background(RoundedRectangle(cornerRadius: 6).fill((tint ?? .secondary).opacity(tint == nil ? 0.18 : 0.35)))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder((tint ?? .secondary).opacity(tint == nil ? 0.45 : 0.7)))
-        .opacity(isEnabled ? 1 : 0.5)
+        .frame(height: height)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.18)))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.45)))
+        .opacity(isLive ? 1 : 0.5)
         .accessibilityHidden(true)      // the press surface speaks for it
-        .overlay(SelectorPressSurface(title: title, isEnabled: isEnabled, help: help, entries: entries))
+        .overlay(SelectorPressSurface(title: title, isEnabled: isLive, help: help, entries: entries))
     }
 }
 
@@ -71,7 +75,8 @@ private struct SelectorPressSurface: NSViewRepresentable {
     func updateNSView(_ v: PressView, context: Context) {
         v.entries = entries
         v.isEnabled = isEnabled
-        if v.toolTip != help { v.toolTip = help }
+        let tip: String? = help.isEmpty ? nil : help
+        if v.toolTip != tip { v.toolTip = tip }
         v.setAccessibilityElement(true)
         v.setAccessibilityRole(.popUpButton)
         v.setAccessibilityEnabled(isEnabled)
@@ -117,12 +122,13 @@ enum SelectorMenu {
                 let it = NSMenuItem(title: title, action: nil, keyEquivalent: "")
                 it.isEnabled = false
                 menu.addItem(it)
-            case .choice(let title, let isOn, let run):
+            case .choice(let title, let isOn, let isEnabled, let run):
                 let action = Action(run)
                 let it = NSMenuItem(title: title, action: #selector(Action.fire), keyEquivalent: "")
                 it.target = action
                 it.representedObject = action
                 it.state = isOn ? .on : .off
+                it.isEnabled = isEnabled
                 menu.addItem(it)
             }
         }
