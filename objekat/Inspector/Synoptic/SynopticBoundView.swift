@@ -345,6 +345,7 @@ struct SynopticBoundView: View {
             onSetChannelVariant: { viewModel.setChannelVariantFromHand($1, pluginID: $0, host: objectID) },
             isolationMenu: { viewModel.pluginIsolationMenu($0, host: objectID) },
             onToggleIsolation: { viewModel.togglePluginIsolationFromHand($0, host: objectID) },
+            latencyTip: { viewModel.pluginLatencyTip($0, host: objectID)?.text },
             onSetCableChannels: { point, choice in
                 guard let loc = locations[point.seriesID] else { return }
                 viewModel.setCableChannels(host: objectID, location: loc, index: point.index, choice: choice,

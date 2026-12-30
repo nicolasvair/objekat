@@ -7,6 +7,7 @@
 //
 
 - (oprust::Held*)held:(NSString*)key { return _rack->find(rustJ(key)).get(); }
+- (NSNumber*)pluginLatency:(NSString*)key { auto* h = [self held:key]; return h && h->p ? @(h->p->getLatencySamples()) : nil; }
 /// Asks the app for a document, once per turn: what has just changed is heard through the graph only.
 - (BOOL)isDocumentAsked { return _askedDocument; }
 - (void)needDocument {

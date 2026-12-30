@@ -72,6 +72,8 @@ struct SynopticActions {
     /// « Isoler » on a plugin's card, in the mode « specific plugins » (I-PLG-20); nil = no such line in its menu.
     var isolationMenu: ((UUID) -> PluginIsolationMenu?)? = nil
     var onToggleIsolation: ((UUID) -> Void)? = nil
+    /// What hovering a plugin's card says: its latency, or the selection's (I-PLG-21). Asked for when the pointer comes.
+    var latencyTip: ((UUID) -> String?)? = nil
     /// The right click on a STEREO cable (any cable point of the chain): the channels the cable carries on —
     /// Stereo (no choice), Left, Right or Sum (@see CableChoice, SynopticWidthFlow.menuAt). nil = no menu on
     /// the wires.

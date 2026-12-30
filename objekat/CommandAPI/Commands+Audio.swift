@@ -238,6 +238,30 @@ extension CommandRegistry {
             return JSONValue.fromFoundation(engine.pluginIsolationInfo())
         }
 
+        register("plugin.latency",
+                 summary: """
+                 What hovering a plugin's card says of its latency, in samples: `plugins` (`name`, `samples`, null when it is not there, \
+                 `off`), one row, or the selection's when the plugin is part of it; `plugins_total` (the longest path), `buffer`, `min` \
+                 (the buffer is the card's), `total`, `text`.
+                 """,
+                 params: [ParamSpec("host", "uuid", "The object, stem or input that carries it."), ParamSpec("plugin", "uuid", "The plugin.")],
+                 undo: .none) { p in
+            let id = try p.uuid("plugin")
+            guard let t = try CommandContext.shared.requireViewModel().pluginLatencyTip(id, host: try p.uuid("host")) else {
+                throw CommandError(code: .not_found, message: "no plugin \(id.uuidString) there")
+            }
+            return .object(["plugins": .array(t.rows.map { .object(["name": .string($0.name), "samples": $0.samples.map { .int($0) } ?? .null, "off": .bool($0.isOff)]) }),
+                            "plugins_total": .int(t.plugins), "buffer": .int(t.buffer), "min": .bool(t.isMin), "total": .int(t.total), "text": .string(t.text)])
+        }
+
+        register("stem.latency",
+                 summary: "What hovering a stem says of its latency, in samples: `plugins` (crossed to the card, the Main's too when it goes there), `buffer`, `min` (the buffer is the card's), `total`, `text`. `latency: null` = not in what plays yet.",
+                 params: [ParamSpec("stem", "uuid", "The stem, or the Main.")],
+                 undo: .none) { p in
+            guard let t = try CommandContext.shared.requireViewModel().stemLatencyTip(try p.uuid("stem")) else { return .object(["latency": .null]) }
+            return .object(["latency": .object(["plugins": .int(t.plugins), "buffer": .int(t.buffer), "min": .bool(t.isMin), "total": .int(t.total), "text": .string(t.text)])])
+        }
+
         register("debug.isolation_menu",
                  summary: "The « Isolate » line of a plugin card's right click, `menu`: null when there is none (another mode, a built-in), else `name`, `on`, `refusal`.",
                  params: [ParamSpec("host", "uuid", "The object, stem or input that carries it."), ParamSpec("plugin", "uuid", "The plugin.")],
@@ -296,8 +320,8 @@ extension CommandRegistry {
                 throw CommandError(code: .bad_params, message: "input, midi or group")
             }
             guard let d = delay else { return .object(["delay": .null]) }
-            var o: [String: JSONValue] = ["samples": .int(d.samples), "ms": .number(d.ms), "card": .int(d.card), "chosen": .int(d.chosen), "plugins": .int(d.plugins),
-                                          "text": .string(d.text)]
+            var o: [String: JSONValue] = ["samples": .int(d.samples), "ms": .number(d.ms), "card": .int(d.card), "chosen": .int(d.chosen), "plugins": .int(d.plugins)]
+            if try p.optionalUUID("group") == nil { o["text"] = vm.inputLatencyTip(d).map { .string($0.text) } }       // what its card says
             if let w = d.worst { o["worst"] = .int(w.samples); o["worst_ms"] = .number(w.ms); o["worst_name"] = .string(w.name) }
             return .object(["delay": .object(o)])
         }

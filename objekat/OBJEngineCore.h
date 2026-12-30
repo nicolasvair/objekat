@@ -879,6 +879,10 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 /// Another chance to a plugin switched off after its crashes, or by hand. NO: it was not off.
 - (BOOL)restartIsolatedPlugin:(NSString* _Nonnull)key;
 - (NSDictionary* _Nonnull)pluginIsolationInfo;
+/// The latency a plugin declares, in samples; nil while there is no instance (missing, still opening).
+- (NSNumber* _Nullable)pluginLatency:(NSString* _Nonnull)key;
+/// The plugins crossed from a stem (nil = the Main) to the card, in samples; nil while it is not in what plays.
+- (NSNumber* _Nullable)pathLatencyOfStem:(NSString* _Nullable)stem;
 - (BOOL)debugIsolationFault:(NSString* _Nonnull)fault forPlugin:(NSString* _Nonnull)key value:(NSInteger)value;
 /// The names of the output card's channels, open or not (empty without a card).
 - (NSArray<NSString*>* _Nonnull)outputChannelNames;

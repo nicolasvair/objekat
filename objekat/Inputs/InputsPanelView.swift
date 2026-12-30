@@ -239,7 +239,7 @@ struct InputsPanelView: View {
             isDropTarget: dropTarget == source,
             heard: heard,
             listenHelp: L("inputs.monitor.help"),
-            listenDelay: { viewModel.monitorDelay(of: ref) },
+            latency: { viewModel.inputLatencyTip(viewModel.monitorDelay(of: ref)) },
             nameHelp: L("inputs.rename.help"),
             onListen: {
                 _ = viewModel.setInputMonitor(ref, on: !heard)

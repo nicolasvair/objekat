@@ -19,6 +19,7 @@ Modèle : [../modele/plugins.md](../modele/plugins.md) · Son : [../moteur/plugi
 - **I-PLG-10** Tant que des cartes sont sélectionnées, ⌫, ⌘C, ⌘V et ⌘D agissent sur elles. Un clic dans le vide du synoptique les prend aussi : on peut coller dans une chaîne vide, et ⌫ n'y efface jamais l'objet. Un clic dans la timeline rend ces touches aux objets.
 - **I-PLG-11** L'interrupteur de plusieurs cartes : si une seule est allumée, il les éteint toutes.
 - **I-PLG-20** Clic droit sur un plugin externe, seulement en mode « Plugins spécifiques » (I-AUD-16) : « Isoler « nom » », avec une coche. Le choix vaut pour toutes les copies de ce plugin. Catégorie « Autre » verrouillée au projet, ou enregistrement en cours : la ligne est grisée et dit pourquoi.
+- **I-PLG-21** Au survol d'une carte de plugin : la latence du plugin, celle du buffer (« min » si c'est celle de la carte son) et le total, en échantillons et en ms. Sur une carte d'une sélection multiple : chaque plugin sélectionné, puis le buffer, puis le total. Le buffer est celui auquel la chaîne est calculée (S-AUD-07). Des branches parallèles comptent pour la plus lente ; un plugin éteint compte pour 0. Un étage de gain n'est pas listé.
 
 ## Navigateur
 

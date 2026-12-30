@@ -963,6 +963,7 @@ struct SynopticView: View {
                             // own drop layer: a drop on a drag source's ancestor is not delivered).
                             dropOutcome: { actions.instrumentSlotDropOutcome?($0) ?? nil },
                             onDropPlugin: instrumentSlotRefusal == nil ? actions.onInstrumentSlotDrop : nil,
+                            actions: actions,
                             width: w
                         )
                         .contextMenu { SynopticIsolationMenuItem(plugin: inst.id, actions: actions) }

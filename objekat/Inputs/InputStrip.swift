@@ -35,14 +35,14 @@ struct InputStrip<Leading: View, Gain: View, Meter: View>: View {
     /// A MIDI input without an instrument has nothing to hear: its speaker is inert.
     var canListen: Bool = true
     var listenHelp: String = ""
-    /// The delay it is heard with (I-AUD-13), asked for when the pointer comes: it walks the project's chains.
-    var listenDelay: () -> MonitorDelay? = { nil }
+    /// Its latency (I-AUD-13), said by the whole card, asked for when the pointer comes: it walks the project's chains.
+    var latency: () -> LatencyTip? = { nil }
     var nameHelp: String = ""
     var onListen: () -> Void = {}
     /// The leading column, `InputRowStyle.leadingWidth` wide: the number, the keys glyph, or the computer keyboard's
     /// button with its octave selector.
     @ViewBuilder let leading: () -> Leading
-    @State private var delay: MonitorDelay?
+    @State private var latencyText: String?
     @ViewBuilder let gain: () -> Gain
     @ViewBuilder let meter: () -> Meter
 
@@ -58,11 +58,15 @@ struct InputStrip<Leading: View, Gain: View, Meter: View>: View {
                 NameWithFeatureBadges(badges: badges, size: 9, color: Color.secondary, keepsBadges: true) { nameView }
                 meter()
                     .frame(height: 5)
+                    .helpIf(latencyText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             listenButton
             gain()
         }
+        // BEHIND the content: on the card itself it would silence the tooltips of the name, the speaker and the level.
+        .background(Color.clear.contentShape(Rectangle()).helpIf(latencyText))
+        .onHover { if $0 { latencyText = latency()?.text } }
         .stripChrome(tint: tint, isOpen: isOpen, isDropTarget: isDropTarget, isSelected: isSelected)
         .contentShape(Rectangle())
     }
@@ -76,7 +80,7 @@ struct InputStrip<Leading: View, Gain: View, Meter: View>: View {
             Text(verbatim: name)
                 .font(InputRowStyle.nameFont)
                 .lineLimit(1)
-                .help(nameHelp)
+                .helpIf([nameHelp, latencyText ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
         }
     }
 
@@ -91,8 +95,7 @@ struct InputStrip<Leading: View, Gain: View, Meter: View>: View {
         .foregroundStyle(heard ? Color.accentColor : Color.secondary)
         .opacity(canListen ? 1 : 0.5)
         .disabled(!canListen)
-        .onHover { if $0 { delay = listenDelay() } }
-        .help(delay.map { listenHelp + "\n" + $0.text } ?? listenHelp)
+        .help(listenHelp)
     }
 }
 
@@ -109,10 +112,12 @@ struct InputStripGlyphView: View {
                 .font(InputRowStyle.numberFont)
                 .lineLimit(1)
                 .foregroundStyle(style)
+                .allowsHitTesting(false)       // the card behind it answers the pointer
         case .keys:
             Image(systemName: ObjectKindIcon.recordMidiInput)
                 .font(.system(size: 14))
                 .foregroundStyle(style)
+                .allowsHitTesting(false)
         }
     }
 }

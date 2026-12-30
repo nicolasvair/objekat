@@ -2940,12 +2940,15 @@ file as it was — `tools/scenario_virtual_audio.py` asserts it by hash.
   identifiers of `plugins`). Same rules as `audio.set_complex_latency`. Also `audio.status.other`.
 * `plugin.isolation {stop?, restart?}` — what the isolated plugins are doing: `mode`, `hosts` (pids), `falls`, `not_answering` (`request`, `name`, `seconds`), `plugins`.
   `stop`: switches off the plugin of a `request`; `restart`: another chance to a plugin that is off.
+* `plugin.latency {host, plugin}` — what hovering a plugin's card says: `plugins` (`name`, `samples`, `off`; the whole selection when the plugin is
+  part of it), `plugins_total` (the longest path), `buffer`, `min`, `total`, `text`.
+* `stem.latency {stem}` — the same for a stem: `latency: {plugins, buffer, min, total, text}`, the plugins being all those crossed to the card.
 * `debug.isolation_menu {host, plugin}` — the « Isolate » line of a plugin card's right click (`null`: none, another mode than `chosen`).
 * `debug.isolation_fault {plugin, fault, value?}` — breaks an isolated plugin's process: `crash`, `hang`, `freeze`, `abort`, `latency`, `freeze_open`.
 * `audio.outputs` — the pairs of the card, `{pair, names, present}`, plus those the project goes to and the card does not have; `open` =
   how many pairs are open (a pair is opened when a project goes to it: the card is reopened, the playback goes on).
 * `audio.monitor_delay {input | midi | group}` — the delay an input is heard with, or would be: `{samples, ms, card, chosen, plugins,
-  worst, worst_ms, worst_name, text}`, or `delay: null` when nothing can be heard. `text` is what the speaker says on hover.
+  worst, worst_ms, worst_name, text}`, or `delay: null` when nothing can be heard. `text` is what the input's card says on hover (not for a `group`).
 * `audio.virtual.set_present {present, card?, broken?}` (`broken`, with `card: output`: listed, but it refuses to open) (`card: output` = the second OUTPUT card, `out2:N`, at the rate `sr2:`) — "unplugs" (`false`) or "plugs back" (`true`) the second card (`in2:N`): it leaves
   or rejoins the list the audio system publishes, like a card pulled from the machine. `invalid_state` outside
   `--virtual-audio`. Answers like `audio.virtual.status`.

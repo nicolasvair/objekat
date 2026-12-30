@@ -448,11 +448,6 @@ extension TimelineView {
     ///
     func toolZoneHelp(at point: CGPoint) -> String? {
         let tool = viewModel.activeTool
-        // The speaker of a group: the delay it is heard with (I-AUD-13).
-        if tool == .toolSelection, !rulerBandContains(point), !markerBandContains(point),
-           let hit = recordIconHit(at: point), hit.button == .monitor {
-            return viewModel.monitorDelay(ofGroup: hit.zone)?.text
-        }
         guard tool == .toolVolume || tool == .toolPan || tool == .toolCut,
               point.y > rulerHeight else { return nil }
         guard let e = blockEntry(at: point) else { return nil }

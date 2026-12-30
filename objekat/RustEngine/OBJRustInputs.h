@@ -121,12 +121,22 @@
     return out;
 }
 
+/// In what plays now; "*main" = the Main. -1: not there.
+- (int)nodeNamed:(const juce::String&)name {
+    const auto& last = _player->last; if (!last) return -1; if (name != "*main") return last->find(name);
+    for (size_t i = 0; i < last->plan.nodes.size(); ++i) if (last->plan.nodes[i].kind == OP_MASTER) return (int) i;
+    return -1;
+}
+- (NSNumber*)pathLatencyOfStem:(NSString*)stem {
+    const int node = [self nodeNamed:stem ? "stem " + rustJ(stem) : juce::String("*main")];
+    return node < 0 ? nil : @(oprust::Session::reach(*_player->last, node).samples);
+}
+
 /// What an input takes to be heard (I-AUD-13): the card both ways, the latency chosen, the plugins crossed. The same sum the
 /// engine works from (`Session::reach`), whether it is being heard or not.
 - (NSDictionary<NSString*, id>*)delayTo:(const juce::String&)name keys:(BOOL)keys {
     auto* dev = _cards->getCurrentAudioDevice(); if (!dev || !dev->isOpen()) return nil;
-    const auto& last = _player->last; int node = last && name != "*main" ? last->find(name) : -1;
-    if (last && name == "*main") for (size_t i = 0; i < last->plan.nodes.size() && node < 0; ++i) if (last->plan.nodes[i].kind == OP_MASTER) node = (int) i;
+    const auto& last = _player->last; const int node = [self nodeNamed:name];
     const auto r = last ? oprust::Session::reach(*last, node) : oprust::Session::Reach();
     const int in = dev->getInputLatencyInSamples(); if (!keys && in <= 0) return nil;       // the inputs are closed
     const int card = dev->getOutputLatencyInSamples() + (keys ? _player->H : in), total = card + (int) _player->card.D + r.samples;

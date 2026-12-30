@@ -158,6 +158,7 @@ struct StemStripsToolbarView: View {
                     blinkOn: blinkOn,
                     isDropTarget: dropTargetStemID == stem.id,
                     absentOutput: viewModel.absentOutputNote(stem),
+                    latency: { viewModel.stemLatencyTip(stem.id)?.text },
                     isBeingDragged: dragStemID == stem.id,
                     label: label,
                     onClearClip: { clippedStems.remove(stem.id) }
@@ -398,6 +399,9 @@ private struct StemStripButton: View {
     var isDropTarget: Bool = false
     /// The pair of outputs chosen is not on the card: what is said of it (S-AUD-09).
     var absentOutput: String? = nil
+    /// What is said of its latency (I-AUD-13), asked for when the pointer comes.
+    var latency: () -> String? = { nil }
+    @State private var latencyText: String?
     /// This strip is the one currently being reordered by drag (@see
     /// `StemStripsToolbarView.handleStemDragChanged`): dimmed, with an accent border, while its
     /// PREVIEW slot elsewhere in the bar shows where it would land.
@@ -465,6 +469,13 @@ private struct StemStripButton: View {
         }
     }
 
+    private var helpText: String {
+        var first = L("stem.strip.help", isMain ? L("stem.main.name") : stem.name)
+        if let number { first += " \(number)" }
+        if stem.muted { first += " " + L("stem.strip.mutedSuffix") }
+        return [first, absentOutput, latencyText].compactMap { $0 }.joined(separator: "\n")
+    }
+
     var body: some View {
         nameRow
             .opacity(stem.muted ? 0.5 : 1)
@@ -474,10 +485,8 @@ private struct StemStripButton: View {
             .onTapGesture(perform: action)
             .accessibilityAddTraits(.isButton)
         // The number is the keyboard shortcut's; it is missing beyond 9, where there is none left.
-        .help(L("stem.strip.help", isMain ? L("stem.main.name") : stem.name)
-              + (number.map { " \($0)" } ?? "")
-              + (stem.muted ? " " + L("stem.strip.mutedSuffix") : "")
-              + (absentOutput.map { "\n" + $0 } ?? ""))
+        .help(helpText)
+        .onHover { if $0 { latencyText = latency() } }
         // A latched clip LED, laid over the VU dot (the strip's right edge).
         // A dedicated button → it catches the acknowledging click without opening the FX popover underneath.
         .overlay(alignment: .trailing) {

@@ -41,6 +41,8 @@ struct SynopticCardView: View {
     @State private var dropHintID = UUID()
     /// The pointer is over the card — only a gain stage uses it (its ✕ shows on hover).
     @State private var hovering = false
+    /// Read when the pointer comes: the latencies live in the engine, which nothing observes.
+    @State private var latencyTip: String?
 
     /// nil = sized on its own name (@see SynopticLayout.cardWidth); the MIDI zone's instrument
     /// slot passes its fixed width.
@@ -248,8 +250,12 @@ struct SynopticCardView: View {
             .onDragIf(dragProvider) {
                 PluginDragPreview(plugin: plugin, dragCount: dragCount)
             }
-            .help(isARA ? L("synoptic.ara.open") : L("synoptic.openPlugin"))
+            .onHover { if $0 { readLatency() } }
+            .onChangeCompat(of: isSelected) { readLatency() }
+            .help(isARA ? L("synoptic.ara.open") : latencyTip ?? L("synoptic.openPlugin"))
     }
+
+    private func readLatency() { if !isARA { latencyTip = actions?.latencyTip?(plugin.id) } }
 
     @ViewBuilder private var dropLayer: some View {
         if let onDropPlugin {

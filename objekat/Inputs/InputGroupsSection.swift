@@ -74,7 +74,7 @@ struct InputGroupsSection: View {
             heard: heard,
             canListen: canListen,
             listenHelp: slot.source == nil ? L("inputs.group.monitor.help") : L("inputs.monitor.help"),
-            listenDelay: { viewModel.monitorDelay(ofGroupInput: slot) },
+            latency: { viewModel.inputLatencyTip(viewModel.monitorDelay(ofGroupInput: slot)) },
             nameHelp: viewModel.canRenameInput(slot) ? L("inputs.rename.help") : "",
             onListen: { viewModel.setGroupInputMonitor(slot, on: !heard) },
             leading: { leading(slot) },
