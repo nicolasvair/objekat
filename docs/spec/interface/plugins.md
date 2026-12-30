@@ -10,6 +10,7 @@ Modèle : [../modele/plugins.md](../modele/plugins.md) · Son : [../moteur/plugi
 - **I-PLG-04** Un fil seul = mono, deux = stéréo.
 - **I-PLG-05** Chaque plugin a un VU et un interrupteur. Un étage de gain n'a pas d'interrupteur.
 - **I-PLG-06** Tout groupe propose Image ou Son, et s'ouvre sur Son.
+- **I-PLG-22** S'il y a plus de place que nécessaire, le synoptique s'élargit pour occuper environ 75 % de la largeur visible, image comprise. La hauteur ne change pas. Plus large que cela au minimum, il garde sa taille et défile.
 
 ## Cartes
 

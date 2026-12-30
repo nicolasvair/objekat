@@ -105,8 +105,27 @@ enum SynopticLayout {
     }
 
     /// A rectangle the size of a card, centred on `(cx, cy)`: it serves as a drop preview.
-    static func cardFrame(_ cx: CGFloat, _ cy: CGFloat) -> CGRect {
-        CGRect(x: cx - cardW / 2, y: cy - cardH / 2, width: cardW, height: cardH)
+    static func cardFrame(_ cx: CGFloat, _ cy: CGFloat, width: CGFloat = cardW) -> CGRect {
+        CGRect(x: cx - width / 2, y: cy - cardH / 2, width: width, height: cardH)
+    }
+
+    // MARK: Filling the room (I-PLG-22)
+
+    /// The share of the visible width the content takes when there is room to spare. The widths of `measure`
+    /// are the MINIMUM: a content already wider than this share keeps them, and scrolls.
+    static let fillRatio: CGFloat = 0.75
+
+    /// How much the widths grow so that `content` (its minimum width, of which `fixed` never grows) takes
+    /// `fillRatio` of `available`; 1 = the room is unknown, or already taken. Heights never change.
+    static func widening(content: CGFloat, fixed: CGFloat = 0, available: CGFloat?) -> CGFloat {
+        guard let available, available.isFinite, content > fixed else { return 1 }
+        return max(1, (available * fillRatio - fixed) / (content - fixed))
+    }
+
+    /// The width of the bands and previews laid on a series' wire, the series being `growth` times its minimum
+    /// width: they follow its cards, and never leave the series for the branch beside it.
+    private static func bandWidth(seriesWidth: CGFloat, growth: CGFloat) -> CGFloat {
+        max(cardW, min(cardW * growth, seriesWidth))
     }
 
     // MARK: Rendering elements
@@ -354,11 +373,14 @@ enum SynopticLayout {
 
     /// - Parameter role: the kind of series `node` is when it is one (the trunk by default; a parallel's
     ///   branches and a bin's series are told so by their parent).
+    /// - Parameter width: the width it is given, at least its measured one (nil = that one). Each level hands
+    ///   its own out in proportion, margins and gaps kept: the cards widen, the wires and the '+' stay centred.
     static func place(_ node: SynopticNode, at origin: CGPoint, depth: Int = 0,
-                      role: InsertRole = .trunk) -> Placement {
+                      role: InsertRole = .trunk, width: CGFloat? = nil) -> Placement {
         if let fx = node.fxLink {
             let inner = bare(node)
-            let total = measure(node)
+            let least = measure(node)
+            let total = CGSize(width: max(least.width, width ?? 0), height: least.height)
             let cx = origin.x + total.width / 2
             var pluginCount = 0
             if case .series(let kids) = inner.kind { pluginCount = kids.count }
@@ -386,10 +408,10 @@ enum SynopticLayout {
                     pluginCount: pluginCount, isFolded: true, foldedSummaryRect: summary))
                 return pl
             }
-            let innerSize = measure(inner)
-            let innerOrigin = CGPoint(x: origin.x + (total.width - innerSize.width) / 2,
+            let innerW = measure(inner).width * (total.width - 2 * fxPad) / (least.width - 2 * fxPad)
+            let innerOrigin = CGPoint(x: origin.x + (total.width - innerW) / 2,
                                       y: headerRect.maxY + fxHeaderGap)
-            let ipl = place(inner, at: innerOrigin, depth: depth + 1, role: .fxSeries)
+            let ipl = place(inner, at: innerOrigin, depth: depth + 1, role: .fxSeries, width: innerW)
             // The wire STOPS at the header card's foot and leaves again from there (the series' own head
             // cable carries the arrow into its first element). Under the series' tail '+' it runs on to the
             // body's bottom — the block's exit — without an arrow (the next element's wire has its own).
@@ -407,7 +429,7 @@ enum SynopticLayout {
         switch node.kind {
 
         case .plugin(let p):
-            let w = cardWidth(for: p)
+            let w = max(cardWidth(for: p), width ?? 0)
             let frame = CGRect(origin: origin, size: CGSize(width: w, height: cardH))
             var pl = Placement(size: frame.size,
                                entry: CGPoint(x: origin.x + w / 2, y: origin.y),
@@ -416,9 +438,12 @@ enum SynopticLayout {
             return pl
 
         case .series(let a):
-            let w = measure(node).width
+            let least = measure(node)
+            let w = max(least.width, width ?? 0)
+            let growth = w / least.width
+            let bandW = bandWidth(seriesWidth: w, growth: growth)
             let cx = origin.x + w / 2
-            var pl = Placement(size: measure(node),
+            var pl = Placement(size: CGSize(width: w, height: least.height),
                                entry: CGPoint(x: cx, y: origin.y),
                                exit: CGPoint(x: cx, y: origin.y))
             func slot(_ i: Int) -> SynopticSendSlot? {
@@ -441,7 +466,7 @@ enum SynopticLayout {
                 pl.cables.append(Cable(from: pl.entry, to: pl.exit, style: .plain, carries: .into(node.id),
                                        point: CablePoint(seriesID: node.id, index: 0), drawsPick: true))
                 pl.cableDrops.append(CableDropZone(seriesID: node.id, insertIndex: 0,
-                                                   rect: band, previewFrame: cardFrame(cx, c.y)))
+                                                   rect: band, previewFrame: cardFrame(cx, c.y, width: bandW)))
                 return pl
             }
 
@@ -454,8 +479,9 @@ enum SynopticLayout {
 
             for (i, child) in a.enumerated() {
                 let cs = measure(child)
-                let cxChild = origin.x + (w - cs.width) / 2
-                let cpl = place(child, at: CGPoint(x: cxChild, y: y), depth: depth, role: role)
+                let childW = cs.width * growth
+                let cxChild = origin.x + (w - childW) / 2
+                let cpl = place(child, at: CGPoint(x: cxChild, y: y), depth: depth, role: role, width: childW)
                 if i == 0 {
                     // The wire runs from the series' entry through the head '+' into the 1st element.
                     pl.cables.append(Cable(from: pl.entry, to: cpl.entry, style: .connector,
@@ -464,14 +490,14 @@ enum SynopticLayout {
                     // The head segment: dropping here inserts BEFORE the 1st element (index 0).
                     // The zone is bounded by the head cable → it does NOT cover the body of the 1st element
                     // (useful if that is a parallel: its branches stay the only receptive things).
-                    let band = CGRect(x: cx - cardW / 2, y: origin.y, width: cardW,
+                    let band = CGRect(x: cx - bandW / 2, y: origin.y, width: bandW,
                                       height: cpl.entry.y - origin.y)
                     pl.inserts.append(InsertZone(seriesID: node.id, insertIndex: 0,
                                                  branchElementID: child.id, center: leadCenter, role: role,
                                                  branchTargetID: child.id, hoverRect: band,
                                                  sendSlot: slot(0)))
                     pl.cableDrops.append(CableDropZone(seriesID: node.id, insertIndex: 0, rect: band,
-                                                       previewFrame: cardFrame(cx, leadCenter.y)))
+                                                       previewFrame: cardFrame(cx, leadCenter.y, width: bandW)))
                 }
                 if let pe = prevExit {
                     // A control BEFORE this element: '+' inserts here (index i), a drag branches it.
@@ -481,13 +507,13 @@ enum SynopticLayout {
                     // A cable segment between element i-1 and i: insertion at `i`. Bounded by the
                     // cable (pe → input) → if i is a parallel, this covers the zone BEFORE it
                     // and the inside of the parallel is left to the branches.
-                    let band = CGRect(x: cx - cardW / 2, y: pe.y, width: cardW, height: cpl.entry.y - pe.y)
+                    let band = CGRect(x: cx - bandW / 2, y: pe.y, width: bandW, height: cpl.entry.y - pe.y)
                     pl.inserts.append(InsertZone(seriesID: node.id, insertIndex: i,
                                                  branchElementID: child.id, center: CGPoint(x: cx, y: ctrlY),
                                                  role: role, branchTargetID: child.id, hoverRect: band,
                                                  sendSlot: slot(i)))
                     pl.cableDrops.append(CableDropZone(seriesID: node.id, insertIndex: i, rect: band,
-                                                       previewFrame: cardFrame(cx, ctrlY)))
+                                                       previewFrame: cardFrame(cx, ctrlY, width: bandW)))
                 }
                 pl.absorb(cpl)
                 prevExit = cpl.exit
@@ -503,22 +529,26 @@ enum SynopticLayout {
                                    point: CablePoint(seriesID: node.id, index: a.count), drawsPick: true))
             // The end segment (after the last element): insertion at the end of the series (index a.count).
             // Bounded by the tail cable → it does not cover the last element's body.
-            let band = CGRect(x: cx - cardW / 2, y: lastExit.y, width: cardW, height: pl.exit.y - lastExit.y)
+            let band = CGRect(x: cx - bandW / 2, y: lastExit.y, width: bandW, height: pl.exit.y - lastExit.y)
             pl.inserts.append(InsertZone(seriesID: node.id, insertIndex: a.count,
                                          branchElementID: nil, center: trailCenter, role: role,
                                          branchTargetID: a.last!.id, hoverRect: band,
                                          sendSlot: slot(a.count)))
             pl.cableDrops.append(CableDropZone(seriesID: node.id, insertIndex: a.count, rect: band,
-                                               previewFrame: cardFrame(cx, trailCenter.y)))
+                                               previewFrame: cardFrame(cx, trailCenter.y, width: bandW)))
             return pl
 
         case .parallel(let a):
-            let total = measure(node)
-            let sizes = a.map { measure($0) }
+            let least = measure(node)
+            let total = CGSize(width: max(least.width, width ?? 0), height: least.height)
+            // The margins and the gaps between the branches keep their size; the branches share the rest.
+            let fixedW = 2 * scopePad + voiceGap * CGFloat(max(0, a.count - 1))
+            let growth = least.width > fixedW ? (total.width - fixedW) / (least.width - fixedW) : 1
+            let sizes = a.map { n -> CGSize in
+                let s = measure(n)
+                return CGSize(width: s.width * growth, height: s.height)
+            }
             let contentH = sizes.map { $0.height }.max() ?? cardH
-            var voiesW: CGFloat = 0
-            for s in sizes { voiesW += s.width }
-            voiesW += voiceGap * CGFloat(max(0, a.count - 1))
             let hasGains = a.contains { $0.voiceGainDb != nil }
 
             // The block's horizontal centre (aligned on the branches).
@@ -559,7 +589,8 @@ enum SynopticLayout {
             var x = origin.x + scopePad
             for (i, voie) in a.enumerated() {
                 let cs = sizes[i]
-                let vpl = place(voie, at: CGPoint(x: x, y: voieTop), depth: depth + 1, role: .branch)
+                let vpl = place(voie, at: CGPoint(x: x, y: voieTop), depth: depth + 1, role: .branch,
+                                width: cs.width)
                 pl.cables.append(Cable(from: splitDot, to: vpl.entry, style: .fork, carries: .into(voie.id),
                                        point: CablePoint(seriesID: voie.id, index: 0)))
                 // The branch's drop column: it covers its whole half of the backing area (the bounds being
@@ -578,8 +609,9 @@ enum SynopticLayout {
                                                    rect: CGRect(x: bounds.left, y: origin.y,
                                                                 width: bounds.right - bounds.left,
                                                                 height: total.height),
-                                                   previewFrame: cardFrame(voiceCenterX[i],
-                                                                           voieTop + contentH / 2)))
+                                                   previewFrame: cardFrame(voiceCenterX[i], voieTop + contentH / 2,
+                                                                           width: bandWidth(seriesWidth: cs.width,
+                                                                                            growth: growth))))
                 if hasGains, let g = voie.voiceGainDb {
                     let ctrl = CGPoint(x: vpl.exit.x, y: gainCenterY)
                     pl.cables.append(Cable(from: vpl.exit,
@@ -815,7 +847,7 @@ enum SynopticLayout {
         /// The card-sized rectangle a drop at `index` previews (on that '+').
         func dropPreview(_ index: Int) -> CGRect {
             let c = insert(min(max(0, index), send.plugins.count))?.center ?? entry
-            return SynopticLayout.cardFrame(c.x, c.y)
+            return SynopticLayout.cardFrame(c.x, c.y, width: chain.cableDrops.first?.previewFrame.width ?? SynopticLayout.cardW)
         }
     }
 
@@ -920,12 +952,14 @@ enum SynopticLayout {
     static let sendChainLeadH: CGFloat = 22
 
     /// A send's column, laid with its top at `top` and its left edge at `left` (@see SendCardPlacement).
+    /// `growth` = how much wider than its minimum it is laid (@see widening).
     static func sendColumn(_ send: SynopticSend, top: CGFloat, left: CGFloat,
-                           anchor: CGPoint, gutterX: CGFloat) -> SendCardPlacement {
+                           anchor: CGPoint, gutterX: CGFloat, growth: CGFloat = 1) -> SendCardPlacement {
+        let lineW = sendCardW * growth
         if send.plugins.isEmpty {
-            let colW = sendCardW
+            let colW = lineW
             let axis = left + colW / 2
-            let line = CGRect(x: left, y: top + sendStubH, width: sendCardW, height: sendCardH)
+            let line = CGRect(x: left, y: top + sendStubH, width: lineW, height: sendCardH)
             let column = CGRect(x: left, y: top, width: colW, height: line.maxY - top)
             let plus = CGPoint(x: axis, y: top + plusW / 2 + 2)
             var chain = Placement(size: column.size, entry: CGPoint(x: axis, y: top), exit: CGPoint(x: axis, y: line.minY))
@@ -936,25 +970,35 @@ enum SynopticLayout {
             chain.cables = [Cable(from: chain.entry, to: chain.exit, style: .connector)]
             chain.cableDrops = [CableDropZone(seriesID: send.id, insertIndex: 0,
                                               rect: CGRect(x: left, y: top, width: colW, height: sendStubH),
-                                              previewFrame: cardFrame(axis, plus.y))]
+                                              previewFrame: cardFrame(axis, plus.y, width: cardW * growth))]
             return SendCardPlacement(send: send, frame: column, anchor: anchor, gutterX: gutterX,
                                      lineRect: line, chain: chain)
         }
-        let node = SynopticNode(id: send.id, kind: .series(send.plugins.map { p in
-            SynopticNode(id: p.id, kind: .plugin(SynopticPlugin(id: p.id, name: p.name, category: .utility,
-                                                                isEnabled: p.enabled, color: p.color,
-                                                                gainStage: p.gainStage)))
-        }))
-        let size = measure(node)
-        let colW = max(sendCardW, size.width)
+        let node = sendChainNode(send)
+        let chainW = measure(node).width * growth
+        let colW = max(lineW, chainW)
         let axis = left + colW / 2
-        var chain = place(node, at: CGPoint(x: axis - size.width / 2, y: top + sendChainLeadH), role: .sendChain)
+        var chain = place(node, at: CGPoint(x: axis - chainW / 2, y: top + sendChainLeadH), role: .sendChain, width: chainW)
         chain.cables.insert(Cable(from: CGPoint(x: axis, y: top), to: chain.entry, style: .plain), at: 0)
-        let line = CGRect(x: axis - sendCardW / 2, y: chain.exit.y + sendLineGap, width: sendCardW, height: sendCardH)
+        let line = CGRect(x: axis - lineW / 2, y: chain.exit.y + sendLineGap, width: lineW, height: sendCardH)
         chain.cables.append(Cable(from: chain.exit, to: CGPoint(x: axis, y: line.minY), style: .connector))
         let column = CGRect(x: left, y: top, width: colW, height: line.maxY - top)
         return SendCardPlacement(send: send, frame: column, anchor: anchor, gutterX: gutterX,
                                  lineRect: line, chain: chain)
+    }
+
+    /// A send's plugins as the series its mini-chain is laid from.
+    private static func sendChainNode(_ send: SynopticSend) -> SynopticNode {
+        SynopticNode(id: send.id, kind: .series(send.plugins.map { p in
+            SynopticNode(id: p.id, kind: .plugin(SynopticPlugin(id: p.id, name: p.name, category: .utility,
+                                                                isEnabled: p.enabled, color: p.color,
+                                                                gainStage: p.gainStage)))
+        }))
+    }
+
+    /// The minimum width of a send's column.
+    private static func sendColumnWidth(_ send: SynopticSend) -> CGFloat {
+        send.plugins.isEmpty ? sendCardW : max(sendCardW, measure(sendChainNode(send)).width)
     }
 
     /// The height of a titled box holding `rows` send rows.
@@ -979,6 +1023,8 @@ enum SynopticLayout {
     ///   - infiniteOption: the head carries the 'infinite' checkbox (a top-level aux / group).
     ///   - objectFrame: the host is an OBJECT (clip, MIDI, group, aux): lay its frame (§B.5). False for a
     ///     stem / the Main.
+    ///   - available: the visible width: with room to spare the content widens to `fillRatio` of it (nil = the
+    ///     minimum widths).
     ///   - clipOptionsExpanded: the audio zone is unfolded (@see SynopticUIState.clipOptionsExpanded).
     static func diagram(for root: SynopticNode,
                         midi: Bool = false, audioFile: Bool = false, araCardWidth: CGFloat? = nil,
@@ -988,16 +1034,15 @@ enum SynopticLayout {
                         sends: [SynopticSend] = [], sendsEnabled: Bool = false, receivedRows: Int = 0,
                         infiniteOption: Bool = false,
                         objectFrame: Bool = false, clipOptionsExpanded: Bool = true,
-                        contentHeader: Bool = false) -> Diagram {
-        let chainSize = measure(root)
+                        contentHeader: Bool = false, available: CGFloat? = nil) -> Diagram {
+        let chainMinW = measure(root).width
         // A bus's head: the 'Source' pill widens into a box as soon as it carries the infinite
         // option and/or the list of sends received.
         let busHead = !midi && !audioFile && (infiniteOption || receivedRows > 0)
         let busHeadH = pillH + (receivedRows > 0 ? CGFloat(receivedRows) * sendRowH + zonePadV : 0)
         let audioH = clipOptionsExpanded ? audioZoneH : audioZoneFoldedH
-        let leadW = midi ? midiZoneW : (audioFile ? audioZoneW : (busHead ? sendsZoneW : sourceW))
+        let leadMinW = midi ? midiZoneW : (audioFile ? audioZoneW : (busHead ? sendsZoneW : sourceW))
         let leadH = midi ? midiZoneH : (audioFile ? audioH : (busHead ? busHeadH : pillH))
-        let clipW = clipZoneW
 
         // Everything is centred on a single vertical column, right of the gutters.
         //
@@ -1007,20 +1052,32 @@ enum SynopticLayout {
         // source of truth for the width, so the edges can never drift apart). The frame holds the chain and
         // the ARA card `fxPad` from its sides; a head or a mixer wider than that widens the frame instead.
         // Without a frame (a stem / the Main) each box keeps its own width, centred.
-        let bottomInFrame = mix ? clipW : (stems ? stemsZoneW : outW)   // the box the frame's bottom crosses
-        let frameW = max(chainSize.width + 2 * fxPad, (araCardWidth ?? 0) + 2 * fxPad, leadW, bottomInFrame)
-        let boxedLeadW = objectFrame ? frameW : leadW
-        let boxedClipW = objectFrame ? frameW : clipW
-        let boxedFootW = (objectFrame && !mix) ? frameW : (stems ? stemsZoneW : outW)
-        let inputW: CGFloat = input ? inputZoneW : 0
+        let footMinW = stems ? stemsZoneW : outW
+        let bottomInFrame = mix ? clipZoneW : footMinW   // the box the frame's bottom crosses
+        let frameMinW = max(chainMinW + 2 * fxPad, (araCardWidth ?? 0) + 2 * fxPad, leadMinW, bottomInFrame)
         // The header row of a consolidated instance sits above everything (outside the frame): its width counts
         // for the column, its height pushes the head down.
-        let headerW: CGFloat = contentHeader ? max(frameW, contentHeaderMinW) : 0
-        let contentW = objectFrame
-            ? max(frameW, stems ? stemsZoneW : outW, inputW, headerW)
-            : max(chainSize.width, leadW, outW, mix ? clipW : 0, stems ? stemsZoneW : 0, araCardWidth ?? 0, inputW, headerW)
+        let headerMinW: CGFloat = contentHeader ? max(frameMinW, contentHeaderMinW) : 0
+        let inputMinW: CGFloat = input ? inputZoneW : 0
+        let contentMinW = objectFrame
+            ? max(frameMinW, footMinW, inputMinW, headerMinW)
+            : max(chainMinW, leadMinW, outW, mix ? clipZoneW : 0, footMinW, araCardWidth ?? 0, inputMinW, headerMinW)
         let sendsArea = sendsEnabled || !sends.isEmpty
-        let innerEdge = margin + sendGutterSpace(sends.count)   // the content's left edge (and the send columns')
+
+        // Room to spare: every width grows by the same factor, up to `fillRatio` of the visible width. The
+        // gutters and the frame's inner margin keep their size, so what is inside the frame grows a hair more.
+        let gutters = sendGutterSpace(sends.count)
+        let minW = ([contentMinW] + sends.map(sendColumnWidth) + (sendsArea ? [sendCardW] : [])).max() ?? contentMinW
+        let growth = widening(content: gutters + minW, fixed: gutters, available: available)
+        let frameW = frameMinW * growth
+        let innerGrowth = objectFrame ? (frameW - 2 * fxPad) / (frameMinW - 2 * fxPad) : growth
+        let chainW = chainMinW * innerGrowth
+        let boxedLeadW = objectFrame ? frameW : leadMinW * growth
+        let boxedClipW = objectFrame ? frameW : clipZoneW * growth
+        let boxedFootW = (objectFrame && !mix) ? frameW : footMinW * growth
+        let headerW = headerMinW * growth
+        let contentW = contentMinW * growth
+        let innerEdge = margin + gutters   // the content's left edge (and the send columns')
         let contentLeft = innerEdge
         let centerX = contentLeft + contentW / 2
 
@@ -1033,7 +1090,7 @@ enum SynopticLayout {
 
         // The 'input' zone, at the very top and outside the frame; the head (and so the frame) starts under it.
         let inputZone: CGRect? = input
-            ? CGRect(x: centerX - inputZoneW / 2, y: top0, width: inputZoneW,
+            ? CGRect(x: centerX - inputZoneW * growth / 2, y: top0, width: inputZoneW * growth,
                      height: inputZoneH) : nil
         let headTop = inputZone.map { $0.maxY + inputGap } ?? top0
 
@@ -1045,8 +1102,8 @@ enum SynopticLayout {
         var audioZone: CGRect? = nil
         if midi {
             midiZone = leadRect
-            instrumentSlot = CGRect(x: leadRect.midX - cardW / 2,
-                                    y: leadRect.maxY - cardH - 8, width: cardW, height: cardH)
+            instrumentSlot = CGRect(x: leadRect.midX - cardW * innerGrowth / 2,
+                                    y: leadRect.maxY - cardH - 8, width: cardW * innerGrowth, height: cardH)
         } else if audioFile {
             audioZone = leadRect
         }
@@ -1055,13 +1112,14 @@ enum SynopticLayout {
         // its card sits between the frame and the chain.
         var araCard: CGRect? = nil
         var headBottomY = leadRect.maxY
-        if audioFile, let w = araCardWidth {
+        if audioFile, let minimum = araCardWidth {
+            let w = minimum * innerGrowth
             let r = CGRect(x: centerX - w / 2, y: leadRect.maxY + araCardGap, width: w, height: cardH)
             araCard = r
             headBottomY = r.maxY
         }
-        let rootOrigin = CGPoint(x: centerX - chainSize.width / 2, y: headBottomY + chainGap)
-        var placement = place(root, at: rootOrigin)
+        let rootOrigin = CGPoint(x: centerX - chainW / 2, y: headBottomY + chainGap)
+        var placement = place(root, at: rootOrigin, width: chainW)
 
         // The wire into the trunk runs on through its head '+' (the trunk's own first cable carries the
         // arrow into its first element): no arrow here.
@@ -1114,7 +1172,7 @@ enum SynopticLayout {
             let c = CGPoint(x: centerX, y: (wireTop + outPill.minY) / 2)
             postFaderPlus = PostFaderPlus(
                 center: c,
-                hoverRect: CGRect(x: centerX - cardW / 2, y: wireTop, width: cardW, height: outPill.minY - wireTop))
+                hoverRect: CGRect(x: centerX - cardW * growth / 2, y: wireTop, width: cardW * growth, height: outPill.minY - wireTop))
         }
 
         // The frame: from the head's TOP edge to the mixer's BOTTOM edge (the foot's, with no mixer) — its outline
@@ -1163,7 +1221,7 @@ enum SynopticLayout {
             var y = outPill.maxY + sendsTopGap
             for (b, item) in ordered.enumerated() {
                 let c = sendColumn(item.send, top: y, left: innerEdge, anchor: item.anchor,
-                                   gutterX: innerEdge - sendGutterGap - CGFloat(b) * sendGutterStep)
+                                   gutterX: innerEdge - sendGutterGap - CGFloat(b) * sendGutterStep, growth: growth)
                 sendCards.append(c)
                 y = c.frame.maxY + sendCardGap
                 stackBottom = max(stackBottom, c.frame.maxY)
@@ -1176,14 +1234,14 @@ enum SynopticLayout {
                 if let p = postFaderPlus {
                     sendSlotDrops.append(SendSlotDrop(
                         slot: .end, anchor: p.center, rect: p.hoverRect,
-                        previewFrame: cardFrame(p.center.x, p.center.y)))
+                        previewFrame: cardFrame(p.center.x, p.center.y, width: p.hoverRect.width)))
                 }
             }
         }
 
         let contentRight = contentLeft + contentW
         var right = contentRight
-        if sendsArea { right = ([right, innerEdge + sendCardW, innerEdge + sendAddW] + sendCards.map(\.frame.maxX)).max() ?? right }
+        if sendsArea { right = ([right, innerEdge + sendCardW * growth, innerEdge + sendAddW] + sendCards.map(\.frame.maxX)).max() ?? right }
         let canvasW = right + margin
         let canvasH = max(outPill.maxY, stackBottom) + margin
         return Diagram(canvasSize: CGSize(width: canvasW, height: canvasH),
