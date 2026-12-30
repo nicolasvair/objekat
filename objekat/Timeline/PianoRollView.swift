@@ -363,7 +363,7 @@ struct PianoRollView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Color(white: 0.30))
         .overlay(alignment: .leading) {
             LiveVisibleSpan(live: live, blockX: object.startTime * pixelsPerSecond, blockWidth: width,
