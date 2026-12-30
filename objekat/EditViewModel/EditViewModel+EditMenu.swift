@@ -61,7 +61,7 @@ extension EditViewModel {
     func performSelectAllShortcut() {
         // A list that holds the keyboard and selects its own rows (the Inputs tab) takes it first.
         if KeyboardClaim.shared.performSelectAll() { return }
-        if let cid = focusedMidiClipID, let clip = find(id: cid), clip.showsPianoRollInline {
+        if let cid = focusedMidiClipID, let clip = find(id: cid), midiEditorPlace(of: clip) != nil {
             selectedMidiNoteIDs = shownMidiNoteIDs(of: clip)   // never a note masked behind an edge
         } else {
             selectAll()

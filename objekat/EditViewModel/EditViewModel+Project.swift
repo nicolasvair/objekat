@@ -769,6 +769,7 @@ extension EditViewModel {
         }
         selectedMidiNoteIDs = []
         focusedMidiClipID = nil
+        midiEditor = nil
         // What was under way belongs to the document replaced. (A parked tab has already taken its own along.)
         let left = work
         for id in Array(left.engineCopies.keys) { dropEngineCopy(id, of: left) }

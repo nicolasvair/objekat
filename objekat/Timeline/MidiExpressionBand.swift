@@ -35,7 +35,7 @@ struct MidiExpressionBand: View {
 
     private var points: [MidiExpressionPoint] { object.midiExpressions.first { $0.kind == kind }?.points ?? [] }
     private var pxPerBeat: Double { secPerBeat * pixelsPerSecond }
-    private var snapOn: Bool { viewModel.effectiveSnapEnabled && viewModel.effectiveSnapGrid > 0 }
+    private var snapOn: Bool { viewModel.effectiveSnapEnabled && viewModel.snapGrid(at: pixelsPerSecond) > 0 }
     private var selected: MidiExpressionRange? {
         viewModel.midiExpressionRange.flatMap { $0.clipID == object.id && $0.kind == kind ? $0 : nil }
     }
@@ -51,7 +51,7 @@ struct MidiExpressionBand: View {
     }
     private func snapped(_ beat: Double, floor: Bool = false) -> Double {
         guard snapOn else { return beat }
-        let g = viewModel.effectiveSnapGrid, f = (object.startTime + beat * secPerBeat) / g
+        let g = viewModel.snapGrid(at: pixelsPerSecond), f = (object.startTime + beat * secPerBeat) / g
         return ((floor ? f.rounded(.down) : f.rounded()) * g - object.startTime) / secPerBeat
     }
     private func beat(atX x: Double, floor: Bool = false) -> Double {
@@ -222,7 +222,7 @@ struct MidiExpressionBand: View {
     /// The pencil from one place of the hand to the next: the points over the stretch are replaced by the line drawn.
     private func stroke(from a: CGPoint, to b: CGPoint) {
         let (l, r) = a.x <= b.x ? (a, b) : (b, a)
-        let step = snapOn ? viewModel.effectiveSnapGrid / secPerBeat : Self.pencilStep / pxPerBeat
+        let step = snapOn ? viewModel.snapGrid(at: pixelsPerSecond) / secPerBeat : Self.pencilStep / pxPerBeat
         guard step > 0 else { return }
         var drawn: [MidiExpressionPoint] = []
         // The cells crossed, the hand's own included. Each takes the value the line has in it, the hand's in its cell.

@@ -300,6 +300,12 @@ final class EditViewModel {
     /// Lets ⌘A select every note of that clip even with no note selection
     /// active. Reset to nil as soon as a click lands elsewhere in the timeline. Pure UI.
     var focusedMidiClipID: UUID? = nil
+    /// The MIDI editor out of its clip: at the bottom of the timeline or in its window (@see EditViewModel+MidiEditor).
+    var midiEditor: MidiEditorSlot? = nil {
+        didSet { if midiEditor != oldValue { MidiEditorWindow.shared.follow(self) } }
+    }
+    /// The position the transport reads, for a view that is not handed the session (@see ObjekatSession.displayedPosition).
+    @PerceptionIgnored var transportPosition: () -> Double = { 0 }
     /// The plugin cards selected in the signal view (ids of `ObjectPlugin` LEAVES, at any depth
     /// of parallel branch). Its own slot rather than a place in `selectedIDs`, and for once NOT
     /// exclusive with it: the object selection is what SHOWS the signal view, so clearing it on
@@ -1956,7 +1962,10 @@ final class EditViewModel {
     }
     var snapGuide: SnapGuide? = nil
 
-    var gridLevels: [GridLevel] {
+    var gridLevels: [GridLevel] { gridLevels(at: pixelsPerSecond) }
+
+    /// The grid as a surface at its own zoom shows it (the detached MIDI editor).
+    func gridLevels(at pixelsPerSecond: Double) -> [GridLevel] {
         if gridMode == .bpm {
             let spb      = 60.0 / max(1.0, tempo)
             let spBar    = spb * Double(timeSigNumerator)
@@ -1997,7 +2006,8 @@ final class EditViewModel {
         }
     }
 
-    var effectiveSnapGrid: Double { gridLevels.last?.interval ?? 1.0 }
+    var effectiveSnapGrid: Double { snapGrid(at: pixelsPerSecond) }
+    func snapGrid(at pixelsPerSecond: Double) -> Double { gridLevels(at: pixelsPerSecond).last?.interval ?? 1.0 }
 
     /// Every instant a gesture can LAND on, the grid aside: the two edges of each top-level
     /// object, and the MARKS — a point marker's instant, a region's two bounds, and the marks an

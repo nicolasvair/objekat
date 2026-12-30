@@ -50,6 +50,7 @@ extension EditViewModel {
     /// Unfolds/folds a MIDI clip's piano roll under the clip (reserves a band of sub-lanes,
     /// like an expanded group). Pure UI: no engine call, only the open state is persisted.
     func togglePianoRoll(id: UUID) {
+        if let clip = find(id: id), clip.isMIDI, toggleDetachedMidiEditor(clip) { return }
         // The automation band is open: it has taken the piano roll's place. Toggling
         // `pianoRollOpen` would be invisible — we go back to the content first (@see
         // toggleGroupExpansion, which applies the same rule to groups).

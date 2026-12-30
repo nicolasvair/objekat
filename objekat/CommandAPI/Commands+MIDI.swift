@@ -288,29 +288,39 @@ extension CommandRegistry {
         // MARK: the piano roll as a surface of the keyboard (notes' clipboard, @see EditViewModel+MIDINotes)
 
         register("midi.piano_roll",
-                 summary: "Opens or closes a MIDI clip's piano roll, as the clip's unfold button does (pure "
-                        + "view state, no undo). Opening also gives the band back to the notes if the "
-                        + "automation band held it. Any change lets go of the notes selected, and a "
-                        + "closed piano roll is no piano-roll context. Answers "
-                        + "`piano_roll_open` and `focused` (the piano roll is the keyboard's context).",
+                 summary: "Opens or closes a MIDI clip's editor (pure view state, no undo). `place` says where: `clip` = the "
+                        + "band under the clip, `dock` = the zone at the bottom of the timeline (it closes the MIDI mapping "
+                        + "list there), `window` = its own window (`invalid_state` under --headless). Without it, an editor "
+                        + "already open stays where it is and a closed one opens under its clip. One editor at a time in "
+                        + "`dock` or `window`. Under the clip, the band is given back to the notes if the automation band "
+                        + "held it. Opening another clip's and closing let go of the notes selected; a closed editor is no "
+                        + "piano-roll context. Answers `piano_roll_open`, `place` (null when closed) and `focused` (it is "
+                        + "the keyboard's context).",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip."),
-                          ParamSpec("open", "bool", "true = open, false = close.")],
+                          ParamSpec("open", "bool", "true = open, false = close."),
+                          ParamSpec("place", "string", required: false, "clip | dock | window.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
             let clip = try CommandAdapters.requireMIDI(id, in: vm)
-            let open = try p.bool("open")
-            // `togglePianoRoll` gives the content back instead of toggling while the band is open.
-            if open {
-                if clip.automationOpen { vm.setAutomationOpen(id: id, false) }
-                if vm.find(id: id)?.pianoRollOpen == false { vm.togglePianoRoll(id: id) }
-            } else if clip.pianoRollOpen {
-                if clip.automationOpen { vm.setAutomationOpen(id: id, false) }
-                vm.togglePianoRoll(id: id)
+            let asked = try p.optionalString("place")
+            let place = asked.flatMap(MidiEditorPlace.init)
+            guard asked == nil || place != nil else {
+                throw CommandError(code: .bad_params, message: "place: clip, dock or window")
             }
-            let after = vm.find(id: id)
+            if try p.bool("open") {
+                guard vm.showMidiEditor(id, at: place ?? vm.midiEditorPlace(of: clip) ?? .clip) else {
+                    throw CommandError(code: .invalid_state, message: "no interface (--headless): the MIDI editor's window cannot open")
+                }
+            } else {
+                // Under the automation band the roll is open but hidden: the content comes back first.
+                if clip.pianoRollOpen, clip.automationOpen { vm.setAutomationOpen(id: id, false) }
+                vm.closeMidiEditor(id)
+            }
+            let shown = vm.find(id: id).flatMap { vm.midiEditorPlace(of: $0) }
             return .object(["id": .string(id.uuidString),
-                            "piano_roll_open": .bool(after?.pianoRollOpen ?? false),
+                            "piano_roll_open": .bool(shown != nil),
+                            "place": shown.map { .string($0.rawValue) } ?? .null,
                             "focused": .bool(vm.focusedPianoRollClipID == id)])
         }
 
@@ -332,7 +342,7 @@ extension CommandRegistry {
             }
             vm.select(id, additive: false)
             vm.selectedMidiNoteIDs = wanted
-            if clip.showsPianoRollInline { vm.focusedMidiClipID = id }
+            if vm.midiEditorPlace(of: clip) != nil { vm.focusedMidiClipID = id }
             return CommandAdapters.selectionPayload(vm)
         }
 
@@ -349,8 +359,8 @@ extension CommandRegistry {
             let session = try CommandContext.shared.requireSession()
             let vm = session.viewModel
             let id = try p.uuid("id")
-            _ = try CommandAdapters.requireMIDI(id, in: vm)
-            guard vm.laneEntries.contains(where: { $0.item.id == id && $0.item.showsPianoRollInline }) else {
+            let place = vm.midiEditorPlace(of: try CommandAdapters.requireMIDI(id, in: vm))
+            guard let place, place != .clip || vm.laneEntries.contains(where: { $0.item.id == id }) else {
                 throw CommandError(code: .invalid_state,
                                    message: "the piano roll of \(id.uuidString) is not open on screen")
             }

@@ -44,8 +44,6 @@ struct ContentView: View {
     /// that changed nothing leaves it equal to the CURRENT selection, and any later change is by
     /// definition to another set.
     @State private var listMadeSelection: Set<UUID>? = nil
-    /// The mapping panel's height while (and after) the hand drags it; nil = the app's remembered one.
-    @State private var mappingPanelHeight: Double? = nil
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
@@ -120,16 +118,13 @@ struct ContentView: View {
                         })
 
                         if viewModel.controlLearn.panelOpen {
-                            let panelHeight = mappingPanelHeight ?? ObjekatPreferences.shared.mappingPanelHeight
-                                ?? MappingPanelLayout.defaultHeight
-                            MappingPanelDivider(height: panelHeight,
-                                                containerHeight: geo.size.height,
-                                                onDrag: { mappingPanelHeight = $0 },
-                                                onEnd: { ObjekatPreferences.shared.mappingPanelHeight = $0 })
-                            MidiMappingView(viewModel: viewModel, docked: true)
-                                .frame(height: MappingPanelLayout.clampedHeight(panelHeight,
-                                                                                containerHeight: geo.size.height))
-                                .clipped()
+                            TimelineBottomPanel(containerHeight: geo.size.height) {
+                                MidiMappingView(viewModel: viewModel, docked: true)
+                            }
+                        } else if viewModel.midiEditor?.place == .dock {
+                            TimelineBottomPanel(containerHeight: geo.size.height) {
+                                MidiEditorPane(viewModel: viewModel)
+                            }
                         }
                     }
                     .frame(minWidth: 420)

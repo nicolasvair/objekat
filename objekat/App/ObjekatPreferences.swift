@@ -51,6 +51,12 @@ final class ObjekatPreferences {
     }
     private static let mappingPanelHeightKey = "pref.mappingPanelHeight"
 
+    /// Where the MIDI editor opens: the place the hand last gave it (I-MID-23).
+    var midiEditorPlace: MidiEditorPlace {
+        didSet { UserDefaults.standard.set(midiEditorPlace.rawValue, forKey: Self.midiEditorPlaceKey) }
+    }
+    private static let midiEditorPlaceKey = "pref.midiEditorPlace"
+
     /// What a copy does with its plugins, once the hand said « don't ask again » (I-LIE-10). nil = ask.
     var copiedPlugins: CopiedPluginsChoice? {
         didSet { UserDefaults.standard.set(copiedPlugins?.rawValue, forKey: Self.copiedPluginsKey) }
@@ -84,6 +90,7 @@ final class ObjekatPreferences {
         leftPanelWidth = UserDefaults.standard.object(forKey: Self.leftPanelWidthKey) as? Double
         mappingDocked = UserDefaults.standard.object(forKey: Self.mappingDockedKey) as? Bool ?? true
         mappingPanelHeight = UserDefaults.standard.object(forKey: Self.mappingPanelHeightKey) as? Double
+        midiEditorPlace = UserDefaults.standard.string(forKey: Self.midiEditorPlaceKey).flatMap(MidiEditorPlace.init) ?? .clip
         copiedPlugins = UserDefaults.standard.string(forKey: Self.copiedPluginsKey).flatMap(CopiedPluginsChoice.init)
         consolidatedProRes = UserDefaults.standard.string(forKey: Self.consolidatedProResKey)
             .flatMap(VideoEncoding.ProRes.init) ?? .standard

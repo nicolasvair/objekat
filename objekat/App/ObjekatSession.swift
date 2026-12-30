@@ -103,6 +103,7 @@ final class ObjekatSession {
         viewModel.installARAHooks()
         viewModel.installMidiHooks()
         installControlHooks()
+        viewModel.transportPosition = { [weak self] in self?.displayedPosition ?? 0 }
         viewModel.onRecordDiskFull = { [weak self] in self?.stopRecordingOnly() }
         // An ARA plugin (Melodyne's own play button, a click in its ruler) asks the HOST to move the
         // transport: the session stays master. Loop requests are ignored in v1.

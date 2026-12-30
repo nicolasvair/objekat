@@ -2261,8 +2261,10 @@ ONE undo point. A click in the timeline (or `caret.set`) leaves the piano-roll c
 selected: ⌘V pastes objects again. With the piano roll closed, folded away (its group folded) or under the
 automation band, there is no piano-roll context.
 
-`midi.piano_roll` (`id`, `open`) opens or closes a MIDI clip's piano roll (view state, no undo; any change lets go
-of the notes selected). `midi.select_notes` (`id`, `note_ids`) is a click on notes: it REPLACES the note selection
+`midi.piano_roll` (`id`, `open`, optional `place` clip | dock | window) opens or closes a MIDI clip's piano roll (view
+state, no undo; opening another one or closing lets go of the notes selected). `dock` is the zone at the bottom of the
+timeline, shared with the MIDI mapping list: opening one closes the other. `window` answers `invalid_state` under
+`--headless`. It answers `place`, `null` when closed. Without `place`, one already open stays where it is. `midi.select_notes` (`id`, `note_ids`) is a click on notes: it REPLACES the note selection
 (`[]` = none), selects the clip and, when its piano roll is open, makes it the piano-roll context. `midi.focus`
 (`id`, optional `time`) is a click on the BACKGROUND of the open piano roll: notes let go of, the clip selected and
 in context, the time selection dropped, and with `time` the cursor goes there; `invalid_state` when the piano roll is

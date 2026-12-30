@@ -86,6 +86,7 @@ extension TimelineView {
             if event.window is VideoPreviewPanel { return event }
             // The mapping window scrolls its own list: the stale hover would pan / zoom the timeline.
             if event.window is MidiMappingNSWindow { return event }
+            if event.window is MidiEditorNSWindow { return event }   // its own zoom (@see MidiEditorPane)
             InputProbe.shared.observe(event)   // what `input.*` sees (@see InputProbe) — a no-op at rest
             // The anti-reentrance guard (step 4): no zoom/value-scroll while a project load owns
             // the model.
@@ -482,6 +483,7 @@ extension TimelineView {
             if event.window is ExtensionCanvasPanel { return event }   // the canvas has its own pinch
             if event.window is VideoPreviewPanel { return event }   // nothing to pinch in a picture
             if event.window is MidiMappingNSWindow { return event } // nor in a list of mappings
+            if event.window is MidiEditorNSWindow { return event }  // its own pinch
             // The anti-reentrance guard (step 4): no pinch-zoom while a project load owns the model.
             if vm.isLoadingProject { return event }
             // Like the wheel: only a pinch over the timeline zooms it.

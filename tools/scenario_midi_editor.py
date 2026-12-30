@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 """The MIDI editor: the frame round several notes, and where the editor is shown (docs/spec/interface/midi.md).
 
+  P  the places (I-MID-23): under the clip, at the bottom of the timeline, its window refused with no interface, one
+     detached editor at a time, the notes kept by a move, closed with its clip
   F  the frame (I-MID-22): starts and lengths stretched in proportion, one undo step, the clip's start as the left
      edge's stop, refusals, and the notes the frame does not hold left alone
 
@@ -86,7 +88,33 @@ try:
     check("F5 top is no edge of this frame", refused("midi.stretch_notes", id=a, note_ids=na[:2], edge="top", to=9) == "bad_params")
     check("F5 nothing moved", same(shape(a), before), shape(a))
 
-    # PLACES
+    # ── P ──
+    def roll(i, **kw):
+        r = cmd("midi.piano_roll", id=i, **kw)
+        return r["place"], r["piano_roll_open"]
+
+    b, _ = clip(4, 4, 2, [(60, 0, 1)])
+    check("P1 opens under its clip by default", roll(a, open=True) == ("clip", True))
+    cmd("midi.select_notes", id=a, note_ids=na[:2])
+    check("P2 moves to the bottom of the timeline", roll(a, open=True, place="dock") == ("dock", True))
+    sel = cmd("selection.get")
+    check("P2 the notes stay selected, the editor stays the keyboard's context",
+          sorted(sel["selected_note_ids"]) == sorted(na[:2]) and sel["focused_midi_clip"] == a, sel)
+    check("P3 open without a place leaves it where it is", roll(a, open=True) == ("dock", True))
+    check("P4 another clip's editor takes the zone", roll(b, open=True, place="dock") == ("dock", True))
+    check("P4 the first one is closed", refused("midi.focus", id=a) == "invalid_state")
+    check("P5 no window with no interface", refused("midi.piano_roll", id=b, open=True, place="window") == "invalid_state")
+    check("P5 the refusal moved nothing", roll(b, open=True) == ("dock", True))
+    check("P6 back under its clip", roll(b, open=True, place="clip") == ("clip", True))
+    check("P6 an unknown place is refused", refused("midi.piano_roll", id=b, open=True, place="top") == "bad_params")
+    roll(b, open=True, place="dock")
+    check("P7 a detached editor answers midi.focus", cmd("midi.focus", id=b)["focused_midi_clip"] == b)
+    check("P8 closes", roll(b, open=False) == (None, False))
+    check("P8 a closed editor is no context", refused("midi.focus", id=b) == "invalid_state")
+    roll(b, open=True, place="dock")
+    cmd("project.new")
+    n, _ = clip(4, 4, 0, [(60, 0, 1)])
+    check("P9 a new project starts with no editor", refused("midi.focus", id=n) == "invalid_state")
 
 finally:
     proc.terminate()

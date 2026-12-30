@@ -49,12 +49,14 @@ extension EditViewModel {
         case .objects:
             setAutomationOpen(id: id, false)
             if obj.isGroup, !isGroupExpanded(id)   { toggleGroupExpansion(id: id, restoringAutomation: false) }
-            if obj.isMIDI,  !obj.pianoRollOpen     { togglePianoRoll(id: id) }
+            if obj.isMIDI,  !obj.pianoRollOpen, midiEditor?.clipID != id { togglePianoRoll(id: id) }
         case .collapse:
             if obj.expandedSpan > 0 {
                 setAutomationOpen(id: id, false)
                 if obj.isGroup, isGroupExpanded(id) { toggleGroupExpansion(id: id) }
                 if obj.isMIDI,  obj.pianoRollOpen   { togglePianoRoll(id: id) }
+            } else if midiEditor?.clipID == id {
+                closeMidiEditor(id)
             } else {
                 applyAutomationSelector(.objects, id: id)
             }

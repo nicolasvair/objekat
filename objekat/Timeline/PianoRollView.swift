@@ -33,9 +33,19 @@ struct PianoRollView: View {
     /// Moves the playback cursor to the ABSOLUTE time clicked (a click on the empty background), so
     /// as to be able to start playback from there. Wired by TimelineView (seek + cursor).
     var onSeekToTime: (Double) -> Void = { _ in }
+    /// Under the clip: the timeline's scroll, which keeps the strip's last buttons on screen.
+    var live: LiveScroll? = nil
+    /// Out of the clip (@see MidiEditorPane): the notes scroll in a pane of this width, the strip stays under them.
+    var pane: Pane? = nil
+
+    struct Pane {
+        let width: Double
+        let scroll: ScrollDriverCompat
+    }
 
     /// The fixed height of the control band (oct / crop / zoom) at the bottom of the piano roll.
-    private let controlStripHeight: Double = 20
+    static let stripHeight: Double = 20
+    private var controlStripHeight: Double { Self.stripHeight }
 
     /// The expression shown under the notes (@see MidiExpressionBand), and the height it takes: nothing when there is none.
     private var expressionKind: MidiExpressionKind? { viewModel.shownMidiExpression(of: object) }
@@ -119,7 +129,7 @@ struct PianoRollView: View {
     private var width: Double { max(1, object.duration * pixelsPerSecond) }
 
     private var snapOn: Bool { viewModel.effectiveSnapEnabled }
-    private var snapGrid: Double { viewModel.effectiveSnapGrid }       // in SECONDS
+    private var snapGrid: Double { viewModel.snapGrid(at: pixelsPerSecond) }       // in SECONDS
     private var minLenBeats: Double {
         snapOn && snapGrid > 0 ? max(0.05, snapGrid / secPerBeat) : 0.05
     }
@@ -173,19 +183,27 @@ struct PianoRollView: View {
 
     @ViewBuilder private var perceivedBody: some View {
         VStack(spacing: 0) {
-            noteArea
-                .frame(width: width, height: noteAreaHeight, alignment: .topLeading)
-            if let kind = expressionKind {
-                MidiExpressionBand(viewModel: viewModel, object: object, kind: kind, pixelsPerSecond: pixelsPerSecond,
-                                   secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
-            } else if showsVelocities {
-                MidiVelocityBandView(viewModel: viewModel, object: object, pixelsPerSecond: pixelsPerSecond,
-                                     secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
+            if let pane {
+                ScrollView(.horizontal) {
+                    surface
+                        .overlay(alignment: .topLeading) {
+                            PlayheadLine(position: { [viewModel, start = object.startTime] in viewModel.transportPosition() - start },
+                                         pixelsPerSecond: pixelsPerSecond, isPlaying: viewModel.isTransportRunning,
+                                         height: bandHeight - controlStripHeight, top: 0)
+                                .allowsHitTesting(false)
+                        }
+                        .clipped()
+                        .scrollBridgeCompat(pane.scroll)
+                }
+                .scrollDriverCompat(pane.scroll)
+                .frame(width: pane.width, height: bandHeight - controlStripHeight)
+            } else {
+                surface
             }
             controlStrip
-                .frame(width: width, height: controlStripHeight)
+                .frame(width: pane?.width ?? width, height: controlStripHeight)
         }
-        .frame(width: width, height: bandHeight, alignment: .topLeading)
+        .frame(width: pane?.width ?? width, height: bandHeight, alignment: .topLeading)
         // The framing worked out above is WRITTEN DOWN the moment the roll appears, and for one
         // reason: oct +/- adds an octave to the STORED value, so a window that was only ever
         // computed would have sent the first press back to C3 — a jump away from what one is
@@ -201,6 +219,21 @@ struct PianoRollView: View {
                 .stroke(Color.primary.opacity(0.18), lineWidth: 1)
         )
         .clipped()
+    }
+
+    /// The notes, and the expression under them.
+    private var surface: some View {
+        VStack(spacing: 0) {
+            noteArea
+                .frame(width: width, height: noteAreaHeight, alignment: .topLeading)
+            if let kind = expressionKind {
+                MidiExpressionBand(viewModel: viewModel, object: object, kind: kind, pixelsPerSecond: pixelsPerSecond,
+                                   secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
+            } else if showsVelocities {
+                MidiVelocityBandView(viewModel: viewModel, object: object, pixelsPerSecond: pixelsPerSecond,
+                                     secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
+            }
+        }
     }
 
     // MARK: - Note area (grid + notes + interaction)
@@ -332,9 +365,38 @@ struct PianoRollView: View {
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(white: 0.30))
+        .overlay(alignment: .leading) {
+            LiveVisibleSpan(live: live, blockX: object.startTime * pixelsPerSecond, blockWidth: width,
+                            scrollOffsetX: live?.cullScrollX ?? 0, viewportWidth: live?.viewportWidth ?? 0,
+                            needed: pane == nil) { span in
+                placeButtons
+                    .frame(width: pane?.width ?? span.width, alignment: .trailing)
+                    .offset(x: pane == nil ? span.x : 0)
+            }
+        }
         .overlay(alignment: .top) {
             Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5)
         }
+    }
+
+    /// Where the editor is shown, and closing it. A click on the place it is in brings it back under its clip.
+    private var placeButtons: some View {
+        // One turn later: the button's own view goes with the move.
+        let place = viewModel.midiEditorPlace(of: object)
+        func go(_ to: MidiEditorPlace) -> () -> Void {
+            { [viewModel, id = object.id] in DispatchQueue.main.async { viewModel.toggleMidiEditorPlace(id, to) } }
+        }
+        return HStack(spacing: 4) {
+            stripButton("dock.rectangle", lit: place == .dock, go(.dock))
+                .help(L(place == .dock ? "midiEditor.underClip" : "mapping.window.attach"))
+            stripButton("arrow.up.right.square", lit: place == .window, go(.window))
+                .help(L(place == .window ? "midiEditor.underClip" : "mapping.window.detach"))
+            stripButton("xmark") { [viewModel, id = object.id] in DispatchQueue.main.async { viewModel.closeMidiEditor(id) } }
+                .help(L("mapping.window.close"))
+        }
+        .padding(.horizontal, 6)
+        .frame(height: controlStripHeight)
+        .background(Color(white: 0.30))
     }
 
     /// Which expression the band shows (the clip's own first), and its pencil.
@@ -376,10 +438,10 @@ struct PianoRollView: View {
         return list
     }
 
-    private func stripButton(_ systemName: String, _ action: @escaping () -> Void) -> some View {
+    private func stripButton(_ systemName: String, lit: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName).font(.system(size: 9, weight: .bold))
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(lit ? Color.accentColor : .white.opacity(0.85))
                 .frame(width: 14, height: 14)
                 .contentShape(Rectangle())
         }
@@ -551,7 +613,7 @@ struct PianoRollView: View {
         }
 
         // The vertical lines of the beat grid, aligned on the global ruler (absolute time).
-        for level in viewModel.gridLevels where level.interval > 0 {
+        for level in viewModel.gridLevels(at: pixelsPerSecond) where level.interval > 0 {
             let stepPx = level.interval * pixelsPerSecond
             guard stepPx > 1 else { continue }
             var idx = Int(ceil(object.startTime / level.interval))

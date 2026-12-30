@@ -134,8 +134,8 @@ extension EditViewModel {
     /// roll (folding a group, opening the band, an undo, a delete): the paths are many, the test is
     /// one. nil = no piano-roll context, the notes' shortcuts only follow a note selection.
     var focusedPianoRollClipID: UUID? {
-        guard let id = focusedMidiClipID, let clip = find(id: id), clip.showsPianoRollInline,
-              laneEntries.contains(where: { $0.item.id == id }) else { return nil }
+        guard let id = focusedMidiClipID, let clip = find(id: id), let place = midiEditorPlace(of: clip),
+              place != .clip || laneEntries.contains(where: { $0.item.id == id }) else { return nil }
         return id
     }
 
