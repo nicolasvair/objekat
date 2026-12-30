@@ -336,14 +336,13 @@ private struct VideoEffectEditorView: View {
                     let reset = effect.moshReset ?? .never
                     HStack {
                         Text(L("video.fx.datamosh.reset")).frame(width: 100, alignment: .leading)
-                        Menu(L(reset.labelKey)) {
-                            ForEach(VideoMosh.Reset.allCases, id: \.self) { r in
-                                Button(L(r.labelKey)) {
+                        SelectorChip(title: L(reset.labelKey)) {
+                            VideoMosh.Reset.allCases.map { r in
+                                .choice(L(r.labelKey), isOn: r == reset) {
                                     viewModel.setVideoEffectMoshReset(effectID, of: objectID, r)
                                 }
                             }
                         }
-                        .menuStyle(.borderlessButton)
                         .fixedSize()
                         Spacer(minLength: 0)
                     }
