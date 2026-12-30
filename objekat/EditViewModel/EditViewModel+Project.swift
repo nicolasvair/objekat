@@ -279,6 +279,7 @@ extension EditViewModel {
                         consolidateDefinitions: defs.isEmpty ? nil : defs,
                         viewport: currentViewport,
                         leftPanel: currentLeftPanel,
+                        imageSynoptics: imageSynopticsForDocument(items: items),
                         markerLanes: markerLanes.isEmpty ? nil : markerLanes,
                         comments: comments.isEmpty ? nil : comments,
                         fxLinks: fxLinksDoc(for: items, stems: capturedStems),
@@ -307,6 +308,20 @@ extension EditViewModel {
         let unticked = exportRegionsDeselected.intersection(existing).sorted { $0.uuidString < $1.uuidString }
         prefs.deselectedRegions = unticked.isEmpty ? nil : unticked
         return prefs.isEmpty ? nil : prefs
+    }
+
+    /// The objects left on Image that `items` still holds, whatever their depth.
+    func imageSynopticsForDocument(items: [SoundObject]) -> [String]? {
+        guard !imageSynopticIDs.isEmpty else { return nil }
+        var existing = Set<UUID>()
+        func walk(_ list: [SoundObject]) {
+            for o in list {
+                existing.insert(o.id)
+                if case .group(let children, _) = o.kind { walk(children) }
+            }
+        }
+        walk(items)
+        return SynopticSide.persisted(imageSynopticIDs, existing: existing)?.map(\.uuidString)
     }
 
     /// The sequences a document keeps: the ones a clip of `items` still names (a take that was edited, or a
@@ -573,6 +588,7 @@ extension EditViewModel {
         pendingViewRestore = nil
         pendingNewProjectFrame = true
         // The left panel: the width the hand last gave it, on the default tab (@see LeftPanelLayout).
+        imageSynopticIDs = []
         applyLeftPanel(LeftPanelLayout.resolved(saved: nil, appWidth: ObjekatPreferences.shared.leftPanelWidth))
         // Empties the missing-file verdict with the rest: the paths of the project just closed
         // belong to nothing any more, and a stale entry would have `project.missing_files` report

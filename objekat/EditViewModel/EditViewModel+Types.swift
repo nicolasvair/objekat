@@ -43,6 +43,10 @@ struct ProjectDocument: Codable {
     /// the project modified). nil/absent ⇒ a project from before the field: the app's last used width and the
     /// default tab. See `LeftPanelState`.
     var leftPanel: LeftPanelState?
+    /// The objects whose synoptic was left on Image (they have a sound too, and open on Sound otherwise). Purely
+    /// visual, like the left panel. Strings, so that a bad entry never costs the project. nil/absent ⇒ none.
+    /// See `SynopticSide`.
+    var imageSynoptics: [String]?
     /// The rows of the marker band — named points and regions, laid on showable/hideable layers.
     /// Purely visual: nothing here reaches the engine. nil/absent ⇒ none. See `MarkerLane`.
     var markerLanes: [MarkerLane]?
@@ -90,7 +94,7 @@ struct ProjectDocument: Codable {
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
         case version, items, listening, stems, tempo, timeSigNumerator, timeSigDenominator
-        case gridMode, snapEnabled, timeLocked, viewport, leftPanel, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, extensions, editorLocks, audioLocks
+        case gridMode, snapEnabled, timeLocked, viewport, leftPanel, imageSynoptics, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, extensions, editorLocks, audioLocks
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
         // key (cas E7: rename the code, never the key).
@@ -107,6 +111,7 @@ struct ProjectDocument: Codable {
          consolidateDefinitions: [ConsolidateDefinition]? = nil,
          viewport: ViewportState? = nil,
          leftPanel: LeftPanelState? = nil,
+         imageSynoptics: [String]? = nil,
          markerLanes: [MarkerLane]? = nil,
          comments: [TimelineComment]? = nil,
          fxLinks: [FXLink]? = nil,
@@ -133,6 +138,7 @@ struct ProjectDocument: Codable {
         self.consolidateDefinitions = consolidateDefinitions
         self.viewport = viewport
         self.leftPanel = leftPanel
+        self.imageSynoptics = imageSynoptics
         self.markerLanes = markerLanes
         self.comments = comments
         self.fxLinks = fxLinks

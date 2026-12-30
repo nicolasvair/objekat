@@ -32524,6 +32524,29 @@
         }
       }
     },
+    "synoptic.stem.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The stem the sound goes to. Keys: the stem's number, then ⏎."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El stem al que va el sonido. Teclas: el número del stem y luego ⏎."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le stem où va le son. Touches : le numéro du stem, puis ⏎."
+          }
+        }
+      }
+    },
     "synoptic.videoFile": {
       "extractionState": "manual",
       "localizations": {

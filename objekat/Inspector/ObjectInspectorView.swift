@@ -44,9 +44,6 @@ struct ObjectInspectorView: View {
     /// A send box's gesture: every level as it stood at the start, and the box's value then.
     @State private var sendAnchors: [UUID: Float] = [:]
     @State private var sendOrigin: Double = 0
-    /// A mixed object (a group holding a picture): its synoptic shows the picture's effects instead of
-    /// the sound's chain. A picture alone has no sound and always shows them.
-    @State private var showsImageSynoptic = false
 
     var body: some View { WithPerceptionTracking { perceivedBody.environment(\.mappingContext, viewModel) } }
 
@@ -90,16 +87,18 @@ struct ObjectInspectorView: View {
         // outside the tracked body, hence its own `WithPerceptionTracking`.)
         //
         // A group gets the Image / Sound switch, whatever it holds, ABOVE the scroll
-        // view, centred on the visible width: it does not scroll away with the chain.
-        VStack(spacing: 0) {
+        // view, centred on the visible width: it does not scroll away with the chain. The side is the OBJECT's own,
+        // kept with the project (@see SynopticSide).
+        let showsImage = viewModel.showsImageSynoptic(obj)
+        return VStack(spacing: 0) {
             if obj.isGroup || obj.showsPicture && !obj.isPicture {
-                MediaModeSwitch(showsImage: Binding(get: { showsImageSynoptic }, set: { image in
+                MediaModeSwitch(showsImage: Binding(get: { showsImage }, set: { image in
                     // The cards selected leave the screen: ⌫ must not reach them there. The keyboard stays
                     // with the signal view, empty-handed, so that it does not fall on the group either.
-                    if image != showsImageSynoptic, viewModel.pluginSurfaceHasKeyboard || viewModel.sendSurfaceHasKeyboard {
+                    if image != showsImage, viewModel.pluginSurfaceHasKeyboard || viewModel.sendSurfaceHasKeyboard {
                         viewModel.setPluginSelection([], host: id, isImage: image)
                     }
-                    showsImageSynoptic = image
+                    viewModel.setImageSynoptic(id, image)
                 }))
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
@@ -124,15 +123,10 @@ struct ObjectInspectorView: View {
         // No padding of its own: the 8 pt that used to be laid above and below here are the signal view's
         // now (its `embeddedPad`), so they belong to the marquee's surface instead of being a dead strip.
         VStack(alignment: .leading, spacing: 6) {
-            if obj.isPicture {
+            // The switch itself sits above the scroll view (@see singleObjectColumns). A choice kept by an object
+            // that no longer has a picture (its image was taken out) is not followed: it has no switch to leave it.
+            if obj.isGroup || obj.showsPicture, viewModel.showsImageSynoptic(obj) {
                 VideoSynopticView(viewModel: viewModel, objectID: id, embeddedViewport: viewport)
-            } else if obj.isGroup || obj.showsPicture {
-                // The switch itself sits above the scroll view (@see singleObjectColumns).
-                if showsImageSynoptic {
-                    VideoSynopticView(viewModel: viewModel, objectID: id, embeddedViewport: viewport)
-                } else {
-                    SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false, embeddedViewport: viewport)
-                }
             } else {
                 SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false, embeddedViewport: viewport)
             }
@@ -652,52 +646,21 @@ struct ObjectInspectorView: View {
         .opacity(allRefused ? 0.5 : 1)
     }
 
-    // 'stems': the destination, one menu. The background takes the current stem's colour; a mixed
-    // selection shows 'Multiple values' on a neutral background. Each item is prefixed with its
-    // keyboard shortcut number (1 = Main, 2 = the 2nd stem…).
+    // 'stems': the destination, the same selector as a single object's. A mixed selection says 'Multiple
+    // values', with no colour and nothing ticked.
     private var multiStemsZone: some View {
         let current = snap.uniformStemID                              // nil = mixed values
-        let isMain  = current != nil && current == viewModel.mainStemID
-        let stemObj = current.flatMap { id in viewModel.stems.first { $0.id == id } }
-        let tint: Color = current == nil ? Color.secondary : (stemObj?.color ?? .secondary)
-        let label: String = current == nil ? L("inspector.stem.mixedValues")
-                                            : (isMain ? L("stem.main.name") : (stemObj?.name ?? "—"))
+        let stem = current.flatMap { id in viewModel.stems.first { $0.id == id } }
+        func name(_ s: Stem) -> String { s.id == viewModel.mainStemID ? L("stem.main.name") : s.name }
         return zone {
             HStack(spacing: 8) {
                 zoneTitle(L("synoptic.zone.stems"))
-                Menu {
-                    ForEach(Array(viewModel.stems.enumerated()), id: \.element.id) { idx, stem in WithPerceptionTracking {
-                        let itemIsMain = stem.id == viewModel.mainStemID
-                        let prefix = idx < 9 ? "\(idx + 1)  " : ""
-                        let name = itemIsMain ? L("stem.main.name") : stem.name
-                        // A `String` and not a literal: the literal would be a `LocalizedStringKey`,
-                        // and Xcode's extraction would harvest the "%@%@" of the interpolation.
-                        let title = "\(prefix)\(name)"
-                        Button {
-                            viewModel.edit { viewModel.assignStemSelected(stemID: stem.id) }
-                        } label: {
-                            if current == stem.id { Label(title, systemImage: "checkmark") }
-                            else { Text(verbatim: title) }
-                        }
-                    } }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(label)
-                            .font(.caption)
-                            .lineLimit(1).truncationMode(.middle)
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
+                SelectorChip(title: current == nil ? L("inspector.stem.mixedValues") : stem.map(name) ?? "—",
+                             tint: stem?.color, fills: true, help: L("synoptic.stem.help")) {
+                    SelectorMenu.stems(viewModel.stems.map { ($0.id, name($0)) }, current: current) { id in
+                        viewModel.edit { viewModel.assignStemSelected(stemID: id) }
                     }
-                    .padding(.horizontal, 8).frame(height: 22)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(tint.opacity(0.22)))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(tint.opacity(0.5)))
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
             }
         }
     }

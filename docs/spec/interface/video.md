@@ -8,7 +8,7 @@ Modèle : [../modele/video.md](../modele/video.md) · Rendu : [../moteur/video.m
 - **I-VID-13** En plein écran, Échap en sort et ne fait rien d'autre si l'image couvre l'écran de la fenêtre du projet, ou si le dernier clic est sur l'image. Sinon Échap garde son rôle habituel (I-TIM-13).
 - **I-VID-04** Le bloc image montre des vignettes, sans ses effets.
 - **I-VID-05** Fondus, mute et coupe marchent comme sur un son.
-- **I-VID-06** Les effets image sont dans le synoptique, mode Image : glitch, flou, couleur, pixelisation, seuil, miroir, grain, courbes, LUT, vignette, datamosh, transformation (M-VID-09), et ceux des extensions, comme Hydra (M-HYD-25).
+- **I-VID-06** Les effets image sont dans le synoptique, mode Image (I-PLG-06) : glitch, flou, couleur, pixelisation, seuil, miroir, grain, courbes, LUT, vignette, datamosh, transformation (M-VID-09), et ceux des extensions, comme Hydra (M-HYD-25).
 - **I-VID-07** L'aperçu suit le geste : fondu, réglage, courbe.
 - **I-VID-08** La taille et la cadence d'une vidéo exportée se choisissent dans la fenêtre d'export. Par défaut : celles de la première image de la plage. Une image d'une autre forme est ajustée sans déformation, avec du noir autour.
 - **I-VID-09** Le format des vidéos consolidées se choisit dans les préférences (M-VID-08).

@@ -47,6 +47,32 @@ extension CommandRegistry {
             return .object(["tab": .string(tab.rawValue)])
         }
 
+        register("debug.synoptic_side",
+                 summary: """
+                 DEBUG. The side of an object's synoptic, `image` or `sound`; with `side`, puts it there, as a click \
+                 on the Image / Sound switch.
+                 """,
+                 params: [ParamSpec("id", "uuid", "The object."),
+                          ParamSpec("side", "string", required: false, "image | sound.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard let obj = vm.find(id: id) else {
+                throw CommandError(code: .not_found, message: "no object \(id.uuidString)")
+            }
+            let side = try p.string("side", or: "")
+            guard ["", "image", "sound"].contains(side) else {
+                throw CommandError(code: .bad_params, message: "side: image | sound")
+            }
+            if !side.isEmpty {
+                guard obj.isGroup || obj.showsPicture && !obj.isPicture else {
+                    throw CommandError(code: .bad_params, message: "this object has no Image / Sound switch")
+                }
+                vm.setImageSynoptic(id, side == "image")
+            }
+            return .object(["side": .string(vm.showsImageSynoptic(obj) ? "image" : "sound")])
+        }
+
         register("view.snapshot",
                  summary: """
                  DEBUG. Writes a PNG of the timeline as rendered (the visible timeline by default, \

@@ -1341,6 +1341,19 @@ final class EditViewModel {
         saved: nil, appWidth: ObjekatPreferences.shared.leftPanelWidth).width
     var leftPanelTab: LeftPanelTabID = LeftPanelLayout.defaultTab
 
+    /// The objects whose synoptic was left on Image (@see `SynopticSide`). Same doctrine as the panel: saved with
+    /// the project, outside the undo, never marks it modified.
+    var imageSynopticIDs: Set<UUID> = []
+
+    /// Is `obj`'s synoptic on its Image side?
+    func showsImageSynoptic(_ obj: SoundObject) -> Bool {
+        SynopticSide.showsImage(pictureOnly: obj.isPicture, chosen: imageSynopticIDs.contains(obj.id))
+    }
+
+    func setImageSynoptic(_ id: UUID, _ image: Bool) {
+        if image { imageSynopticIDs.insert(id) } else { imageSynopticIDs.remove(id) }
+    }
+
     /// The selection a tab switch has just put back. Selecting an object brings the inspector forward, which
     /// must not happen for a selection that merely RETURNS with its document: the tab the panel was left on
     /// is the one that comes back. Compared and consumed by the view's `onChange` on `selectedIDs`, like the

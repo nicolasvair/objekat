@@ -63,3 +63,7 @@ Modèle : [../modele/mixage.md](../modele/mixage.md) · Son : [../moteur/mixage.
 
 - **I-MIX-40** Volume : glisser en dB entiers, ⇧ au dixième. Pan : pas de 10 %, ⇧ 1 %. Flèches ↑↓ : volume 1 dB, ⇧ 0,5 dB, ⌘ 3 dB ; pan 10 %, ⇧ 1 %, ⌘ 50 %. L'API pose la valeur exacte.
 - **I-MIX-41** Grouper des objets de stems différents demande dans quel stem va le groupe ; de même stem, le groupe le rejoint.
+
+## Sélecteurs
+
+- **I-MIX-42** Le stem d'un objet, la sortie d'un stem et sa latence se choisissent avec le même sélecteur (I-SYS-43). Celui du stem prend la couleur du stem. Sélection de stems différents : « valeurs multiples », sans couleur.

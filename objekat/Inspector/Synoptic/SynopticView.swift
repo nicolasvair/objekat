@@ -119,7 +119,6 @@ struct SynopticView: View {
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
     @ViewBuilder private var perceivedBody: some View {
-        let d = currentDiagram
         Group {
             if scrolls {
                 // The visible size is read from OUTSIDE the scroll view: inside it, the content is only
@@ -127,11 +126,11 @@ struct SynopticView: View {
                 // body, hence its own `WithPerceptionTracking`.
                 GeometryReader { geo in WithPerceptionTracking {
                     ScrollView([.horizontal, .vertical]) {
-                        surface(d, viewport: geo.size, pad: Self.scrollPad)
+                        surface(diagram(available: geo.size.width), viewport: geo.size, pad: Self.scrollPad)
                     }
                 } }
             } else {
-                surface(d, viewport: embeddedViewport ?? .zero, pad: Self.embeddedPad)
+                surface(diagram(available: embeddedViewport?.width), viewport: embeddedViewport ?? .zero, pad: Self.embeddedPad)
             }
         }
         .contentShape(Rectangle())
@@ -537,7 +536,7 @@ struct SynopticView: View {
     /// press, perhaps — the stable name finds the same '+' again).
     private func plusReleased(_ sk: SynopticStablePlus, _ translation: CGSize) {
         plusDrag = nil
-        let d = currentDiagram
+        let d = diagram(available: nil)   // what a '+' does hangs on its series, not on the widths
         let names = SynopticPlusPresentation.seriesNames(of: root)
         guard let key = currentKey(sk, in: d, names: names) else { return }
         perform(SynopticPlusPresentation.available(d.command(for: key, translation: translation, map: plusMap),
@@ -578,7 +577,8 @@ struct SynopticView: View {
     }
 
     /// The diagram of the current values: what `body` lays, and what a release is resolved against.
-    private var currentDiagram: SynopticLayout.Diagram {
+    /// `available` = the visible width the content spreads in (I-PLG-22).
+    private func diagram(available: CGFloat?) -> SynopticLayout.Diagram {
         SynopticLayout.diagram(for: root,
                                midi: isMIDI, audioFile: audioFile != nil,
                                araCardWidth: audioFile?.ara.map { SynopticLayout.araCardWidth(name: $0.name) }, mix: mix != nil,
@@ -590,7 +590,8 @@ struct SynopticView: View {
                                objectFrame: mix != nil,
                                // The session's fold of the clip options (§B.7, folded by default).
                                clipOptionsExpanded: SynopticUIState.shared.clipOptionsExpanded,
-                               contentHeader: contentPill != nil)
+                               contentHeader: contentPill != nil,
+                               available: available)
     }
 
     /// A '+''s tooltip: the click alone, and where the channels are chosen (request of 20 October 2026: the
@@ -638,7 +639,8 @@ struct SynopticView: View {
             monoFoldWarning: !isStage && widthFlow.stereoFoldedByMono.contains(c.plugin.id),
             // A gain stage's faces read and write their values through the bound view (@see
             // SynopticGainStageControls); a plugin card ignores it.
-            actions: actions
+            actions: actions,
+            width: c.frame.width
         )
     }
 

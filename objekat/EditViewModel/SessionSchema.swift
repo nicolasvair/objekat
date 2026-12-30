@@ -309,6 +309,8 @@ enum SessionSchema {
         "leftPanel — { width, tab }: the left panel's width in points and its active tab (\"objet\", \"liste\",",
         "  \"sons\" or \"entrees\"). Purely visual, like the viewport. Absent = a session written before: the",
         "  app's last used width and the list tab.",
+        "imageSynoptics — the ids of the objects whose synoptic was left on its Image side; an object that",
+        "  has picture and sound opens on Sound otherwise. Purely visual. Absent = none.",
         "snapEnabled — whether the snap was on when the project was saved. It belongs to the",
         "  PROJECT and not to the app: a session built off the grid reopens off the grid. Absent =",
         "  on, which is where the app and a fresh project start.",

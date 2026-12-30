@@ -824,8 +824,8 @@ struct BusHeadZoneView: View {
 
 // MARK: - The 'stems' zone (output): choosing the destination stem
 //
-// It only shows and selects (creating and renaming stems happen in the toolbar). The current
-// badge is ringed in white; a click reassigns.
+// It only shows and selects (creating and renaming stems happen in the toolbar). The selector takes the
+// chosen stem's colour (@see SelectorChip).
 
 struct StemsZoneView: View {
     let rect: CGRect
@@ -849,37 +849,9 @@ struct StemsZoneView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                Menu {
-                    ForEach(Array(stems.enumerated()), id: \.element.id) { idx, stem in WithPerceptionTracking {
-                        // The number prefix = the keyboard shortcut (1 = Main, 2 = the 2nd stem…).
-                        let prefix = idx < 9 ? "\(idx + 1)  " : ""
-                        // A `String` and not a literal: see `ObjectInspectorView`, same trap.
-                        let title = "\(prefix)\(stem.name)"
-                        Button { onAssign(stem.id) } label: {
-                            if stem.isCurrent { Label(title, systemImage: "checkmark") }
-                            else { Text(verbatim: title) }
-                        }
-                    } }
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill((current?.color ?? .secondary).opacity(0.85))
-                            .frame(width: 11, height: 11)
-                        Text(current?.name ?? "—")
-                            .font(.system(size: 10, weight: .medium))
-                            .lineLimit(1)
-                            .foregroundStyle(.primary)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 7).frame(height: 20)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.18)))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.45)))
+                SelectorChip(title: current?.name ?? "—", tint: current?.color, help: L("synoptic.stem.help")) {
+                    SelectorMenu.stems(stems.map { ($0.id, $0.name) }, current: current?.id, choose: onAssign)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
             }
             .padding(.horizontal, 12)
             .frame(width: rect.width, height: rect.height, alignment: .leading)
@@ -892,7 +864,7 @@ struct StemsZoneView: View {
 //
 // The stems zone's counterpart at the TOP, outside the object's frame. Two rows: the title with the menu of
 // the card's inputs (the stereo pairs above the monos — the wire below follows: one wire or two — and "None" last),
-// then the menu of the take mode. Greyed (and unusable) while a recording runs: the zone's input is frozen at
+// then the menu of the take mode (hidden: `SynopticLayout.showsTakeMode`). Greyed (and unusable) while a recording runs: the zone's input is frozen at
 // the press. An input the zone keeps but the card does not have is shown with its name and "absent".
 
 struct RecordInputZoneView: View {
@@ -919,14 +891,14 @@ struct RecordInputZoneView: View {
                     Spacer(minLength: 0)
                     inputMenu
                 }
-                takeModeMenu
+                if SynopticLayout.showsTakeMode { takeModeMenu }
             }
             .padding(.horizontal, 12)
             .frame(width: rect.width, height: rect.height, alignment: .center)
             .position(x: rect.midX, y: rect.midY)
-            .disabled(input.locked)
-            // Greyed while a recording runs, and for an input the card no longer has (the name stays, "absent").
-            .opacity(input.locked || isAbsent ? 0.5 : 1)
+            // Greyed (by the chip itself) while a recording runs, and here for an input the card no longer has
+            // (the name stays, "absent").
+            .opacity(isAbsent && !input.locked ? 0.5 : 1)
         }
     }
 
@@ -944,66 +916,30 @@ struct RecordInputZoneView: View {
     }
 
     private var inputMenu: some View {
-        Menu {
-            if input.monoChoices.isEmpty && input.stereoChoices.isEmpty {
-                Text(L("synoptic.input.noCard"))
-            }
-            if !input.stereoChoices.isEmpty {
-                Section(L("synoptic.input.section.stereo")) {
-                    ForEach(input.stereoChoices) { choice in choiceButton(choice) }
-                }
-            }
-            if !input.monoChoices.isEmpty {
-                Section(L("synoptic.input.section.mono")) {
-                    ForEach(input.monoChoices) { choice in choiceButton(choice) }
-                }
-            }
-            if !input.midiChoices.isEmpty {
-                Section(L("synoptic.input.section.midi")) {
-                    ForEach(input.midiChoices) { choice in
-                        Button { actions.onAssignMidiInput?(choice.ref) } label: {
-                            if choice.ref.id == input.midi?.ref.id { Label(choice.name, systemImage: "checkmark") }
-                            else { Text(verbatim: choice.name) }
-                        }
-                    }
-                }
-            }
-            Divider()
-            Button { actions.onAssignRecordInput?(nil) } label: {
-                if input.ref == nil && input.midi == nil { Label(L("synoptic.input.none"), systemImage: "checkmark") }
-                else { Text(L("synoptic.input.none")) }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: input.midi != nil ? ObjectKindIcon.recordMidiInput
-                                  : (input.ref?.isStereo == true ? CompatSymbols.name("mic.and.signal.meter", fallback: "mic") : "mic"))
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-                Text(verbatim: currentLabel)
-                    .font(.system(size: 10, weight: .medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .foregroundStyle(isAbsent ? Color.secondary : Color.primary)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 7).frame(height: 20)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.18)))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.45)))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .help(L("synoptic.input.help"))
+        SelectorChip(title: currentLabel,
+                     icon: input.midi != nil ? ObjectKindIcon.recordMidiInput
+                         : (input.ref?.isStereo == true ? CompatSymbols.name("mic.and.signal.meter", fallback: "mic") : "mic"),
+                     isDimmed: isAbsent, isEnabled: !input.locked, help: L("synoptic.input.help"), entries: inputEntries)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    private func choiceButton(_ choice: SynopticRecordInputChoice) -> some View {
-        // A `String` and not a literal: see `StemsZoneView`, same trap.
-        Button { actions.onAssignRecordInput?(choice.ref) } label: {
-            if choice.ref == input.ref { Label(choice.name, systemImage: "checkmark") }
-            else { Text(verbatim: choice.name) }
+    private func inputEntries() -> [SelectorEntry] {
+        var out: [SelectorEntry] = []
+        func section(_ title: String, _ choices: [SelectorEntry]) {
+            if !choices.isEmpty { out += [.header(title)] + choices }
         }
+        func card(_ choices: [SynopticRecordInputChoice]) -> [SelectorEntry] {
+            choices.map { c in .choice(c.name, isOn: c.ref == input.ref) { actions.onAssignRecordInput?(c.ref) } }
+        }
+        if input.monoChoices.isEmpty && input.stereoChoices.isEmpty { out.append(.header(L("synoptic.input.noCard"))) }
+        section(L("synoptic.input.section.stereo"), card(input.stereoChoices))
+        section(L("synoptic.input.section.mono"), card(input.monoChoices))
+        section(L("synoptic.input.section.midi"), input.midiChoices.map { c in
+            .choice(c.name, isOn: c.ref.id == input.midi?.ref.id) { actions.onAssignMidiInput?(c.ref) }
+        })
+        return out + [.divider, .choice(L("synoptic.input.none"), isOn: input.ref == nil && input.midi == nil) {
+            actions.onAssignRecordInput?(nil)
+        }]
     }
 
     // MARK: The take mode
@@ -1013,36 +949,13 @@ struct RecordInputZoneView: View {
     }
 
     private var takeModeMenu: some View {
-        Menu {
-            ForEach(RecordTakeMode.allCases, id: \.self) { mode in
-                Button { actions.onSetRecordTakeMode?(mode) } label: {
-                    if mode == input.takeMode { Label(modeTitle(mode), systemImage: "checkmark") }
-                    else { Text(modeTitle(mode)) }
-                }
+        SelectorChip(title: input.takeMode == .mute ? L("synoptic.input.take.mute.short") : L("synoptic.input.take.add.short"),
+                     icon: input.takeMode == .mute ? "speaker.slash" : "square.stack",
+                     isEnabled: !input.locked, fills: true, help: L("synoptic.input.take.help")) {
+            RecordTakeMode.allCases.map { mode in
+                .choice(modeTitle(mode), isOn: mode == input.takeMode) { actions.onSetRecordTakeMode?(mode) }
             }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: input.takeMode == .mute ? "speaker.slash" : "square.stack")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-                Text(input.takeMode == .mute ? L("synoptic.input.take.mute.short")
-                                             : L("synoptic.input.take.add.short"))
-                    .font(.system(size: 10, weight: .medium))
-                    .lineLimit(1)
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 7).frame(height: 20)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.18)))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.45)))
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .frame(maxWidth: .infinity)
-        .help(L("synoptic.input.take.help"))
     }
 }
 

@@ -269,6 +269,7 @@ extension EditViewModel {
         }
         // The left panel: what the file carries, otherwise (a project from before the field) the width the
         // hand last gave the panel and the default tab.
+        imageSynopticIDs = SynopticSide.resolved(saved: doc.imageSynoptics)
         applyLeftPanel(LeftPanelLayout.resolved(saved: doc.leftPanel,
                                                 appWidth: ObjekatPreferences.shared.leftPanelWidth))
 
