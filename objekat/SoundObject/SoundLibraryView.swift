@@ -1236,7 +1236,7 @@ private struct FinderSlotsBar: View {
         }
         .onTapGesture {
             draggingID = nil
-            vm.clickSlot(slot.id, clickCount: NSApp.currentEvent?.clickCount ?? 1,
+            vm.clickSlot(slot.id, clickCount: LastMouseDown.clickCount,
                          option: NSEvent.modifierFlags.contains(.option))
         }
         .onDrag {

@@ -32,6 +32,8 @@ import AppKit
 ///
 /// A JUCE editor window is not a special case here and needs none: its views accept the first
 /// mouse already, so making it key a step early changes nothing for it.
+///
+/// The same monitor notes the click count for whoever needs it later (@see LastMouseDown).
 enum FirstClickThrough {
 
     /// Installs the monitor. The caller keeps the token and gives it back to `remove` — a monitor
@@ -39,6 +41,7 @@ enum FirstClickThrough {
     @MainActor
     static func install() -> Any? {
         NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            if event.type == .leftMouseDown { LastMouseDown.clickCount = event.clickCount }
             guard NSApp.isActive,
                   NSApp.modalWindow == nil,
                   let window = event.window,

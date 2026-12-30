@@ -5,8 +5,8 @@ import AppKit
 /// same travel worth a tenth (@see FineAdjust, continuous when ⇧ changes mid-gesture), a double-click puts the
 /// value back to `reset`.
 ///
-/// The double-click is read off the event that opens the native slider's own tracking: a SwiftUI tap laid over an
-/// `NSSlider` does not arrive.
+/// The double-click is read off the mouse-down that opens the native slider's own tracking (@see LastMouseDown): a
+/// SwiftUI tap laid over an `NSSlider` does not arrive.
 struct FineSlider: View {
     let value: Double
     let range: ClosedRange<Double>
@@ -30,7 +30,7 @@ struct FineSlider: View {
         Slider(value: Binding(get: { value }, set: { follow($0) }), in: range) { began in
             if began {
                 begin()
-                if (NSApp.currentEvent?.clickCount ?? 1) >= 2, NSApp.currentEvent?.type == .leftMouseDown {
+                if LastMouseDown.clickCount >= 2, NSEvent.pressedMouseButtons & 1 != 0 {
                     gesture.isReset = true
                     onChange(reset)
                 }

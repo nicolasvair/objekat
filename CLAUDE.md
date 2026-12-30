@@ -189,6 +189,7 @@ AppKit traps:
   `.onDisappear`, and read live values (never captured ones). It sees a right click BEFORE the views.
 - A click that makes a window key is thrown away by SwiftUI views; `Shared/FirstClickThrough.swift` handles it
   for the whole app.
+- Never `NSApp.currentEvent?.clickCount`: it raises on a trackpad's pressure event and SwiftUI stops taking clicks for good. `Shared/LastMouseDown.swift`.
 - A drop target carries its own feedback, in its own window: nothing drawn below shows above a popover.
 
 ## Known debts
