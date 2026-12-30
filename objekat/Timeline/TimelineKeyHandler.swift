@@ -1167,6 +1167,13 @@ extension TimelineView {
             // ⌘ appearing ends every note too: the key still down is about to be part of a shortcut, and its
             // release will be read as one.
             if event.type == .flagsChanged, event.modifierFlags.contains(.command) { vm.allNotesOff() }
+            // A picture filling a screen takes a bare Esc first, ahead of the plugin windows, the text fields and
+            // the timeline, when it hides the project or was the last thing clicked (@see VideoEscapeRule).
+            if event.type == .keyDown, event.keyCode == 53,
+               event.modifierFlags.intersection(Self.heldModifiers).isEmpty,
+               VideoPreviewWindow.shared.consumesEscape(isRepeat: event.isARepeat, projectWindow: vm.titledWindow) {
+                return nil
+            }
             // A script canvas's window has its own keys (⌘Z walks ITS history, Space plays its audio):
             // this monitor is app-wide, and ⌘Z there would have undone the PROJECT.
             if event.window is ExtensionCanvasPanel { return event }
