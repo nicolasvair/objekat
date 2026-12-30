@@ -240,9 +240,13 @@ extension EditViewModel {
             guard !c.isInfiniteBus else { continue }
             copies += windowedSubtree([c], from: a, to: hi, idMap: &idMap)
         }
-        for var copy in copies.map({ Self.remappingSends($0, using: idMap) }) {
-            copy.startTime += length
-            copy.shiftContent(by: length)
+        // What the window did not cut comes back from it as the ORIGINAL, id and plugins included: each piece is
+        // then copied for good, as ⌘D does its fragments. Two objects under one id are one engine clip, hence a mute copy.
+        var copyMap: [UUID: UUID] = [:]
+        let fresh = copies.map { Self.remappingSends($0, using: idMap) }.map {
+            makeCopy($0, startTime: $0.startTime + length, lane: $0.lane, idMap: &copyMap)
+        }
+        for copy in fresh.map({ Self.remappingSends($0, using: copyMap) }) {
             addChild(copy, toGroupID: gid)
             placed.append(copy.id)
         }

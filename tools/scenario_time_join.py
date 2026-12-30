@@ -126,4 +126,23 @@ with ObjekatClient(SOCK) as c:
     check("6: duplicate nested: still G and H", sorted(x["id"] for x in groups()) == sorted([g, h]), str(len(groups())))
     check("6: copy of x's zone inside H", kids(h) == [(2.0, 3.0), (5.0, 1.0), (6.0, 3.0)], str(kids(h)))
 
+    # ── 7. what the zone holds WHOLE is copied under ids of its own, at every depth ─
+    cmd("project.new")
+    x = add(2.0, 1.0, 0); y = add(4.0, 1.0, 1); aux = cmd("aux.create", start=4.0, end=5.5, lane=2)["id"]
+    z = add(4.0, 1.0, 3); h = cmd("group.create", ids=[z])["id"]
+    w = add(5.0, 1.0, 4); g = cmd("group.create", ids=[x, y, aux, h, w])["id"]
+    cmd("send.create", id=y, aux=aux)
+    cmd("group.expand", id=g, expanded=True); cmd("group.expand", id=h, expanded=True); cmd("wait_idle", timeout_ms=5000)
+    cmd("timesel.set", start=4.0, end=6.0, from_ruler=True)
+    cmd("timesel.duplicate_time", join_groups=True)
+    every = cmd("object.list")["objects"]; ids = [o["id"] for o in every]
+    check("7: every id is unique", len(ids) == len(set(ids)), str(ids))
+    check("7: the whole clips, the aux and the sub-group are doubled",
+          len([o for o in every if o.get("parent") == g]) == 9, str(len(ids)))
+    copy = [o["id"] for o in every if o["kind"] == "clip" and o.get("parent") == g and ap(o["start"], 6.0)]
+    check("7: one copy of y in the blank", len(copy) == 1, str(copy))
+    aux2 = [o["id"] for o in every if o["kind"] == "aux" and o["id"] != aux]
+    fed = [s["aux"] for s in cmd("send.list", id=copy[0])["sends"]] if copy else []
+    check("7: the copy feeds the copied aux", len(aux2) == 1 and fed == aux2, str(fed))
+
 print("\n%d failure(s)" % len(fails)); sys.exit(1 if fails else 0)
