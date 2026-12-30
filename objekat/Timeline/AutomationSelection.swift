@@ -330,7 +330,7 @@ enum AutomationTransform {
     }
 
     /// The eight grips of a quadrilateral: its corners, and the middle of each side. On a
-    /// rectangle it gives `AutomationBandGeometry.handleCenters` back, pixel for pixel — which is
+    /// rectangle it gives `AutomationBoxGrips.centers` back, pixel for pixel — which is
     /// what lets the drawing follow a tilted box without the hit test, which knows only rectangles,
     /// having to learn anything.
     static func quadHandles(_ q: [CGPoint]) -> [CGPoint] {
@@ -340,6 +340,37 @@ enum AutomationTransform {
         }
         return [q[0], mid(q[0], q[1]), q[1], mid(q[0], q[3]),
                 mid(q[1], q[2]), q[3], mid(q[3], q[2]), q[2]]
+    }
+}
+
+/// The grips of a transform box: where they are, and which one is under the hand. Shared by the automation band and by the
+/// frame round the notes of a piano roll.
+enum AutomationBoxGrips {
+
+    /// Half a grip's hit area.
+    static let grab: Double = 6
+
+    /// The eight grips, in the box's own coordinates. It takes a plain `CGRect` and knows nothing
+    /// of rows — which is why a box spanning several of them needed no change here at all.
+    static func centers(of box: CGRect) -> [(AutomationTransform.Handle, CGPoint)] {
+        [(.topLeft,     CGPoint(x: box.minX, y: box.minY)),
+         (.top,         CGPoint(x: box.midX, y: box.minY)),
+         (.topRight,    CGPoint(x: box.maxX, y: box.minY)),
+         (.left,        CGPoint(x: box.minX, y: box.midY)),
+         (.right,       CGPoint(x: box.maxX, y: box.midY)),
+         (.bottomLeft,  CGPoint(x: box.minX, y: box.maxY)),
+         (.bottom,      CGPoint(x: box.midX, y: box.maxY)),
+         (.bottomRight, CGPoint(x: box.maxX, y: box.maxY))]
+    }
+
+    /// The grip under a point, if any. The CORNERS are tested first: on a box barely wider than a
+    /// grip they overlap the edge grips, and a corner is the harder of the two to aim at.
+    static func hit(at p: CGPoint, among grips: [(AutomationTransform.Handle, CGPoint)]) -> AutomationTransform.Handle? {
+        let corners = grips.filter { h, _ in
+            h == .topLeft || h == .topRight || h == .bottomLeft || h == .bottomRight
+        }
+        for (h, c) in corners + grips where abs(p.x - c.x) <= grab && abs(p.y - c.y) <= grab { return h }
+        return nil
     }
 }
 

@@ -11,6 +11,7 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-05** Coller se fait au point d'insertion ; le clip s'allonge si besoin, sauf s'il est en boucle.
 - **I-MID-06** Un clip vide sans instrument au-dessus de lui est signalé dans le synoptique ; la timeline ne le marque pas.
 - **I-MID-21** Le menu des expressions commence par « Masquer », puis la vélocité, les expressions que le clip contient, et les autres.
+- **I-MID-22** Dès que deux notes d'un clip sont sélectionnées, un cadre les entoure. Tirer son bord gauche ou droit étire leur temps, débuts et longueurs, en proportion ; l'autre bord ne bouge pas. Rien d'autre ne s'y tire. ⇧ ralentit, ⌘ inverse l'aimant. C'est le cadre des automations (I-CRB-17).
 
 ## Entrées
 

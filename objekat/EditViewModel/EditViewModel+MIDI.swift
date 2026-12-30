@@ -179,4 +179,16 @@ extension EditViewModel {
         }
         isDirty = true
     }
+
+    /// Writes the starts and lengths a gesture computed, live and in ONE pass (one engine resync for the whole selection; no
+    /// undo point: the gesture has pushed its own).
+    func setMidiNoteSpans(_ spans: [UUID: PianoRollResize.Span], inObject id: UUID) {
+        updateMidiNotes(inObject: id) { notes in
+            for i in notes.indices {
+                guard let span = spans[notes[i].id] else { continue }
+                notes[i].startBeat = span.start
+                notes[i].lengthBeats = span.length
+            }
+        }
+    }
 }

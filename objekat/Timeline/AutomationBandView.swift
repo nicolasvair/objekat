@@ -700,18 +700,7 @@ struct AutomationBandView: View {
         // The OUTLINE shows as soon as a selection exists: it is what says the eight grips are
         // somewhere to be had. The GRIPS themselves only show when the hand is over the box —
         // eight white squares standing permanently on a sixteen-pixel row would read as matter.
-        var outline = Path()
-        outline.addLines(quad)
-        outline.closeSubpath()
-        ctx.stroke(outline, with: .color(.white.opacity(0.45)),
-                   style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-        guard showsHandles(box: box) else { return }
-        for c in AutomationTransform.quadHandles(quad) {
-            let s = 2.5
-            let square = CGRect(x: c.x - s, y: c.y - s, width: s * 2, height: s * 2)
-            ctx.fill(Path(square), with: .color(.white.opacity(0.92)))
-            ctx.stroke(Path(square), with: .color(.black.opacity(0.55)), lineWidth: 0.5)
-        }
+        TransformBoxDrawing.draw(outline: quad, grips: showsHandles(box: box) ? AutomationTransform.quadHandles(quad) : [], in: ctx)
     }
 
     /// Are the grips shown? The hover is shut off for the whole of a drag (@see body), so a

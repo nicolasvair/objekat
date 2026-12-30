@@ -131,6 +131,44 @@ extension CommandRegistry {
             return .object(["id": .string(id.uuidString), "note": CommandAdapters.notePayload(after)])
         }
 
+        register("midi.stretch_notes",
+                 summary: "Stretches the times of several notes of a MIDI clip, as pulling an edge of the frame round them does: "
+                        + "the edge goes to `to`, the other one stands still, starts and lengths follow in proportion. The left "
+                        + "edge stops at the clip's start. Answers `notes` and `factor`. One undo.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("note_ids", "array<uuid>", "Two notes or more."),
+                          ParamSpec("edge", "string", "left | right: the edge pulled."),
+                          ParamSpec("to", "number", "Where it goes, in beats from the clip's start.")],
+                 undo: .bus) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            let clip = try CommandAdapters.requireMIDI(id, in: vm)
+            let wanted = Set(try p.uuids("note_ids"))
+            let held = clip.midiNotes.filter { wanted.contains($0.id) }
+            if let unknown = wanted.subtracting(held.map(\.id)).first {
+                throw CommandError(code: .not_found, message: "unknown note: \(unknown.uuidString)")
+            }
+            let edge = try p.string("edge")
+            guard let handle: AutomationTransform.Handle = ["left": .left, "right": .right][edge] else {
+                throw CommandError(code: .bad_params, message: "'edge' must be left or right")
+            }
+            let to = try p.double("to")
+            let origs = Dictionary(uniqueKeysWithValues: held.map { ($0.id, PianoRollResize.Span(start: $0.startBeat, length: $0.lengthBeats)) })
+            guard to.isFinite, let extent = PianoRollStretch.extent(Array(origs.values)) else {
+                throw CommandError(code: .bad_params, message: "at least two notes, and a finite 'to'")
+            }
+            var travel = AutomationTransform.FineTravel()
+            let request = PianoRollStretch.request(handle, extent: extent, target: to, fine: false, travel: &travel)
+            vm.setMidiNoteSpans(PianoRollStretch.apply(request, to: origs), inObject: id)
+            let edgeNow = AutomationTransform.movedT(request, handle == .left ? extent.t0 : extent.t1)
+            CommandQuestion.noteLimit("to", asked: to, kept: edgeNow)
+            var factor = 1.0
+            if case .scale(_, let k) = request.time { factor = k }
+            let after = vm.find(id: id)?.midiNotes.filter { wanted.contains($0.id) } ?? []
+            return .object(["id": .string(id.uuidString), "factor": .number(factor),
+                            "notes": .array(after.map(CommandAdapters.notePayload))])
+        }
+
         register("midi.set_notes_enabled",
                  summary: "Disables or re-enables notes (kept, drawn greyed, never played nor rendered). One undo.",
                  params: [ParamSpec("enabled", "bool", "false = disable, true = re-enable."),

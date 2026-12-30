@@ -2270,6 +2270,10 @@ not open on screen. The three answer like `selection.get`, which now carries **`
 **`focused_midi_clip`** (the clip whose open piano roll holds the keyboard, or `null`). In a headless session
 `edit.paste` on the `midi_notes` branch moves the cursor itself (no window drains the request).
 
+`midi.stretch_notes` (`id`, `note_ids`, `edge` left | right, `to` in beats) pulls an edge of the frame round two notes
+or more: starts and lengths follow in proportion, the other edge stands still, the left one stops at the clip's start.
+One undo; answers `notes` and `factor`.
+
 ### Control mapping (`mapping.*`)
 
 A **mapping** ties a control (a MIDI CC, a MIDI note, a key of the computer keyboard) to a FIXED target of the project:

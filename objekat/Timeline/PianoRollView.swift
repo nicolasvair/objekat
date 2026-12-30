@@ -18,6 +18,7 @@ import Perception
 ///   note's travel on the same edge, @see PianoRollResize); ⌘+a vertical drag on the body =
 ///   velocity (⇧ on top = fine);
 ///   dragging the body = moving (pitch plus time).
+/// - Two notes selected or more: a frame round them, whose left and right edges stretch their times (@see PianoRollStretch).
 ///
 /// Gestures: a single (high-priority) `DragGesture` branching on the starting zone plus ⌘,
 /// plus a plain `SpatialTapGesture` with manual double-click detection. That choice avoids the
@@ -126,6 +127,18 @@ struct PianoRollView: View {
     @State private var lastTap: (time: Date, loc: CGPoint) = (.distantPast, .zero)
     @State private var drag: NoteDrag? = nil
     @State private var rubber: RubberState? = nil
+    @State private var stretch: StretchDrag? = nil
+    /// The hand is over the frame of the selected notes: its grips show.
+    @State private var overFrame = false
+
+    /// An edge of the frame being pulled. Everything is read against the notes as they were at the grab.
+    private struct StretchDrag {
+        let handle: AutomationTransform.Handle
+        let origs: [UUID: PianoRollResize.Span]
+        let extent: AutomationTransform.TimeSpan
+        var travel = AutomationTransform.FineTravel(fine: NSEvent.modifierFlags.contains(.shift))
+        var readout: (p: CGPoint, k: Double)? = nil
+    }
 
     private struct NoteDrag {
         enum Mode { case moveBody, resizeL, resizeR, velocity }
@@ -213,6 +226,19 @@ struct PianoRollView: View {
                 }
             } }
 
+            // The frame of the selected notes
+            if let box = frameBox {
+                PerceivedCanvas { [shown = overFrame || stretch != nil] ctx, _ in
+                    TransformBoxDrawing.draw(outline: [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY),
+                                                       CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.minX, y: box.maxY)],
+                                             grips: shown ? PianoRollStretch.grips(of: box).map(\.1) : [], color: .primary, in: ctx)
+                }
+                .allowsHitTesting(false)
+            }
+            if let r = stretch?.readout {
+                MidiReadout(text: String(format: L("automation.timeStretchReadout"), r.k), at: r.p, width: width, height: noteAreaHeight)
+            }
+
             // The selection rectangle (rubber band)
             if let rb = rubber {
                 Rectangle()
@@ -230,16 +256,19 @@ struct PianoRollView: View {
                 .highPriorityGesture(
                     DragGesture(minimumDistance: 4)
                         .onChanged { handleDragChanged($0) }
-                        .onEnded   { _ in drag = nil; rubber = nil }
+                        .onEnded   { _ in drag = nil; rubber = nil; stretch = nil }
                 )
                 .onContinuousHoverCompat { phase in
-                    guard drag == nil, rubber == nil else { return }
+                    guard drag == nil, rubber == nil, stretch == nil else { return }
+                    noteHover(phase)
                     switch phase {
                     // The cursors go through `TimelineCursorKeeper`: it is what has AppKit claim the
                     // point, without which the arrow would come back as soon as the mouse stopped
                     // during playback (@see CursorClaim).
                     case .active(let p):
-                        if NSEvent.modifierFlags.contains(.command) {
+                        if frameGrip(at: p) != nil {
+                            TimelineCursorKeeper.set(.resizeLeftRight)
+                        } else if NSEvent.modifierFlags.contains(.command) {
                             TimelineCursorKeeper.set(.resizeUpDown)   // ⌘ = velocity (a vertical drag)
                         } else if let (_, zone) = hitZone(at: p) {
                             switch zone {
@@ -410,22 +439,57 @@ struct PianoRollView: View {
         return note(at: p)
     }
 
+    // MARK: - The frame of the selected notes
+
+    /// The clip's selected notes, as spans in beats.
+    private var selectedSpans: [UUID: PianoRollResize.Span] {
+        guard selectedIDs.count >= 2 else { return [:] }
+        return spans(of: Dictionary(uniqueKeysWithValues: object.midiNotes.filter { selectedIDs.contains($0.id) }.map { ($0.id, $0) }))
+    }
+
+    /// The frame, following the notes; nil with fewer than two, or with none of them on a row shown.
+    private var frameBox: CGRect? {
+        guard selectedIDs.count >= 2 else { return nil }
+        let notes = object.midiNotes.filter { selectedIDs.contains($0.id) }
+        guard let extent = PianoRollStretch.extent(notes.map { .init(start: $0.startBeat, length: $0.lengthBeats) }) else { return nil }
+        let pitches = Set(notes.map(\.pitch))
+        let rows = rowPitches.indices.filter { pitches.contains(rowPitches[$0]) }
+        guard let first = rows.first, let last = rows.last else { return nil }
+        let px = secPerBeat * pixelsPerSecond
+        return PianoRollStretch.box(x0: extent.t0 * px, x1: extent.t1 * px, top: Double(first) * rowHeight,
+                                    bottom: min(noteAreaHeight, Double(last + 1) * rowHeight),
+                                    margin: AutomationBoxGrips.grab, width: width)
+    }
+
+    private func frameGrip(at p: CGPoint) -> AutomationTransform.Handle? {
+        frameBox.flatMap { AutomationBoxGrips.hit(at: p, among: PianoRollStretch.grips(of: $0)) }
+    }
+
+    private func noteHover(_ phase: HoverPhaseCompat) {
+        var over = false
+        if case .active(let p) = phase, let box = frameBox {
+            over = box.insetBy(dx: -AutomationBoxGrips.grab, dy: -AutomationBoxGrips.grab).contains(p)
+        }
+        if over != overFrame { overFrame = over }
+    }
+
+    /// The pulled edge lands where the hand takes it, snapped; ⇧ = fine, ⌘ inverts the grid.
+    private func pullFrame(_ value: DragGesture.Value) {
+        guard var s = stretch else { return }
+        let edge = s.handle == .left ? s.extent.t0 : s.extent.t1
+        let abs = object.startTime + edge * secPerBeat + (value.location.x - value.startLocation.x) / pixelsPerSecond
+        let request = PianoRollStretch.request(s.handle, extent: s.extent, target: (snapAbs(abs) - object.startTime) / secPerBeat,
+                                               fine: NSEvent.modifierFlags.contains(.shift), travel: &s.travel)
+        viewModel.setMidiNoteSpans(PianoRollStretch.apply(request, to: s.origs), inObject: object.id)
+        if case .scale(_, let k) = request.time { s.readout = (value.location, k) }
+        stretch = s
+    }
+
     private enum Zone { case left, right, body }
 
     /// The snapshots of the notes a gesture affects, as spans in beats (@see PianoRollResize).
     private func spans(of origs: [UUID: MidiNote]) -> [UUID: PianoRollResize.Span] {
         origs.mapValues { PianoRollResize.Span(start: $0.startBeat, length: $0.lengthBeats) }
-    }
-
-    /// Writes the spans a resize computed, in ONE pass (one engine resync for the whole selection).
-    private func applyResize(_ result: [UUID: PianoRollResize.Span]) {
-        viewModel.updateMidiNotes(inObject: object.id) { notes in
-            for i in notes.indices {
-                guard let span = result[notes[i].id] else { continue }
-                notes[i].startBeat = span.start
-                notes[i].lengthBeats = span.length
-            }
-        }
     }
 
     /// The width of a resize handle: proportional so as to stay grabbable on short notes, but
@@ -585,8 +649,16 @@ struct PianoRollView: View {
 
     private func handleDragChanged(_ value: DragGesture.Value) {
         // ── Initialisation ──────────────────────────────────────────────────────
-        if drag == nil && rubber == nil {
+        if drag == nil && rubber == nil && stretch == nil {
             viewModel.focusedMidiClipID = object.id   // this clip's piano-roll context
+            // A grip of the frame first, as in the automations: every other selected note still offers its own edges.
+            if let handle = frameGrip(at: value.startLocation), let extent = PianoRollStretch.extent(Array(selectedSpans.values)) {
+                stretch = StretchDrag(handle: handle, origs: selectedSpans, extent: extent)
+                viewModel.beginMidiNoteEdit()
+            }
+        }
+        if stretch != nil { pullFrame(value); return }
+        if drag == nil && rubber == nil {
             let cmd   = NSEvent.modifierFlags.contains(.command)
             let shift = NSEvent.modifierFlags.contains(.shift)
             if let (hit, zone) = hitZone(at: value.startLocation) {
@@ -668,16 +740,18 @@ struct PianoRollView: View {
             let endSec = object.startTime
                 + (grab.startBeat + grab.lengthBeats) * secPerBeat + dx / pixelsPerSecond
             let newLen = (snapAbs(endSec) - object.startTime) / secPerBeat - grab.startBeat
-            applyResize(PianoRollResize.resizeEnd(spans(of: d.origs), grabbed: d.grabbedID,
-                                                  deltaBeats: newLen - grab.lengthBeats,
-                                                  minLen: minLenBeats))
+            viewModel.setMidiNoteSpans(
+                PianoRollResize.resizeEnd(spans(of: d.origs), grabbed: d.grabbedID,
+                                          deltaBeats: newLen - grab.lengthBeats, minLen: minLenBeats),
+                inObject: object.id)
 
         case .resizeL:
             let startSec = object.startTime + grab.startBeat * secPerBeat + dx / pixelsPerSecond
             let newStart = (snapAbs(startSec) - object.startTime) / secPerBeat
-            applyResize(PianoRollResize.resizeStart(spans(of: d.origs), grabbed: d.grabbedID,
-                                                    deltaBeats: newStart - grab.startBeat,
-                                                    minLen: minLenBeats))
+            viewModel.setMidiNoteSpans(
+                PianoRollResize.resizeStart(spans(of: d.origs), grabbed: d.grabbedID,
+                                          deltaBeats: newStart - grab.startBeat, minLen: minLenBeats),
+                inObject: object.id)
 
         case .moveBody:
             // A common delta computed on the grabbed note (snapped), applied to the whole selection.

@@ -151,7 +151,7 @@ struct AutomationBandGeometry {
 
     /// Half-side of a transform grip's catching square. The grip is drawn smaller than that: what
     /// is aimed at here is a corner of a box on a sixteen-pixel row.
-    var handleGrab: Double { 6 }
+    var handleGrab: Double { AutomationBoxGrips.grab }
 
     /// Where a point sits, in the band's coordinates — the one conversion the ⇧+click box needs, and the reason neither of them has to know about `ParamRef`.
     func center(of p: AutomationPoint, ref: ParamRef, row: Int) -> CGPoint {
@@ -242,31 +242,9 @@ struct AutomationBandGeometry {
         return CGRect(x: lo, y: top, width: hi - lo, height: bottom - top)
     }
 
-    /// The eight grips, in the box's own coordinates. It takes a plain `CGRect` and knows nothing
-    /// of rows — which is why a box spanning several of them needed no change here at all.
-    static func handleCenters(of box: CGRect) -> [(AutomationTransform.Handle, CGPoint)] {
-        [(.topLeft,     CGPoint(x: box.minX, y: box.minY)),
-         (.top,         CGPoint(x: box.midX, y: box.minY)),
-         (.topRight,    CGPoint(x: box.maxX, y: box.minY)),
-         (.left,        CGPoint(x: box.minX, y: box.midY)),
-         (.right,       CGPoint(x: box.maxX, y: box.midY)),
-         (.bottomLeft,  CGPoint(x: box.minX, y: box.maxY)),
-         (.bottom,      CGPoint(x: box.midX, y: box.maxY)),
-         (.bottomRight, CGPoint(x: box.maxX, y: box.maxY))]
-    }
-
-    /// The grip under a point, if any. The CORNERS are tested first: on a box barely wider than a
-    /// grip they overlap the edge grips, and a corner is the harder of the two to aim at.
+    /// The grip under a point, if any (@see AutomationBoxGrips).
     func handleHit(at p: CGPoint, box: CGRect) -> AutomationTransform.Handle? {
-        let all = Self.handleCenters(of: box)
-        let corners = all.filter { h, _ in
-            h == .topLeft || h == .topRight || h == .bottomLeft || h == .bottomRight
-        }
-        for (h, c) in corners + all
-        where abs(p.x - c.x) <= handleGrab && abs(p.y - c.y) <= handleGrab {
-            return h
-        }
-        return nil
+        AutomationBoxGrips.hit(at: p, among: AutomationBoxGrips.centers(of: box))
     }
 
     /// The y of the LINE at an x, plateaux and curvature included — exactly what

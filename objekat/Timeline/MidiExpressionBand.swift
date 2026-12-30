@@ -71,13 +71,7 @@ struct MidiExpressionBand: View {
         ZStack(alignment: .topLeading) {
             PerceivedCanvas { ctx, size in draw(ctx, size: size) }.allowsHitTesting(false)
             if let r = readout {
-                Text(verbatim: label(r.value))
-                    .font(.system(size: 9, weight: .medium)).monospacedDigit()
-                    .padding(.horizontal, 3)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.2)))
-                    .foregroundStyle(.white)
-                    .offset(x: min(max(0, r.p.x + 8), max(0, width - 40)), y: min(max(0, r.p.y - 16), height - 14))
-                    .allowsHitTesting(false)
+                MidiReadout(text: label(r.value), at: r.p, width: width, height: height)
             }
             Color.clear
                 .contentShape(Rectangle())
