@@ -10,6 +10,7 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-04** Clic droit : désactiver ou réactiver des notes. Désactivée, une note est grisée.
 - **I-MID-05** Coller se fait au point d'insertion ; le clip s'allonge si besoin, sauf s'il est en boucle.
 - **I-MID-06** Un clip vide sans instrument au-dessus de lui est signalé dans le synoptique ; la timeline ne le marque pas.
+- **I-MID-21** Le menu des expressions commence par « Masquer », puis la vélocité, les expressions que le clip contient, et les autres.
 
 ## Entrées
 

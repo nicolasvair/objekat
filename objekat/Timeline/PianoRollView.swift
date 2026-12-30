@@ -326,7 +326,7 @@ struct PianoRollView: View {
         }
     }
 
-    /// The velocities, the kinds the clip holds, the usual others, then « hide ».
+    /// « Hide » (at hand whatever the clip holds), the velocities, the kinds the clip holds, the usual others.
     private func expressionEntries(kind: MidiExpressionKind?, velocities: Bool) -> [SelectorEntry] {
         func line(_ k: MidiExpressionKind) -> SelectorEntry {
             .choice(EditViewModel.midiExpressionName(k), isOn: !velocities && k == kind) {
@@ -335,15 +335,15 @@ struct PianoRollView: View {
         }
         let held = object.midiExpressions.map(\.kind)
         var list: [SelectorEntry] = [
+            .choice(L("pianoRoll.expression.hide"), isOn: false,
+                    isEnabled: kind != nil || velocities) { viewModel.showMidiExpression(nil, inClip: object.id) },
+            .divider,
             .choice(L("midi.expression.velocity"), isOn: velocities) { viewModel.showMidiVelocities(inClip: object.id) },
             .divider,
         ]
         list += held.map(line)
         if !held.isEmpty { list.append(.divider) }
         list += EditViewModel.usualMidiExpressions.filter { !held.contains($0) }.map(line)
-        list.append(.divider)
-        list.append(.choice(L("pianoRoll.expression.hide"), isOn: false,
-                            isEnabled: kind != nil || velocities) { viewModel.showMidiExpression(nil, inClip: object.id) })
         return list
     }
 
