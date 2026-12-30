@@ -270,10 +270,10 @@ extension AppShortcutCatalog {
         add("menu.export", .char("e"), .exact(cmd), "menu.file.export", "menu", kind: .menu)
         add("menu.closeTab", .char("w"), .exact(cmd), "menu.file.closeTab", "menu", kind: .menu)
         add("menu.diagnosticReport", .char("i"), .exact([ctrl, opt, cmd]), "diag.menu.report", "menu", kind: .menu)
-        add("menu.nextTab", .keyCode(tab), .exact(ctrl), "menu.window.nextTab", "menu", kind: .menu)
-        add("menu.previousTab", .keyCode(tab), .exact([ctrl, shift]), "menu.window.previousTab", "menu", kind: .menu)
+        add("tab.next", .keyCode(tab), .exact(ctrl), "shortcut.tab.next", "navigation")
+        add("tab.previous", .keyCode(tab), .exact([ctrl, shift]), "shortcut.tab.previous", "navigation")
         for code in digitKeyCodes + keypadDigitKeyCodes {
-            add("menu.goToTab.\(code)", .keyCode(code), .exact(cmd), "menu.window.goToTab", "menu", kind: .menu)
+            add("tab.go.\(code)", .keyCode(code), .exact(cmd), "shortcut.tab.go", "navigation")
         }
         return list
     }()

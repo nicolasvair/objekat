@@ -141,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
         MainMenuCleanup.install()
+        TabShortcut.install { [weak self] in self?.workspace }
     }
 
     /// Shuts the command server down cleanly: the socket is a file, and leaving it behind would
@@ -273,17 +274,6 @@ struct ObjekatMenus {
         }
     }
 
-    /// A tab switch refused by `tabSwitchBlocker` (an export, a recording or a load under way) is
-    /// told through `notify` rather than silently ignored — the same doctrine as every other
-    /// refusal in this app.
-    private func selectTab(_ id: UUID) {
-        Task {
-            if case .failure(.blocked(let reasonKey)) = await workspace.select(id) {
-                viewModel.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
-            }
-        }
-    }
-
     /// ⌘T. A refusal (a direct export, a regions batch, the clone of a background export being
     /// made, a load…) is SAID: the result used to be dropped, so the shortcut simply did nothing
     /// and nothing told the hand why.
@@ -291,14 +281,6 @@ struct ObjekatMenus {
         if case .failure(.blocked(let reasonKey)) = workspace.newTab() {
             viewModel.refuse(L(reasonKey), title: L("tabs.switch.refused.title"))
         }
-    }
-
-    private func selectRelativeTab(by delta: Int) {
-        let tabs = workspace.tabs
-        guard tabs.count > 1, let idx = tabs.firstIndex(where: { $0.id == workspace.activeTabID })
-        else { return }
-        let n = tabs.count
-        selectTab(tabs[((idx + delta) % n + n) % n].id)
     }
 
     /// "Fermer l'onglet" (Cmd+W) on the ACTIVE tab — the strip's ✕ goes through the very same
@@ -418,6 +400,9 @@ struct ObjekatMenus {
             }
                 .keyboardShortcut("v", modifiers: [.command])
                 .disabled(busy)
+            Button(L("menu.edit.duplicate")) { viewModel.performDuplicateMenu() }
+                .keyboardShortcut("d", modifiers: [.command])
+                .disabled(busy)
             Divider()
             Button(L("menu.edit.selectAll")) {
                 viewModel.performEditMenu(#selector(NSText.selectAll(_:))) { viewModel.performSelectAllShortcut() }
@@ -451,6 +436,11 @@ struct ObjekatMenus {
                 Button(L("diag.menu.openFolder")) { DiagIssueReport.openFolder() }
             }
         }
+        // OBJEKAT menu: no Services, no Hide / Hide Others / Show All.
+        Group {
+            CommandGroup(replacing: .systemServices) {}
+            CommandGroup(replacing: .appVisibility) {}
+        }
         // No View menu, no Help menu: emptied here, their top-level items taken off by MainMenuCleanup
         // (AppKit lays "Enter Full Screen" and the help search back on its own otherwise).
         // Grouped: the commands builder takes ten entries at most.
@@ -459,29 +449,18 @@ struct ObjekatMenus {
             CommandGroup(replacing: .sidebar) {}
             CommandGroup(replacing: .help) {}
         }
-        // Tabs (INC 1): grouped with the Window menu's own arrangement entries
-        // (Minimise/Zoom/Bring All to Front), which is where a list of open "things" belongs.
-        CommandGroup(after: .windowArrangement) {
-            Divider()
-            Button(L("menu.window.videoPreview")) {
-                VideoPreviewWindow.shared.toggle(workspace.session.videoPreview)
-            }
-            Button(L("menu.window.midiMapping")) {
-                MidiMappingWindow.shared.open(viewModel)
-            }
-            Button(L("menu.window.nextTab")) { selectRelativeTab(by: 1) }
-                .keyboardShortcut(.tab, modifiers: [.control])
-                .disabled(workspace.tabs.count < 2)
-            Button(L("menu.window.previousTab")) { selectRelativeTab(by: -1) }
-                .keyboardShortcut(.tab, modifiers: [.control, .shift])
-                .disabled(workspace.tabs.count < 2)
-            if workspace.tabs.count >= 2 {
-                Menu(L("menu.window.goToTab")) {
-                    ForEach(Array(workspace.tabs.prefix(9).enumerated()), id: \.element.id) { index, tab in WithPerceptionTracking {
-                        Button(workspace.displayName(for: tab)) { selectTab(tab.id) }
-                            .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")),
-                                             modifiers: [.command])
-                    } }
+        // WINDOW: the app's own windows and nothing else — no Minimise/Zoom, no tiling, no list of the open
+        // windows (MainMenuCleanup takes off what AppKit lays back). The tabs' keys have no entry here
+        // (@see TabShortcut).
+        Group {
+            CommandGroup(replacing: .windowSize) {}
+            CommandGroup(replacing: .windowList) {}
+            CommandGroup(replacing: .windowArrangement) {
+                Button(L("menu.window.videoPreview")) {
+                    VideoPreviewWindow.shared.toggle(workspace.session.videoPreview)
+                }
+                Button(L("menu.window.midiMapping")) {
+                    MidiMappingWindow.shared.open(viewModel)
                 }
             }
         }

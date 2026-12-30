@@ -942,20 +942,7 @@ extension TimelineView {
                         return nil
                     }
                     if flags.contains(.command) {
-                        DispatchQueue.main.async {
-                            if vm.pluginSurfaceHasKeyboard {
-                                vm.duplicateSelectedPlugins()     // the signal view (internal undo push)
-                            } else if vm.sendSurfaceHasKeyboard {
-                                // The send cards hold the keyboard and have no ⌘D: a dead key, not a
-                                // duplication of the OBJECTS the hand is plainly not pointing at.
-                            } else if vm.liveMidiExpressionRange != nil {
-                                // A passage of expression has no ⌘D: a dead key, not a duplication of the clip.
-                            } else if !vm.selectedMidiNoteIDs.isEmpty {
-                                vm.duplicateSelectedMidiNotes()   // the piano-roll context (internal undo push)
-                            } else {
-                                vm.edit { vm.duplicateSelected() }
-                            }
-                        }
+                        DispatchQueue.main.async { vm.performDuplicateShortcut() }
                         return nil
                     }
                 case "g":
@@ -1263,7 +1250,7 @@ extension TimelineView {
             // us through `handleKeyDown` via the JUCE relay installed on the window. Typing in the
             // plugin no longer triggers a tool; a key the plugin ignores goes on driving the timeline.
             if vm.engine?.isPluginEditorWindowKey() == true {
-                // The EDIT menu's keys (⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A) are menu key equivalents: AppKit offers them to the
+                // The EDIT menu's keys (⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A ⌘D) are menu key equivalents: AppKit offers them to the
                 // main menu BEFORE the first responder's `keyDown:`, so a plugin that reads them in `keyDown:`
                 // (Melodyne's ⌘A) never saw them — the timeline selected every object instead. They are handed
                 // to the plugin window's own `sendEvent:` here, which goes straight to its first responder; what
@@ -1301,13 +1288,13 @@ extension TimelineView {
         }
     }
 
-    /// The menu shortcuts a plugin window in front serves FIRST: the Edit menu's (⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A), which
+    /// The menu shortcuts a plugin window in front serves FIRST: the Edit menu's (⌘Z ⇧⌘Z ⌘X ⌘C ⌘V ⌘A ⌘D), which
     /// a plugin editor has a meaning for (its own undo, its notes' selection, its clipboard). The project's and
     /// the window's (⌘S ⌘N ⌘O ⌘T ⌘W ⌘E ⌘Q ⌃⇥ ⌘1…9) stay the app's whatever window is in front.
     static func isPluginFirstEditShortcut(_ event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection(heldModifiers)
         guard let ch = event.charactersIgnoringModifiers?.lowercased() else { return false }
-        if mods == [.command] { return ["z", "x", "c", "v", "a"].contains(ch) }
+        if mods == [.command] { return ["z", "x", "c", "v", "a", "d"].contains(ch) }
         if mods == [.command, .shift] { return ch == "z" }
         return false
     }

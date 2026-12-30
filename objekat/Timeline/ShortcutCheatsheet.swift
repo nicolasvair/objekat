@@ -198,6 +198,7 @@ enum ShortcutCheatsheet {
                 declared("shortcut.edit.cut"), declared("shortcut.edit.copy"),
                 declared("shortcut.edit.paste"), declared("shortcut.edit.duplicate"),
                 declared("shortcut.edit.selectAll"),
+                declared("shortcut.tab.go"),
                 ShortcutRow(keys: "⌘G", label: L("cheatsheet.group")),
                 ShortcutRow(keys: "⌘L", label: L("cheatsheet.loopSelection")),
                 ShortcutRow(keys: "⌘R", label: L("cheatsheet.rename")),
@@ -213,6 +214,10 @@ enum ShortcutCheatsheet {
                 ShortcutRow(keys: L("cheatsheet.keys.shiftHeld"), label: L("cheatsheet.fineAdjust")),
                 ShortcutRow(keys: "⇧↑ · ⇧↓", label: L("cheatsheet.transposeSemitone")),
             ])]
+        }
+        if ctrl && !cmd && !opt {
+            return [ShortcutSection(title: "⌃", rows: [declared("shortcut.tab.next"),
+                                                       declared("shortcut.tab.previous")])]
         }
         if cmd && opt && !shift && !ctrl {
             return [ShortcutSection(title: "⌥⌘", rows: [declared("shortcut.edit.duplicateTime")])]
