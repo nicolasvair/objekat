@@ -646,52 +646,21 @@ struct ObjectInspectorView: View {
         .opacity(allRefused ? 0.5 : 1)
     }
 
-    // 'stems': the destination, one menu. The background takes the current stem's colour; a mixed
-    // selection shows 'Multiple values' on a neutral background. Each item is prefixed with its
-    // keyboard shortcut number (1 = Main, 2 = the 2nd stem…).
+    // 'stems': the destination, the same selector as a single object's. A mixed selection says 'Multiple
+    // values', with no colour and nothing ticked.
     private var multiStemsZone: some View {
         let current = snap.uniformStemID                              // nil = mixed values
-        let isMain  = current != nil && current == viewModel.mainStemID
-        let stemObj = current.flatMap { id in viewModel.stems.first { $0.id == id } }
-        let tint: Color = current == nil ? Color.secondary : (stemObj?.color ?? .secondary)
-        let label: String = current == nil ? L("inspector.stem.mixedValues")
-                                            : (isMain ? L("stem.main.name") : (stemObj?.name ?? "—"))
+        let stem = current.flatMap { id in viewModel.stems.first { $0.id == id } }
+        func name(_ s: Stem) -> String { s.id == viewModel.mainStemID ? L("stem.main.name") : s.name }
         return zone {
             HStack(spacing: 8) {
                 zoneTitle(L("synoptic.zone.stems"))
-                Menu {
-                    ForEach(Array(viewModel.stems.enumerated()), id: \.element.id) { idx, stem in WithPerceptionTracking {
-                        let itemIsMain = stem.id == viewModel.mainStemID
-                        let prefix = idx < 9 ? "\(idx + 1)  " : ""
-                        let name = itemIsMain ? L("stem.main.name") : stem.name
-                        // A `String` and not a literal: the literal would be a `LocalizedStringKey`,
-                        // and Xcode's extraction would harvest the "%@%@" of the interpolation.
-                        let title = "\(prefix)\(name)"
-                        Button {
-                            viewModel.edit { viewModel.assignStemSelected(stemID: stem.id) }
-                        } label: {
-                            if current == stem.id { Label(title, systemImage: "checkmark") }
-                            else { Text(verbatim: title) }
-                        }
-                    } }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(label)
-                            .font(.caption)
-                            .lineLimit(1).truncationMode(.middle)
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
+                SelectorChip(title: current == nil ? L("inspector.stem.mixedValues") : stem.map(name) ?? "—",
+                             tint: stem?.color, fills: true, help: L("synoptic.stem.help")) {
+                    SelectorMenu.stems(viewModel.stems.map { ($0.id, name($0)) }, current: current) { id in
+                        viewModel.edit { viewModel.assignStemSelected(stemID: id) }
                     }
-                    .padding(.horizontal, 8).frame(height: 22)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(tint.opacity(0.22)))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(tint.opacity(0.5)))
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
             }
         }
     }

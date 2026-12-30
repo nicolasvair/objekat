@@ -14,22 +14,26 @@ struct StemOutputPicker: View {
         let chosen = viewModel.output(of: stem), absent = viewModel.outputIsAbsent(stem)
         let pairs = max(1, AudioDeviceStatus.shared.snapshot.name == nil ? 1 : viewModel.cardOutputPairs)
         let locked = viewModel.audioCardLock
-        Picker(selection: Binding(get: { chosen }, set: { if let why = viewModel.setStemOutput(stem.id, $0) { viewModel.refuse(why) } })) {
-            if !isMain { Text(L("stem.output.main")).tag(StemOutput.main) }
-            ForEach(0..<pairs, id: \.self) { k in Text(L("stem.output.pair", StemOutput.name(ofPair: k))).tag(StemOutput.pair(k)) }
-            if case .pair(let k) = chosen, k >= pairs {
-                let name = StemOutput.name(ofPair: k)
-                Text(absent ? L("stem.output.pair.absent", name) : L("stem.output.pair", name)).tag(chosen)
+        SelectorChip(title: title(chosen, absent: absent), isDimmed: absent, isEnabled: locked == nil,
+                     help: locked ?? L("stem.output.help")) {
+            var choices = (0..<pairs).map { StemOutput.pair($0) }
+            if case .pair(let k) = chosen, k >= pairs { choices.append(chosen) }
+            if !isMain { choices = [.main] + choices + [.none] }
+            return choices.map { choice in
+                .choice(title(choice, absent: absent && choice == chosen), isOn: choice == chosen) {
+                    if let why = viewModel.setStemOutput(stem.id, choice) { viewModel.refuse(why) }
+                }
             }
-            if !isMain { Text(L("stem.output.none")).tag(StemOutput.none) }
-        } label: { EmptyView() }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .controlSize(.small)
+        }
         .fixedSize()
-        .disabled(locked != nil)
-        .opacity(locked == nil ? 1 : 0.5)
-        .help(locked ?? L("stem.output.help"))
+    }
+
+    private func title(_ output: StemOutput, absent: Bool) -> String {
+        switch output {
+        case .main: return L("stem.output.main")
+        case .none: return L("stem.output.none")
+        case .pair(let k): return L(absent ? "stem.output.pair.absent" : "stem.output.pair", StemOutput.name(ofPair: k))
+        }
     }
 }
 
@@ -47,19 +51,18 @@ struct LatencyPicker: View {
     @ViewBuilder private var perceivedBody: some View {
         let card = AudioDeviceStatus.shared.snapshot, ticked = LatencyChoice.ticked(chosen, card: card.bufferSize)
         let tooSmall = chosen != LatencyChoice.min && chosen < card.bufferSize
-        Picker(selection: Binding(get: { ticked }, set: onChoose)) {
-            Text(L("latency.min", AudioMenuModel.formatBuffer(card.bufferSize, sampleRate: card.sampleRate))).tag(LatencyChoice.min)
-            ForEach(LatencyChoice.sizes(card: card.bufferSize), id: \.self) { n in
-                Text(verbatim: AudioMenuModel.formatBuffer(n, sampleRate: card.sampleRate)).tag(n)
+        SelectorChip(title: title(ticked, card: card), isEnabled: locked == nil && card.bufferSize > 0,
+                     help: locked ?? (card.bufferSize <= 0 ? L("audio.menu.noDevice") : tooSmall ? L("latency.kept", String(chosen)) : help)) {
+            ([LatencyChoice.min] + LatencyChoice.sizes(card: card.bufferSize)).map { n in
+                .choice(title(n, card: card), isOn: n == ticked) { onChoose(n) }
             }
-        } label: { EmptyView() }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .controlSize(.small)
+        }
         .fixedSize()
-        .disabled(locked != nil || card.bufferSize <= 0)
-        .opacity(locked == nil && card.bufferSize > 0 ? 1 : 0.5)
-        .help(locked ?? (card.bufferSize <= 0 ? L("audio.menu.noDevice") : tooSmall ? L("latency.kept", String(chosen)) : help))
+    }
+
+    private func title(_ frames: Int, card: AudioDeviceSnapshot) -> String {
+        frames == LatencyChoice.min ? L("latency.min", AudioMenuModel.formatBuffer(card.bufferSize, sampleRate: card.sampleRate))
+                                    : AudioMenuModel.formatBuffer(frames, sampleRate: card.sampleRate)
     }
 }
 
