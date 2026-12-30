@@ -40,3 +40,13 @@ Interface : [../interface/midi.md](../interface/midi.md) · Son : [../moteur/mid
 - **M-MID-19** Annuler retire la prise du projet, pas le fichier du disque.
 - **M-MID-20** Une prise MIDI devient un clip, même sans note.
 - **M-MID-21** Carte débranchée ou erreur : ce qui a été enregistré est gardé.
+
+## Fichiers MIDI
+
+- **M-MID-24** Fichiers lus : `.mid`, `.midi`, `.smf`, `.kar` et `.rmi`, de type 0, 1 et 2, calés en temps musical ou en timecode. Un fichier abîmé donne ce qui a pu en être lu ; un fichier illisible ou sans aucune note est refusé, avec la raison.
+- **M-MID-25** Une piste qui a des notes devient un clip vide (M-MID-06), à son nom. Plusieurs pistes : un groupe au nom du fichier, une ligne par piste, dans l'ordre du fichier. Une seule : un clip au nom du fichier. Si une seule piste porte des notes sur plusieurs canaux, comme dans un type 0, chaque canal compte pour une piste.
+- **M-MID-26** Un clip commence au début du fichier, silence compris, et finit à la fin de sa piste : les pistes restent calées entre elles.
+- **M-MID-27** Sont gardés : notes, vélocités, contrôleurs, pitch bend, pressions. Sont ignorés : choix de son (programme, banque), réglages RPN et NRPN, messages système, paroles, mesure, changements de tempo en cours de fichier.
+- **M-MID-28** Les notes gardent leurs mesures, au tempo du projet. Prendre le tempo du fichier (I-MID-19) le règle comme à la main (M-AUD-05), dans le même pas d'annulation que le dépôt. Un fichier en timecode garde ses durées en secondes.
+- **M-MID-29** Tout est copié dans le projet : le fichier MIDI n'est plus nécessaire ensuite.
+- **M-MID-30** Un dossier déposé ignore les fichiers MIDI qu'il contient.

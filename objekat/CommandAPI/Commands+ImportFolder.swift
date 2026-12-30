@@ -92,7 +92,7 @@ extension CommandRegistry {
                  when the insertion does not apply (nobody below, inside a piano roll, an open \
                  consolidated object…) and the normal drop was done instead — and `placed`: each \
                  object laid down with its `lane` (in its own frame), its display `row`, its `start` \
-                 and its `parent`. ONE undo point per call (none when refused). Not present in \
+                 and its `parent`. A MIDI file whose tempo is not the project's needs `tempo`. ONE undo point per call (none when refused). Not present in \
                  Release builds.
                  """,
                  params: [ParamSpec("paths", "array<string>", "Files and/or folders, in the order dropped."),
@@ -105,7 +105,9 @@ extension CommandRegistry {
                                   + "is taken as is."),
                           ParamSpec("insert_row", "int", required: false,
                                     "Insert BEFORE this display row (the gap between two lanes) "
-                                  + "instead of dropping on a lane; `lane` is then ignored.")],
+                                  + "instead of dropping on a lane; `lane` is then ignored."),
+                          ParamSpec("tempo", "string", required: false,
+                                    "MIDI files: keep the 'project' tempo or take the 'file' one (the drop's question).")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let paths = try Self.strings(p, "paths")
@@ -131,8 +133,20 @@ extension CommandRegistry {
             guard !load.entries.isEmpty else {
                 throw CommandError(code: .invalid_state, message: "nothing to drop (no readable file or audio folder)")
             }
+            let midiTempo: EditViewModel.MidiTempoChoice
+            switch try p.string("tempo", or: "") {
+            case "project": midiTempo = .project
+            case "file":    midiTempo = vm.differingMidiTempo(in: load.entries).map { .file($0.bpm) } ?? .project
+            case "":
+                guard let asked = vm.askMidiTempo(for: load.entries) else {
+                    throw CommandError(code: .invalid_state, message: "cancelled at the tempo question")
+                }
+                midiTempo = asked
+            case let other:
+                throw CommandError(code: .bad_params, message: "unknown tempo '\(other)' (expected 'project' or 'file')")
+            }
             let outcome = vm.commitFileDrop(load.entries, baseLane: lane, baseStart: start,
-                                            mode: mode, insertionRow: insertRow)
+                                            mode: mode, insertionRow: insertRow, midiTempo: midiTempo)
             var out: [String: JSONValue] = ["refused": .bool(outcome.refused)]
             if insertRow != nil {
                 if let pl = outcome.insertion {

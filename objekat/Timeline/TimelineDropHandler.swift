@@ -328,10 +328,11 @@ extension TimelineView {
                 previews[i].name = url?.lastPathComponent ?? ""
             }
             vm.setFileDropPreviews(previews)
+            let bpm = vm.tempo
             await withTaskGroup(of: (Int, EditViewModel.FolderPreviewMeasure).self) { group in
                 for (index, url) in urls.enumerated() {
                     guard let url else { continue }
-                    group.addTask { (index, await EditViewModel.measureForPreview(url)) }
+                    group.addTask { (index, await EditViewModel.measureForPreview(url, bpm: bpm)) }
                 }
                 for await (index, measure) in group {
                     // The hover is over (dropped, left, cancelled): nothing left to reset.
@@ -366,12 +367,13 @@ extension TimelineView {
                              no: L("import.folder.confirm.no"),
                              style: .informational) else { return }
         }
+        guard let midiTempo = vm.askMidiTempo(for: load.entries) else { return }
         let baseLane  = max(0, Int((location.y - rulerHeight) / laneStep))
         // The release is one door, shared with the headless `debug.file_drop`: the gap (if the drop
         // was let go between two lanes) is re-planned from the real model with the real number of
         // entries, an instrument group refuses before any undo point, and ONE undo point covers
         // the shift of the lanes below and the laying down (@see commitFileDrop).
         vm.commitFileDrop(load.entries, baseLane: baseLane, baseStart: start, mode: mode,
-                          insertionRow: insertionRow)
+                          insertionRow: insertionRow, midiTempo: midiTempo)
     }
 }

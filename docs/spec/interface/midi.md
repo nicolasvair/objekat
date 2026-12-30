@@ -27,3 +27,8 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-13** Le bouton Enregistrer est grisé si rien n'est armé, ou si le projet n'a jamais été enregistré et qu'une zone audio est armée. ⌘⇧R lance et arrête.
 - **I-MID-14** La prise se dessine pendant qu'elle s'enregistre.
 - **I-MID-15** Tout refus dit pourquoi : rien d'armé, projet non enregistré, entrée absente, entrée posée où elle ne va pas. Si le disque se remplit pendant la prise, l'app le dit et garde ce qui est enregistré.
+
+## Fichiers MIDI
+
+- **I-MID-18** Déposer un fichier MIDI sur la timeline crée un clip, ou un groupe replié s'il a plusieurs pistes (M-MID-25). Il se dépose comme un son : même aperçu, même aimant, seul ou à plusieurs, mêlé à des sons (I-TIM-24, I-TIM-44).
+- **I-MID-19** Si le tempo du fichier diffère de celui du projet, une question demande au dépôt lequel garder, ou d'annuler. Elle n'est posée qu'une fois par dépôt, pour le premier fichier qui diffère. Un fichier sans tempo, ou en timecode, ne pose pas de question.

@@ -2098,6 +2098,8 @@ inverts the snap during the hover as well as at the release: the modifiers are r
 drag session starves the app's key monitor. `debug.file_drop` (DEBUG) takes an optional `snap` (bool):
 the `start` is then snapped through that same door, the project's snap forced to the value and ⌘
 neutralised (`start` 1.23 s, `snap: true` → the grid; `snap: false` → 1.23). Absent: `start` is taken as is.
+A MIDI file among the `paths` (spec M-MID-24) becomes a clip or a group; when its tempo is not the project's, the
+drop's question is answered by `tempo`: `project` or `file` (`tools/scenario_midi_file_drop.py`).
 
 It does NOT decide any VALUE, and that is a rule and not an exception for the pan. The snap is the
 GRID's, hence TIME's: it says where a thing is PLACED — an object, a mark, an automation point. What

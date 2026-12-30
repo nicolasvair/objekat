@@ -16,10 +16,11 @@ extension EditViewModel {
 
     // MARK: What a drop hands over
 
-    /// One thing dropped, resolved and measured: a file, or a folder already read down to its leaves.
+    /// One thing dropped, resolved and measured: a file, a folder already read down to its leaves, or a MIDI file read.
     enum DropEntry: Sendable {
         case file(FolderImport.FileEntry)
         case folder(FolderImport.Node)
+        case midi(MidiFileEntry)
 
         /// The room it takes on the timeline, in seconds. A folder takes the span of the group it
         /// becomes, which depends on how that group is laid out inside (`mode`).
@@ -27,14 +28,22 @@ extension EditViewModel {
             switch self {
             case .file(let f):   return f.duration
             case .folder(let n): return FolderImport.duration(of: n, mode: mode)
+            case .midi(let m):   return m.duration
             }
         }
 
         var fileCount: Int {
             switch self {
-            case .file:          return 1
+            case .file, .midi:   return 1
             case .folder(let n): return n.fileCount
             }
+        }
+
+        /// The same entry, a MIDI file's beats counted at `bpm`.
+        func atTempo(_ bpm: Double) -> DropEntry {
+            guard case .midi(var m) = self else { return self }
+            m.bpm = bpm
+            return .midi(m)
         }
     }
 
@@ -48,6 +57,7 @@ extension EditViewModel {
     struct DropLoad: Sendable {
         var entries: [DropEntry] = []
         var refusals: [FolderRefusal] = []
+        var midiRefusals: [MidiFileRefusal] = []
         /// Sub-folders left out for sitting below `FolderImport.maxDepth`.
         var omittedDeepFolders = 0
         var fileCount: Int { entries.reduce(0) { $0 + $1.fileCount } }
@@ -127,7 +137,7 @@ extension EditViewModel {
     nonisolated static func loadDropEntries(from urls: [URL]) async -> DropLoad {
         // The plain files first, all measured in ONE pass (same behaviour as before folders existed);
         // the folders one by one (each is a read in itself).
-        let fileIndexes = urls.indices.filter { !isDirectoryURL(urls[$0]) }
+        let fileIndexes = urls.indices.filter { !isDirectoryURL(urls[$0]) && !MidiFile.isMidi(urls[$0]) }
         let measures = await measureFiles(fileIndexes.map { urls[$0] })
         var measuredByIndex: [Int: (duration: Double, size: Int64?)] = [:]
         for (k, i) in fileIndexes.enumerated() { measuredByIndex[i] = measures[k] }
@@ -136,6 +146,15 @@ extension EditViewModel {
         for (i, url) in urls.enumerated() {
             if let m = measuredByIndex[i] {
                 load.entries.append(.file(FolderImport.FileEntry(url: url, duration: m.duration, size: m.size)))
+                continue
+            }
+            if MidiFile.isMidi(url), !isDirectoryURL(url) {
+                do {
+                    load.entries.append(.midi(MidiFileEntry(url: url, file: try MidiFile.read(url))))
+                } catch {
+                    load.midiRefusals.append(MidiFileRefusal(name: url.lastPathComponent,
+                                                             failure: error as? MidiFile.Failure ?? .unreadable))
+                }
                 continue
             }
             let scan = await loadFolder(url)
@@ -225,6 +244,8 @@ extension EditViewModel {
                 if let plan = FolderImport.plan(node, start: slot.startTime, lane: slot.lane, mode: folderMode) {
                     probes.append(Self.groupObject(for: plan))
                 }
+            case .midi(let m):
+                probes.append(Self.midiObject(for: m, start: slot.startTime, lane: slot.lane))
             }
         }
         return refusesAdding(probes, toGroup: gid)
@@ -277,6 +298,8 @@ extension EditViewModel {
                 guard let plan = FolderImport.plan(node, start: slot.startTime, lane: slot.lane,
                                                    mode: folderMode) else { continue }
                 obj = Self.groupObject(for: plan)
+            case .midi(let m):
+                obj = Self.midiObject(for: m, start: slot.startTime, lane: slot.lane)
             }
             if let insertion {
                 // Straight onto the model lane the plan opened (`slot.lane` already is one), in the
@@ -324,10 +347,16 @@ extension EditViewModel {
     ///
     /// Exactly ONE undo point is pushed, BEFORE the first change, and none when refused (the
     /// project's undo convention): the shift of the lanes below and the laying down are one ⌘Z.
+    ///
+    /// `midiTempo`: the answer to `askMidiTempo`. The file's tempo is set inside the same undo point; in bars the
+    /// timeline then stretches under the drop, which keeps its bar.
     @discardableResult
-    func commitFileDrop(_ entries: [DropEntry], baseLane: Int, baseStart: Double,
-                        mode: FileDropMode, insertionRow: Int?) -> FileDropOutcome {
-        guard !entries.isEmpty else { return FileDropOutcome() }
+    func commitFileDrop(_ dropped: [DropEntry], baseLane: Int, baseStart droppedStart: Double,
+                        mode: FileDropMode, insertionRow: Int?,
+                        midiTempo: MidiTempoChoice = .project) -> FileDropOutcome {
+        guard !dropped.isEmpty else { return FileDropOutcome() }
+        var entries = dropped.map { $0.atTempo(tempo) }
+        var baseStart = droppedStart
         let plan = insertionRow.flatMap {
             fileDropInsertionPlan(row: $0, laneCount: Self.fileDropLaneCount(count: entries.count, mode: mode))
         }
@@ -336,15 +365,20 @@ extension EditViewModel {
                               insertion: plan) {
             return FileDropOutcome(refused: true)
         }
-        let dirtyBefore = isDirty
+        let dirtyBefore = isDirty, tempoBefore = tempo
         pushUndo()
+        if case .file(let bpm) = midiTempo {
+            applyTempo(bpm, continuing: true)
+            entries = dropped.map { $0.atTempo(tempo) }
+            if gridMode == .bpm { baseStart *= tempoBefore / tempo }
+        }
         // The same layout computation as the hover's ghost preview (`fileDropLayout`): what is laid
         // down has to be exactly what was shown under the cursor.
         let placed = placeDropEntries(entries, baseLane: baseLane, baseStart: baseStart, mode: mode,
                                       insertion: plan)
         // A drop that landed NOTHING in the model (a target that could not hold it) leaves no undo
         // point behind, the project's convention: no empty undo.
-        if !placed.contains(where: { find(id: $0) != nil }) {
+        if tempo == tempoBefore, !placed.contains(where: { find(id: $0) != nil }) {
             dropUndoPoint()
             isDirty = dirtyBefore
             return FileDropOutcome(placed: [], insertion: plan, refused: false)
@@ -356,6 +390,7 @@ extension EditViewModel {
     /// sub-folders left out for sitting too deep. Silent when all went well. (The command never
     /// comes here: it answers with the same facts in its result.)
     func reportFolderImportIssues(_ load: DropLoad) {
+        reportMidiFileIssues(load)
         if let first = load.refusals.first {
             switch first.failure {
             case .tooManyFiles:
@@ -385,7 +420,11 @@ extension EditViewModel {
     /// when it is small enough to be confirmed-free (`FolderImport.confirmThreshold`): hovering a
     /// whole sample library must not open thousands of files. Past that the rectangle keeps the
     /// waiting width and says only how many files it holds.
-    nonisolated static func measureForPreview(_ url: URL) async -> FolderPreviewMeasure {
+    /// A MIDI file is measured at `bpm`, the project's tempo.
+    nonisolated static func measureForPreview(_ url: URL, bpm: Double) async -> FolderPreviewMeasure {
+        if MidiFile.isMidi(url), !isDirectoryURL(url) {
+            return FolderPreviewMeasure(duration: (try? MidiFile.read(url))?.duration(bpm: bpm))
+        }
         guard isDirectoryURL(url) else { return FolderPreviewMeasure(duration: await readAudioDuration(url)) }
         let scan = await scanFolder(url)
         guard let root = scan.root else { return FolderPreviewMeasure(fileCount: 0) }
