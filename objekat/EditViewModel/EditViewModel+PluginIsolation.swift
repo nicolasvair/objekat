@@ -49,6 +49,30 @@ extension EditViewModel {
             // Out of the engine's own turn: an alert there would hold the main queue.
             RunLoop.main.perform { MainActor.assumeIsolated { self?.pluginNotAnswering(request, name: name) } }
         }
+        engine?.onIsolatedEditorOpens = { [weak self] key in
+            MainActor.assumeIsolated {
+                guard let self, let id = UUID(uuidString: key), let host = self.nativeEditorHosts[id] else { return nil }
+                self.editorChromeRelays[id]?.stop()
+                let relay = EditorChromeRelay(viewModel: self, plugin: id, host: host) { [weak self] state in
+                    self?.engine?.isolatedEditor(key, shows: state)
+                }
+                self.editorChromeRelays[id] = relay
+                return relay.start()
+            }
+        }
+        engine?.onIsolatedEditorSaid = { [weak self] key, action in
+            // Same reason: a preset's name is asked in an alert.
+            RunLoop.main.perform { MainActor.assumeIsolated { UUID(uuidString: key).flatMap { self?.editorChromeRelays[$0] }?.heard(action) } }
+        }
+        engine?.onIsolatedEditorMoved = { [weak self] key, frame, byHand in
+            MainActor.assumeIsolated { if let id = UUID(uuidString: key) { self?.lockedEditorDidMove(id, frame: frame, byHand: byHand) } }
+        }
+    }
+
+    /// Told a turn late: the window may have been opened again since.
+    func isolatedEditorDidClose(_ id: UUID) {
+        guard engine?.isPluginEditorOpen(id.uuidString) != true else { return }
+        editorChromeRelays.removeValue(forKey: id)?.stop()
     }
 
     /// Asked again a minute after « wait ». Without a window, a script answers (`plugin.isolation`, `stop`).

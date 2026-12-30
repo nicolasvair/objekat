@@ -19,7 +19,7 @@ import Foundation
 // the project (a reopened project shows no name: the state is what was saved, the name is history).
 
 /// What the editor's title bar says about a plugin's preset.
-struct PluginPresetStatus: Equatable {
+nonisolated struct PluginPresetStatus: Codable, Equatable {
     var name: String
     /// A factory program of the plugin rather than one of OBJEKAT's presets.
     var isFactory: Bool = false

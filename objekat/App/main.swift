@@ -19,6 +19,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--osc-helper") {
 
 // `pluginhost …`: this binary relaunched as the host of isolated plugins (@see RustEngine/OBJRustPluginHost.h).
 if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "pluginhost" {
+    MainActor.assumeIsolated { PluginHostControls.install() }
     objRunPluginHost(CommandLine.argc, UnsafeRawPointer(CommandLine.unsafeArgv).assumingMemoryBound(to: UnsafePointer<CChar>?.self))
 }
 

@@ -2946,6 +2946,8 @@ file as it was — `tools/scenario_virtual_audio.py` asserts it by hash.
   part of it), `plugins_total` (the longest path), `buffer`, `min`, `total`, `text`.
 * `stem.latency {stem}` — the same for a stem: `latency: {plugins, buffer, min, total, text}`, the plugins being all those crossed to the card.
 * `debug.isolation_menu {host, plugin}` — the « Isolate » line of a plugin card's right click (`null`: none, another mode than `chosen`).
+* `debug.isolated_editor {host, plugin, open?, action?}` — the window of an isolated plugin, which its own process makes (made but never shown in `--headless`): `open`,
+  `frame`, `layout` (where OBJEKAT's controls sit in it, from the bottom left; `one`: all in that window). `action`: what a hand does on one of them, e.g. `{"trims": {"_0": {"input": 4, "output": -4}}}`.
 * `debug.isolation_fault {plugin, fault, value?}` — breaks an isolated plugin's process: `crash`, `hang`, `freeze`, `abort`, `latency`, `freeze_open`.
 * `audio.outputs` — the pairs of the card, `{pair, names, present}`, plus those the project goes to and the card does not have; `open` =
   how many pairs are open (a pair is opened when a project goes to it: the card is reopened, the playback goes on).

@@ -7,6 +7,7 @@
   stuck    a plugin that does not answer is said, the app answers meanwhile; stopped, the others go on; crashes that name nobody are bounded
   latency  a latency that changes on the way is read, and what goes beside it is laid again
   render   an export during which a plugin dies writes no file and says so; the next one is right
+  window   the window its host makes (never shown here): OBJEKAT's controls are in it, and what a hand does on them reaches the project
   modes    all but monitoring: the Main and the monitored chains stay; the kinds chosen; the lock, the file, a recording
 
     ./scenario_plugin_isolation.py /path/to/objekat.app [section ...]
@@ -240,6 +241,33 @@ def render():
     check("and writes no file", not os.path.exists(dead)); got, again = export(a, "r2"), export(a, "r3"); check("the next one is whole, and right (%.0f dB)" % rms(got - again), len(got) == len(want) and rms(got) > -60 and rms(got - again) < -120)
 
 
+def window():
+    a, main, o, p = two("window"); modes_ = (("unmonitored",), ("chosen", LOW), ("all",))
+    ed = lambda **k: a("debug.isolated_editor", host=o[0], plugin=p[0], **k)
+    trims = lambda: a("plugin.trims", plugin=p[0])
+    for m in modes_:
+        isolate(a, *m); up(a, p[0]); ed(open=True)
+        check("%s: it has a layout" % m[0], until(lambda: ed()["layout"] and ed()["frame"][2], 10), ed()); r = ed(); l = r["layout"] or {}
+        if not l: continue
+        W, bar, e, under = l["window"], l["bar"], l["editor"], l["under"]
+        check("one window, OBJEKAT's controls in it", l["one"] and all(k in l for k in ("leading", "trailing", "under")), l)
+        check("never on screen", not l["shown"], l)
+        check("the band: under the plugin, edge to edge, as wide as it", under[1] + under[3] == e[1] and under[0] == e[0] and under[2] == e[2], l)
+        check("the bar: right above the plugin", e[1] + e[3] == bar[1], l)
+        check("padlock at the left of the bar, presets at its right", all(bar[1] <= l[k][1] and l[k][1] + l[k][3] <= bar[1] + bar[3] for k in ("leading", "trailing")) and l["leading"][0] + l["leading"][2] <= l["trailing"][0] and l["trailing"][0] + l["trailing"][2] <= W[2], l)
+        check("the frame the app knows is the whole window's", r["frame"][2:] == W[2:], r)
+        ed(open=False); check("closed", not ed()["open"])
+    ed(open=True); until(lambda: ed()["layout"], 10)
+    ed(action={"begin": {}}); ed(action={"trims": {"_0": {"input": 4, "output": -4}}})
+    check("the trims set there are the project's", until(lambda: trims()["input_db"] == 4 and trims()["output_db"] == -4, 5), trims())
+    a("edit.undo"); check("one gesture, one undo", until(lambda: trims()["input_db"] == 0, 5), trims())
+    play(a); a("debug.isolation_fault", plugin=p[0], fault="crash"); check("its host dies: the window is closed", until(lambda: not ed()["open"], 10), ed()); up(a, p[0]); a("transport.stop")
+    ed(open=True); check("and opens again", until(lambda: ed()["layout"] and ed()["layout"]["one"], 10), ed())
+    m = a("midi.create_clip", start=0.0, end=2.0, lane=3)["id"]; a("instrument.add", id=m, identifier="AudioUnit:Synths/aumu,dls ,appl"); i = a("instrument.list", id=m)["instruments"][0]["id"]; up(a, i)
+    ei = lambda **k: a("debug.isolated_editor", host=m, plugin=i, **k)
+    ei(open=True); check("an instrument: the same window", until(lambda: ei()["layout"] and ei()["layout"]["one"] and ei()["layout"].get("under"), 10), ei())
+
+
 def modes():
     a, main, o, p = two("modes"); m = put(a, main, LOW, 0.9); d = put(a, o[1], DLY)
     a("input.enable"); a("timesel.set", start=0, end=4, lanes=[4]); g = a("rec.drop", lane=4, time=5, first=0, count=1)["group"]; q = put(a, g, LOW, 0.7)
@@ -263,7 +291,7 @@ def modes():
 
 
 if __name__ == "__main__":
-    for n, f in (("sound", sound_), ("crash", crash), ("stuck", stuck), ("latency", latency), ("render", render), ("modes", modes)):
+    for n, f in (("sound", sound_), ("crash", crash), ("stuck", stuck), ("latency", latency), ("render", render), ("window", window), ("modes", modes)):
         if not WANT or n in WANT: print("— " + n, flush=True); f()
     shutil.rmtree(WORK, ignore_errors=True)
     print("\n" + ("ALL PASS" if not ko else "%d FAILED" % ko)); sys.exit(1 if ko else 0)

@@ -13,9 +13,10 @@ final class BuiltInPluginEditorWindowController: NSWindowController, NSWindowDel
     init(plug: ObjectPlugin, viewModel: EditViewModel, onClose: @escaping () -> Void) {
         self.onClose = onClose
 
+        let chrome = LocalEditorChrome(viewModel, plugin: plug.id)
         let content = VStack(spacing: 0) {
             BuiltInPluginEditorView(viewModel: viewModel, plug: plug)
-            PluginExpertBar(viewModel: viewModel, plugin: plug.id)
+            PluginExpertBar(chrome: chrome)
         }
             .padding(2)
             .background(
@@ -44,7 +45,7 @@ final class BuiltInPluginEditorWindowController: NSWindowController, NSWindowDel
 
         // The preset menu, at the right of the native title bar (the JUCE window lays the same one).
         let presets = NSTitlebarAccessoryViewController()
-        let menu = NSHostingView(rootView: PluginPresetMenu(viewModel: viewModel, plugin: plug.id)
+        let menu = NSHostingView(rootView: PluginPresetMenu(chrome: chrome)
             .padding(.trailing, 8))
         menu.frame = NSRect(x: 0, y: 0, width: PluginPresetMenu.width + 8, height: 28)
         presets.view = menu

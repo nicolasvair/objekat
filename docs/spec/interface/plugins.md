@@ -28,7 +28,7 @@ Modèle : [../modele/plugins.md](../modele/plugins.md) · Son : [../moteur/plugi
 
 ## Fenêtre de plugin
 
-- **I-PLG-13** Dans la barre de titre : cadenas, interrupteur, preset. Sous le plugin : sidechain, entrée, sortie, égaliser, compensation.
+- **I-PLG-13** Dans la barre de titre : cadenas, interrupteur, preset. Sous le plugin, dans la même fenêtre : sidechain, entrée, sortie, égaliser, compensation.
 - **I-PLG-14** Entrée et sortie se règlent séparément. La flèche ↔ entre les deux les bouge ensemble : ce qu'elle ajoute en entrée, elle le retire en sortie.
 - **I-PLG-15** « Égaliser » compare le niveau perçu à l'entrée et à la sortie du plugin, sur les 5 dernières secondes jouées fenêtre ouverte, puis règle la compensation seule. Il faut être en lecture, avec au moins 1 s de signal. Le réglage reste ensuite fixe.
 - **I-PLG-16** Le cadenas garde la fenêtre visible quoi qu'on sélectionne, et la rouvre avec le projet.

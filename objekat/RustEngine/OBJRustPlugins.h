@@ -425,7 +425,7 @@ static NSString* rustSide(int mode) { return @[ @"left", @"left", @"right", @"su
 - (BOOL)pluginHasEditor:(NSString*)key { auto* h = [self held:key]; return h && h->p && h->p->hasEditor(); }
 static NSWindow* rustWindow(juce::DocumentWindow& w) { void* v = w.getWindowHandle(); return v ? [(__bridge NSView*) v window] : nil; }
 - (NSWindow*)pluginEditorNSWindow:(NSString*)key { auto it = _windows.find(rustJ(key)); return it == _windows.end() ? nil : rustWindow(*it->second); }
-- (void)setPluginEditorsFloating:(BOOL)on { _editorsSunk = !on; for (auto& [k, w] : _windows) w->setAlwaysOnTop(on); for (auto& [k, a] : _awayWindows) { [self tellWindow:k what:on ? oprust::HostWindows::Float : oprust::HostWindows::Sink]; [self layPanel:a]; } }
+- (void)setPluginEditorsFloating:(BOOL)on { _editorsSunk = !on; for (auto& [k, w] : _windows) w->setAlwaysOnTop(on); for (auto& [k, a] : _awayWindows) { [self tellWindow:k what:on ? oprust::HostWindows::Float : oprust::HostWindows::Sink]; } }
 - (NSArray<NSString*>*)visiblePluginEditorKeys { NSMutableArray* a = [NSMutableArray array]; for (auto& [k, w] : _windows) if (w->isVisible()) [a addObject:rustNS(k)]; for (auto& [k, w] : _awayWindows) if (w.visible) [a addObject:rustNS(k)]; return a; }
 - (NSArray<NSString*>*)openPluginEditorKeys { NSMutableArray* a = [NSMutableArray array]; for (auto& [k, w] : _windows) [a addObject:rustNS(k)]; for (auto& [k, w] : _awayWindows) [a addObject:rustNS(k)]; return a; }
 - (void)hidePluginEditors:(NSArray<NSString*>*)keys { for (NSString* k in keys) if (auto it = _windows.find(rustJ(k)); it != _windows.end()) it->second->setVisible(false); else [self showAway:rustJ(k) on:NO]; }

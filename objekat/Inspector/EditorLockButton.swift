@@ -5,16 +5,15 @@ import Perception
 /// The padlock beside the close button of every editor window (@see EditViewModel+EditorLocks): the same view in
 /// the JUCE title bar of a native editor and in the AppKit one of a built-in or of an image effect.
 struct EditorLockButton: View {
-    let viewModel: EditViewModel
-    let editor: UUID
+    let chrome: any EditorChrome
 
     static let size = NSSize(width: 22, height: 18)
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
     @ViewBuilder private var perceivedBody: some View {
-        let locked = viewModel.isEditorLocked(editor)
-        Button { viewModel.toggleEditorLock(editor) } label: {
+        let locked = chrome.isLocked
+        Button { chrome.act(.lock) } label: {
             Image(systemName: locked ? "lock.fill" : "lock.open")
                 .font(.system(size: 11))
                 .foregroundColor(locked ? .accentColor : .secondary)
@@ -25,20 +24,12 @@ struct EditorLockButton: View {
         .help(L(locked ? "editor.lock.on.help" : "editor.lock.off.help"))
     }
 
-    /// For the JUCE title bar, which is dark whatever the app's appearance.
-    static func hosted(viewModel: EditViewModel, editor: UUID) -> NSView {
-        let view = NSHostingView(rootView: EditorTitleButtons(viewModel: viewModel, editor: editor)
-            .environment(\.colorScheme, .dark))
-        view.appearance = NSAppearance(named: .darkAqua)
-        view.frame = NSRect(origin: .zero, size: EditorTitleButtons.size(viewModel, editor))
-        return view
-    }
-
     /// For a native title bar.
     static func accessory(viewModel: EditViewModel, editor: UUID) -> NSTitlebarAccessoryViewController {
         let controller = NSTitlebarAccessoryViewController()
-        let view = NSHostingView(rootView: EditorTitleButtons(viewModel: viewModel, editor: editor))
-        view.frame = NSRect(origin: .zero, size: EditorTitleButtons.size(viewModel, editor))
+        let buttons = EditorTitleButtons(chrome: LocalEditorChrome(viewModel, plugin: editor))
+        let view = NSHostingView(rootView: buttons)
+        view.frame = NSRect(origin: .zero, size: buttons.size)
         controller.view = view
         controller.layoutAttribute = .leading
         return controller
@@ -49,21 +40,25 @@ struct EditorLockButton: View {
 /// the card's own (`togglePluginEnabled`), instruments and FX link instances included. An ARA source or an image effect
 /// has the padlock alone.
 struct EditorTitleButtons: View {
-    let viewModel: EditViewModel
-    let editor: UUID
+    let chrome: any EditorChrome
 
-    static func size(_ viewModel: EditViewModel, _ editor: UUID) -> NSSize {
+    var size: NSSize {
         let one = EditorLockButton.size
-        return viewModel.editorSwitch(editor) == nil ? one : NSSize(width: one.width * 2, height: one.height)
+        return chrome.isOn == nil ? one : NSSize(width: one.width * 2, height: one.height)
+    }
+
+    static func hosted(_ chrome: any EditorChrome) -> NSView {
+        let buttons = EditorTitleButtons(chrome: chrome)
+        return buttons.inEditorWindow(size: buttons.size)
     }
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
     @ViewBuilder private var perceivedBody: some View {
         HStack(spacing: 0) {
-            EditorLockButton(viewModel: viewModel, editor: editor)
-            if let on = viewModel.editorSwitch(editor) {
-                Button { viewModel.flipEditorSwitch(editor) } label: {
+            EditorLockButton(chrome: chrome)
+            if let on = chrome.isOn {
+                Button { chrome.act(.power) } label: {
                     Image(systemName: "power")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(on ? .accentColor : .secondary)

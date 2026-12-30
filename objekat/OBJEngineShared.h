@@ -46,6 +46,12 @@ juce::DocumentWindow* objMakePluginEditorWindow(const std::string& key, const ju
                                                 juce::AudioProcessorEditor* editor, bool isARA, bool floating, NSInteger colorHex,
                                                 const std::vector<juce::Component*>& open, std::function<void()> onClose);
 
+/// Editors' windows are made and never shown: a host launched with no interface (the scenarios).
+void objKeepPluginEditorsUnseen();
+/// Where the pieces of an editor's window are, in the window: "window", "bar", "editor", "leading", "trailing", "under", each
+/// [x, y, w, h] from the bottom left; "one": every view of ours is in that very window.
+NSDictionary* objPluginEditorLayout(juce::DocumentWindow& window);
+
 /// What the app gives the editors' windows, once for the process (@see the setters of OBJEngineCore.h).
 void objSetPluginKeyFallback(BOOL (^ _Nullable b)(NSEvent* _Nonnull));
 void objSetPluginEditorAccessoryProvider(NSView* _Nullable (^ _Nullable b)(NSString* _Nonnull));
@@ -56,8 +62,6 @@ void objSetPluginEditorFrameRecorder(void (^ _Nullable b)(NSString* _Nonnull, NS
 
 /// The same, asked for a window that lives in another process (@see RustEngine/OBJRustIsolated.h).
 BOOL objPluginKeyFallback(NSEvent* e);
-NSView* _Nullable objPluginEditorAccessory(NSString* key);
-NSView* _Nullable objPluginEditorTitleAccessory(NSString* key);
 BOOL objPlacePluginEditor(NSString* key, NSSize size, NSPoint* origin);
 void objRecordPluginEditorFrame(NSString* key, NSRect frame);
 

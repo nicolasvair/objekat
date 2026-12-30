@@ -270,6 +270,27 @@ extension CommandRegistry {
             return .object(["menu": m.map { .object(["name": .string($0.name), "on": .bool($0.isOn), "refusal": $0.refusal.map { .string($0) } ?? .null]) } ?? .null])
         }
 
+        register("debug.isolated_editor",
+                 summary: """
+                 The window of an isolated plugin, in its host: made but never shown without an interface. `open`: opens it (true) or closes \
+                 it. `action`: what a hand does on OBJEKAT's controls there (@see EditorChromeAction, as JSON). Answers `open`, `frame`, \
+                 `layout` (the last one heard, a new one being asked for: call again).
+                 """,
+                 params: [ParamSpec("host", "uuid", "The object, stem or input that carries it."), ParamSpec("plugin", "uuid", "An isolated plugin."),
+                          ParamSpec("open", "bool", required: false, "Absent = as it is."), ParamSpec("action", "object", required: false, "One gesture.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel(), engine = try CommandContext.shared.requireEngine()
+            let id = try p.uuid("plugin"), key = id.uuidString
+            if let open = try p.optionalBool("open") {
+                vm.nativeEditorHosts[id] = try p.uuid("host")
+                if open { engine.openPluginEditor(key, colorHex: 0x808080) } else { engine.closePluginEditor(key) }
+            }
+            let action = try p.raw["action"].map { try JSONEncoder().encode($0) }
+            let layout = engine.debugIsolatedEditor(key, plays: action), f = engine.isolatedEditorFrame(key)
+            return .object(["open": .bool(engine.isPluginEditorOpen(key)), "layout": layout.map { JSONValue.fromFoundation($0) } ?? .null,
+                            "frame": .array([f.minX, f.minY, f.width, f.height].map { .number(Double($0)) })])
+        }
+
         register("debug.isolation_fault",
                  summary: "Breaks an isolated plugin's host: `crash`, `hang` (in the sound), `freeze`, `abort` (out of it, the second naming nobody), `latency` (`value` samples more), `freeze_open` (its next opening).",
                  params: [ParamSpec("plugin", "uuid", "An isolated plugin."), ParamSpec("fault", "string", "One of the above."),

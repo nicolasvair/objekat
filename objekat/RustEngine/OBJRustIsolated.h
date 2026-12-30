@@ -16,7 +16,7 @@
         const std::string exe = [[NSBundle mainBundle] executablePath].UTF8String; __unsafe_unretained OBJEngineCore* me = self;
         // Never destroyed, like the engine: an idle host closes by itself, and all of them with the app.
         _sandbox = new oprust::Hosts(exe, 4, _rack->sr, _rack->block, true, (mach_port_t) MACH_PORT_NULL, 1500);
-        _sandbox->limitMs = 10000; _sandbox->windows = NSApp.activationPolicy == NSApplicationActivationPolicyRegular;
+        _sandbox->limitMs = 10000; _sandbox->windows = NSApp.activationPolicy == NSApplicationActivationPolicyRegular; _sandbox->unseen = !_sandbox->windows;
         _sandbox->onNews = [me] { if (!me->_newsAsked.exchange(true)) dispatch_async(dispatch_get_main_queue(), ^{ me->_newsAsked = false; [me readHostNews]; }); };
         oprust::gAway = _sandbox;
         [self makePlayer:YES];                       // its threads now wait for a plugin no longer than their block
@@ -97,23 +97,24 @@
 - (void)tell:(oprust::Remote&)r window:(int)what with:(const juce::MemoryBlock&)b { if (auto* h = r.alive()) { oprust::Msg m; m.op = oprust::kWindow; m.id = r.id; m.a = what; h->post(m, b); } }
 - (void)tellWindow:(const juce::String&)k what:(int)what { if (auto h = _rack->find(k)) if (auto* r = h->away()) [self tell:*r window:what with:{}]; }
 - (void)openAway:(oprust::Held&)h colour:(NSInteger)colour {
-    auto* r = h.away(); if (!_sandbox->windows || !r->alive()) return;
-    if (@available(macOS 14.0, *)) if (NSRunningApplication* a = [NSRunningApplication runningApplicationWithProcessIdentifier:r->alive()->pid]) [NSApp yieldActivationToApplication:a];
+    auto* r = h.away(); if (!r->alive()) return;
+    if (@available(macOS 14.0, *)) if (_sandbox->windows && !_opensEditorsQuietly) if (NSRunningApplication* a = [NSRunningApplication runningApplicationWithProcessIdentifier:r->alive()->pid]) [NSApp yieldActivationToApplication:a];
     if (_awayWindows.count(h.key)) { [self showAway:h.key on:YES]; [self tell:*r window:oprust::HostWindows::Front with:{}]; return; }
     juce::MemoryOutputStream o; o.writeString(h.key); o.writeString(h.p->getName()); o.writeInt((int) colour); o.writeBool(!_editorsSunk);
-    r->window = true; _awayWindows[h.key] = {}; [self tell:*r window:oprust::HostWindows::Open with:o.getMemoryBlock()];
+    if (NSData* controls = _onIsolatedEditorOpens ? _onIsolatedEditorOpens(rustNS(h.key)) : nil) o.write(controls.bytes, controls.length);
+    r->window = true; _awayWindows[h.key] = {}; _awayWindows[h.key].quiet = _opensEditorsQuietly; [self tell:*r window:oprust::HostWindows::Open with:o.getMemoryBlock()];
 }
 /// `gone`: the host took it away.
 - (void)closeAway:(const juce::String&)key gone:(BOOL)gone {
     auto it = _awayWindows.find(key); if (it == _awayWindows.end()) return; const juce::String k = key; auto w = it->second; _awayWindows.erase(it);
     if (!NSIsEmptyRect(w.frame)) objRecordPluginEditorFrame(rustNS(k), w.frame);
-    [w.panel orderOut:nil]; [w.panel release];
+    [w.layout release];
     if (auto h = _rack->find(k)) if (auto* r = h->away()) { r->window = false; if (!gone) [self tell:*r window:oprust::HostWindows::Close with:{}]; }
     if (!gone && !NSApp.isActive && [self isHostInFront]) [NSApp activateIgnoringOtherApps:YES];
 }
 - (void)showAway:(const juce::String&)k on:(BOOL)on {
     auto it = _awayWindows.find(k); if (it == _awayWindows.end()) return; it->second.visible = on;
-    [self tellWindow:k what:on ? oprust::HostWindows::Show : oprust::HostWindows::Hide]; if (on) [self layPanel:it->second]; else [it->second.panel orderOut:nil];
+    [self tellWindow:k what:on ? oprust::HostWindows::Show : oprust::HostWindows::Hide];
 }
 - (BOOL)isHostInFront {
     if (!_sandbox) return NO; const pid_t front = [NSWorkspace sharedWorkspace].frontmostApplication.processIdentifier;
@@ -123,7 +124,9 @@
     if (m.op == oprust::kKey) { [self hostKey:b]; return; }
     auto it = _awayWindows.find(k); if (it == _awayWindows.end()) return; NSString* key = rustNS(k);
     if (m.op == oprust::kGone || m.a == OBJAwayCross) { if (m.op == oprust::kGone) { [self closeAway:k gone:YES]; if (_onEditorVisibilityChanged) _onEditorVisibilityChanged(key, NO); } else [self closePluginEditor:key]; return; }
-    juce::MemoryInputStream s(b, false); const double x = s.readDouble(), y = s.readDouble(), w = s.readDouble(), h = s.readDouble(); auto& a = it->second; a.frame = NSMakeRect(x, y, w, h);
+    if (m.a == OBJAwaySaid) { if (_onIsolatedEditorSaid) _onIsolatedEditorSaid(key, objDataOf(b)); return; }
+    if (m.a == OBJAwayLayout) { [it->second.layout release]; it->second.layout = [[NSJSONSerialization JSONObjectWithData:objDataOf(b) options:0 error:nil] retain]; return; }
+    juce::MemoryInputStream s(b, false); const double x = s.readDouble(), y = s.readDouble(), w = s.readDouble(), h = s.readDouble(); const bool hand = s.readBool(); auto& a = it->second; a.frame = NSMakeRect(x, y, w, h);
     if (m.a == OBJAwayAsks) {
         NSPoint o = a.frame.origin;
         // The same rules as a window of the app's: where it was, else centred, stepping down from the others.
@@ -132,27 +135,21 @@
             const auto on = [&] { for (auto& r : open) if (std::hypot(NSMinX(r) - o.x, NSMaxY(r) - o.y - h) < 2 || std::hypot(NSMidX(r) - o.x - w / 2, NSMidY(r) - o.y - h / 2) < 2) return true; return false; };
             for (int i = 0; i < 64 && on(); ++i) { o.x += 24; o.y -= 24; }
         }
-        a.frame.origin = o; juce::MemoryOutputStream to; to.writeDouble(o.x); to.writeDouble(o.y);
+        a.frame.origin = o; juce::MemoryOutputStream to; to.writeDouble(o.x); to.writeDouble(o.y); to.writeBool(a.quiet);
         if (auto held = _rack->find(k)) if (auto* r = held->away()) [self tell:*r window:oprust::HostWindows::Place with:to.getMemoryBlock()];
-        [self makePanel:a for:key];
-    }
-    [self layPanel:a];
+    } else if (_onIsolatedEditorMoved) _onIsolatedEditorMoved(key, a.frame, hand);
 }
-/// The app's own controls (presets, sidechain) cannot be drawn in another process's window: a strip of ours, under it.
-- (void)makePanel:(OBJRustAwayWindow&)a for:(NSString*)key {
-    NSView *presets = objPluginEditorTitleAccessory(key), *band = objPluginEditorAccessory(key); if (a.panel || (!presets && !band)) return;
-    const CGFloat top = presets ? 28 : 0, low = band ? std::max<CGFloat>(1, band.frame.size.height) : 0, w = std::max<CGFloat>(a.frame.size.width, 300);
-    a.panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, w, top + low) styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:YES];
-    a.panel.releasedWhenClosed = NO; a.panel.hidesOnDeactivate = NO; a.panel.becomesKeyOnlyIfNeeded = YES; a.panel.backgroundColor = [NSColor windowBackgroundColor]; a.panel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-    NSView* root = a.panel.contentView;
-    if (band) { band.frame = NSMakeRect(0, 0, w, low); band.autoresizingMask = NSViewWidthSizable; [root addSubview:band]; }
-    if (presets) { const CGFloat pw = std::min<CGFloat>(std::max<CGFloat>(60, presets.frame.size.width), w - 12); presets.frame = NSMakeRect(w - pw - 6, low + 3, pw, 22); presets.autoresizingMask = NSViewMinXMargin; [root addSubview:presets]; }
+- (void)isolatedEditor:(NSString*)key shows:(NSData*)state { [self isolatedEditor:key what:oprust::HostWindows::Controls with:state]; }
+- (void)isolatedEditor:(NSString*)key what:(int)what with:(NSData*)d {
+    if (!_awayWindows.count(rustJ(key))) return;
+    if (auto h = _rack->find(rustJ(key))) if (auto* r = h->away()) [self tell:*r window:what with:d ? juce::MemoryBlock(d.bytes, d.length) : juce::MemoryBlock()];
 }
-- (void)layPanel:(OBJRustAwayWindow&)a {
-    if (!a.panel) return; if (!a.visible) { [a.panel orderOut:nil]; return; }
-    NSRect f = a.panel.frame; f.size.width = std::max<CGFloat>(a.frame.size.width, 300); f.origin = NSMakePoint(NSMinX(a.frame), NSMinY(a.frame) - f.size.height);
-    for (NSScreen* s in [NSScreen screens]) if (NSIntersectsRect(s.frame, a.frame) && NSMinY(f) < NSMinY(s.visibleFrame) && NSMaxY(a.frame) + f.size.height <= NSMaxY(s.visibleFrame)) f.origin.y = NSMaxY(a.frame);
-    a.panel.level = _editorsSunk ? NSNormalWindowLevel : NSFloatingWindowLevel; [a.panel setFrame:f display:YES]; if (!a.panel.visible) [a.panel orderFront:nil];
+- (NSRect)isolatedEditorFrame:(NSString*)key { auto it = _awayWindows.find(rustJ(key)); return it == _awayWindows.end() ? NSZeroRect : it->second.frame; }
+- (NSDictionary*)debugIsolatedEditor:(NSString*)key plays:(NSData*)action {
+    auto it = _awayWindows.find(rustJ(key)); if (it == _awayWindows.end()) return nil;
+    if (action) [self isolatedEditor:key what:oprust::HostWindows::Play with:action];
+    [self isolatedEditor:key what:oprust::HostWindows::Layout with:nil];
+    return it->second.layout ? [[it->second.layout retain] autorelease] : @{};
 }
 /// A key the plugin left, pressed in its own process: the same road as from a window of ours, then the menus.
 - (void)hostKey:(const juce::MemoryBlock&)b {

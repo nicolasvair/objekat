@@ -20,7 +20,7 @@ extension EditViewModel {
     func toggleEditorLock(_ id: UUID) {
         if isEditorLocked(id) {
             unlockEditor(id)
-        } else if let frame = editorWindow(id)?.frame {
+        } else if let frame = editorFrame(id) {
             lockEditor(id, topLeft: CGPoint(x: frame.minX, y: frame.maxY))
         }
     }
@@ -44,6 +44,15 @@ extension EditViewModel {
         builtInEditorWindows[id]?.window ?? engine?.pluginEditorNSWindow(id.uuidString)
             ?? VideoEffectEditorWindow.window(id)
     }
+
+    /// The window of an isolated plugin is in another process: only its frame is known (@see EditorChrome).
+    func editorFrame(_ id: UUID) -> CGRect? {
+        if let window = editorWindow(id) { return window.frame }
+        guard let away = engine?.isolatedEditorFrame(id.uuidString), !away.isEmpty else { return nil }
+        return away
+    }
+
+    private func hasEditorWindow(_ id: UUID) -> Bool { editorWindow(id) != nil || engine?.isPluginEditorOpen(id.uuidString) == true }
 
     /// Every editor open, hidden by f + H or not.
     var openEditorIDs: [UUID] {
@@ -86,7 +95,7 @@ extension EditViewModel {
 
     func editorBirthOrigin(_ id: UUID, size: CGSize) -> CGPoint {
         guard let area = editorBirthAreas.removeValue(forKey: id) ?? Self.clickedScreenArea() else { return .zero }
-        let taken = openEditorIDs.filter { $0 != id }.compactMap { editorWindow($0)?.frame }
+        let taken = openEditorIDs.filter { $0 != id }.compactMap { editorFrame($0) }
         return EditorLockRules.birthOrigin(size: size, in: area, taken: taken)
     }
 
@@ -97,7 +106,7 @@ extension EditViewModel {
         engine?.setPluginEditorLockViewProvider { [weak self] key in
             MainActor.assumeIsolated {
                 guard let self, let id = UUID(uuidString: key) else { return nil }
-                return EditorLockButton.hosted(viewModel: self, editor: id)
+                return EditorTitleButtons.hosted(LocalEditorChrome(self, plugin: id))
             }
         }
         guard hasInterface, editorMoveObservers.isEmpty else { return }
@@ -114,10 +123,14 @@ extension EditViewModel {
 
     private func editorWindowDidMove(_ window: NSWindow) {
         guard !editorLocks.isEmpty,
-              let id = editorLocks.keys.first(where: { editorWindow($0) === window }),
-              let stored = editorLocks[id]?.topLeft else { return }
-        let moved = CGPoint(x: window.frame.minX, y: window.frame.maxY)
-        let byHand = NSEvent.pressedMouseButtons != 0 || NSApp.currentEvent?.type == .leftMouseUp
+              let id = editorLocks.keys.first(where: { editorWindow($0) === window }) else { return }
+        lockedEditorDidMove(id, frame: window.frame,
+                            byHand: NSEvent.pressedMouseButtons != 0 || NSApp.currentEvent?.type == .leftMouseUp)
+    }
+
+    func lockedEditorDidMove(_ id: UUID, frame: CGRect, byHand: Bool) {
+        guard let stored = editorLocks[id]?.topLeft else { return }
+        let moved = CGPoint(x: frame.minX, y: frame.maxY)
         guard EditorLockRules.acceptsMove(from: stored, to: moved, placed: editorPlacedTopLefts[id],
                                           byHand: byHand, screens: NSScreen.screens.map(\.frame)) else { return }
         editorPlacedTopLefts[id] = nil
@@ -135,7 +148,7 @@ extension EditViewModel {
         editorPlacedTopLefts = [:]
     }
 
-    func isLockedEditorOpen(_ id: UUID) -> Bool { lockedEditorsHeldOpen.contains(id) || editorWindow(id) != nil }
+    func isLockedEditorOpen(_ id: UUID) -> Bool { lockedEditorsHeldOpen.contains(id) || hasEditorWindow(id) }
 
     /// What the file holds: the locks whose plugin still exists (one deleted keeps its lock in memory, for an undo).
     func editorLocksForDocument() -> [String: EditorWindowLock]? {
@@ -150,7 +163,7 @@ extension EditViewModel {
 
     /// The document is leaving the screen: its locked windows close, and come back with it.
     func holdOpenLockedEditors() {
-        for id in editorLocks.keys where editorWindow(id) != nil { lockedEditorsHeldOpen.insert(id) }
+        for id in editorLocks.keys where hasEditorWindow(id) { lockedEditorsHeldOpen.insert(id) }
     }
 
     enum LockableEditor {
@@ -199,9 +212,11 @@ extension EditViewModel {
     /// Mac) stays marked open in the document.
     func reopenLockedEditors(attempt: Int = 0) {
         guard hasInterface else { return }
-        let wanted = lockedEditorsHeldOpen.filter { editorLocks[$0] != nil && editorWindow($0) == nil }
+        let wanted = lockedEditorsHeldOpen.filter { editorLocks[$0] != nil && !hasEditorWindow($0) }
         guard !wanted.isEmpty else { return }
         let known = lockableEditors()
+        engine?.opensEditorsQuietly = true
+        defer { engine?.opensEditorsQuietly = false }
         for id in wanted {
             guard let editor = known[id] else { continue }
             lockedEditorsReopening.insert(id)
