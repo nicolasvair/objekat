@@ -141,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
         MainMenuCleanup.install()
-        TabShortcut.install { [weak self] in self?.workspace }
+        AppKeyShortcut.install { [weak self] in self?.workspace }
     }
 
     /// Shuts the command server down cleanly: the socket is a file, and leaving it behind would
@@ -451,7 +451,7 @@ struct ObjekatMenus {
         }
         // WINDOW: the app's own windows and nothing else — no Minimise/Zoom, no tiling, no list of the open
         // windows (MainMenuCleanup takes off what AppKit lays back). The tabs' keys have no entry here
-        // (@see TabShortcut).
+        // (@see AppKeyShortcut).
         Group {
             CommandGroup(replacing: .windowSize) {}
             CommandGroup(replacing: .windowList) {}

@@ -204,7 +204,7 @@ extension AppShortcutCatalog {
             list.append(AppShortcut(id, key, rule, label: label, context: context, kind: kind))
         }
 
-        // ── macOS ──────────────────────────────────────────────────────────────────────────────────────────────
+        // ── macOS (⌘H, ⌥⌘H and ⌘M have no menu entry: @see AppKeyShortcut) ──────────────────────────────────────────────────────────────────────────────────────────────
         add("system.quit", .char("q"), .exact(cmd), "shortcut.system.quit", "system", kind: .system)
         add("system.hide", .char("h"), .exact(cmd), "shortcut.system.hide", "system", kind: .system)
         add("system.hideOthers", .char("h"), .exact([cmd, opt]), "shortcut.system.hideOthers", "system", kind: .system)
@@ -270,10 +270,10 @@ extension AppShortcutCatalog {
         add("menu.export", .char("e"), .exact(cmd), "menu.file.export", "menu", kind: .menu)
         add("menu.closeTab", .char("w"), .exact(cmd), "menu.file.closeTab", "menu", kind: .menu)
         add("menu.diagnosticReport", .char("i"), .exact([ctrl, opt, cmd]), "diag.menu.report", "menu", kind: .menu)
-        add("tab.next", .keyCode(tab), .exact(ctrl), "shortcut.tab.next", "navigation")
-        add("tab.previous", .keyCode(tab), .exact([ctrl, shift]), "shortcut.tab.previous", "navigation")
+        add("menu.nextTab", .keyCode(tab), .exact(ctrl), "shortcut.tab.next", "navigation")
+        add("menu.previousTab", .keyCode(tab), .exact([ctrl, shift]), "shortcut.tab.previous", "navigation")
         for code in digitKeyCodes + keypadDigitKeyCodes {
-            add("tab.go.\(code)", .keyCode(code), .exact(cmd), "shortcut.tab.go", "navigation")
+            add("menu.goToTab.\(code)", .keyCode(code), .exact(cmd), "shortcut.tab.go", "navigation")
         }
         return list
     }()

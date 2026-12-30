@@ -199,6 +199,7 @@ enum ShortcutCheatsheet {
                 declared("shortcut.edit.paste"), declared("shortcut.edit.duplicate"),
                 declared("shortcut.edit.selectAll"),
                 declared("shortcut.tab.go"),
+                declared("shortcut.system.hide"), declared("shortcut.system.minimize"),
                 ShortcutRow(keys: "⌘G", label: L("cheatsheet.group")),
                 ShortcutRow(keys: "⌘L", label: L("cheatsheet.loopSelection")),
                 ShortcutRow(keys: "⌘R", label: L("cheatsheet.rename")),
@@ -220,7 +221,8 @@ enum ShortcutCheatsheet {
                                                        declared("shortcut.tab.previous")])]
         }
         if cmd && opt && !shift && !ctrl {
-            return [ShortcutSection(title: "⌥⌘", rows: [declared("shortcut.edit.duplicateTime")])]
+            return [ShortcutSection(title: "⌥⌘", rows: [declared("shortcut.edit.duplicateTime"),
+                                                        declared("shortcut.system.hideOthers")])]
         }
         if opt && !cmd && !shift && !ctrl {
             // The two '⌥ = copy' rows have moved into the move band, which says them DURING the
