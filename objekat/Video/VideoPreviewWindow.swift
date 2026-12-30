@@ -12,7 +12,8 @@ import QuartzCore
 //
 // The panel has NO frame and NO title bar (2026-11-26): it is the picture and nothing else. The hand
 // moves it by dragging the picture, resizes it by any of its four edges or corners, and a double click
-// fills the screen it is on (a second double click gives the old frame back). Closing goes through the
+// fills the screen it is on (a second double click gives the old frame back, and so does Esc when
+// @see VideoEscapeRule says so). Closing goes through the
 // Window menu's entry, as showing it does.
 //
 // Opening goes through ONE function, `show`, guarded by `hasInterface`'s condition: `--headless`
@@ -195,6 +196,12 @@ final class VideoPreviewWindow: NSObject, NSWindowDelegate {
     /// The panel's frame before it filled the screen; nil while it does not.
     private var frameBeforeFullScreen: NSRect?
     var isFullScreen: Bool { frameBeforeFullScreen != nil }
+    /// While full screen: was the last click on the picture? The panel is never key, so the focus is read
+    /// off the clicks. The monitor lives with the full screen.
+    private var videoClickedLast = false
+    private var clickMonitor: Any?
+    /// The Esc that left the full screen is still held: its repeats are swallowed too.
+    private var swallowsEscapeRepeat = false
 
     /// Connects the controller's auto-show to this window. Called once, with the session's start.
     func install(for controller: VideoPreviewController) {
@@ -262,12 +269,40 @@ final class VideoPreviewWindow: NSObject, NSWindowDelegate {
             p.hasShadow = false
             p.setFrame(screen.frame, display: true)
             view.isFullScreen = true
+            watchClicks()
         }
+    }
+
+    private func watchClicks() {
+        videoClickedLast = true            // full screen is asked for on the picture
+        guard clickMonitor == nil else { return }
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.videoClickedLast = event.window is VideoPreviewPanel }
+            return event
+        }
+    }
+
+    /// Asked by the timeline's key monitor on every bare Esc, before anything else reads it. True = the
+    /// picture left the full screen and the key is spent.
+    func consumesEscape(isRepeat: Bool, projectWindow: NSWindow?) -> Bool {
+        if isRepeat { return swallowsEscapeRepeat }
+        let shown = projectWindow.flatMap { $0.isVisible && !$0.isMiniaturized ? $0.screen : nil }
+        swallowsEscapeRepeat = VideoEscapeRule.leavesFullScreen(
+            isFullScreen: isFullScreen && isVisible,
+            videoScreen: panel?.screen.flatMap(Self.number), projectScreen: shown.flatMap(Self.number),
+            videoClickedLast: videoClickedLast)
+        if swallowsEscapeRepeat { leaveFullScreen(display: true) }
+        return swallowsEscapeRepeat
+    }
+
+    private static func number(_ screen: NSScreen) -> Int? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue
     }
 
     private func leaveFullScreen(display: Bool) {
         guard let p = panel, let back = frameBeforeFullScreen else { return }
         frameBeforeFullScreen = nil
+        if let m = clickMonitor { NSEvent.removeMonitor(m); clickMonitor = nil }
         p.level = .floating
         p.hasShadow = true
         p.setFrame(back, display: display)

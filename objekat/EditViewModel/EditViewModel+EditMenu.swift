@@ -1,6 +1,6 @@
 import AppKit
 
-// MARK: - What ⌘Z / ⌘X / ⌘C / ⌘V / ⌘A do, for the keyboard AND the Edit menu
+// MARK: - What ⌘Z / ⌘X / ⌘C / ⌘V / ⌘A / ⌘D do, for the keyboard AND the Edit menu
 
 /// ONE definition of the edit shortcuts, read by two doors: the timeline's key monitor
 /// (@see TimelineKeyHandler) and the Edit menu's entries (@see objekatApp). The monitor sees a key
@@ -21,6 +21,29 @@ extension EditViewModel {
     /// A menu entry: the responder chain's selector while text is typed, otherwise the project's action.
     func performEditMenu(_ selector: Selector, _ action: () -> Void) {
         if textInputHasKeyboard { NSApp.sendAction(selector, to: nil, from: nil) } else { action() }
+    }
+
+    /// The menu's Duplicate. No standard selector exists for it: while text is typed it does nothing, nor
+    /// with a script canvas or the plugin browser in front.
+    func performDuplicateMenu() {
+        guard !textInputHasKeyboard, !pluginBrowserOpen, !(NSApp.keyWindow is ExtensionCanvasPanel) else { return }
+        performDuplicateShortcut()
+    }
+
+    /// ⌘D.
+    func performDuplicateShortcut() {
+        if pluginSurfaceHasKeyboard {
+            duplicateSelectedPlugins()     // the signal view (internal undo push)
+        } else if sendSurfaceHasKeyboard {
+            // The send cards hold the keyboard and have no ⌘D: a dead key, not a duplication of the
+            // OBJECTS the hand is plainly not pointing at.
+        } else if liveMidiExpressionRange != nil {
+            // A passage of expression has no ⌘D: a dead key, not a duplication of the clip.
+        } else if !selectedMidiNoteIDs.isEmpty {
+            duplicateSelectedMidiNotes()   // the piano-roll context (internal undo push)
+        } else {
+            edit { duplicateSelected() }
+        }
     }
 
     /// ⌘Z / ⇧⌘Z, for `edit.undo` / `edit.redo` too: one step, an open consolidated object included — it stays open, and the

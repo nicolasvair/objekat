@@ -55,7 +55,7 @@ for m in re.finditer(r'^\s+add\("([^"]+)", \.(keyCode|char)\(([^)]*)\), .*?, "([
 if "for code in digitKeyCodes + keypadDigitKeyCodes" in catalog_src:
     declared_codes.update(digits + keypad)
     ids += ["tool.stemAssign.%d" % c for c in digits + keypad] + ["menu.goToTab.%d" % c for c in digits + keypad]
-    label_keys.update(["shortcut.tool.stemAssign", "menu.window.goToTab"])
+    label_keys.update(["shortcut.tool.stemAssign", "shortcut.tab.go"])
 declared_codes.discard(None)
 
 print("\n── the declaration ─────────────────────────────────────────────────────────────────────────")

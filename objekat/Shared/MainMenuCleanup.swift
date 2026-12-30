@@ -58,8 +58,34 @@ enum MainMenuCleanup {
                 main.removeItem(top)
                 continue
             }
+            if main.index(of: top) == 0 { pruneAppMenu(sub) }
+            if isWindowMenu(sub) { pruneWindowMenu(sub) }
             prune(sub)
         }
+    }
+
+    /// The application menu: Services and the three hiding entries go, should AppKit lay them back.
+    private static let appVisibilityActions: Set<String> = ["hide:", "hideOtherApplications:", "unhideAllApplications:"]
+
+    @MainActor
+    private static func pruneAppMenu(_ menu: NSMenu) {
+        for item in menu.items.reversed() {
+            let hides = item.action.map { appVisibilityActions.contains(NSStringFromSelector($0)) } ?? false
+            if hides || (item.submenu != nil && item.submenu === NSApp.servicesMenu) { menu.removeItem(item) }
+        }
+    }
+
+    /// The Window menu keeps the app's own windows only: AppKit adds tiling entries, tab entries and the list
+    /// of the open windows, under titles and selectors that change with the system. So what stays is named.
+    private static var windowEntries: Set<String> { [L("menu.window.videoPreview"), L("menu.window.midiMapping")] }
+
+    private static func isWindowMenu(_ menu: NSMenu) -> Bool {
+        menu.items.contains { windowEntries.contains($0.title) }
+    }
+
+    private static func pruneWindowMenu(_ menu: NSMenu) {
+        let kept = windowEntries
+        for item in menu.items.reversed() where !kept.contains(item.title) { menu.removeItem(item) }
     }
 
     private static func isUnwanted(_ item: NSItem) -> Bool {
