@@ -901,9 +901,14 @@ enum SynopticLayout {
     static let stemsZoneH: CGFloat = 36
 
     // The 'input' zone (a recording zone, at the top, the stems' counterpart): the same width as the stems
-    // zone; TWO rows — the title plus the input's menu, then the take mode's menu.
+    // zone; the title plus the input's menu, then the take mode's menu on a second row when it is shown.
     static let inputZoneW: CGFloat = stemsZoneW
-    static let inputZoneH: CGFloat = 66
+    static let inputZoneH: CGFloat = showsTakeMode ? 66 : stemsZoneH
+
+    /// The choice "mute the previous take / add without muting" is OFF the screen (December 2026), and may come
+    /// back: `true` brings back its row and the height it needs. The model, the saved value and the command
+    /// `rec.set_take_mode` do not depend on it: an object set to "add" still adds.
+    static let showsTakeMode = false
     /// The wire between the input zone and the head zone.
     static let inputGap: CGFloat = 24
 

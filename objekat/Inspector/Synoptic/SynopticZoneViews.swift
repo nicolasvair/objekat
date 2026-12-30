@@ -892,7 +892,7 @@ struct StemsZoneView: View {
 //
 // The stems zone's counterpart at the TOP, outside the object's frame. Two rows: the title with the menu of
 // the card's inputs (the stereo pairs above the monos — the wire below follows: one wire or two — and "None" last),
-// then the menu of the take mode. Greyed (and unusable) while a recording runs: the zone's input is frozen at
+// then the menu of the take mode (hidden: `SynopticLayout.showsTakeMode`). Greyed (and unusable) while a recording runs: the zone's input is frozen at
 // the press. An input the zone keeps but the card does not have is shown with its name and "absent".
 
 struct RecordInputZoneView: View {
@@ -919,7 +919,7 @@ struct RecordInputZoneView: View {
                     Spacer(minLength: 0)
                     inputMenu
                 }
-                takeModeMenu
+                if SynopticLayout.showsTakeMode { takeModeMenu }
             }
             .padding(.horizontal, 12)
             .frame(width: rect.width, height: rect.height, alignment: .center)

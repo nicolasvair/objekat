@@ -27,6 +27,7 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-13** Le bouton Enregistrer est grisé si rien n'est armé, ou si le projet n'a jamais été enregistré et qu'une zone audio est armée. ⌘⇧R lance et arrête.
 - **I-MID-14** La prise se dessine pendant qu'elle s'enregistre.
 - **I-MID-15** Tout refus dit pourquoi : rien d'armé, projet non enregistré, entrée absente, entrée posée où elle ne va pas. Si le disque se remplit pendant la prise, l'app le dit et garde ce qui est enregistré.
+- **I-MID-20** Le choix entre muter la prise précédente et ajouter sans muter n'est pas à l'écran pour le moment. Il existe toujours : un objet réglé sur « ajouter » le reste (M-MID-16), et la commande `rec.set_take_mode` le change.
 
 ## Fichiers MIDI
 
