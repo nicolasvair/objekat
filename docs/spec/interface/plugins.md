@@ -9,7 +9,7 @@ Modèle : [../modele/plugins.md](../modele/plugins.md) · Son : [../moteur/plugi
 - **I-PLG-03** « + » sur un câble ouvre huit directions, chacune avec une zone proche et une zone lointaine, soit seize zones réglables : plugin, étage de gain, branche, envoi, catégories. Une zone lointaine vide fait comme la proche. Les réglages valent pour tous les projets. Une zone liée à un plugin désinstallé est grisée. Un simple clic ouvre le navigateur.
 - **I-PLG-04** Un fil seul = mono, deux = stéréo.
 - **I-PLG-05** Chaque plugin a un VU et un interrupteur. Un étage de gain n'a pas d'interrupteur.
-- **I-PLG-06** Tout groupe propose Image ou Son, et s'ouvre sur Son.
+- **I-PLG-06** Tout groupe propose Image ou Son, comme tout objet qui a les deux, et s'ouvre sur Son ; un objet qui n'a que l'image s'ouvre sur Image. Le côté choisi est gardé par objet, avec le projet, comme l'onglet du panneau (I-TIM-43) : ni annulable, ni compté comme une modification.
 - **I-PLG-22** S'il y a plus de place que nécessaire, le synoptique s'élargit pour occuper environ 75 % de la largeur visible, image comprise. La hauteur ne change pas. Plus large que cela au minimum, il garde sa taille et défile.
 
 ## Cartes

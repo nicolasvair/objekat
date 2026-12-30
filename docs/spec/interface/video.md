@@ -7,7 +7,7 @@ Modèle : [../modele/video.md](../modele/video.md) · Rendu : [../moteur/video.m
 - **I-VID-03** L'image s'affiche dans une fenêtre à part, sans cadre : glisser l'image la déplace, ses bords la redimensionnent, un double-clic met en plein écran. Elle s'ouvre seule dès que le projet a une image, et se cache quand on passe dans une autre application.
 - **I-VID-04** Le bloc image montre des vignettes, sans ses effets.
 - **I-VID-05** Fondus, mute et coupe marchent comme sur un son.
-- **I-VID-06** Les effets image sont dans le synoptique, mode Image : glitch, flou, couleur, pixelisation, seuil, miroir, grain, courbes, LUT, vignette, datamosh, transformation (M-VID-09), et ceux des extensions, comme Hydra (M-HYD-25).
+- **I-VID-06** Les effets image sont dans le synoptique, mode Image (I-PLG-06) : glitch, flou, couleur, pixelisation, seuil, miroir, grain, courbes, LUT, vignette, datamosh, transformation (M-VID-09), et ceux des extensions, comme Hydra (M-HYD-25).
 - **I-VID-07** L'aperçu suit le geste : fondu, réglage, courbe.
 - **I-VID-08** La taille et la cadence d'une vidéo exportée se choisissent dans la fenêtre d'export. Par défaut : celles de la première image de la plage. Une image d'une autre forme est ajustée sans déformation, avec du noir autour.
 - **I-VID-09** Le format des vidéos consolidées se choisit dans les préférences (M-VID-08).

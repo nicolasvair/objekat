@@ -2145,6 +2145,8 @@ may then be NEGATIVE on a looping reversed clip (its window is longer than what 
 - `object.set_reversed` on a looping **audio clip** turns each lap round in its own place: edges, laps, curves and
   markers do not move. Without a loop the whole window is mirrored, its curves and markers with it.
 - `object.set_source_offset` on a looping **audio clip** slides the pattern inside the file, its bounds with it.
+- `debug.synoptic_side {id, side?}` -> `{side}`: the side of an object's synoptic, `image` or `sound` (I-PLG-06); `side` puts it
+  there, as a click on the switch. Refused for an object that has only one side. Asserted by `tools/scenario_synoptic_side.py`.
 - `debug.waveform_reading {id, times, trim?, resize?}` = what the DRAWING of an audio clip reads: `file` (the second of the
   file shown at each of `times`, local seconds) and `laps` (where a lap starts). With `trim` / `resize` (seconds), what is
   shown while the hand holds an edge that far, before the release. Changes nothing.

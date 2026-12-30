@@ -44,9 +44,6 @@ struct ObjectInspectorView: View {
     /// A send box's gesture: every level as it stood at the start, and the box's value then.
     @State private var sendAnchors: [UUID: Float] = [:]
     @State private var sendOrigin: Double = 0
-    /// A mixed object (a group holding a picture): its synoptic shows the picture's effects instead of
-    /// the sound's chain. A picture alone has no sound and always shows them.
-    @State private var showsImageSynoptic = false
 
     var body: some View { WithPerceptionTracking { perceivedBody.environment(\.mappingContext, viewModel) } }
 
@@ -90,16 +87,18 @@ struct ObjectInspectorView: View {
         // outside the tracked body, hence its own `WithPerceptionTracking`.)
         //
         // A group gets the Image / Sound switch, whatever it holds, ABOVE the scroll
-        // view, centred on the visible width: it does not scroll away with the chain.
-        VStack(spacing: 0) {
+        // view, centred on the visible width: it does not scroll away with the chain. The side is the OBJECT's own,
+        // kept with the project (@see SynopticSide).
+        let showsImage = viewModel.showsImageSynoptic(obj)
+        return VStack(spacing: 0) {
             if obj.isGroup || obj.showsPicture && !obj.isPicture {
-                MediaModeSwitch(showsImage: Binding(get: { showsImageSynoptic }, set: { image in
+                MediaModeSwitch(showsImage: Binding(get: { showsImage }, set: { image in
                     // The cards selected leave the screen: ⌫ must not reach them there. The keyboard stays
                     // with the signal view, empty-handed, so that it does not fall on the group either.
-                    if image != showsImageSynoptic, viewModel.pluginSurfaceHasKeyboard || viewModel.sendSurfaceHasKeyboard {
+                    if image != showsImage, viewModel.pluginSurfaceHasKeyboard || viewModel.sendSurfaceHasKeyboard {
                         viewModel.setPluginSelection([], host: id, isImage: image)
                     }
-                    showsImageSynoptic = image
+                    viewModel.setImageSynoptic(id, image)
                 }))
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
@@ -124,15 +123,10 @@ struct ObjectInspectorView: View {
         // No padding of its own: the 8 pt that used to be laid above and below here are the signal view's
         // now (its `embeddedPad`), so they belong to the marquee's surface instead of being a dead strip.
         VStack(alignment: .leading, spacing: 6) {
-            if obj.isPicture {
+            // The switch itself sits above the scroll view (@see singleObjectColumns). A choice kept by an object
+            // that no longer has a picture (its image was taken out) is not followed: it has no switch to leave it.
+            if obj.isGroup || obj.showsPicture, viewModel.showsImageSynoptic(obj) {
                 VideoSynopticView(viewModel: viewModel, objectID: id, embeddedViewport: viewport)
-            } else if obj.isGroup || obj.showsPicture {
-                // The switch itself sits above the scroll view (@see singleObjectColumns).
-                if showsImageSynoptic {
-                    VideoSynopticView(viewModel: viewModel, objectID: id, embeddedViewport: viewport)
-                } else {
-                    SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false, embeddedViewport: viewport)
-                }
             } else {
                 SynopticBoundView(viewModel: viewModel, objectID: id, scrolls: false, embeddedViewport: viewport)
             }
