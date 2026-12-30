@@ -28,7 +28,7 @@ struct SidechainSourceTree {
 }
 
 /// What the strip says about the current key.
-struct SidechainCurrent: Equatable {
+nonisolated struct SidechainCurrent: Codable, Equatable {
     var name: String
     /// nil = the key is live; otherwise why the engine does not apply it.
     var inactiveReason: String?

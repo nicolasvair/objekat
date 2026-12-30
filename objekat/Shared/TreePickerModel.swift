@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - The model (pure: no view, no engine, no view-model)
 
 /// A padlock on a branch: open, it is nearly transparent and shows as the pointer comes near; closed, it stays visible.
-struct TreePickerPadlock: Equatable {
+struct TreePickerPadlock: Codable, Equatable {
     var closed: Bool
     var help: String
     var enabled: Bool = true
@@ -20,8 +20,8 @@ struct TreePickerPadlock: Equatable {
 /// children are always shown one level in. A `note` is one line of grey text, not choosable. A `branch`
 /// is a row that ONLY opens and closes its children (the whole row is the button), with the current
 /// value in grey at its right: the audio menu's Output / Input / Rate / Buffer.
-struct TreePickerNode: Identifiable, Equatable {
-    enum Role: Equatable { case choice, header, note, branch }
+struct TreePickerNode: Codable, Identifiable, Equatable {
+    enum Role: Codable, Equatable { case choice, header, note, branch }
 
     let id: String
     var name: String
@@ -68,7 +68,7 @@ struct TreePickerNode: Identifiable, Equatable {
 }
 
 /// A block of rows with an optional title. A titled section can be folded.
-struct TreePickerSection: Identifiable, Equatable {
+struct TreePickerSection: Codable, Identifiable, Equatable {
     let id: String
     /// nil = the rows stand with no title (the sidechain's « None »).
     var title: String? = nil

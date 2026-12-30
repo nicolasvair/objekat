@@ -39,7 +39,7 @@ struct HostWindows {
     virtual void drop (int id) = 0;
     virtual bool event (NSEvent*) = 0;            // vrai : déjà servi
     virtual int owner (NSEvent*) = 0;             // l'instance dont la fenêtre reçoit cet événement, -1 sinon
-    enum { Open = 1, Place, Close, Hide, Show, Front, Float, Sink, Hear };
+    enum { Open = 1, Place, Close, Hide, Show, Front, Float, Sink, Hear, Controls, Layout, Play };
 };
 static std::unique_ptr<HostWindows> gWindows;
 struct Editor;
@@ -263,7 +263,7 @@ struct Remote : juce::AudioPluginInstance {
 
 // Les hôtes. Les instances d'une même sorte vont ensemble : certains plugins se parlent (Pro-Q 4). Le coupable d'un plantage part seul dans le sien.
 struct Hosts {
-    std::string exe; int count; double sr; int block; bool rt; mach_port_t port; double hangMs; double wakeMs = 1; bool offline = gOffline, windows = false;
+    std::string exe; int count; double sr; int block; bool rt; mach_port_t port; double hangMs; double wakeMs = 1; bool offline = gOffline, windows = false, unseen = false;      // unseen : ses fenêtres sont faites, jamais montrées (les scénarios)
     // Attendre un plugin a une limite (l'app) ; au-delà il est dit bloqué, et c'est l'utilisateur qui tranche. 0 : le banc, sans limite.
     double limitMs = 0; double patience() const { return limitMs > 0 ? std::min (2000.0, limitMs) : 0; }      // ce que le fil principal attend une réponse : au-delà elle arrivera d'elle-même
     static constexpr double kForgetMs = 600000; static constexpr int kMost = 3;
@@ -288,7 +288,7 @@ struct Hosts {
         void* m = mmap (nullptr, sizeof (PlugRegion), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); close (fd); auto undo = [&] { if (m != MAP_FAILED) munmap (m, sizeof (PlugRegion)); shm_unlink (h->shm.c_str()); return nullptr; }; if (m == MAP_FAILED) return undo();
         h->r = new (m) PlugRegion; h->r->periodMs.store (1000.0 * block / sr); int sv[2]; if (socketpair (AF_UNIX, SOCK_STREAM, 0, sv) != 0) return undo(); h->sock = sv[0]; fcntl (sv[0], F_SETFD, FD_CLOEXEC);
         for (int s : sv) { int big = 1 << 20; setsockopt (s, SOL_SOCKET, SO_SNDBUF, &big, sizeof big); setsockopt (s, SOL_SOCKET, SO_RCVBUF, &big, sizeof big); }
-        std::vector<std::string> v = { exe, "pluginhost", "--shm=" + h->shm, "--fd=" + std::to_string (sv[1]), "--block=" + std::to_string (block), "--sr=" + std::to_string (sr), std::string ("--rt=") + (rt ? "1" : "0"), "--wake=" + std::to_string (wakeMs), std::string ("--offline=") + (offline ? "1" : "0"), std::string ("--windows=") + (windows ? "1" : "0") };
+        std::vector<std::string> v = { exe, "pluginhost", "--shm=" + h->shm, "--fd=" + std::to_string (sv[1]), "--block=" + std::to_string (block), "--sr=" + std::to_string (sr), std::string ("--rt=") + (rt ? "1" : "0"), "--wake=" + std::to_string (wakeMs), std::string ("--offline=") + (offline ? "1" : "0"), std::string ("--windows=") + (windows ? "1" : unseen ? "2" : "0") };
         std::vector<char*> av; for (auto& s : v) av.push_back (s.data()); av.push_back (nullptr);
         if (port != MACH_PORT_NULL) mach_ports_register (mach_task_self(), &port, 1);
         // Rien d'autre que sa prise ne passe à l'hôte : un son ouvert dont il hériterait empêcherait d'éjecter un disque.

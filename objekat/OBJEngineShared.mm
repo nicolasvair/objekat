@@ -102,10 +102,11 @@ void objSetPluginEditorLockViewProvider(NSView* (^b)(NSString*)) { auto old = gP
 void objSetPluginEditorPlacementProvider(BOOL (^b)(NSString*, NSSize, NSPoint*)) { auto old = gPluginEditorPlacementProvider; gPluginEditorPlacementProvider = [b copy]; [old release]; }
 void objSetPluginEditorFrameRecorder(void (^b)(NSString*, NSRect)) { auto old = gPluginEditorFrameRecorder; gPluginEditorFrameRecorder = [b copy]; [old release]; }
 BOOL objPluginKeyFallback(NSEvent* e) { return gPluginKeyFallback ? gPluginKeyFallback(e) : NO; }
-NSView* objPluginEditorAccessory(NSString* key) { return gPluginEditorAccessoryProvider ? gPluginEditorAccessoryProvider(key) : nil; }
-NSView* objPluginEditorTitleAccessory(NSString* key) { return gPluginEditorTitleAccessoryProvider ? gPluginEditorTitleAccessoryProvider(key) : nil; }
 BOOL objPlacePluginEditor(NSString* key, NSSize size, NSPoint* origin) { return gPluginEditorPlacementProvider ? gPluginEditorPlacementProvider(key, size, origin) : NO; }
 void objRecordPluginEditorFrame(NSString* key, NSRect frame) { if (gPluginEditorFrameRecorder) gPluginEditorFrameRecorder(key, frame); }
+
+static bool gPluginEditorsUnseen = false;
+void objKeepPluginEditorsUnseen() { gPluginEditorsUnseen = true; }
 
 struct OBJPluginEditorWindow : public juce::DocumentWindow {
     std::function<void()> onClose;
@@ -199,7 +200,7 @@ struct OBJPluginEditorWindow : public juce::DocumentWindow {
         setResizable(resizable, false);
         centreWithSize(juce::jmax(400, getWidth()),
                        juce::jmax(200, getHeight()));
-        setVisible(true);
+        setVisible(!gPluginEditorsUnseen);
         // Premier plan par défaut, mais pas inconditionnel : l'explorateur de plugins doit
         // pouvoir passer devant (cf. setPluginEditorsFloating:).
         setAlwaysOnTop(floating);
@@ -291,6 +292,28 @@ juce::DocumentWindow* objMakePluginEditorWindow(const std::string& key, const ju
         if (b != win->getBounds()) win->setBounds(b);
     }
     return win;
+}
+
+NSDictionary* objPluginEditorLayout(juce::DocumentWindow& window) {
+    auto* win = dynamic_cast<OBJPluginEditorWindow*>(&window); if (!win || !win->getPeer()) return @{};
+    NSWindow* n = [(__bridge NSView*) win->getPeer()->getNativeHandle() window];
+    NSMutableDictionary* out = [NSMutableDictionary dictionary]; BOOL one = YES;
+    const int high = win->getHeight();
+    auto put = [&](NSString* name, juce::Rectangle<int> r) { out[name] = @[ @(r.getX()), @(high - r.getBottom()), @(r.getWidth()), @(r.getHeight()) ]; };
+    auto view = [&](NSString* name, juce::NSViewComponent* c) {
+        if (!c) return;
+        put(name, win->getLocalArea(c, c->getLocalBounds()));
+        NSWindow* in = [(__bridge NSView*) c->getView() window];      // JUCE attaches a view the first time its window shows
+        one = one && c->getPeer() == win->getPeer() && (in == n || (!in && !n.visible));
+    };
+    put(@"window", win->getLocalBounds()); put(@"bar", win->getTitleBarArea());
+    if (auto* h = dynamic_cast<OBJEditorHolder*>(win->getContentComponent())) {
+        if (h->editor) put(@"editor", win->getLocalArea(h->editor.get(), h->editor->getLocalBounds()));
+        view(@"under", h->band.get());
+    }
+    view(@"leading", win->lockAccessory.get()); view(@"trailing", win->titleAccessory.get());
+    out[@"one"] = @(one); out[@"shown"] = @((BOOL) n.visible);
+    return out;
 }
 
 // MARK: - The catalogue

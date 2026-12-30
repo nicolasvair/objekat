@@ -64,7 +64,12 @@ enum Localization {
 
     /// To be called BEFORE any interface is built — so very early in `main.swift`.
     nonisolated static func applyLaunchOverride(_ arguments: LaunchArguments) {
-        guard let code = arguments.language, supported.contains(code) else { return }
+        if let code = arguments.language { use(code) }
+    }
+
+    /// A plugin's host process is told the app's own (@see HostedEditorChrome).
+    nonisolated static func use(_ code: String) {
+        guard code != current, supported.contains(code) else { return }
 
         // The native path, for everything that does not go through `L()`: system menus, AppKit
         // panels, date formats.

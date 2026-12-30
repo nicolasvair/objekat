@@ -8,25 +8,24 @@ import Perception
 /// playing at the same time as a tree of groups). Under the native UI of an AU/VST3 (hosted by
 /// `OBJEditorHolder`, @see OBJEngineShared.mm) as under a built-in's editor.
 struct SidechainControls: View {
-    let viewModel: EditViewModel
-    let host: UUID
-    let plugin: UUID
+    let chrome: any EditorChrome
+    let sidechain: EditorSidechain
 
     @State private var pickerShown = false
 
-    private var picking: Bool { viewModel.sidechainPick == SidechainPick(host: host, plugin: plugin) }
+    private var picking: Bool { sidechain.picking }
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
     @ViewBuilder private var perceivedBody: some View {
-        let current = viewModel.sidechainCurrent(host: host, plugin: plugin)
+        let current = sidechain.current
         HStack(spacing: 6) {
             Image(systemName: FeatureIcons.sidechainReception)
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.secondary)
                 .help(L("sidechain.strip.icon.help"))
 
-            Button { viewModel.beginSidechainPick(host: host, plugin: plugin) } label: {
+            Button { chrome.act(.pickSource) } label: {
                 Image(systemName: "scope")
                     .font(.system(size: 11))
                     .frame(width: 22, height: 18)
@@ -38,7 +37,9 @@ struct SidechainControls: View {
             .buttonStyle(.plain)
             .help(picking ? L("sidechain.strip.choosing") : L("sidechain.strip.choose.help"))
 
-            Button { pickerShown.toggle() } label: {
+            Button {
+                if pickerShown { pickerShown = false } else { chrome.readSources { pickerShown = true } }
+            } label: {
                 HStack(spacing: 4) {
                     Text(verbatim: current?.name ?? L("plugin.sidechain.none"))
                         .lineLimit(1)
@@ -57,7 +58,7 @@ struct SidechainControls: View {
             .buttonStyle(.plain)
             .help(current?.inactiveReason.map { L("plugin.sidechain.inactive", $0) } ?? L("sidechain.strip.source.help"))
             .popover(isPresented: $pickerShown, arrowEdge: .bottom) { WithPerceptionTracking {
-                SidechainSourcePicker(viewModel: viewModel, host: host, plugin: plugin) { pickerShown = false }
+                SidechainSourcePicker(chrome: chrome) { pickerShown = false }
             } }
         }
     }
@@ -67,26 +68,26 @@ struct SidechainControls: View {
 /// click on its NAME; its chevron opens its children (a native menu could not do both: a submenu's
 /// title is not clickable on macOS). Refused entries stay visible, greyed, their reason as help.
 /// The list and the popover are `TreePickerPopover`'s (Shared/), shared with the audio menu; this
-/// type only turns the view-model's `SidechainSourceTree` into rows and a click into a key.
+/// type only turns a click into a key.
 struct SidechainSourcePicker: View {
-    let viewModel: EditViewModel
-    let host: UUID
-    let plugin: UUID
+    let chrome: any EditorChrome
     let dismiss: () -> Void
-
-    /// The id of the « None » row; every other row carries its object's or stem's UUID string.
-    private static let noneID = "none"
 
     var body: some View {
         WithPerceptionTracking {
-            TreePickerPopover(sections: { Self.sections(viewModel.sidechainSourceTree(host: host, plugin: plugin)) },
+            TreePickerPopover(sections: { chrome.sources },
                               closesOnChoose: true,
-                              onChoose: { choose($0) },
+                              onChoose: { chrome.act(.setSource(UUID(uuidString: $0))) },
                               dismiss: dismiss)
         }
     }
+}
 
-    /// Pure: the picker's content, as the shared component lists it.
+/// Pure: the picker's content, as the shared component lists it.
+enum SidechainSources {
+    /// The id of the « None » row; every other row carries its object's or stem's UUID string.
+    private static let noneID = "none"
+
     static func sections(_ tree: SidechainSourceTree?) -> [TreePickerSection] {
         guard let tree else { return [] }
         func node(_ n: SidechainSourceTree.Node, _ current: UUID?) -> TreePickerNode {
@@ -105,9 +106,5 @@ struct SidechainSourcePicker: View {
                               nodes: tree.objects.map { node($0, tree.current) }, initiallyOpen: true,
                               emptyText: L("sidechain.picker.noObjects")),
         ]
-    }
-
-    private func choose(_ id: String) {
-        try? viewModel.setSidechain(host: host, plugin: plugin, source: id == Self.noneID ? nil : UUID(uuidString: id))
     }
 }

@@ -66,8 +66,8 @@ struct OBJRustTakenMidi { std::string device; int64_t clock; uint8_t b[3]; };
 /// The card's own word that something about it changed.
 struct OBJRustCardWatcher : juce::ChangeListener { std::function<void()> said; void changeListenerCallback(juce::ChangeBroadcaster*) override { said(); } };
 
-/// The window of an isolated plugin, in its host: what we know of it, and the strip of ours under it.
-struct OBJRustAwayWindow { NSRect frame = NSZeroRect; bool visible = true; NSPanel* panel = nil; };
+/// The window of an isolated plugin, in its host: what we know of it. `quiet`: it opens without taking the keyboard.
+struct OBJRustAwayWindow { NSRect frame = NSZeroRect; bool visible = true, quiet = false; NSDictionary* layout = nil; };
 
 /// The card hands its blocks to whichever player is in place. `player` changes only while the card does not call.
 struct OBJRustCardCallback : juce::AudioIODeviceCallback {
@@ -138,6 +138,7 @@ static BOOL gOBJAudioDisabled = NO, gVirtualMidi = NO;      // set by main.swift
 
 @synthesize isDocumentInFlight = _isDocumentInFlight, onNeedsDocument = _onNeedsDocument, onPhotograph = _onPhotograph, onEditorVisibilityChanged = _onEditorVisibilityChanged, onPluginParamTouched = _onPluginParamTouched, onPluginHand = _onPluginHand, onLinkedPluginStateSynced = _onLinkedPluginStateSynced, onConsolidateEditParamChanged = _onConsolidateEditParamChanged;
 @synthesize onAudioDeviceChanged = _onAudioDeviceChanged, onInputCardLost = _onInputCardLost, onRecordingFinished = _onRecordingFinished, onMidiDevicesChanged = _onMidiDevicesChanged, onControlMidiEvents = _onControlMidiEvents, onPluginNotAnswering = _onPluginNotAnswering;
+@synthesize onIsolatedEditorOpens = _onIsolatedEditorOpens, onIsolatedEditorSaid = _onIsolatedEditorSaid, onIsolatedEditorMoved = _onIsolatedEditorMoved, opensEditorsQuietly = _opensEditorsQuietly;
 @synthesize audioProbePair = _audioProbePair;
 @synthesize onARAContentChanged = _onARAContentChanged, onARATransportRequest = _onARATransportRequest;
 

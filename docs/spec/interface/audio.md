@@ -29,4 +29,4 @@ Modèle : [../modele/audio.md](../modele/audio.md) · Son : [../moteur/audio.md]
 ## Isolation des plugins
 
 - **I-AUD-16** La catégorie « Autre » contient « Isoler les plugins » : Non, Toute la session, Tout sauf le monitoring, Plugins spécifiques. Une info-bulle explique chaque choix. Sous le dernier, la liste des plugins externes du projet et de ceux déjà choisis, chacun avec une coche ; en cocher un passe dans ce mode. Dans ce mode, on peut aussi le faire au clic droit sur le plugin (I-PLG-20).
-- **I-AUD-17** La fenêtre d'un plugin isolé porte ses presets et sa clé dans une bande collée sous elle. Elle n'a ni cadenas ni rangement en mosaïque.
+- **I-AUD-17** La fenêtre d'un plugin isolé est la même que celle des autres : une seule fenêtre, tous les réglages d'I-PLG-13, cadenas compris. Seul le rangement en mosaïque lui manque.

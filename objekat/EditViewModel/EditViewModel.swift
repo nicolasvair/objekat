@@ -686,7 +686,7 @@ final class EditViewModel {
                     // An editor window that closes by itself (the ✕ button) goes back through
                     // no Swift call: it is here, and nowhere else, that the parameter-touch
                     // listening is given back (@see EditViewModel+AutomationTargets).
-                    if let id, !isOpen { self.endPluginParamTouchWatch(id); self.editorDidClose(plugin: id) }
+                    if let id, !isOpen { self.endPluginParamTouchWatch(id); self.isolatedEditorDidClose(id); self.editorDidClose(plugin: id) }
                 }
             }
             // A setting the host cannot see, made in one member of an FX link and now laid on the
@@ -700,7 +700,7 @@ final class EditViewModel {
                 MainActor.assumeIsolated {
                     guard let self, let plugin = UUID(uuidString: key),
                           self.nativeEditorHosts[plugin] != nil else { return nil }
-                    return PluginPresetMenu.titleBarView(viewModel: self, plugin: plugin)
+                    return PluginPresetMenu.titleBarView(LocalEditorChrome(self, plugin: plugin))
                 }
             }
             wireEditorFrameMemory()
@@ -709,7 +709,7 @@ final class EditViewModel {
                     guard let self, let plugin = UUID(uuidString: key),
                           let host = self.nativeEditorHosts[plugin] else { return nil }
                     // The bar under the editor, sidechain controls included (@see PluginExpertBar).
-                    return self.editorBottomBandView(host: host, plugin: plugin)
+                    return PluginExpertBar.bandView(LocalEditorChrome(self, plugin: plugin, host: host))
                 }
             }
             wirePluginIsolation()
@@ -778,6 +778,8 @@ final class EditViewModel {
     /// The screen each editor was asked for from (a native window is born later, once its instance is loaded).
     @PerceptionIgnored var editorBirthAreas: [UUID: CGRect] = [:]
     @PerceptionIgnored var editorMoveObservers: [NSObjectProtocol] = []
+    /// The controls of the isolated plugins' windows, open ones only (@see EditorChrome).
+    @PerceptionIgnored var editorChromeRelays: [UUID: EditorChromeRelay] = [:]
 
     /// The names and ranges of the automatable parameters, by plugin (@see pluginParamInfos). A PURE cache:
     /// outside observation, because it fills lazily FROM the rendering — an automation

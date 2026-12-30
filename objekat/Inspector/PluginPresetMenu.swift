@@ -6,12 +6,10 @@ import Perception
 /// (@see OBJEngineCore `setPluginEditorTitleAccessoryProvider:`) and the NSWindow of a built-in
 /// (@see BuiltInPluginEditorWindowController). Its label is the preset last laid or saved in this
 /// session, with a "•" once a parameter moved since; its items are the type's OBJEKAT presets and what
-/// one does with the library — kept minimal: neither the plugin's own programs (still reachable through the
-/// command API) nor "set <preset> as default" (the current state as default covers it). Every action is the view
-/// model's (@see EditViewModel+Presets): this view only asks for a name and confirms a deletion.
+/// one does with the library (@see EditorChrome) — kept minimal: neither the plugin's own programs (still reachable through the
+/// command API) nor "set <preset> as default" (the current state as default covers it).
 struct PluginPresetMenu: View {
-    let viewModel: EditViewModel
-    let plugin: UUID
+    let chrome: any EditorChrome
 
     static let width: CGFloat = 200
     static let height: CGFloat = 20
@@ -19,7 +17,7 @@ struct PluginPresetMenu: View {
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
     @ViewBuilder private var perceivedBody: some View {
-        let status = viewModel.pluginPresetStatus[plugin]
+        let status = chrome.presetStatus
         Menu {
             menuContent(status)
         } label: {
@@ -35,6 +33,7 @@ struct PluginPresetMenu: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: Self.width, alignment: .trailing)
         .help(L("preset.menu.help"))
+        .onHover { if $0 { chrome.act(.readPresets) } }
     }
 
     private func label(_ s: PluginPresetStatus?) -> String {
@@ -44,17 +43,14 @@ struct PluginPresetMenu: View {
 
     @ViewBuilder
     private func menuContent(_ status: PluginPresetStatus?) -> some View {
-        let presets = viewModel.presets(for: plugin)
-        let def = viewModel.defaultPresetName(for: plugin)
-        if presets.isEmpty {
+        let list = chrome.presets
+        if list.names.isEmpty {
             Text(L("preset.menu.empty"))
         }
-        ForEach(presets, id: \.name) { p in WithPerceptionTracking {
-            let title = p.name == def ? L("preset.menu.defaultTag", p.name) : p.name
-            Button {
-                run { try viewModel.loadPreset(pluginID: plugin, name: p.name) }
-            } label: {
-                if status?.name == p.name && status?.isFactory == false {
+        ForEach(list.names, id: \.self) { name in WithPerceptionTracking {
+            let title = name == list.defaultName ? L("preset.menu.defaultTag", name) : name
+            Button { chrome.act(.loadPreset(name)) } label: {
+                if status?.name == name && status?.isFactory == false {
                     Label(title, systemImage: "checkmark")
                 } else {
                     Text(verbatim: title)
@@ -63,96 +59,28 @@ struct PluginPresetMenu: View {
         } }
         Divider()
         let current = (status?.isFactory == false) ? status?.name : nil
-        if let current, presets.contains(where: { $0.name == current }) {
-            Button(L("preset.menu.save", current)) {
-                run { try viewModel.savePreset(pluginID: plugin, name: current) }
-            }
+        if let current, list.names.contains(current) {
+            Button(L("preset.menu.save", current)) { chrome.act(.savePreset(current)) }
         }
-        Button(L("preset.menu.saveAs")) { saveAs(suggested: status?.name) }
-        if let current, presets.contains(where: { $0.name == current }) {
-            Button(L("preset.menu.delete", current)) { confirmDelete(current) }
+        Button(L("preset.menu.saveAs")) { chrome.act(.savePresetAs) }
+        if let current, list.names.contains(current) {
+            Button(L("preset.menu.delete", current)) { chrome.act(.deletePreset(current)) }
         }
         Divider()
         // One default per plugin type, the last chosen wins: a preset named above, or the state
         // the plugin has right now, with no name.
-        Button(L("preset.menu.setCurrentDefault")) {
-            run { try viewModel.setCurrentStateAsDefault(pluginID: plugin) }
-        }
-        if viewModel.defaultKind(for: plugin) != .none {
-            Button(L("preset.menu.restoreDefault")) {
-                run { try viewModel.restoreDefaultState(pluginID: plugin) }
-            }
-            Button(L("preset.menu.clearDefault")) {
-                run { try viewModel.setDefaultPreset(pluginID: plugin, name: nil) }
-            }
+        Button(L("preset.menu.setCurrentDefault")) { chrome.act(.currentAsDefault) }
+        if list.hasDefault {
+            Button(L("preset.menu.restoreDefault")) { chrome.act(.restoreDefault) }
+            Button(L("preset.menu.clearDefault")) { chrome.act(.clearDefault) }
         }
         Divider()
-        Button(L("export.reveal")) { revealFolder() }
-    }
-
-    // MARK: Actions
-
-    private func run(_ f: () throws -> Void) {
-        do { try f() } catch {
-            viewModel.notify(L("preset.error.title"), String(describing: error))
-        }
-    }
-
-    private func saveAs(suggested: String?) {
-        let pluginName = viewModel.presetTarget(plugin)?.plugin.name ?? ""
-        let alert = NSAlert()
-        alert.messageText = L("preset.saveAs.title")
-        alert.informativeText = L("preset.saveAs.message", pluginName)
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 22))
-        field.stringValue = suggested ?? ""
-        alert.accessoryView = field
-        alert.addButton(withTitle: L("preset.saveAs.ok"))
-        alert.addButton(withTitle: L("common.cancel"))
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn,
-              let name = PluginPresetLibrary.normalisedName(field.stringValue) else { return }
-        if viewModel.presets(for: plugin).contains(where: {
-            PluginPresetLibrary.fileStem($0.name).lowercased() == PluginPresetLibrary.fileStem(name).lowercased()
-        }) {
-            let ask = NSAlert()
-            ask.messageText = L("preset.saveAs.replace", name)
-            ask.addButton(withTitle: L("preset.saveAs.replaceOk"))
-            ask.addButton(withTitle: L("common.cancel"))
-            guard ask.runModal() == .alertFirstButtonReturn else { return }
-        }
-        run { try viewModel.savePreset(pluginID: plugin, name: name) }
-    }
-
-    private func confirmDelete(_ name: String) {
-        let alert = NSAlert()
-        alert.messageText = L("preset.delete.title", name)
-        alert.informativeText = L("preset.delete.message")
-        alert.addButton(withTitle: L("preset.delete.ok"))
-        alert.addButton(withTitle: L("common.cancel"))
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        run {
-            try viewModel.deletePreset(pluginID: plugin, name: name)
-            viewModel.pluginPresetStatus[plugin] = nil
-        }
-    }
-
-    /// The type's folder in the library (made if it does not exist yet, so the Finder has something to show).
-    private func revealFolder() {
-        guard let t = viewModel.presetTarget(plugin) else { return }
-        let lib = PluginPresetLibrary.shared
-        let dir = lib.folder(for: viewModel.presetKey(of: t.plugin), pluginName: t.plugin.name)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        NSWorkspace.shared.activateFileViewerSelecting([dir])
+        Button(L("export.reveal")) { chrome.act(.revealPresets) }
     }
 
     // MARK: Hosting
 
-    /// The menu as an AppKit view for the JUCE title bar, which is dark whatever the app's appearance.
-    static func titleBarView(viewModel: EditViewModel, plugin: UUID) -> NSView {
-        let view = NSHostingView(rootView: PluginPresetMenu(viewModel: viewModel, plugin: plugin)
-            .environment(\.colorScheme, .dark))
-        view.appearance = NSAppearance(named: .darkAqua)
-        view.frame = NSRect(x: 0, y: 0, width: width, height: height)
-        return view
+    static func titleBarView(_ chrome: any EditorChrome) -> NSView {
+        PluginPresetMenu(chrome: chrome).inEditorWindow(size: NSSize(width: width, height: height))
     }
 }

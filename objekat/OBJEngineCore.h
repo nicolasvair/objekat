@@ -649,6 +649,23 @@ typedef NS_ENUM(NSInteger, OBJAutomationTarget) {
 // éditeurs natifs et built-in dans UN MÊME placement (@see EditViewModel.EditorTiling).
 - (nullable NSWindow*)pluginEditorNSWindow:(NSString*)pluginKey;
 
+// The window of an ISOLATED plugin lives in its host, OBJEKAT's controls included (@see EditorChrome.swift).
+/// It opens: what its controls show first, nil for none.
+@property (nonatomic, copy, nullable) NSData* _Nullable (^onIsolatedEditorOpens)(NSString* _Nonnull pluginKey);
+/// A gesture on one of them.
+@property (nonatomic, copy, nullable) void (^onIsolatedEditorSaid)(NSString* _Nonnull pluginKey, NSData* _Nonnull action);
+/// Where it is now; `byHand`: a hand moved it.
+@property (nonatomic, copy, nullable) void (^onIsolatedEditorMoved)(NSString* _Nonnull pluginKey, NSRect frame, BOOL byHand);
+/// What its controls show from now on.
+- (void)isolatedEditor:(NSString*)pluginKey shows:(NSData*)state;
+/// Its frame, empty when there is none.
+- (NSRect)isolatedEditorFrame:(NSString*)pluginKey;
+/// While YES, the ones opened leave the keyboard where it is.
+@property (nonatomic) BOOL opensEditorsQuietly;
+/// DEBUG: `action`, as if a hand had made it in the host; then the last layout heard (@see objPluginEditorLayout), a new one being
+/// asked for. nil: no such window.
+- (nullable NSDictionary*)debugIsolatedEditor:(NSString*)pluginKey plays:(nullable NSData*)action;
+
 // Fait flotter ou non les éditeurs natifs (niveau « toujours au premier plan »).
 // Les éditeurs sont flottants par défaut, pour rester visibles au-dessus de la fenêtre
 // principale. Il faut pouvoir les redescendre le temps qu'une UI de l'app doive passer devant
@@ -1199,6 +1216,14 @@ FOUNDATION_EXPORT NSString* _Nonnull const OBJInputsInputIsGroupReason;
 
 /// The host process of an isolated plugin (`objekat pluginhost …`, launched by the engine only). Never returns.
 FOUNDATION_EXPORT void objRunPluginHost(int argc, const char* _Nullable const* _Nonnull argv);
+/// In that process, before it runs: OBJEKAT's controls around a plugin's window. `view`: one of them, nil for none. `state`: what the app
+/// says they show, the first time before they are asked for. `gone`: the window is closed.
+typedef NS_ENUM(NSInteger, OBJEditorPlace) { OBJEditorPlaceLeading, OBJEditorPlaceTrailing, OBJEditorPlaceUnder };
+FOUNDATION_EXPORT void objSetPluginHostControls(NSView* _Nullable (^ _Nonnull view)(NSString* _Nonnull key, OBJEditorPlace place),
+                                                void (^ _Nonnull state)(NSString* _Nonnull key, NSData* _Nonnull state),
+                                                void (^ _Nonnull gone)(NSString* _Nonnull key));
+/// In that process: a gesture on one of them, for the app.
+FOUNDATION_EXPORT void objPluginHostSay(NSString* _Nonnull key, NSData* _Nonnull action);
 
 @interface OBJEngineCore (VolumeEject)
 // A volume is about to go (an eject OBJEKAT approved, a drive pulled): the clips on it have just been
