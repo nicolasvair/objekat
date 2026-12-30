@@ -3,16 +3,19 @@ import Perception
 
 // MARK: - The Finder tab's colour slots
 
-/// One slot of the Finder tab's colour row: a colour, and the folder it remembers ("" = empty).
-/// `id` is the slot's identity for its whole life — the row can be REORDERED, so a position is not
-/// one — and `colour` travels with it: a slot dragged elsewhere keeps its colour.
+/// One slot of the Finder tab's colour row: a colour and the folder it remembers (never none), under the
+/// folder's name or the one the hand gave it. `id` is the slot's identity for its whole life — the row
+/// can be REORDERED, so a position is not one — and `colour` travels with it.
 struct FinderSlot: Equatable, Identifiable, Sendable {
     let id: String
     /// An index into the plugin browser's category colours (`ObjekatPalette.pluginCategory`).
-    let colour: Int
+    var colour: Int
     var path: String
+    /// The name the hand gave it, nil = the folder's (the folder on disk is never renamed).
+    var name: String? = nil
 
-    var isEmpty: Bool { path.isEmpty }
+    var folderName: String { (path as NSString).lastPathComponent }
+    var displayName: String { name ?? folderName }
 }
 
 /// The Finder tab's colour slots (the left panel's sound library): each remembers ONE folder, and a
@@ -20,15 +23,15 @@ struct FinderSlot: Equatable, Identifiable, Sendable {
 /// sounds is the same folder whatever the session — kept in `UserDefaults` (the app is not
 /// sandboxed, so a plain path is enough: no security-scoped bookmark).
 ///
-/// The row starts with the plugin browser's first six category colours (`PluginCategoryPalette.base`),
-/// so the two colour rows read as the same control. The hand can REORDER the slots (drag), ADD one
-/// (the "+" at the end of the row: it takes the next colour no slot wears yet) and REMOVE one (⌥ +
-/// click). Stored as `finder.slots.v2`, an array of `{id, colour, path}`; the six-paths array of the
-/// first version (`finder.slots` + the `finder.activeSlot` index) is read once if v2 is absent.
+/// The row starts EMPTY: the hand adds a slot with "+" (a folder is asked, the slot takes the next of
+/// the plugin browser's colours), then reorders (drag), renames, recolours, moves to another folder or
+/// removes it. Stored as `finder.slots.v2`, an array of `{id, colour, path, name?}`; the six-paths
+/// array of the first version (`finder.slots` + the `finder.activeSlot` index) is read once if v2 is
+/// absent. In both, a slot with no folder (an earlier row had empty ones) is skipped.
 ///
 /// Also remembers WHICH slot is shown (`activeID`), so the Finder opens where it was left. A test
 /// never touches the real domain: under `--no-recent` or `--headless` the slots live in this
-/// process only and start as the default row (same discretion as `PluginCategoryStore`).
+/// process only and start empty (same discretion as `PluginCategoryStore`).
 @Perceptible
 final class FinderSlotStore {
 
@@ -41,7 +44,7 @@ final class FinderSlotStore {
     static let legacySlotsKey = "finder.slots"
     static let legacyActiveKey = "finder.activeSlot"
 
-    /// The colours of the row a fresh install gets, in order.
+    /// The colours the slots take first, in order (the plugin browser's base ones).
     static var defaultColours: [Int] { PluginCategoryPalette.base }
 
     /// The ordered slots.
@@ -56,33 +59,42 @@ final class FinderSlotStore {
         self.defaults = defaults
         self.isEphemeral = ephemeral
         if ephemeral {
-            slots = Self.defaultRow()
+            slots = []
             activeID = nil
             return
         }
         if let stored = defaults.array(forKey: Self.slotsKey) as? [[String: Any]] {
             var seen = Set<String>()
             slots = stored.compactMap { d in
-                guard let id = d["id"] as? String, !id.isEmpty, seen.insert(id).inserted,
-                      let colour = d["colour"] as? Int else { return nil }
-                return FinderSlot(id: id, colour: colour, path: d["path"] as? String ?? "")
+                guard let id = d["id"] as? String, !id.isEmpty,
+                      let colour = d["colour"] as? Int,
+                      let path = d["path"] as? String, !path.isEmpty,
+                      seen.insert(id).inserted else { return nil }
+                return FinderSlot(id: id, colour: colour, path: path,
+                                  name: Self.cleanedName(d["name"] as? String, path: path))
             }
             let active = defaults.string(forKey: Self.activeKey)
             activeID = slots.contains { $0.id == active } ? active : nil
         } else {
             // The first version: six paths by position, the active slot by index.
             let paths = (defaults.array(forKey: Self.legacySlotsKey) as? [String]) ?? []
-            slots = Self.defaultRow(paths: paths)
+            let row: [FinderSlot?] = paths.enumerated().map { i, path in
+                guard !path.isEmpty, i < Self.defaultColours.count else { return nil }
+                return FinderSlot(id: UUID().uuidString, colour: Self.defaultColours[i], path: path)
+            }
+            slots = row.compactMap { $0 }
             let index = defaults.object(forKey: Self.legacyActiveKey) as? Int
-            activeID = index.flatMap { slots.indices.contains($0) ? slots[$0].id : nil }
+            activeID = index.flatMap { row.indices.contains($0) ? row[$0]?.id : nil }
         }
     }
 
-    /// The default row: one slot per default colour, with `paths` given by position.
-    static func defaultRow(paths: [String] = []) -> [FinderSlot] {
-        defaultColours.enumerated().map { i, colour in
-            FinderSlot(id: UUID().uuidString, colour: colour, path: i < paths.count ? paths[i] : "")
-        }
+    /// A name as the slot keeps it: cut like a category's (@see PluginCategoryStore.cleanedName); blank,
+    /// or the folder's own, is no name at all — the slot then follows its folder.
+    static func cleanedName(_ text: String?, path: String) -> String? {
+        guard let text else { return nil }
+        let name = PluginCategoryStore.cleanedName(text)
+        let folder = (path as NSString).lastPathComponent
+        return name.isEmpty || name == PluginCategoryStore.cleanedName(folder) ? nil : name
     }
 
     /// The colour a NEW slot takes: the first of the default colours no slot wears, then the first of
@@ -104,24 +116,33 @@ final class FinderSlotStore {
 
     func slot(_ id: String) -> FinderSlot? { slots.first { $0.id == id } }
 
-    /// The folder of a slot, nil when it is empty (or unknown).
-    func path(of id: String) -> String? {
-        guard let s = slot(id), !s.isEmpty else { return nil }
-        return s.path
-    }
+    /// The folder of a slot, nil when unknown.
+    func path(of id: String) -> String? { slot(id)?.path }
 
     var activeSlot: FinderSlot? { activeID.flatMap(slot) }
 
     // MARK: Writing
 
-    /// Gives a slot its folder, or empties it (`nil`). Emptying the slot that is shown leaves the
-    /// Finder on the folder it displays but no longer on any slot.
-    func setPath(_ path: String?, for id: String) {
+    /// Gives a slot another folder; its colour and the name the hand gave it stay.
+    func setPath(_ path: String, for id: String) {
+        guard !path.isEmpty, let i = slots.firstIndex(where: { $0.id == id }), slots[i].path != path else { return }
+        slots[i].path = path
+        persistSlots()
+    }
+
+    /// Names a slot; a blank name gives it back the folder's.
+    func setName(_ name: String, for id: String) {
         guard let i = slots.firstIndex(where: { $0.id == id }) else { return }
-        let new = path ?? ""
-        guard slots[i].path != new else { return }
-        slots[i].path = new
-        if new.isEmpty, activeID == id { activeID = nil; persistActive() }
+        let new = Self.cleanedName(name, path: slots[i].path)
+        guard slots[i].name != new else { return }
+        slots[i].name = new
+        persistSlots()
+    }
+
+    func setColour(_ colour: Int, for id: String) {
+        guard (0..<PluginCategoryPalette.count).contains(colour),
+              let i = slots.firstIndex(where: { $0.id == id }), slots[i].colour != colour else { return }
+        slots[i].colour = colour
         persistSlots()
     }
 
@@ -132,10 +153,12 @@ final class FinderSlotStore {
         persistActive()
     }
 
-    /// Appends an EMPTY slot at the end of the row, in the next colour (@see `nextColour`).
+    /// Appends a slot holding `path` at the end of the row, in the next colour (@see `nextColour`).
+    /// nil for an empty path: there is no slot without a folder.
     @discardableResult
-    func addSlot() -> FinderSlot {
-        let s = FinderSlot(id: UUID().uuidString, colour: Self.nextColour(after: slots.map(\.colour)), path: "")
+    func addSlot(path: String) -> FinderSlot? {
+        guard !path.isEmpty else { return nil }
+        let s = FinderSlot(id: UUID().uuidString, colour: Self.nextColour(after: slots.map(\.colour)), path: path)
         slots.append(s)
         persistSlots()
         return s
@@ -165,8 +188,11 @@ final class FinderSlotStore {
 
     private func persistSlots() {
         guard !isEphemeral else { return }
-        defaults.set(slots.map { ["id": $0.id, "colour": $0.colour, "path": $0.path] as [String: Any] },
-                     forKey: Self.slotsKey)
+        defaults.set(slots.map { s in
+            var d: [String: Any] = ["id": s.id, "colour": s.colour, "path": s.path]
+            if let name = s.name { d["name"] = name }
+            return d
+        }, forKey: Self.slotsKey)
     }
 
     private func persistActive() {

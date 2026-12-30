@@ -16677,94 +16677,94 @@
         }
       }
     },
-    "library.slot.clear": {
+    "library.slot.changeFolder": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Empty"
+            "value": "Change folder…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vaciar"
+            "value": "Cambiar de carpeta…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vider"
+            "value": "Changer de dossier…"
           }
         }
       }
     },
-    "library.slot.empty.help": {
+    "library.slot.colour": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Empty slot: click to choose a folder"
+            "value": "Colour"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Espacio vacío: clic para elegir una carpeta"
+            "value": "Color"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Emplacement vide : cliquer pour choisir un dossier"
+            "value": "Couleur"
           }
         }
       }
     },
-    "library.slot.full.help": {
+    "library.slot.locate.message": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@\nDrag to move · ⌥-click to remove · double-click to fold everything"
+            "value": "Where is the folder “%@”?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@\nArrastrar para mover · ⌥-clic para quitar · doble clic para plegarlo todo"
+            "value": "¿Dónde está la carpeta «%@»?"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@\nGlisser pour déplacer · ⌥-clic pour retirer · double-clic pour tout replier"
+            "value": "Où est le dossier « %@ » ?"
           }
         }
       }
     },
-    "library.slot.remove": {
+    "library.slot.missing.help": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove slot"
+            "value": "%@\nFolder not found: click to say where it is"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quitar el espacio"
+            "value": "%@\nCarpeta no encontrada: haz clic para indicar dónde está"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retirer l’emplacement"
+            "value": "%@\nDossier introuvable : cliquer pour dire où il est"
           }
         }
       }

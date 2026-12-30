@@ -107,12 +107,6 @@ struct PluginBrowserView: View {
     /// by palette index.
     @State private var colourTabFrames: [Int: CGRect] = [:]
 
-    private struct ColourTabDrag {
-        let from: Int
-        let frames: [CGRect]
-        var dx: CGFloat = 0
-    }
-
     // MARK: Derived
 
     /// The VST3 the pre-filter marks as ARA candidates and the session has not disproved: asked of the
@@ -297,14 +291,9 @@ struct PluginBrowserView: View {
                     // '+': a new category, as the stem bar's '+' makes a new stem — the first free colour, named
                     // at once (a named colour is a tab even with no plugin yet), its name field open.
                     if let free = PluginCategoryPalette.firstFree(tabs: tabs) {
-                        Button { addCategory(free, after: tabs) } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 10, weight: .semibold))
-                                .frame(width: 18, height: 18)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
+                        AddColourTabButton(help: L("pluginBrowser.category.add.help")) {
+                            addCategory(free, after: tabs)
                         }
-                        .buttonStyle(.plain)
-                        .help(L("pluginBrowser.category.add.help"))
                     }
                 }
                 .coordinateSpace(name: Self.colourTabSpace)
@@ -365,14 +354,13 @@ struct PluginBrowserView: View {
         face
             .overlay(RightClickMenuOverlay(menu: { categoryTabMenu(index) }))
             .popover(isPresented: renamingBinding(index), arrowEdge: .bottom) { categoryRenamePopover(index) }
-            .onGeometryChangeCompat(for: CGRect.self,
-                                    of: { $0.frame(in: .named(Self.colourTabSpace)) }) { frame in
-                colourTabFrames[index] = frame
+            .colourTabReorder(position: position, drag: $colourDrag, space: Self.colourTabSpace,
+                              spacing: Self.colourTabSpacing,
+                              frames: { tabs.map { colourTabFrames[$0] ?? .zero } },
+                              onFrame: { colourTabFrames[index] = $0 }) { target in
+                categories.setCategoryOrder(PluginCategoryPalette.moved(tabs, from: position, to: target))
+                refocusSearch()
             }
-            .offset(x: colourTabOffset(position))
-            .zIndex(colourDrag?.from == position ? 1 : 0)
-            // High priority, or the tab's tap takes a short drag over (@see ClickAfterDrag).
-            .highPriorityGesture(colourTabDrag(position, tabs: tabs))
     }
 
     /// A tab that wears its own chrome (a `CategoryChip`): no capsule, the same tap, trait and tooltip as
@@ -386,41 +374,13 @@ struct PluginBrowserView: View {
             .helpIf(help)
     }
 
-    // MARK: Reordering the colour tabs (the project tabs' gesture, @see TabReorder)
+    // MARK: Reordering the colour tabs (@see colourTabReorder)
 
     private static let colourTabSpacing: CGFloat = 4
     /// The bar's coordinate space, laid on the row INSIDE the scroll view: the tabs' frames and the drag's travel
     /// are both read in content coordinates, which the dragged tab's own offset does not move.
     /// `nonisolated`: read inside `onGeometryChange`'s `@Sendable` closure.
     private nonisolated static let colourTabSpace = "pluginColourTabs"
-
-    /// The dragged tab follows the hand; its neighbours slide aside to show where it would land.
-    private func colourTabOffset(_ position: Int) -> CGFloat {
-        guard let drag = colourDrag else { return 0 }
-        if drag.from == position { return drag.dx }
-        let target = TabReorder.targetIndex(frames: drag.frames, dragged: drag.from, dx: drag.dx)
-        return TabReorder.shift(of: position, dragged: drag.from, target: target,
-                                frames: drag.frames, spacing: Self.colourTabSpacing)
-    }
-
-    private func colourTabDrag(_ position: Int, tabs: [Int]) -> some Gesture {
-        DragGesture(minimumDistance: ClickAfterDrag.shakyClickPx, coordinateSpace: .named(Self.colourTabSpace))
-            .onChanged {
-                if colourDrag?.from != position {
-                    colourDrag = ColourTabDrag(from: position,
-                                               frames: tabs.map { colourTabFrames[$0] ?? .zero })
-                }
-                colourDrag?.dx = $0.translation.width
-            }
-            .onEnded { value in
-                guard let drag = colourDrag, drag.from == position else { colourDrag = nil; return }
-                let target = TabReorder.targetIndex(frames: drag.frames, dragged: position,
-                                                    dx: value.translation.width)
-                colourDrag = nil
-                categories.setCategoryOrder(PluginCategoryPalette.moved(tabs, from: position, to: target))
-                refocusSearch()
-            }
-    }
 
     // MARK: Naming a colour (right click on its tab, or ⌘R on it)
 
@@ -488,17 +448,12 @@ struct PluginBrowserView: View {
     /// The inline field of the rename: Return or leaving it keeps what was typed (an empty name takes the
     /// name back), Esc drops it. The store cuts it down to a name (@see PluginCategoryStore.cleanedName).
     private func categoryRenamePopover(_ index: Int) -> some View {
-        HStack(spacing: 8) {
-            Circle().fill(ObjekatPalette.pluginCategory(index)).frame(width: 10, height: 10)
-            MarkerRenameField(initial: categories.categoryName(index) ?? "",
-                              font: .system(size: 12), commitsOnFocusLoss: true) { value in
-                if let value { categories.setCategoryName(value, for: index) }
-                if renamingCategory == index { renamingCategory = nil }
-                refocusSearch()
-            }
-            .frame(width: 180)
+        ColourTabRenameField(colour: ObjekatPalette.pluginCategory(index),
+                             initial: categories.categoryName(index) ?? "") { value in
+            if let value { categories.setCategoryName(value, for: index) }
+            if renamingCategory == index { renamingCategory = nil }
+            refocusSearch()
         }
-        .padding(10)
     }
 
     private func select(_ target: PluginBrowserPage) {

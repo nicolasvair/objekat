@@ -239,8 +239,9 @@ final class SoundLibraryViewModel {
     @PerceptionIgnored let slots = FinderSlotStore.shared
 
     /// Asks for a folder. nil if the panel is cancelled.
-    private func pickFolder() -> URL? {
+    private func pickFolder(message: String? = nil) -> URL? {
         let panel = NSOpenPanel()
+        if let message { panel.message = message }
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
@@ -255,6 +256,7 @@ final class SoundLibraryViewModel {
         if let slot = slots.activeID {
             slots.setPath(url.path, for: slot)
             slotLocations[slot] = nil
+            refreshMissingSlots()
         } else {
             ObjekatPreferences.shared.soundLibraryFolder = url.path
         }
@@ -270,63 +272,70 @@ final class SoundLibraryViewModel {
     /// click on a slot that was NOT current does not read as "fold everything back".
     @PerceptionIgnored private var lastSlotActivation: (id: String, at: TimeInterval)? = nil
 
-    /// A click on a colour, as the bar hands it over: ⌥ removes the slot, a double click on the slot
-    /// ALREADY shown folds its tree back, a plain click shows the slot.
-    func clickSlot(_ id: String, clickCount: Int, option: Bool) {
-        if option { removeSlot(id); return }
+    /// The slots whose folder is not there (a disk unplugged): greyed. Looked up on the events that can
+    /// change it (@see FinderSlotsBar), never while drawing.
+    private(set) var missingSlotIDs: Set<String> = []
+
+    func refreshMissingSlots() {
+        let missing = Set(slots.slots.filter { Self.existingFolder($0.path) == nil }.map(\.id))
+        if missing != missingSlotIDs { missingSlotIDs = missing }
+    }
+
+    /// A click on a slot: a double click on the slot ALREADY shown folds its tree back, a plain click
+    /// shows the slot, and a slot whose folder has gone asks where it is.
+    func clickSlot(_ id: String, clickCount: Int) {
+        refreshMissingSlots()
         if clickCount >= 2 {
             if let last = lastSlotActivation, last.id == id,
                ProcessInfo.processInfo.systemUptime - last.at <= NSEvent.doubleClickInterval {
                 return   // the first click of this double click is what made it current
             }
-            if slots.activeID == id, baseURL != nil { collapseAll(); return }
+            if slots.activeID == id, baseURL != nil, !missingSlotIDs.contains(id) { collapseAll(); return }
         }
         chooseSlot(id)
     }
 
-    /// Shows that slot's folder — where it was left, with what was unfolded unfolded. An empty slot (or
-    /// one whose folder has gone) asks for a folder instead. A click on the slot already shown changes
-    /// nothing: it must not fold back what was unfolded (a DOUBLE click does, @see `clickSlot`).
+    /// Shows that slot's folder — where it was left, with what was unfolded unfolded. A click on the slot
+    /// already shown changes nothing: it must not fold back what was unfolded (a DOUBLE click does,
+    /// @see `clickSlot`).
     func chooseSlot(_ id: String) {
+        guard let slot = slots.slot(id) else { return }
+        guard let root = Self.existingFolder(slot.path) else {
+            changeFolder(of: id, message: L("library.slot.locate.message", slot.displayName))
+            return
+        }
         if slots.activeID == id, baseURL != nil { return }
-        guard let root = Self.existingFolder(slots.path(of: id)) else { assignSlot(id); return }
         rememberSlotLocation()
         slots.setActive(id)
         lastSlotActivation = (id, ProcessInfo.processInfo.systemUptime)
         show(root, at: slotLocations[id])
     }
 
-    /// "Choose a folder…": gives the slot a folder and shows it.
-    func assignSlot(_ id: String) {
-        guard let url = pickFolder() else { return }
+    /// Gives the slot another folder (its colour and its given name stay) and shows it. Cancelling the
+    /// panel changes nothing.
+    func changeFolder(of id: String, message: String? = nil) {
+        guard let url = pickFolder(message: message) else { return }
         rememberSlotLocation()
         slots.setPath(url.path, for: id)
         slots.setActive(id)
         slotLocations[id] = nil
+        refreshMissingSlots()
         show(url)
     }
 
-    /// "Empty": the slot forgets its folder. What is on screen stays.
-    func clearSlot(_ id: String) {
-        slots.setPath(nil, for: id)
-        slotLocations[id] = nil
-    }
-
-    /// ⌥ + click: the slot leaves the row (its folder is only forgotten). What is on screen stays.
+    /// The slot leaves the row, once the hand confirms (the folder is only forgotten). What is on screen
+    /// stays.
     func removeSlot(_ id: String) {
-        // A slot that HOLDS a folder is only removed once the hand confirms (it names the folder);
-        // an empty slot goes without a question.
-        if let path = slots.path(of: id) {
-            let name = (path as NSString).lastPathComponent
-            guard confirmRemoval(L("library.slot.remove.confirm.title"),
-                                 L("library.slot.remove.confirm.info", name, path),
-                                 L("library.slot.remove.confirm.yes"), L("common.cancel")) else { return }
-        }
+        guard let slot = slots.slot(id),
+              confirmRemoval(L("library.slot.remove.confirm.title"),
+                             L("library.slot.remove.confirm.info", slot.folderName, slot.path),
+                             L("library.slot.remove.confirm.yes"), L("common.cancel")) else { return }
         slots.removeSlot(id)
         slotLocations[id] = nil
+        refreshMissingSlots()
     }
 
-    /// The question asked before removing a slot that holds a folder. `ContentView` points it at
+    /// The question asked before removing a slot. `ContentView` points it at
     /// `EditViewModel.confirm`, so the dialogue policy applies (a script's run is journalled, never
     /// shown). With no interface at all there is no hook, and nobody to ask: it goes ahead.
     @PerceptionIgnored var confirm: ((_ title: String, _ info: String, _ yes: String, _ no: String) -> Bool)? = nil
@@ -340,16 +349,9 @@ final class SoundLibraryViewModel {
     func addSlot() {
         guard let url = pickFolder() else { return }
         rememberSlotLocation()
-        let slot = slots.addSlot()
-        slots.setPath(url.path, for: slot.id)
+        guard let slot = slots.addSlot(path: url.path) else { return }
         slots.setActive(slot.id)
         show(url)
-    }
-
-    /// The drag of the row: `id` lands where `target` is.
-    func moveSlot(_ id: String, onto target: String) {
-        guard id != target, let to = slots.slots.firstIndex(where: { $0.id == target }) else { return }
-        slots.moveSlot(id, to: to)
     }
 
     /// The double click on the slot shown: back at its root, every folder under it folded.
@@ -1148,135 +1150,121 @@ struct SoundLibraryView: View {
 
 // MARK: - The colour slots (Finder tab)
 
-/// The row of colours under the tab switcher: each one remembers a folder, a click shows it. Same
-/// capsules and same colours as the plugin browser's tab bar (@see `capsuleTab`,
-/// `PluginCategoryPalette.base`). An empty slot is an outlined circle: a click asks for a folder; a
-/// right click offers "Choose a folder…" / "Empty" / "Remove" on any of them.
-/// The hand edits the row itself: a slot is DRAGGED to another place, ⌥ + click removes it (no
-/// question: it only forgets a path), the "+" at the end adds one in the next colour, and a DOUBLE
-/// click on the slot already shown folds its whole tree back.
+/// The row under the tab switcher: one chip per remembered folder, dressed and handled like the plugin
+/// browser's category tabs (@see CategoryChip, ColourTabParts). A click shows the folder, a DOUBLE click
+/// on the one already shown folds its whole tree back, a drag reorders, the right click renames,
+/// recolours, changes the folder or removes; the "+" adds one.
 private struct FinderSlotsBar: View {
     var vm: SoundLibraryViewModel
     private var slots: FinderSlotStore { vm.slots }
-    /// The slot being dragged, while the drag lasts (the row reorders live under it).
-    @State private var draggingID: String? = nil
-    /// The slot under the pointer: while ⌥ is held, its whole dot turns into a trash (a click = Remove,
-    /// the ⌥ + click path, the same question for a slot that holds a folder).
-    @State private var hoveredID: String? = nil
-    /// ⌥ held at this instant (fed by a `flagsChanged` monitor while the bar is on screen).
-    @State private var optionHeld = false
-    @State private var flagsMonitor: Any? = nil
+    @State private var drag: ColourTabDrag? = nil
+    @State private var frames: [String: CGRect] = [:]
+    @State private var renaming: String? = nil
+    /// The chips' own width: the scroll view takes no more, so the "+" follows the last chip, and stays
+    /// in sight once the row scrolls.
+    @State private var rowWidth: CGFloat = 0
+
+    private static let spacing: CGFloat = 4
+    private nonisolated static let space = "finderSlotTabs"
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
     @ViewBuilder private var perceivedBody: some View {
-        HStack(spacing: 4) {
-            ForEach(slots.slots) { slot in WithPerceptionTracking {
-                slotCapsule(slot)
-            } }
-            addCapsule
-            Spacer(minLength: 0)
+        let row = slots.slots
+        let activeID = slots.activeID
+        HStack(spacing: Self.spacing) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Self.spacing) {
+                        ForEach(Array(row.enumerated()), id: \.element.id) { position, slot in WithPerceptionTracking {
+                            tab(slot, position: position, row: row)
+                        } }
+                    }
+                    .coordinateSpace(name: Self.space)
+                    .onGeometryChangeCompat(for: CGFloat.self, of: { $0.size.width }) { rowWidth = $0 }
+                }
+                .frame(maxWidth: rowWidth)
+                .onChangeCompat(of: activeID) { _, id in
+                    if let id { withAnimation { proxy.scrollTo(id) } }
+                }
+            }
+            // No Spacer: it would take half of the room from the scroll view before the row is full.
+            AddColourTabButton(help: L("library.slot.add.help")) { vm.addSlot() }
         }
+        .frame(minHeight: 22)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .underPageBackgroundColor))
-        .onAppear {
-            optionHeld = NSEvent.modifierFlags.contains(.option)
-            flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { e in
-                optionHeld = e.modifierFlags.contains(.option)
-                return e
-            }
+        .onAppear { vm.refreshMissingSlots() }
+        // A folder comes and goes with its disk, or from the Finder while the app is behind.
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
+            vm.refreshMissingSlots()
         }
-        .onDisappear {
-            if let m = flagsMonitor { NSEvent.removeMonitor(m) }
-            flagsMonitor = nil
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
+            vm.refreshMissingSlots()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            vm.refreshMissingSlots()
         }
     }
 
-    private var addCapsule: some View {
-        Image(systemName: "plus")
-            .font(.system(size: 9, weight: .semibold))
-            .frame(width: 9, height: 9)
-            .capsuleTab(active: false)
-            .onTapGesture { vm.addSlot() }
+    private func tab(_ slot: FinderSlot, position: Int, row: [FinderSlot]) -> some View {
+        let missing = vm.missingSlotIDs.contains(slot.id)
+        return CategoryChip(index: slot.colour, name: slot.displayName, size: .tab,
+                            isOpen: slots.activeID == slot.id)
+            .saturation(missing ? 0 : 1)
+            .opacity(missing ? 0.5 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: StripStyle.cornerRadius))
+            .onTapGesture { vm.clickSlot(slot.id, clickCount: LastMouseDown.clickCount) }
             .accessibilityAddTraits(.isButton)
-            .help(L("library.slot.add.help"))
-    }
-
-    private func slotCapsule(_ slot: FinderSlot) -> some View {
-        let path = slot.isEmpty ? nil : slot.path
-        let colour = ObjekatPalette.pluginCategory(slot.colour)
-        return Group {
-            if path != nil {
-                Circle().fill(colour).frame(width: 9, height: 9)
-            } else {
-                Circle().strokeBorder(colour.opacity(0.6), lineWidth: 1).frame(width: 9, height: 9)
-            }
-        }
-        // ⌥ held over the slot: the trash covers the WHOLE dot (nothing moves, the click is the capsule's
-        // own ⌥ + click, which removes the slot).
-        .overlay {
-            if optionHeld, hoveredID == slot.id, draggingID == nil {
-                ZStack {
-                    Circle().fill(Color.black.opacity(0.5))
-                    Image(systemName: "trash")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Color.white)
+            .help(missing ? L("library.slot.missing.help", slot.path) : slot.path)
+            .overlay(RightClickMenuOverlay(menu: { menu(for: slot.id) }))
+            .popover(isPresented: renamingBinding(slot.id), arrowEdge: .bottom) {
+                ColourTabRenameField(colour: ObjekatPalette.pluginCategory(slot.colour),
+                                     initial: slot.displayName) { value in
+                    if let value { slots.setName(value, for: slot.id) }
+                    if renaming == slot.id { renaming = nil }
                 }
-                // Wider than the dot it stands for: an overlay, nothing moves.
-                .frame(width: 14, height: 14)
-                .allowsHitTesting(false)
             }
-        }
-        .capsuleTab(active: slots.activeID == slot.id)
-        .onHover { inside in
-            if inside { hoveredID = slot.id }
-            else if hoveredID == slot.id { hoveredID = nil }
-        }
-        .onTapGesture {
-            draggingID = nil
-            vm.clickSlot(slot.id, clickCount: LastMouseDown.clickCount,
-                         option: NSEvent.modifierFlags.contains(.option))
-        }
-        .onDrag {
-            draggingID = slot.id
-            return NSItemProvider(object: slot.id as NSString)
-        }
-        .onDrop(of: [.text], delegate: SlotDropDelegate(target: slot.id, vm: vm, draggingID: $draggingID))
-        .accessibilityAddTraits(.isButton)
-        .help(path.map { L("library.slot.full.help", $0) } ?? L("library.slot.empty.help"))
-        .contextMenu {
-            Button(L("library.chooseFolder")) { vm.assignSlot(slot.id) }
-            Button(L("library.slot.clear")) { vm.clearSlot(slot.id) }
-                .disabled(path == nil)
-            Divider()
-            Button(L("library.slot.remove")) { vm.removeSlot(slot.id) }
-        }
-    }
-}
-
-/// The reorder of the colour row: the dragged slot takes the place of the one it passes over, live,
-/// so the row says where it will land before the hand lets go. Only a slot of THIS row is taken (the
-/// drag's own state says which), never a text dropped from elsewhere.
-private struct SlotDropDelegate: DropDelegate {
-    let target: String
-    let vm: SoundLibraryViewModel
-    @Binding var draggingID: String?
-
-    func validateDrop(info: DropInfo) -> Bool { draggingID != nil }
-
-    func dropEntered(info: DropInfo) {
-        guard let id = draggingID, id != target else { return }
-        withAnimation(.easeInOut(duration: 0.12)) { vm.moveSlot(id, onto: target) }
+            .colourTabReorder(position: position, drag: $drag, space: Self.space, spacing: Self.spacing,
+                              frames: { row.map { frames[$0.id] ?? .zero } },
+                              onFrame: { frames[slot.id] = $0 }) { target in
+                slots.moveSlot(slot.id, to: target)
+            }
     }
 
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    private func renamingBinding(_ id: String) -> Binding<Bool> {
+        Binding(get: { renaming == id },
+                set: { if !$0 && renaming == id { renaming = nil } })
+    }
 
-    func performDrop(info: DropInfo) -> Bool {
-        let ok = draggingID != nil
-        draggingID = nil
-        return ok
+    /// Rename, Colour, Change folder, Delete.
+    private func menu(for id: String) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func add(_ title: String, _ action: @escaping () -> Void) {
+            // The item holds its proxy (`representedObject` is strong, an item's target is weak).
+            let proxy = MenuActionProxy(action)
+            let item = NSMenuItem(title: title, action: #selector(MenuActionProxy.run), keyEquivalent: "")
+            item.target = proxy
+            item.representedObject = proxy
+            menu.addItem(item)
+        }
+        add(L("menu.context.rename")) { renaming = id }
+        let colours = NSMenu()
+        let swatches = NSMenuItem()
+        swatches.view = ColorSwatchGridView(
+            currentColorIndex: slots.slot(id)?.colour,
+            palette: (0..<PluginCategoryPalette.count).map { ObjekatPalette.pluginCategory($0) }
+        ) { [slots] picked in slots.setColour(picked, for: id) }
+        colours.addItem(swatches)
+        let colourItem = NSMenuItem(title: L("library.slot.colour"), action: nil, keyEquivalent: "")
+        colourItem.submenu = colours
+        menu.addItem(colourItem)
+        add(L("library.slot.changeFolder")) { [vm] in vm.changeFolder(of: id) }
+        add(L("menu.context.delete")) { [vm] in vm.removeSlot(id) }
+        return menu
     }
 }
 

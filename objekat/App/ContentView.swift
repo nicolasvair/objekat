@@ -275,7 +275,7 @@ struct ContentView: View {
                                                  onOwnSelection: { listMadeSelection = $0 })
                 case .sons:  SoundLibraryView(vm: soundLibrary)
                                 .onAppear {
-                                    // Removing a slot that holds a folder asks first, through the
+                                    // Removing a slot asks first, through the
                                     // view-model's dialogue policy.
                                     soundLibrary.confirm = { [viewModel] title, info, yes, no in
                                         viewModel.confirm(title, info, yes: yes, no: no)

@@ -1,9 +1,9 @@
 // The Finder tab's colour slots — the row the hand reorders, adds to and removes from — asserted with
 // no screen.
 //
-// `FinderSlotStore` (`Shared/FinderSlotStore.swift`): the default row (the plugin browser's six base
-// colours), the colour a new slot takes, add / remove / move by id, the active slot following its slot
-// through a move and forgotten with it, the persistence as `finder.slots.v2` and the one-time reading
+// `FinderSlotStore` (`Shared/FinderSlotStore.swift`): the empty start, the colour a new slot takes,
+// add / rename / recolour / change of folder / remove / move by id, the slots with no folder skipped at
+// reading, the active slot following its slot through a move and forgotten with it, the persistence as `finder.slots.v2` and the one-time reading
 // of the first version's keys (`finder.slots` six paths + `finder.activeSlot` index). The persistence
 // is exercised on an IN-MEMORY `UserDefaults` (`MemoryDefaults`, nothing reaches cfprefsd or a plist) —
 // never the app's domain — and the ephemeral store (`--no-recent` / `--headless`) is checked to write
@@ -46,12 +46,9 @@ enum FinderSlotStoreTest {
     static func main() {
         let d = MemoryDefaults()
 
-        // ── the default row ──
+        // ── the empty start ──
         let fresh = FinderSlotStore(defaults: d, ephemeral: false)
-        check("a fresh store has the six default colours, in order",
-              fresh.slots.map(\.colour) == PluginCategoryPalette.base, "\(fresh.slots.map(\.colour))")
-        check("every default slot is empty", fresh.slots.allSatisfy(\.isEmpty))
-        check("ids are distinct", Set(fresh.slots.map(\.id)).count == fresh.slots.count)
+        check("a fresh store has no slot", fresh.slots.isEmpty)
         check("no slot is active", fresh.activeID == nil)
 
         // ── next colour ──
@@ -69,16 +66,38 @@ enum FinderSlotStoreTest {
               FinderSlotStore.nextColour(after: all + [base[0]]) == base[1])
 
         // ── add / path / active / move / remove ──
+        let base2 = PluginCategoryPalette.base
         let s = FinderSlotStore(defaults: d, ephemeral: false)
-        let added = s.addSlot()
-        check("add: appended at the end", s.slots.last?.id == added.id && s.slots.count == 7)
-        check("add: in the next colour", added.colour == 1, "\(added.colour)")
-        check("add: empty", added.isEmpty)
+        check("add: no slot without a folder", s.addSlot(path: "") == nil && s.slots.isEmpty)
+        for p in ["/tmp/a", "/tmp/b", "/tmp/c"] { s.addSlot(path: p) }
+        check("add: appended, in the base colours in order", s.slots.map(\.colour) == Array(base2.prefix(3)))
+        check("add: ids are distinct", Set(s.slots.map(\.id)).count == 3)
+        check("name: the folder's by default", s.slots.map(\.displayName) == ["a", "b", "c"])
         let first = s.slots[0].id, third = s.slots[2].id
-        s.setPath("/tmp/a", for: first)
-        s.setPath("/tmp/c", for: third)
-        check("path(of:) reads a full slot", s.path(of: first) == "/tmp/a")
-        check("path(of:) is nil for an empty slot", s.path(of: s.slots[1].id) == nil)
+        check("path(of:)", s.path(of: first) == "/tmp/a" && s.path(of: "nope") == nil)
+
+        // ── rename / recolour / change of folder ──
+        s.setName("  Kicks  ", for: first)
+        check("rename: trimmed", s.slot(first)?.displayName == "Kicks")
+        s.setName("   ", for: first)
+        check("rename: blank gives the folder's name back", s.slot(first)?.name == nil && s.slot(first)?.displayName == "a")
+        s.setName("a", for: first)
+        check("rename: the folder's own name is no name", s.slot(first)?.name == nil)
+        s.setName(String(repeating: "x", count: 80), for: first)
+        check("rename: cut like a category's", s.slot(first)?.name?.count == PluginCategoryStore.maxNameLength)
+        s.setName("Kicks", for: first)
+        s.setColour(1, for: first)
+        s.setColour(99, for: first)
+        check("recolour: a palette index, nothing else", s.slot(first)?.colour == 1)
+        s.setPath("/tmp/other", for: first)
+        check("change of folder: colour and name kept",
+              s.slot(first)?.path == "/tmp/other" && s.slot(first)?.colour == 1 && s.slot(first)?.displayName == "Kicks")
+        s.setName("", for: first)
+        check("change of folder: an unnamed slot follows its folder", s.slot(first)?.displayName == "other")
+        s.setPath("", for: first)
+        check("change of folder: never to none", s.slot(first)?.path == "/tmp/other")
+        s.setName("Kicks", for: first)
+
         s.setActive(third)
         check("setActive", s.activeID == third)
         s.setActive("nope")
@@ -86,43 +105,52 @@ enum FinderSlotStoreTest {
         s.setActive(third)
         s.moveSlot(third, to: 0)
         check("move: the slot lands at the index asked", s.slots[0].id == third && s.slots[1].id == first)
-        check("move: it keeps its colour and its folder", s.slots[0].colour == base[2] && s.slots[0].path == "/tmp/c")
+        check("move: it keeps its colour and its folder", s.slots[0].colour == base2[2] && s.slots[0].path == "/tmp/c")
         check("move: the active slot follows it (by id)", s.activeID == third && s.activeSlot?.path == "/tmp/c")
         s.moveSlot(third, to: 99)
         check("move: an index past the end is clamped to the end", s.slots.last?.id == third)
-        s.setPath(nil, for: third)
-        check("emptying the active slot leaves no slot active", s.activeID == nil)
-        s.setActive(first)
-        s.removeSlot(first)
-        check("remove: the slot is gone", s.slot(first) == nil && s.slots.count == 6)
+        s.setActive(third)
+        s.removeSlot(third)
+        check("remove: the slot is gone", s.slot(third) == nil && s.slots.count == 2)
         check("remove: the active slot removed leaves none active", s.activeID == nil)
         s.removeSlot("nope")
-        check("remove: an unknown id changes nothing", s.slots.count == 6)
+        check("remove: an unknown id changes nothing", s.slots.count == 2)
 
         // ── persistence (v2) ──
         let order = s.slots.map(\.id)
         let again = FinderSlotStore(defaults: d, ephemeral: false)
         check("v2: the order is read back", again.slots.map(\.id) == order)
-        check("v2: colours and paths are read back",
-              again.slots.map(\.colour) == s.slots.map(\.colour) && again.slots.map(\.path) == s.slots.map(\.path))
+        check("v2: colours, paths and names are read back", again.slots == s.slots)
         let last = again.slots[0].id
         again.setPath("/tmp/z", for: last)
         again.setActive(last)
         check("v2: the active slot is read back", FinderSlotStore(defaults: d, ephemeral: false).activeID == last)
         while let id = again.slots.first?.id { again.removeSlot(id) }
         let empty = FinderSlotStore(defaults: d, ephemeral: false)
-        check("v2: a row emptied by hand stays empty (not the default row back)", empty.slots.isEmpty)
+        check("v2: a row emptied by hand stays empty", empty.slots.isEmpty)
+
+        // ── the empty slots of an earlier row are skipped, the others keep order and colour ──
+        let d0 = MemoryDefaults()
+        d0.set([["id": "A", "colour": 0, "path": "/s/a"], ["id": "B", "colour": 3, "path": ""],
+                ["id": "C", "colour": 6, "path": "/s/c", "name": "Mine"], ["id": "D", "colour": 9, "path": "/s/d"],
+                ["id": "E", "colour": 12, "path": "/s/e"]] as [[String: Any]], forKey: FinderSlotStore.slotsKey)
+        d0.set("B", forKey: FinderSlotStore.activeKey)
+        let old = FinderSlotStore(defaults: d0, ephemeral: false)
+        check("v2: empty slots are skipped", old.slots.map(\.id) == ["A", "C", "D", "E"])
+        check("v2: the others keep their colour", old.slots.map(\.colour) == [0, 6, 9, 12])
+        check("v2: a stored name is read", old.slots[1].displayName == "Mine")
+        check("v2: an active empty slot is none", old.activeID == nil)
 
         // ── the first version's keys ──
         let d1 = MemoryDefaults()
         d1.set(["/old/a", "", "/old/c", "", "", ""], forKey: FinderSlotStore.legacySlotsKey)
         d1.set(2, forKey: FinderSlotStore.legacyActiveKey)
         let mig = FinderSlotStore(defaults: d1, ephemeral: false)
-        check("v1: six slots in the default colours", mig.slots.map(\.colour) == base)
-        check("v1: the paths by position", mig.slots.map(\.path) == ["/old/a", "", "/old/c", "", "", ""])
-        check("v1: the active INDEX becomes that slot's id", mig.activeID == mig.slots[2].id)
+        check("v1: only the filled slots, in their position's colour", mig.slots.map(\.colour) == [base[0], base[2]])
+        check("v1: the paths in order", mig.slots.map(\.path) == ["/old/a", "/old/c"])
+        check("v1: the active INDEX becomes that slot's id", mig.activeID == mig.slots[1].id)
         check("v1: reading does not write v2", d1.object(forKey: FinderSlotStore.slotsKey) == nil)
-        mig.moveSlot(mig.slots[2].id, to: 0)
+        mig.moveSlot(mig.slots[1].id, to: 0)
         let mig2 = FinderSlotStore(defaults: d1, ephemeral: false)
         check("v1 → v2: the first write moves the row to v2", mig2.slots.first?.path == "/old/c")
 
@@ -130,12 +158,14 @@ enum FinderSlotStoreTest {
         let d2 = MemoryDefaults()
         d2.set(["/real"], forKey: FinderSlotStore.legacySlotsKey)
         let eph = FinderSlotStore(defaults: d2, ephemeral: true)
-        check("ephemeral: starts as the default row, whatever is stored", eph.slots.allSatisfy(\.isEmpty) && eph.slots.count == 6)
-        let e = eph.addSlot()
-        eph.setPath("/x", for: e.id)
+        check("ephemeral: starts empty, whatever is stored", eph.slots.isEmpty)
+        let e = eph.addSlot(path: "/x")!
+        eph.addSlot(path: "/y")
+        eph.setName("n", for: e.id)
+        eph.setColour(2, for: e.id)
         eph.setActive(e.id)
-        eph.moveSlot(e.id, to: 0)
-        eph.removeSlot(eph.slots[1].id)
+        eph.moveSlot(e.id, to: 1)
+        eph.removeSlot(eph.slots[0].id)
         check("ephemeral: writes nothing",
               d2.object(forKey: FinderSlotStore.slotsKey) == nil && d2.object(forKey: FinderSlotStore.activeKey) == nil
               && (d2.array(forKey: FinderSlotStore.legacySlotsKey) as? [String]) == ["/real"])
