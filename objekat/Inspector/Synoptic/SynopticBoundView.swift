@@ -229,6 +229,13 @@ struct SynopticBoundView: View {
             guard !isInstance, o.canBeInfinite, viewModel.items.contains(where: { $0.id == o.id }) else { return nil }
             return SynopticInfinite(isOn: o.isInfinite, kindLabel: o.isAux ? L("synoptic.infinite.kind.aux") : L("synoptic.infinite.kind.group"))
         }
+        let ownTempo: SynopticOwnTempo? = obj.flatMap { o in
+            guard o.isGroup, !isInstance else { return nil }
+            let refusal = viewModel.ownTempoRefusal(o.id)
+            guard let map = o.ownTempo?.map else { return SynopticOwnTempo(isOn: false, refusal: refusal) }
+            return SynopticOwnTempo(isOn: true, refusal: refusal, tempo: map.constantBPM.map(TempoText.display) ?? EditViewModel.tempoLabel(map),
+                                    varies: map.constantBPM == nil, signature: "\(map.signatures[0].numerator)/\(map.signatures[0].denominator)")
+        }
         // Looping: a group (the chain head) or a MIDI clip (the MIDI zone) — audio has its own
         // badge in `audioFile`. No top-level restriction here, unlike `infinite`.
         let loop: SynopticLoop? = obj.flatMap { o in
@@ -287,7 +294,7 @@ struct SynopticBoundView: View {
                             audioFile: audioFile, mix: mix, stems: stems,
                             recordInput: recordInput,
                             groupRouting: groupRouting,
-                            sends: sends, canSend: canSend, receivedSends: received, infinite: infinite, loop: loop,
+                            sends: sends, canSend: canSend, receivedSends: received, infinite: infinite, ownTempo: ownTempo, loop: loop,
                             // A consolidated instance, closed or open: its own FX are editable (they are the
                             // instance's, never baked); the source is the shared content.
                             contentPill: obj.flatMap { o in
@@ -530,6 +537,17 @@ struct SynopticBoundView: View {
                 viewModel.synopticDrop(payload, host: sendHost(aux), at: .series(.root, index: index), flags: flags)
             },
             onToggleInfinite: { viewModel.toggleObjectInfinite(id: objectID) },
+            onToggleOwnTempo: {
+                if viewModel.find(id: objectID)?.ownTempo == nil { viewModel.giveOwnTempo(objectID) } else { viewModel.removeOwnTempo(objectID) }
+            },
+            onOwnTempo: { bpm in
+                guard let map = viewModel.find(id: objectID)?.ownTempo?.map else { return }
+                viewModel.applyOwnTempo(objectID, map.with(points: map.points.map { .init(at: $0.at, bpm: TempoText.rounded(min(max(bpm, 20), 300))) }))
+            },
+            onOwnSignature: { n, d in
+                guard let map = viewModel.find(id: objectID)?.ownTempo?.map else { return }
+                viewModel.applyOwnTempo(objectID, map.changingSignature(at: 0, n, d))
+            },
             // FX links. The block's id is what every one of these carries; the model resolves the
             // bin (attached) or the block's own copy (detached) itself.
             onFXToggleEnabled: { blockID in fxToggleEnabled(blockID) },

@@ -6,6 +6,8 @@ import AppKit
 struct TempoScrubArea: NSViewRepresentable {
     let viewModel: EditViewModel
     let isTyping: Bool
+    /// With a curve the figure is only read: the hand and the wheel do nothing, the menu stays.
+    var readsOnly = false
     let onClick: () -> Void
 
     func makeNSView(context: Context) -> Surface { Surface() }
@@ -13,12 +15,24 @@ struct TempoScrubArea: NSViewRepresentable {
     func updateNSView(_ view: Surface, context: Context) {
         view.viewModel = viewModel
         view.isTyping = isTyping
+        view.readsOnly = readsOnly
         view.onClick = onClick
     }
 
     final class Surface: NSView {
         weak var viewModel: EditViewModel?
         var isTyping = false
+        var readsOnly = false
+        private var proxies: [MenuActionProxy] = []
+
+        /// Right click: the « Tempo » band, shown or hidden (I-TMP-02).
+        override func menu(for event: NSEvent) -> NSMenu? {
+            guard let viewModel else { return nil }
+            let menu = NSMenu()
+            proxies = []
+            addTempoBandItem(menu, &proxies, vm: viewModel)
+            return menu
+        }
         var onClick: () -> Void = {}
 
         private var drag: (scrub: TempoScrub, y: CGFloat)?
@@ -34,7 +48,7 @@ struct TempoScrubArea: NSViewRepresentable {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
         override func mouseDown(with event: NSEvent) {
-            guard let viewModel else { return }
+            guard let viewModel, !readsOnly else { return }
             drag = (TempoScrub(start: viewModel.tempo, fine: event.modifierFlags.contains(.shift)), event.locationInWindow.y)
         }
 
@@ -51,7 +65,7 @@ struct TempoScrubArea: NSViewRepresentable {
         }
 
         override func scrollWheel(with event: NSEvent) {
-            guard let viewModel else { return }
+            guard let viewModel, !readsOnly else { return }
             let fine = event.modifierFlags.contains(.shift)
             // The value tools' own reading of a wheel: same delta, same direction, no inertia.
             let up = -Double(TimelineView.valueWheelDelta(event, fine: fine))

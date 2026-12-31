@@ -588,6 +588,7 @@ extension EditViewModel {
         projectLoadToken &+= 1   // the canvas rearmed on emptiness (@see projectLoadToken)
         refreshDiskUsage()       // no folder any more: clears the gauge
         pendingViewRestore = nil
+        showsTempoBand = false
         pendingNewProjectFrame = true
         // The left panel: the width the hand last gave it, on the default tab (@see LeftPanelLayout).
         imageSynopticIDs = []

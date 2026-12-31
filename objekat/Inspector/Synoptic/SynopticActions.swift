@@ -216,6 +216,10 @@ struct SynopticActions {
 
     // A bus's chain head: the 'infinite' toggle (a top-level aux / group).
     var onToggleInfinite: (() -> Void)? = nil
+    // A group's own tempo: its switch, its tempo, its signature.
+    var onToggleOwnTempo: (() -> Void)? = nil
+    var onOwnTempo: ((Double) -> Void)? = nil
+    var onOwnSignature: ((Int, Int) -> Void)? = nil
 
     // FX links (a bin's block). Every closure that takes a UUID takes the BLOCK's id.
     /// The common on/off of the block.

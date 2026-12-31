@@ -39,6 +39,12 @@ extension TimelineView {
             return
         }
 
+        if let target = tempoTarget(at: point) {
+            handleTempoTap(target, at: point)
+            return
+        }
+        viewModel.tempoPick = nil
+
         // The time ruler: it moves the cursor and changes nothing else. It takes priority over
         // everything — whatever the active tool, the ruler does not edit the content.
         if rulerBandContains(point) {

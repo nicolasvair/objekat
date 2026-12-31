@@ -55,6 +55,16 @@ def N(a):
     a("group.set_tempo_map", id=g, points=[{"at": 0, "bpm": 120}]); check("N set, in seconds: nothing moves, the notes counted again", near(heard(a, g), [2, 3, 4, 5]) and near(a.beats(kids(a, g)[0]), [0, 2, 4, 6], 1e-5))
     a.new(); g, i = group(a); h = a("group.create", ids=[g])["id"]; a("group.expand", id=h, expanded=True); give(a, h, (0, 60))
     check("N a group inside follows the nearest above (M-TMP-01)", not a("group.tempo", id=g)["own"] and near(heard(a, g), [2, 3, 4, 5]), a("group.tempo", id=g))
+def B(a):
+    """Its « Tempo » row (I-TMP-06, I-TMP-07), by the gestures of its hand."""
+    a.new(); g, i = group(a); give(a, g); pts = lambda: [(p["at"], p["bpm"]) for p in a("group.tempo", id=g)["points"]]
+    a("debug.tempo_drag", group=g, **{"from": [1, 120], "to": [1, 60]})
+    check("B its line dragged: its content follows, the project's tempo does not", pts() == [(0, 60)] and near(heard(a, g), [2, 3, 4, 5]) and a("project.tempo_map")["points"][0]["bpm"] == 120, (pts(), heard(a, g)))
+    a("edit.undo"); check("B one step", pts() == [(0, 120)] and near(heard(a, g), [2, 2.5, 3, 3.5]), (pts(), heard(a, g)))
+    r = a("project.set_tempo_passage", group=g, **{"from": 0, "to": 2, "bpm": 60, "numerator": 3, "denominator": 4})
+    check("B a passage of the group", near(heard(a, g), [2, 3, 4, 4.5]) and r["signatures"][0]["numerator"] == 3, (r, heard(a, g)))
+    a("debug.tempo_band", group=g, pick=[0], act="delete"); check("B delete takes a point of the group", len(pts()) < len(r["points"]) and g in a.objs(), pts())
+
 def RAMP_bpm(t):      # straight in time from 120 to 60 over 16/3 s
     return max(60, 120 - 60 * t / (16 / 3))
 
@@ -153,7 +163,7 @@ def S(a):
     same("S the same once consolidated")
 
 if __name__ == "__main__":
-    M.PARTS.clear(); M.PARTS.update({"N": N, "C": C, "G": G, "T": T, "K": K, "S": S})
+    M.PARTS.clear(); M.PARTS.update({"B": B, "N": N, "C": C, "G": G, "T": T, "K": K, "S": S})
     with M.ThreadPoolExecutor(4) as ex: list(ex.map(M.run, sys.argv[2:] or list(M.PARTS)))
     M.shutil.rmtree(M.WORK, ignore_errors=True)
     print("\n%d checks, %d failed" % (M.TOTAL[0], len(M.FAILS))); sys.exit(1 if M.FAILS else 0)

@@ -230,6 +230,7 @@ extension EditViewModel {
     /// `live`: the live state ALREADY captured by the caller (undo/redo), so as not to re-read the
     /// state of every plugin twice. Absent ⇒ captured here.
     func applySnapshot(_ snapshot: EditSnapshot, live: EditSnapshot? = nil) {
+        tempoPick = nil                          // ranks of points that are about to change
         let t0 = CFAbsoluteTimeGetCurrent()
         // A file a clean-up sent to the Trash and this state reads again comes back first, before
         // anything below asks the engine to load it (@see EditViewModel+DiskCleanup).

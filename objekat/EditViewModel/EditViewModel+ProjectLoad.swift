@@ -268,6 +268,7 @@ extension EditViewModel {
             blockHeight     = max(16, vp.blockHeight)
             pendingViewRestore = vp
         }
+        showsTempoBand = doc.viewport?.tempoBand ?? false
         // The left panel: what the file carries, otherwise (a project from before the field) the width the
         // hand last gave the panel and the default tab.
         imageSynopticIDs = SynopticSide.resolved(saved: doc.imageSynoptics)

@@ -20,9 +20,12 @@ enum MarkerBandGeometry {
 
     /// The whole header: the ruler, plus one row per VISIBLE row of the band. Hiding a row gives
     /// its pixels back to the content, which is the whole point of being able to hide one.
-    static func headerHeight(visibleLanes: Int) -> Double {
-        rulerCoreHeight + Double(visibleLanes) * rowHeight
+    static func headerHeight(visibleLanes: Int, tempoBand: Bool) -> Double {
+        lanesTop(tempoBand: tempoBand) + Double(visibleLanes) * rowHeight
     }
+    /// The « Tempo » band, between the ruler and the rows of marks.
+    static let tempoBandHeight: Double = 48
+    static func lanesTop(tempoBand: Bool) -> Double { rulerCoreHeight + (tempoBand ? tempoBandHeight : 0) }
 
     /// A rough width for a label drawn at 9 pt. Used only to widen a marker's grab zone onto its
     /// name — one aims at the word one reads, not at the hairline beside it. Being approximate
@@ -304,6 +307,8 @@ struct MarkerRenameField: View {
 struct MarkerLaneHeaderView: View {
     let lanes: [MarkerLane]
     let allLanes: [MarkerLane]
+    /// Where the rows start in the header.
+    let lanesTop: Double
     /// The band's scale and the scroll, which together say where a row's marks stand next to these
     /// pinned labels. @see `drawnNameWidth`.
     var pixelsPerSecond: Double = 1
@@ -361,7 +366,7 @@ struct MarkerLaneHeaderView: View {
             }
             clampButton
         }
-        .padding(.top, MarkerBandGeometry.rulerCoreHeight)
+        .padding(.top, lanesTop)
     }
 
     @ViewBuilder

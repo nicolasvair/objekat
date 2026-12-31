@@ -305,7 +305,7 @@ enum SessionSchema {
         "  session written before format 38; a build from before ignores it and always propagates.",
         "  Changing a definition updates the content of every one of its instances.",
         "",
-        "viewport — timeline zoom and framing. Purely visual, with no effect on the sound.",
+        "viewport — timeline zoom and framing (tempoBand: the band under the ruler is shown). Purely visual, with no effect on the sound.",
         "leftPanel — { width, tab }: the left panel's width in points and its active tab (\"objet\", \"liste\",",
         "  \"sons\" or \"entrees\"). Purely visual, like the viewport. Absent = a session written before: the",
         "  app's last used width and the list tab.",

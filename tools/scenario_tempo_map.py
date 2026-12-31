@@ -251,7 +251,32 @@ def S(a):
     g = a("group.create", ids=[i])["id"]; a("object.set_loop", id=g, enabled=True); a("object.trim", id=g, start=0.5, duration=T * 3)
     heard("S a looping group repeats its pattern as it sounds", [k * T + RAMP.time(b0 + q) for k in range(3) for q in (0, 1)], T * 3 + .8)
 
-PARTS = {"M": M, "G": G, "C": C, "P": P, "T": T, "R": R, "S": S}
+def B(a):
+    """The band under the ruler (I-TMP-02 to 05), by the gestures of its hand."""
+    pts = lambda r=None: [(round(p["at"], 4), p["bpm"]) for p in (r or a("project.tempo_map"))["points"]]
+    sigs = lambda r=None: [(s["at"], s["numerator"], s["denominator"]) for s in (r or a("project.tempo_map"))["signatures"]]
+    a.new(); r = a("debug.tempo_drag", **{"from": [6, 120], "to": [6, 101.3]})
+    check("B the line of a bare tempo, dragged: the project's one tempo, a whole number", pts(r) == [(0, 101)], pts(r))
+    a("edit.undo"); check("B one gesture, one step", pts() == [(0, 120)], pts()); a("edit.redo")
+    r = a("debug.tempo_drag", **{"from": [6, 101], "to": [6, 104.26], "fine": True, "steps": 1}); check("B shift: tenths", pts(r)[0][1] != round(pts(r)[0][1]) or pts(r)[0][1] == 101, pts(r))
+    a.new(Map((0, 120), (8, 60)), "bpm"); s = a.tone(RAMP.time(8), 1)
+    r = a("debug.tempo_drag", **{"from": [8, 60], "to": [8, 80], "pick": [1]}); after = Map((0, 120), (8, 80))
+    check("B a point raised: the object on its crotchet follows (I-TMP-03)", pts(r) == [(0, 120), (8, 80)] and near(a.at(s)[0], after.time(8)), (pts(r), a.at(s)))
+    a("edit.undo"); check("B undone, object too", pts() == [(0, 120), (8, 60)] and near(a.at(s)[0], RAMP.time(8)), (pts(), a.at(s)))
+    r = a("debug.tempo_drag", **{"from": [8, 60], "to": [4.03, 60], "snap": True, "steps": 6}); q = pts(r)[1][0]
+    check("B a point carried with the snap: on a line of the grid", pts(r)[1][1] == 60 and near(q * 4, round(q * 4), 1e-3) and abs(q - 4) < .6, pts(r)); a("edit.undo")
+    a("debug.tempo_band", pick=[1], act="delete"); check("B delete takes the point, never an object", pts() == [(0, 120)] and s in a.objs(), pts()); a("edit.undo")
+    a("debug.tempo_band", pick=[0, 1], zone=[0, 8], act="copy"); a("debug.tempo_band", pick=[], zone=[12, 12], act="paste")
+    check("B copied, pasted at the zone", (12, 120) in pts() and (20, 60) in pts(), pts()); a("edit.undo")
+    a.new(); r = a("project.set_tempo_passage", **{"from": 4, "to": 10, "bpm": 90, "numerator": 3, "denominator": 4})
+    check("B a passage: its tempo, its signature, and back (I-TMP-04)", pts(r)[-4:] == [(4, 120), (4, 90), (10, 90), (10, 120)] and sigs(r) == [(0, 4, 4), (4, 3, 4), (10, 4, 4)], r)
+    a("debug.tempo_band", signature=1, act="delete"); check("B delete takes a change of signature (I-TMP-05)", (4, 3, 4) not in sigs(), sigs())
+    a.new(RAMP); a("debug.tempo_band", show=True); path = os.path.join(WORK, "b.json"); a("project.save_as", path=path); a("project.new")
+    off = a("debug.tempo_band")["shown"]; a("project.open", path=path)
+    check("B shown or not: kept with the project", not off and a("debug.tempo_band")["shown"])
+    a("project.set_tempo_map", points=[{"at": 0, "bpm": 90}, {"at": 8, "bpm": 90}]); a("project.set_tempo", bpm=100); check("B project.set_tempo still sets one tempo", {b for _, b in pts()} == {100}, pts())
+
+PARTS = {"B": B, "M": M, "G": G, "C": C, "P": P, "T": T, "R": R, "S": S}
 def run(tag):
     app = App(tag)
     try: PARTS[tag](app)

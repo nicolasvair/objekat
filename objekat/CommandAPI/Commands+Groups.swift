@@ -415,6 +415,78 @@ extension CommandRegistry {
             return .object(["time": .number(grid.nearest(to: t)), "lower": .number(cell.lower), "upper": .number(cell.upper)])
         }
 
+        register("debug.tempo_drag",
+                 summary: "One drag on a 'Tempo' band as the hand makes it: from a crotchet and a tempo, to another. The band is 1000 points "
+                        + "high for 100 beats per minute, at 100 points a second. Takes the point or the segment there, or the picked points.",
+                 params: [ParamSpec("from", "array<number>", "[crotchet, bpm] where the button goes down."),
+                          ParamSpec("to", "array<number>", "[crotchet, bpm] where it goes up, on the map as it was."),
+                          ParamSpec("pick", "array<int>", required: false, "Ranks of the points selected before."),
+                          ParamSpec("steps", "int", required: false, "Frames of the gesture. Default 4."),
+                          ParamSpec("fine", "bool", required: false, "Shift held."), ParamSpec("snap", "bool", required: false, "Default false."),
+                          ParamSpec("group", "uuid", required: false, "A group that has its own tempo.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let group = try p.optionalUUID("group")
+            guard let frame = vm.tempoFrame(carrying: group) else {
+                throw CommandError(code: .invalid_state, message: "the group has no tempo of its own")
+            }
+            let from = try p.array("from").compactMap(\.doubleValue), to = try p.array("to").compactMap(\.doubleValue)
+            guard from.count == 2, to.count == 2 else { throw CommandError(code: .bad_params, message: "'from' and 'to' are [crotchet, bpm]") }
+            let geo = TempoBandGeometry(frame: frame, pps: 100, top: 0, height: 1000, scale: (from[1] - 50)...(from[1] + 50))
+            let picked = Set(p.raw["pick"] == nil ? [] : try p.array("pick").compactMap(\.doubleValue).map { Int($0) })
+            let a = CGPoint(x: geo.x(from[0]), y: geo.y(from[1])), b = CGPoint(x: geo.x(to[0]), y: geo.y(to[1]))
+            let part: TempoBandGrab.Part
+            switch geo.hit(a, picked: picked) {
+            case .grip(let h): part = .grip(h, picked)
+            case .point(let i): part = picked.contains(i) && picked.count > 1 ? .points(picked, lead: i) : .point(i)
+            case .line(let ends): part = .line(ends)
+            case .empty: throw CommandError(code: .not_found, message: "nothing of the curve there")
+            }
+            vm.tempoPick = EditViewModel.TempoPick(carrier: group, points: picked)
+            let fine = try p.bool("fine", or: false), snap = try p.bool("snap", or: false), n = max(1, try p.int("steps", or: 4))
+            var grab = TempoBandGrab(geo: geo, part: part, start: a, fine: fine), changed = false
+            for i in 1...n {
+                let k = Double(i) / Double(n)
+                vm.dragTempo(&grab, on: group, to: CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), fine: fine, snap: snap, changed: &changed)
+            }
+            vm.endTempoGesture(on: group, changed: changed)
+            var out = CommandAdapters.json(vm.tempoFrame(carrying: group)?.map ?? frame.map)
+            out["held"] = .array((vm.tempoPick?.points.sorted() ?? []).map { .int($0) })
+            return .object(out)
+        }
+
+        register("debug.tempo_band",
+                 summary: "The 'Tempo' band: shows or hides it, selects on it, and acts on the selection as the keyboard does.",
+                 params: [ParamSpec("show", "bool", required: false, "Under the ruler."),
+                          ParamSpec("group", "uuid", required: false, "Whose band; the project's by default."),
+                          ParamSpec("pick", "array<int>", required: false, "Ranks of points."),
+                          ParamSpec("signature", "int", required: false, "Rank of a change of signature."),
+                          ParamSpec("zone", "array<number>", required: false, "[from, to], in crotchets."),
+                          ParamSpec("act", "string", required: false, "'delete', 'copy', 'cut' or 'paste'.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if let show = try p.optionalBool("show") { vm.showsTempoBand = show }
+            if p.raw["pick"] != nil || p.raw["signature"] != nil || p.raw["zone"] != nil {
+                var pick = EditViewModel.TempoPick(carrier: try p.optionalUUID("group"))
+                if p.raw["pick"] != nil { pick.points = Set(try p.array("pick").compactMap(\.doubleValue).map { Int($0) }) }
+                pick.signature = try p.optionalInt("signature")
+                if p.raw["zone"] != nil {
+                    let z = try p.array("zone").compactMap(\.doubleValue)
+                    if z.count == 2, z[0] <= z[1] { pick.zone = z[0]...z[1] }
+                }
+                vm.tempoPick = pick
+            }
+            switch try p.optionalString("act") {
+            case "delete": vm.deleteTempoPick()
+            case "copy": vm.performCopyShortcut()
+            case "cut": vm.performCutShortcut()
+            case "paste": vm.performPasteShortcut()
+            default: break
+            }
+            return .object(["shown": .bool(vm.showsTempoBand), "picked": .array((vm.tempoPick?.points.sorted() ?? []).map { .int($0) }),
+                            "has_pick": .bool(vm.tempoPick != nil)])
+        }
+
         register("debug.move_snap",
                  summary: """
                  DEBUG. The SNAP of a plain move, with no mouse: the very function the drag handler \

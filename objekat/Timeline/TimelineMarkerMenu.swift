@@ -13,6 +13,7 @@ func buildMarkerBandMenu(vm: EditViewModel,
                          proxies: inout [MenuActionProxy],
                          laneID: UUID?,
                          time: Double,
+                         inRuler: Bool = false,
                          hit: AnnotationSel?) -> NSMenu {
     let menu = NSMenu()
 
@@ -60,6 +61,17 @@ func buildMarkerBandMenu(vm: EditViewModel,
                 vm.duplicateTimeSelectionInserting()
             }
         }
+    }
+
+    // The tempo, from the ruler (I-TMP-02, I-TMP-04, I-TMP-05).
+    if inRuler {
+        menu.addItem(.separator())
+        if let passage = vm.rulerTempoPassage {
+            addItem(menu, &proxies, L("menu.tempo.passage")) { vm.askTempoPassage(passage, on: nil) }
+        }
+        let bar = vm.tempoMap.barLine(near: vm.projectFrame.beat(at: time))
+        addItem(menu, &proxies, L("menu.tempo.signature.create")) { vm.askTimeSignature(at: bar, on: nil) }
+        addTempoBandItem(menu, &proxies, vm: vm)
     }
 
     // NO 'new marker lane' here. Creating a ROW is the lanes' button's alone (@see
@@ -207,7 +219,7 @@ func addCommentItem(menu: NSMenu, proxies: inout [MenuActionProxy],
 }
 
 @MainActor
-private func addItem(_ menu: NSMenu, _ proxies: inout [MenuActionProxy],
+func addItem(_ menu: NSMenu, _ proxies: inout [MenuActionProxy],
                      _ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = [],
                      _ action: @escaping @MainActor () -> Void) {
     let p = MenuActionProxy { Task { @MainActor in action() } }

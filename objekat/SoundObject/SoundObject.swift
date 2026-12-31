@@ -1427,7 +1427,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
     static let automationTouchMemory = 8
 
     /// The height of the automation band, in display lanes: one row = one lane.
-    var automationSpan: Int { max(1, automationRows.count) }
+    /// A group that has its own tempo adds its « Tempo » row, the last one.
+    var automationSpan: Int { max(1, automationRows.count + (ownTempo == nil ? 0 : 1)) }
 
     /// How many display lanes a list of children takes (excluding the drop lane),
     /// allowing for expanded subgroups that take several rows.

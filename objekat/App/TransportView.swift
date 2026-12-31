@@ -16,7 +16,7 @@ struct TransportView: View {
     let onStop: () -> Void
     let onRecord: () -> Void
 
-    private let timeSigOptions: [String] = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "12/8"]
+    private let timeSigOptions = EditViewModel.commonTimeSignatures
 
     @State private var bpmText: String = "120"
     @FocusState private var bpmFocused: Bool
@@ -202,6 +202,11 @@ struct TransportView: View {
 
             // Tempo
             HStack(spacing: 3) {
+                if viewModel.tempoMap.constantBPM == nil {
+                    TempoUnderHeadText(viewModel: viewModel, position: displayedPosition)
+                        .overlay(TempoScrubArea(viewModel: viewModel, isTyping: false, readsOnly: true) {})
+                        .help(L("transport.tempo.curve.help"))
+                } else {
                 TextField(noLabel, text: $bpmText)
                     .frame(width: bpmFieldWidth(for: bpmText))
                     .multilineTextAlignment(.trailing)
@@ -241,6 +246,7 @@ struct TransportView: View {
                         nudgeTempo(by: press.key == .upArrow ? step : -step)
                         return .handled
                     }
+                }
             }
 
             // Time signature
@@ -249,17 +255,18 @@ struct TransportView: View {
                     Button(sig) {
                         let parts = sig.split(separator: "/")
                         if parts.count == 2, let n = Int(parts[0]), let d = Int(parts[1]) {
-                            viewModel.applyTimeSig(numerator: n, denominator: d)
+                            viewModel.applyTimeSigAtCursor(numerator: n, denominator: d)
                         }
                     }
                 }
             } label: {
-                Text(verbatim: "\(viewModel.timeSigNumerator)/\(viewModel.timeSigDenominator)")
+                SignatureAtCursorText(viewModel: viewModel)
                     .font(.system(size: 11).monospacedDigit())
                     .frame(width: 28)
             }
             .menuStyle(.borderlessButton)
             .frame(width: 36)
+            .help(L("transport.signature.help"))
 
             Divider().frame(height: 20)
 
@@ -353,6 +360,33 @@ private struct PlayheadTimeText: View {
     let position: () -> Double
     let format: (Double) -> String
     var body: some View { WithPerceptionTracking { Text(verbatim: format(position())) } }
+}
+
+/// The tempo where the playhead is, or the cursor while stopped (I-TMP-01): greyed, it is set in its band. Reads the head by
+/// itself, like the time.
+private struct TempoUnderHeadText: View {
+    let viewModel: EditViewModel
+    let position: () -> Double
+    var body: some View {
+        WithPerceptionTracking {
+            Text(verbatim: TempoText.display((viewModel.projectFrame.bpm(at: position()) * 10).rounded() / 10))
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(minWidth: 40, alignment: .trailing)
+                .padding(.horizontal, 4)
+        }
+    }
+}
+
+/// The signature that holds at the cursor (I-TMP-05).
+private struct SignatureAtCursorText: View {
+    let viewModel: EditViewModel
+    var body: some View {
+        WithPerceptionTracking {
+            let sig = viewModel.tempoMap.signature(atBeat: viewModel.projectFrame.beat(at: viewModel.cursorPosition))
+            Text(verbatim: "\(sig.numerator)/\(sig.denominator)")
+        }
+    }
 }
 
 private enum ZoomHandleAxis { case horizontal, vertical }

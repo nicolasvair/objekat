@@ -257,6 +257,84 @@ nonisolated struct TempoMap: Codable, Equatable {
         return out.with(signatures: sigs)
     }
 
+    /// One tempo, and no point laid by a hand: the line is a setting (I-CRB-02).
+    var isBare: Bool { points.count == 1 && points[0].at == 0 }
+
+    /// A passage given a tempo, a signature, or both; what held after it holds again from its end (I-TMP-04).
+    func passage(_ range: Range<Double>, bpm value: Double?, signature sig: (numerator: Int, denominator: Int)?) -> TempoMap {
+        guard range.upperBound > range.lowerBound else { return self }
+        var out = self
+        let lo = range.lowerBound, hi = range.upperBound
+        if let value, constantBPM != value {
+            let before = points.filter { $0.at < lo }, after = points.filter { $0.at > hi }
+            let opened = TempoPoint(at: lo, bpm: points.first { $0.at == lo }?.bpm ?? bpm(atBeat: lo))
+            let back = TempoPoint(at: hi, bpm: points.last { $0.at == hi }?.bpm ?? bpm(atBeat: hi))
+            // Nothing is before the start: no jump there.
+            let head = before.isEmpty && lo <= 0 ? [] : before + [opened]
+            out = out.with(points: Self.withoutRepeats(head + [.init(at: lo, bpm: value), .init(at: hi, bpm: value), back] + after))
+        }
+        if let sig {
+            let after = signature(atBeat: hi)
+            out = out.with(signatures: signatures.filter { $0.at < lo - Self.epsilon } + [.init(at: lo, numerator: sig.numerator, denominator: sig.denominator)]
+                + [.init(at: hi, numerator: after.numerator, denominator: after.denominator)] + signatures.filter { $0.at > hi + Self.epsilon })
+                .withoutIdleSignatures(near: [lo, hi])
+        }
+        return out
+    }
+
+    /// The bar line nearest to `q`.
+    func barLine(near q: Double) -> Double {
+        let b = bar(barIndex(atBeat: max(0, q)))
+        return q - b.start <= b.end - q ? b.start : b.end
+    }
+
+    /// The signature in force from `q` on, until the next change.
+    func changingSignature(at q: Double, _ numerator: Int, _ denominator: Int) -> TempoMap {
+        let kept = signatures.filter { abs($0.at - max(0, q)) >= Self.epsilon }
+        return with(signatures: kept + [.init(at: q, numerator: numerator, denominator: denominator)]).withoutIdleSignatures(near: [q])
+    }
+
+    /// Change `i` carried to the bar line nearest to `q`, the bars counted without it; the first one stays.
+    func movingSignature(_ i: Int, near q: Double) -> TempoMap {
+        guard i > 0, i < signatures.count else { return self }
+        let s = signatures[i], rest = removingSignature(i)
+        let to = rest.barLine(near: q)
+        guard to > 0, !rest.signatures.contains(where: { abs($0.at - to) < Self.epsilon }) else { return self }
+        return rest.with(signatures: rest.signatures + [.init(at: to, numerator: s.numerator, denominator: s.denominator)])
+    }
+
+    func removingSignature(_ i: Int) -> TempoMap {
+        guard i > 0, i < signatures.count else { return self }
+        var list = signatures; list.remove(at: i)
+        return with(signatures: list)
+    }
+
+    /// Without the changes near `places` that say again what already holds.
+    private func withoutIdleSignatures(near places: [Double]) -> TempoMap {
+        var kept: [TimeSignatureChange] = []
+        for s in signatures {
+            if let last = kept.last, last.numerator == s.numerator, last.denominator == s.denominator,
+               places.contains(where: { abs($0 - s.at) < Self.epsilon }) { continue }
+            kept.append(s)
+        }
+        return with(signatures: kept)
+    }
+
+    /// Where point `i`, worth `bpm`, stands to fall on second `t`: the ramp that leads to it lasts by both its ends.
+    func beat(ofPoint i: Int, laidAt t: Double, bpm: Double) -> Double {
+        var rest = points; rest.remove(at: i)
+        guard let first = rest.first else { return max(0, t * bpm / 60) }
+        let q = t * bpm / 60
+        if q <= first.at { return max(0, q) }
+        // Before the first of the others the tempo is level, at its own value.
+        let others = with(points: rest)
+        for (k, p) in rest.enumerated() {
+            let q = max(p.at, p.at + (t - others.time(at: p.at)) * (p.bpm + bpm) / 120)
+            if k == rest.count - 1 || q <= rest[k + 1].at { return max(0, q) }
+        }
+        return max(0, q)
+    }
+
     /// The same map with a point laid at `q`, on its own line: it sounds the same.
     private func splitting(at q: Double) -> TempoMap {
         guard constantBPM == nil, !points.contains(where: { $0.at == q }) else { return self }

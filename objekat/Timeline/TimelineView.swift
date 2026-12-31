@@ -113,7 +113,7 @@ struct TimelineView: View {
     /// `[cullScrollX, cullScrollX + viewportWidth]` but can overflow by one notch to the right. So
     /// we cull on `cullViewportWidth`, which includes that notch — without which a band of content
     /// would stay blank until the next notch.
-    @State private var cullScrollX: CGFloat = 0
+    @State var cullScrollX: CGFloat = 0
     static let cullStepPx: CGFloat = 512
     /// What the blocks read to lay things in their VISIBLE portion with the exact scroll (@see
     /// LiveScroll). Holding it reads nothing: the anchor's `x` is only read by the small views
@@ -123,7 +123,7 @@ struct TimelineView: View {
                    cullScrollX: cullScrollX, cullStepPx: Self.cullStepPx)
     }
     /// The width to cull: the real viewport plus the possible notch of lag. @see cullScrollX
-    private var cullViewportWidth: CGFloat { viewportWidth + Self.cullStepPx }
+    var cullViewportWidth: CGFloat { viewportWidth + Self.cullStepPx }
 
     /// The VERTICAL notch, same contract as `cullScrollX`: the real vertical scroll rounded down to a
     /// multiple of `cullStepPx`. The layers that iterate lanes (the bands, the tints, the masks,
@@ -192,7 +192,7 @@ struct TimelineView: View {
     /// row appearing or disappearing pushes the content down or lets it back up with no other
     /// change anywhere. @see MarkerBandGeometry, the single source the AppKit monitors read too.
     var rulerHeight: Double {
-        MarkerBandGeometry.headerHeight(visibleLanes: viewModel.visibleMarkerLaneCount)
+        MarkerBandGeometry.headerHeight(visibleLanes: viewModel.visibleMarkerLaneCount, tempoBand: viewModel.showsTempoBand)
     }
     var blockHeight: Double { viewModel.blockHeight }
     var waveformDisplayDB: Double { viewModel.waveformDisplayDB }
@@ -293,6 +293,9 @@ struct TimelineView: View {
     /// business in the guards that ask whether the content is being edited.
     @State var markerBandDrag: MarkerBandDragState? = nil
     @State var commentDrag: CommentDragState? = nil
+    /// The tempo in the hand, or under it (@see TimelineView+TempoBand).
+    @State var tempoDrag: TempoDrag? = nil
+    @State var tempoHover: (carrier: UUID?, hit: TempoBandGeometry.Hit)? = nil
     /// A marker carried by an OBJECT being moved along it. A slot of its own for the same reason:
     /// it moves a mark inside the object's frame, not the object (@see ObjectMarkerDragState).
     @State var objectMarkerDrag: ObjectMarkerDragState? = nil
@@ -378,6 +381,8 @@ struct TimelineView: View {
         /// Two notches less than `valueScrollUndoGap` apart belong to the same gesture and share ONE
         /// undo — otherwise the wheel was not undoable at all.
         var lastValueScrollTime: TimeInterval = 0
+        var tempoWheel: TempoWheel? = nil
+        var tempoScrollAccumulator: Float = 0
         var cmdZoomLock = ScrollAxisLock()
         /// The same lock for the wheel over a highlighted automation line, and whether the current
         /// gesture was identified as a VERTICAL one there (the sideways component is then swallowed).
@@ -466,7 +471,7 @@ struct TimelineView: View {
         }
         return lanes
     }
-    private var canvasHeight: Double { canvasHeight(forBlockHeight: blockHeight) }
+    var canvasHeight: Double { canvasHeight(forBlockHeight: blockHeight) }
 
     /// The canvas's height for a GIVEN block height — the vertical zoom needs the height AFTER
     /// the change so as to bound the scroll (@see applyVerticalZoom).
@@ -495,6 +500,8 @@ struct TimelineView: View {
             scrollOffsetX: cullScrollX,
             viewportWidth: cullViewportWidth
         )
+        .overlay(alignment: .topLeading) { rulerSignatures }
+        tempoHeaderBand
         let bandLanes = viewModel.visibleMarkerLanes
         if !bandLanes.isEmpty {
             MarkerBandView(
@@ -866,7 +873,8 @@ struct TimelineView: View {
                 // Pre-filtered on `automationBandRect`'s own first condition (an open band): a
                 // ForEach over every visible entry cost one node per object for a layer that is
                 // empty almost everywhere.
-                let openAutomationBands = visibleEntries.filter { $0.item.automationOpen }
+                tempoRows(visibleEntries)
+                let openAutomationBands = visibleEntries.filter { $0.item.automationOpen && ($0.item.ownTempo == nil || !$0.item.automationRows.isEmpty) }
                 let _ = TimelineRegimeMeter.recordLayer("automation_bands", elements: openAutomationBands.count)
                 ForEach(openAutomationBands) { entry in WithPerceptionTracking {
                     if let r = automationBandRect(for: entry) {
@@ -1493,6 +1501,7 @@ struct TimelineView: View {
         // `TimelineCursorKeeper` as we do. We let them speak, deciding nothing here — least of all
         // `relinquish`, which would release the claim on every mouse movement only to lay it again
         // just after (@see CursorClaim).
+        if updateTempoHover(at: pos) { return }
         if openPianoRollBandContains(pos) || openAutomationBandContains(pos) { return }
         // The [ o ] of a recording zone and its speaker are buttons too (the Selection tool only, and only while the
         // click would take it: an absent input, greyed, is not one) — the same test, in the same order,
@@ -2835,7 +2844,7 @@ struct TimelineView: View {
     /// NOT part of `rulerBandContains`, which grants the ruler's one gesture — moving the cursor
     /// and nothing else. The band has its own.
     func markerBandRow(at point: CGPoint) -> Int? {
-        let top = scrollOffsetY + CGFloat(MarkerBandGeometry.rulerCoreHeight)
+        let top = scrollOffsetY + CGFloat(MarkerBandGeometry.lanesTop(tempoBand: viewModel.showsTempoBand))
         let rows = viewModel.visibleMarkerLaneCount
         guard rows > 0, point.y >= top else { return nil }
         let row = Int((point.y - top) / CGFloat(MarkerBandGeometry.rowHeight))
@@ -3395,6 +3404,7 @@ struct TimelineView: View {
                 missing: nothingMissing ? false : viewModel.containsMissingDescendant(item),
                 mutedInMix: viewModel.isShownMuted(item),
                 badges: viewModel.featureBadges(of: item),
+                tempo: item.ownTempo.map { EditViewModel.tempoLabel($0.map) },
                 expanded: item.showsChildrenInline,
                 recordIcon: viewModel.recordZoneIcon(of: item, channels: inputChannels),
                 monitorIcon: viewModel.monitorIcon(of: item, channels: inputChannels),
@@ -4205,6 +4215,7 @@ struct TimelineView: View {
             isMutedInMix: viewModel.isShownMuted(group),
             containsMissingFile: viewModel.containsMissingDescendant(group),
             featureBadges: viewModel.featureBadges(of: group),
+            tempo: group.ownTempo.map { EditViewModel.tempoLabel($0.map) },
             isOpenConsolidate: viewModel.isInConsolidateEditStack(group.id),
             displayLane: dl,
             scrollOffsetX: cullScrollX,
@@ -4645,6 +4656,7 @@ struct TimelineView: View {
         MarkerLaneHeaderView(
             lanes: viewModel.visibleMarkerLanes,
             allLanes: viewModel.markerLanes,
+            lanesTop: MarkerBandGeometry.lanesTop(tempoBand: viewModel.showsTempoBand),
             // The scale and the LIVE scroll: a pinned name has to know what is under it. The
             // anchor is handed over as the object and read inside the header, so a scrolling
             // frame invalidates those few rows and not the timeline. @see TimelineScrollAnchor
@@ -5512,7 +5524,7 @@ struct TimelineView: View {
         guard verticalSnapActive, !vSnapPendingFraming else { return }
         guard moveDrag == nil, resizeDrag == nil, trimDrag == nil, fadeDrag == nil,
               timeSelectionDrag == nil, cutDrag == nil, slipDrag == nil, loopRangeDrag == nil,
-              markerBandDrag == nil, commentDrag == nil, objectMarkerDrag == nil,
+              markerBandDrag == nil, tempoDrag == nil, commentDrag == nil, objectMarkerDrag == nil,
               infiniteBusDrag == nil else { return }
         let maxY = max(0, canvasHeight - Double(viewportHeight))
         guard !VerticalLaneSnap.isOnGrid(scrollY: Double(scrollOffsetY), blockHeight: blockHeight,

@@ -187,6 +187,8 @@ struct ViewportState: Codable, Equatable {
     var blockHeight: Double
     var scrollX: Double
     var scrollY: Double
+    /// The « Tempo » band is shown; absent: hidden.
+    var tempoBand: Bool?
 }
 
 /// A snapshot of the vertical lane snap (@see VerticalLaneSnap), read by `view.state.vsnap` for a

@@ -106,7 +106,10 @@ extension EditViewModel {
             if copySelectedPluginsToClipboard() > 0 { removeSelectedPlugins() }   // internal undo push
             return .plugins
         }
-        if automationSurfaceHasKeyboard {
+        if tempoHasKeyboard {
+            if copyTempoPick() { deleteTempoPick() }    // the « Tempo » band (internal undo push)
+            return .automation
+        } else if automationSurfaceHasKeyboard {
             cutAutomationSelection()       // the automation band (internal undo push)
             return .automation
         } else if midiExpressionHasKeyboard {
@@ -148,6 +151,9 @@ extension EditViewModel {
         if pluginSurfaceHasKeyboard {
             copySelectedPluginsToClipboard()   // the signal view
             return .plugins
+        } else if tempoHasKeyboard {
+            copyTempoPick()                    // the « Tempo » band
+            return .automation
         } else if automationSurfaceHasKeyboard {
             copyAutomationSelection()          // the automation band
             return .automation
@@ -207,6 +213,11 @@ extension EditViewModel {
         if let host = selectedPluginHostID, !pluginClipboard.isEmpty {
             pastePlugins(into: host)           // internal undo push
             return .plugins
+        }
+        // The « Tempo » band: points of tempo, and nothing else, are laid there.
+        if tempoHasKeyboard {
+            pasteTempo()                       // internal undo push
+            return .automation
         }
         // A passage of automation goes back into the band it was traced on — the zone says which rows
         // and at which instant (@see pasteAutomation).

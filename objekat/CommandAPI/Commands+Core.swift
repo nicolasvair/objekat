@@ -498,6 +498,33 @@ extension CommandRegistry {
             return .object(CommandAdapters.json(vm.tempoMap))
         }
 
+        register("project.set_tempo_passage",
+                 summary: "Gives a passage a tempo, a signature, or both; what held before resumes at its end (the menu's "
+                        + "'Tempo and time signature of passage'). One undo step. Answers like project.tempo_map, for the group if one is given.",
+                 params: [ParamSpec("from", "number", "Its start, in crotchets."), ParamSpec("to", "number", "Its end, in crotchets."),
+                          ParamSpec("bpm", "number", required: false, "Clamped to [20, 300]."),
+                          ParamSpec("numerator", "int", required: false, "With 'denominator'."),
+                          ParamSpec("denominator", "int", required: false, "With 'numerator'."),
+                          ParamSpec("group", "uuid", required: false, "A group that has its own tempo, instead of the project.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let group = try p.optionalUUID("group")
+            guard let map = vm.tempoFrame(carrying: group)?.map else {
+                throw CommandError(code: .invalid_state, message: "the group has no tempo of its own: group.set_own_tempo first")
+            }
+            let from = try p.double("from"), to = try p.double("to")
+            guard from >= 0, to > from else { throw CommandError(code: .bad_params, message: "'from' must be >= 0 and 'to' after it") }
+            var sig: (numerator: Int, denominator: Int)?
+            if let n = try p.optionalInt("numerator"), let d = try p.optionalInt("denominator") {
+                guard let read = EditViewModel.timeSignature(from: "\(n)/\(d)") else {
+                    throw CommandError(code: .bad_params, message: "not a time signature: \(n)/\(d)")
+                }
+                sig = read
+            }
+            vm.applyTempoMap(map.passage(from..<to, bpm: try p.optionalDouble("bpm").map { min(max($0, 20), 300) }, signature: sig), to: group)
+            return .object(CommandAdapters.json(vm.tempoFrame(carrying: group)?.map ?? map))
+        }
+
         register("project.set_grid_mode",
                  summary: "Sets the grid mode: 'time' (positions in seconds, a tempo change moves "
                         + "nothing) or 'bpm' (positions are musical, a tempo change stretches them). "

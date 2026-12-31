@@ -2141,8 +2141,11 @@ stays in crotchets. `tools/scenario_time_signature.py`.
 and `bar` (`bar:beat:tick`). `project.set_tempo_map` (`points`?, `signatures`?, `continuing`?) replaces either list, or both: one undo
 step (`continuing: true` = the next value of the same gesture, no new step). Between two points the tempo goes in a straight line in
 TIME; two points at one place are a jump. Grid in bars, everything keeps its musical place; grid in seconds, nothing moves and the
-notes are counted again; a signature moves nothing. While the tempo varies `project.set_tempo` answers `invalid_state`. Not drawn yet:
-the ruler, the grid, the magnet and the piano roll still show the first tempo. Test: `tools/scenario_tempo_map.py`.
+notes are counted again; a signature moves nothing. While the tempo varies `project.set_tempo` answers `invalid_state`.
+`project.set_tempo_passage` (`from`, `to`, in crotchets, `bpm`?, `numerator`? with `denominator`?, `group`?) gives a passage a
+tempo, a signature, or both; what held before resumes at its end. Debug builds only as gestures: `debug.tempo_drag` (`from`, `to` as
+[crotchet, bpm], `pick`?, `steps`?, `fine`?, `snap`?, `group`?) is a drag on the « Tempo » band, `debug.tempo_band` (`show`?, `pick`?,
+`signature`?, `zone`?, `act`? = delete, copy, cut, paste) its selection and keyboard. Test: `tools/scenario_tempo_map.py`.
 
 `group.tempo` (`id`, `times`?) reads the map the content of a group follows, with `own` and `origin` (the instant of its bar 1).
 `group.set_own_tempo` (`id`, `on`) gives it one, a copy of the map it followed told from its start (nothing moves), or takes it away

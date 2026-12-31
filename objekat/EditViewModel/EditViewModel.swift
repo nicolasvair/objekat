@@ -161,6 +161,7 @@ final class EditViewModel {
                 }
             }
             if !selectedIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
+            if tempoPick != nil { tempoPick = nil }
             // The crossfades go the same way as the comments: kept by a gesture that asked for the
             // mix (⌘ / ⇧ on an object), dropped by a plain write, which means "replace everything".
             if !selectedIDs.isEmpty && !keepsCommentSelection && !selectedCrossfades.isEmpty {
@@ -1126,6 +1127,7 @@ final class EditViewModel {
             if !rulerWriteInProgress { timeSelectionFromRuler = false }
             if timeSelection != nil { syncAutomationSelectionToTimeSelection() }
             if timeSelection != nil && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
+            if timeSelection != nil && tempoPick != nil { tempoPick = nil }
         }
     }
 
@@ -1421,7 +1423,7 @@ final class EditViewModel {
     /// A snapshot of the current view, written into the project document.
     var currentViewport: ViewportState {
         ViewportState(pixelsPerSecond: pixelsPerSecond, blockHeight: blockHeight,
-                      scrollX: viewScrollX, scrollY: viewScrollY)
+                      scrollX: viewScrollX, scrollY: viewScrollY, tempoBand: showsTempoBand ? true : nil)
     }
 
     /// True during an `applySnapshot` (undo/redo) or the application of a project document:
@@ -1438,7 +1440,7 @@ final class EditViewModel {
     func applyTempo(_ bpm: Double, continuing: Bool = false) {
         let clamped = TempoText.rounded(max(20, min(300, bpm)))
         guard tempoMap.constantBPM != nil, clamped != tempo else { return }     // a curve is set point by point
-        applyTempoMap(TempoMap(points: [.init(at: 0, bpm: clamped)], signatures: tempoMap.signatures), continuing: continuing)
+        applyTempoMap(tempoMap.with(points: tempoMap.points.map { .init(at: $0.at, bpm: clamped) }), continuing: continuing)
     }
 
     /// The tempo under a hand that drags or wheels over its figure. One undo step for the whole gesture.
@@ -1482,6 +1484,10 @@ final class EditViewModel {
     @PerceptionIgnored var tempoGesture: TempoGesture?
     @PerceptionIgnored var tempoPlaces: [UUID: TempoPlace] = [:]
     @PerceptionIgnored var drawnTempo = DrawnTempo()
+    /// The « Tempo » band under the ruler, shown (I-TMP-02). Kept with the view of the project.
+    var showsTempoBand = false
+    var tempoPick: TempoPick?
+    @PerceptionIgnored var tempoClipboard: TempoPassage?
     /// The map each piece held apart from the model is counted in: its id names no object.
     @PerceptionIgnored var fragmentFrames: [UUID: TempoFrame] = [:]
     /// Whose map will follow the time being opened or closed (nil: the project's): the objects are then laid as they were.

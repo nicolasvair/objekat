@@ -7,7 +7,7 @@ Modèle : [../modele/audio.md](../modele/audio.md) · Son : [../moteur/audio.md]
 - **I-AUD-01** Espace : lecture ; à l'arrêt, la tête revient au curseur. ⌥ espace : pause et reprise sur place.
 - **I-AUD-02** ↩ ou Home arrête la lecture et remet la tête et le curseur à zéro.
 - **I-AUD-03** L allume ou éteint la boucle ; en l'allumant, il la pose sur la sélection s'il y en a une. ⌘L la pose sur la sélection et l'allume. Dans la règle, on tire ses deux bords.
-- **I-AUD-04** Le tempo se règle au clavier (↑ ↓ : 1, ⇧ 0,1, ⌘ 10, ou en tapant la valeur), en glissant sur le nombre ou à la molette dessus. Glisser et molette vont lentement et donnent des nombres entiers ; ⇧ donne les dixièmes. Avec une courbe : I-TMP-01 **[écart E-TMP-02]**.
+- **I-AUD-04** Le tempo se règle au clavier (↑ ↓ : 1, ⇧ 0,1, ⌘ 10, ou en tapant la valeur), en glissant sur le nombre ou à la molette dessus. Glisser et molette vont lentement et donnent des nombres entiers ; ⇧ donne les dixièmes. Avec une courbe : I-TMP-01.
 - **I-AUD-05** La règle montre les secondes, ou les mesures en grille de mesures (secondes en gris). Le compteur à côté de Lecture reste en minutes et secondes.
 
 ## Cartes

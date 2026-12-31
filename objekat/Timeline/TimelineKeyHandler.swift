@@ -96,7 +96,7 @@ extension TimelineView {
             // Read at EVERY event, never captured: the header grows and shrinks with the marker
             // rows shown, and a height frozen at registration would offset every lane by a row the
             // moment somebody showed one.
-            let rulerH = MarkerBandGeometry.headerHeight(visibleLanes: vm.visibleMarkerLaneCount)
+            let rulerH = MarkerBandGeometry.headerHeight(visibleLanes: vm.visibleMarkerLaneCount, tempoBand: vm.showsTempoBand)
             let pps = vm.pixelsPerSecond
             let bh  = vm.blockHeight
             let ls  = bh + 4.0
@@ -136,6 +136,32 @@ extension TimelineView {
                 }
                 return nil
             }
+
+            // MARK: Tempo (the wheel over its line): one beat per minute a notch, a tenth under ⇧.
+            // Held on what it took for the whole gesture, as over an automation line.
+            if !flags.contains(.option), abs(event.scrollingDeltaX) <= abs(event.scrollingDeltaY) || flags.contains(.shift) {
+                let held = hs.tempoWheel.flatMap {
+                    ProcessInfo.processInfo.systemUptime - hs.lastValueScrollTime <= Self.valueScrollUndoGap && $0.rect.contains(pos) ? $0 : nil
+                }
+                if held != nil, !event.momentumPhase.isEmpty { return nil }
+                if var w = held ?? self.tempoWheelHit(at: pos) {
+                    let first = held == nil || w.travel == 0
+                    if held == nil { hs.tempoScrollAccumulator = 0 }
+                    let fine = flags.contains(.shift)
+                    let steps = Self.automationWheelSteps(event, accumulator: &hs.tempoScrollAccumulator, deltaY: Self.automationWheelDeltas(event, fine: fine).dy)
+                    _ = opensNewValueGesture(event)
+                    if steps != 0 {
+                        w.travel += FineAdjust.scaled(Double(steps), fine: fine)
+                        let snap = w
+                        DispatchQueue.main.async {
+                            vm.raiseTempo(snap.held, on: snap.carrier, from: snap.base, by: snap.travel, first: first)
+                        }
+                    }
+                    hs.tempoWheel = w
+                    return nil
+                }
+            }
+            hs.tempoWheel = nil
 
             // MARK: Live automation write (the wheel over a row's PENCIL, while playing)
             // The pencil's second door (@see AutomationWritePencil, EditViewModel+AutomationWrite):
@@ -656,6 +682,10 @@ extension TimelineView {
                 // ⌫ takes the sends selected, in ONE undo step — and a dead key when none is chosen.
                 else if vm.sendSurfaceHasKeyboard {
                     DispatchQueue.main.async { vm.removeSelectedSends() }     // internal undo push
+                }
+                // A « Tempo » band: the points taken, or the change of signature, never an object.
+                else if vm.tempoHasKeyboard {
+                    DispatchQueue.main.async { vm.deleteTempoPick() }         // internal undo push
                 }
                 // An AUTOMATION band: points selected ⇒ ⌫ takes the points, not the object. Its
                 // place relative to the MIDI branch below is never arbitrated in practice — the
@@ -1398,7 +1428,7 @@ extension TimelineView {
             // Read at EVERY event, never captured: showing a marker row makes the header taller,
             // and a height frozen at registration would put every lane's menu one row out.
             let rulerH = MainActor.assumeIsolated {
-                MarkerBandGeometry.headerHeight(visibleLanes: vm.visibleMarkerLaneCount)
+                MarkerBandGeometry.headerHeight(visibleLanes: vm.visibleMarkerLaneCount, tempoBand: vm.showsTempoBand)
             }
 
             // The ruler and its band: their own menu, which is the ONLY way a marker or a region is
@@ -1414,6 +1444,20 @@ extension TimelineView {
             let inHeader = MainActor.assumeIsolated {
                 self.rulerBandContains(pos) || self.markerBandContains(pos)
             }
+            let tempoMenu: NSMenu? = MainActor.assumeIsolated {
+                let t = max(0, pos.x / vm.pixelsPerSecond)
+                switch self.tempoTarget(at: pos) {
+                case .signature(let carrier, let rank): return buildTempoMenu(vm: vm, proxies: &proxies, carrier: carrier, time: t, rank: rank)
+                case .band(let place): return buildTempoMenu(vm: vm, proxies: &proxies, carrier: place.carrier, time: t, rank: nil)
+                case nil: return nil
+                }
+            }
+            if let tempoMenu {
+                if let window = NSApp.keyWindow {
+                    tempoMenu.popUp(positioning: nil, at: window.convertPoint(toScreen: event.locationInWindow), in: nil)
+                }
+                return nil
+            }
             if inHeader {
                 let menu: NSMenu = MainActor.assumeIsolated {
                     // A row's LABEL, pinned at the right of the viewport (the dot and the name): its
@@ -1428,7 +1472,7 @@ extension TimelineView {
                     let laneID = row.flatMap { $0 < lanes.count ? lanes[$0].id : nil }
                     let t = vm.snapTime(max(0, pos.x / vm.pixelsPerSecond))
                     return buildMarkerBandMenu(vm: vm, proxies: &proxies, laneID: laneID,
-                                               time: t, hit: self.markerBandHit(at: pos))
+                                               time: t, inRuler: self.rulerBandContains(pos), hit: self.markerBandHit(at: pos))
                 }
                 if let window = NSApp.keyWindow {
                     let screenPt = window.convertPoint(toScreen: event.locationInWindow)

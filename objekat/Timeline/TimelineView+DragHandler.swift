@@ -586,7 +586,7 @@ extension TimelineView {
             || volumeDrag != nil || panDrag != nil || sendDrag != nil || cutDrag != nil
             || slipDrag != nil || loopRangeDrag != nil || crossfadeDrag != nil
             || markerBandDrag != nil || commentDrag != nil || objectMarkerDrag != nil
-            || infiniteBusDrag != nil
+            || infiniteBusDrag != nil || tempoDrag != nil
         handleCanvasDrag(value, phase: .ended)
         let traced = viewModel.timeSelection.map { $0.timeRange.upperBound > $0.timeRange.lowerBound } ?? false
         clickAfterDrag.dragEnded(held: traces ? .range(traced: traced) : grips ? .grip : .nothing,
@@ -628,6 +628,13 @@ extension TimelineView {
                 DispatchQueue.main.async { refreshHover(at: p) }
             }
         }
+
+        // The tempo: its band, a group's row, a change of signature in the ruler. Whatever the tool.
+        if tempoDrag != nil || (rulerSelectionDrag == nil && tempoTarget(at: value.startLocation) != nil) {
+            handleTempoDrag(value, phase: phase)
+            return
+        }
+        if phase == .changed, viewModel.tempoPick != nil { viewModel.tempoPick = nil }
 
         // A drag STARTED in the ruler traces a time selection over EVERY object lane (a plain click
         // there still only moves the cursor: the tap fires only when the hand did not travel, see
@@ -1518,6 +1525,7 @@ extension TimelineView {
             && !rulerBandContains(start)
             && !markerBandContains(start)
             && markerBandDrag == nil
+            && tempoTarget(at: start) == nil
     }
 
     /// With 's' held, does this drag get through? Only a CROP / TRIM: a drag already running
@@ -2483,7 +2491,7 @@ extension TimelineView {
             guard !lanes.isEmpty else { return }
             // Clamped rather than wrapped: dragging past the last row leaves the mark on the last
             // row. The band is a stack of rows, not a carousel.
-            let top = Double(scrollOffsetY) + MarkerBandGeometry.rulerCoreHeight
+            let top = Double(scrollOffsetY) + MarkerBandGeometry.lanesTop(tempoBand: viewModel.showsTempoBand)
             let row = Int((Double(value.location.y) - top) / MarkerBandGeometry.rowHeight)
                 .clamped(to: 0...(lanes.count - 1))
             let target = lanes[row].id
