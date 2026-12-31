@@ -13,7 +13,8 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-21** Le menu des expressions commence par « Masquer », puis la vélocité, les expressions que le clip contient, et les autres.
 - **I-MID-22** Dès que deux notes d'un clip sont sélectionnées, un cadre les entoure toutes, même hors de la vue ; ses poignées restent au milieu de la partie visible. Tirer son bord gauche ou droit étire leur temps, débuts et longueurs, en proportion ; l'autre bord ne bouge pas. Rien d'autre ne s'y tire. ⇧ ralentit, ⌘ inverse l'aimant. C'est le cadre des automations (I-CRB-17).
 - **I-MID-23** À droite de la barre du piano-roll, trois boutons : l'ouvrir en bas de la timeline, l'ouvrir dans sa fenêtre, le fermer (comme le double-clic). Recliquer sur l'emplacement en cours, en bleu, le ramène sous le bloc. Le double-clic rouvre au dernier emplacement choisi. Un seul éditeur hors de son bloc à la fois. La zone du bas est celle du MIDI mapping (I-CTL-03) : ouvrir l'un y ferme l'autre.
-- **I-MID-24** Hors de son bloc, le piano-roll montre le clip entier, puis défile. ⌘ molette et le pincement y zooment comme dans la timeline (I-TIM-38), centrés sur la souris ; la grille suit ce zoom.
+- **I-MID-24** Hors de son bloc, le piano-roll montre le clip entier, puis défile. Il défile, dans le temps et verticalement dans les hauteurs, et zoome avec les gestes et les touches de la timeline (I-TIM-38), mais sa vue lui est propre : bouger l'un ne bouge jamais l'autre. ⌘ molette et le pincement s'y centrent sur la souris, R et T sur le curseur s'il est dans le clip, sinon sur le milieu. La grille suit ce zoom. **[écart E-MID-13]**
+- **I-MID-43** La molette et le pincement agissent là où est la souris, sans changer le focus. Les touches agissent là où est le focus : l'éditeur MIDI ou la timeline, jamais les deux. Un clic dans l'un le lui donne ; ouvrir l'éditeur aussi ; le fermer le rend à la timeline. En fenêtre, il suit la fenêtre active. Cela vaut pour R, T, ⌥R, ⌥T, les flèches, ⌘A, ⌘C, ⌘X, ⌘V, ⌫ et Échap ; le transport et ⌘Z répondent partout. Un champ en cours de saisie garde le clavier. Un trait bleu en haut de l'éditeur dit qu'il a le focus. Dans son bloc, le piano-roll n'a pas de vue propre : R et T y zooment la timeline. **[écart E-MID-13]**
 
 ## Entrées
 
@@ -27,14 +28,35 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 ## MPE
 
 - **I-MID-25** La case « MPE », en bas de l'éditeur, donne à chaque note ses propres courbes (M-MID-31). La cocher affiche la hauteur ; le sélecteur propose alors aussi « Hauteur de la note », « Pression de la note » et « Timbre de la note ».
-- **I-MID-26** La hauteur se dessine sur les notes, un demi-ton par ligne ; la pression et le timbre dans la bande du bas. Tant que la hauteur est choisie, la main règle les courbes, pas les notes ; avec un autre choix, les hauteurs restent visibles sur les notes.
-- **I-MID-27** Les gestes sont ceux des automations (I-CRB-03, I-CRB-04, I-CRB-06, I-CRB-17) : double-clic, glisser un point ou une ligne, ⌥ pour courber, sélection au rectangle, cadre à huit poignées. La molette, elle, fait défiler. Haut et bas du cadre amplifient ou réduisent la hauteur autour de celle de la note.
-- **I-MID-28** À la main, la hauteur va par dixièmes de demi-ton, avec un cran sur les demi-tons entiers ; pression et timbre vont par 1 %. ⇧ est dix fois plus fin.
+- **I-MID-26** La hauteur se dessine sur les notes, un demi-ton par ligne ; la pression et le timbre dans la bande du bas. Avec la hauteur choisie, la main règle la courbe quand elle est dessus, la note partout ailleurs (I-MID-34) ; avec un autre choix, les hauteurs restent visibles et la main n'a que les notes. **[écart E-MID-08]**
+- **I-MID-27** Sur une courbe, les gestes sont ceux des automations (I-CRB-03, I-CRB-04, I-CRB-06, I-CRB-17) : double-clic, glisser un point ou une ligne, ⌥ pour courber, cadre à huit poignées. La molette, elle, fait défiler. Haut et bas du cadre amplifient ou réduisent la hauteur autour de celle où la note commence. Un rectangle tiré dans le vide prend des notes ; avec ⌥, les points de la hauteur. **[écart E-MID-08]**
+- **I-MID-28** À la main, la hauteur va par dixièmes de demi-ton et s'aimante à la grille de hauteur (I-MID-36) ; pression et timbre vont par 1 %. ⇧ est dix fois plus fin, sans aimant ; ⌘ inverse l'aimant (I-TIM-01). **[écart E-MID-09]**
 - **I-MID-29** Là où plusieurs courbes se croisent, les notes sélectionnées répondent d'abord.
-- **I-MID-30** ⌘C copie les points sélectionnés ; ⌘V les pose sur les notes sélectionnées, depuis le début de chacune. ⌫ n'efface que des points, jamais une note.
-- **I-MID-31** Avec une extension d'accords (M-CTL-18), un clip MPE a un sélecteur de plus en bas de l'éditeur : l'accord, et la note de référence, prise dans la liste ou sur la note sélectionnée. Sans extension, rien n'apparaît.
+- **I-MID-30** ⌘C et ⌫ valent pour ce qu'on a pris en dernier : des points, ou des notes, jamais les deux. Cliquer une note hors de sa courbe lâche les points, et ⌫ efface alors la note ; cliquer un point le prend, et ⌫ n'efface que lui. ⌘V pose ce qui a été copié : des points, sur les notes sélectionnées, depuis le début de chacune ; des notes, comme en I-MID-05. **[écart E-MID-08]**
+- **I-MID-31** Avec une extension d'accords (M-CTL-18), le mode « Intervalles » de la grille de hauteur (I-MID-36) propose ses accords et la note de référence, prise dans la liste ou sur la note sélectionnée. Sans extension, il ne reste que « Selon la référence » (I-MID-40). **[écart E-MID-09]**
 - **I-MID-32** Un trait fin par ligne montre la hauteur juste du degré, avec son rapport et son écart en centièmes de demi-ton si la ligne est assez haute ; celui de la note de référence est plein. Le son ne change pas.
-- **I-MID-33** À la main, le cran de la hauteur (I-MID-28) est alors sur les traits, au lieu des demi-tons entiers.
+- **I-MID-33** En mode « Intervalles », l'aimant de la hauteur est sur les traits, au lieu des demi-tons entiers. **[écart E-MID-09]**
+
+### Notes et courbes ensemble
+
+- **I-MID-34** Hors de sa courbe, une note MPE se manipule comme une note ordinaire (I-MID-01, I-MID-02) : glisser la déplace, ses bords l'allongent, double-clic la supprime, et dans le vide en crée une. Glisser vers le haut ou le bas va par demi-tons entiers et garde l'écart de la note. La courbe se saisit le long de son tracé, à moins d'un sixième de ligne au-dessus ou au-dessous, dans la note comme en dehors ; aux deux bords de la note, c'est le bord. Sur une ligne trop basse pour les deux, la note l'emporte. Plusieurs notes sélectionnées ont leur cadre (I-MID-22), et tirer le bord de l'une rogne ou allonge toutes les autres ; si ce sont des points qui sont pris, le cadre est le leur. Le curseur dit ce qui sera pris. **[écart E-MID-08]**
+- **I-MID-35** Une note MPE se dessine à la hauteur où elle commence à sonner, même entre deux lignes : son bloc est au début de sa courbe (M-MID-38). Tirer ce début emmène le bloc. Tirer le bord gauche fait commencer la note ailleurs sur sa courbe : le bloc se recale au lâcher. **[écart E-MID-08]**
+
+### Grille de hauteur
+
+- **I-MID-36** Un sélecteur « Grille » en bas de l'éditeur d'un clip MPE a trois modes : « Demi-tons », « Intervalles » (I-MID-31 à I-MID-33, I-MID-40) et « Fréquences ». Il vaut pour le projet. L'aimant de la hauteur a son bouton à côté, indépendant de celui du temps. **[écart E-MID-09]**
+- **I-MID-37** En mode « Fréquences », chaque ligne et chaque note montrent leur fréquence en hertz, à deux décimales : celle de la note à son début, et celle sous la main pendant un geste. L'aimant reste sur les demi-tons. **[écart E-MID-09]**
+
+### Intervalles justes d'une note
+
+- **I-MID-38** Quand une seule note MPE est sélectionnée et que la hauteur est choisie, ses intervalles justes se dessinent en vert au-dessus et au-dessous, dans toute la partie visible, chacun avec son rapport : 6/5, 5/4, 4/3, 3/2, 8/5, 5/3, 7/4, 2/1, et les mêmes aux octaves suivantes. Ils suivent sa courbe ; avant et après la note, ils gardent sa première et sa dernière hauteur. Aucune extension n'est nécessaire, et tous les modes de la grille les montrent. **[écart E-MID-10]**
+- **I-MID-39** Tirer la courbe d'une autre note s'aimante aux traits verts comme à la grille ; à distance égale, le vert l'emporte. La sélection ne change pas pendant ce geste : la note verte reste le repère. **[écart E-MID-10]**
+
+### Accordage de référence
+
+- **I-MID-40** Un bouton « Accordage » dans la ligne d'options d'un clip MPE dit son rôle : « Libre », « Référence » ou « Suit la référence » (M-MID-39 à M-MID-44). Dès que le projet a une référence, le mode « Intervalles » propose « Selon la référence » : les traits changent alors avec ses accords, au fil du temps. Une note posée dans un clip qui suit est juste d'emblée. **[écart E-MID-11]**
+- **I-MID-41** Le même menu a « Figer l'accordage » (M-MID-44) et, clip en « Référence » avec l'extension « Intervalles justes », « Accorder… » (M-MID-45). Clic droit sur une note qui suit : la détacher ou la rattacher. Une note détachée a un contour pointillé. **[écart E-MID-11]**
+- **I-MID-42** « Accorder… » ouvre un panneau : pureté (du piano aux accords purs), notes tenues (de libres à fixes), septième naturelle ou classique. Le résultat se voit et s'entend pendant le réglage ; Annuler rend tout. S'il y a des notes sélectionnées, elles seules bougent, les autres servent d'appui. **[écart E-MID-12]**
 
 ## Enregistrer
 

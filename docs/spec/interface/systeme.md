@@ -33,7 +33,7 @@ L'application est toujours sombre. Une couleur a un seul sens ; elle est toujour
 - **I-SYS-16** Jaune : solo, rien d'autre. Coupe, aimant et repères sont blancs.
 - **I-SYS-17** Rouge : enregistrement, muet, erreur, fichier introuvable, saturation. Un envoi prend la couleur de l'aux visé.
 - **I-SYS-18** Orange : avertissement, inactif avec une raison, geste refusé. La boucle est en bleu d'accent, le mode mapping en rose.
-- **I-SYS-19** Vert : réussi, en marche, présent.
+- **I-SYS-19** Vert : réussi, en marche, présent, et intervalle juste (I-MID-38) **[écart E-MID-10]**.
 - **I-SYS-20** Violet : consolidé, contour, liens et contenu. Rien d'autre.
 - **I-SYS-41** Cyan : une plage de temps.
 - **I-SYS-21** Couleurs d'identité (stem, objet, plugin, bac FX link) : trois palettes distinctes, choisies par l'utilisateur, sans autre sens que « c'est le même ».
