@@ -46,8 +46,11 @@ struct MidiCurveGeometry {
     /// One semitone, or the whole 0…1.
     let pxPerUnit: Double
     let traces: [Trace]
-    /// The true heights shown: the bend snaps there instead of to the whole semitones.
-    var tuning: TuningGrid? = nil
+    /// The pitch grid shown, when it is not the whole semitones: the bend of its line nearest to `bend`, for a note's `pitch`, at a
+    /// beat of the clip.
+    var line: ((_ pitch: Int, _ bend: Double, _ beat: Double) -> Double)? = nil
+    /// The one note selected, whose true intervals are drawn: the others snap to them too (I-MID-39).
+    var guide: UUID? = nil
 
     static let pointGrab = 8.0
     static let lineGrab = 6.0
@@ -151,9 +154,21 @@ struct MidiCurveGeometry {
 
     // MARK: What the hand sets
 
-    /// What the hand sets on this note. `snap`: the bend goes to the nearest line of the pitch grid (I-MID-28).
-    func rounded(_ tr: Trace, _ v: Double, fine: Bool, snap: Bool) -> Float {
-        Self.rounded(v, kind, fine: fine, line: snap ? tuning?.nearest(pitch: tr.pitch, bend: v) ?? v.rounded() : nil)
+    /// The height a note sounds at, in semitones, at a beat of the clip; before and after it, the one it starts or ends at.
+    func height(_ tr: Trace, atBeat beat: Double) -> Double {
+        Double(tr.pitch) + Double(value(tr, at: min(max(0, beat - tr.start), tr.length)))
+    }
+
+    /// What the hand sets on this note, at a beat of the clip. `snap`: the bend goes to the nearest line of the pitch grid (I-MID-28),
+    /// or of the true intervals of the note selected, which win at the same distance.
+    func rounded(_ tr: Trace, _ v: Double, atBeat beat: Double, fine: Bool, snap: Bool) -> Float {
+        guard snap, kind == .bend else { return Self.rounded(v, kind, fine: fine) }
+        var to = line?(tr.pitch, v, beat) ?? v.rounded()
+        if let guide, guide != tr.noteID, let g = trace(guide) {
+            let just = JustIntervals.nearest(to: Double(tr.pitch) + v, from: height(g, atBeat: beat)) - Double(tr.pitch)
+            if abs(just - v) <= abs(to - v) + 1e-9 { to = just }
+        }
+        return Self.rounded(v, kind, fine: fine, line: to)
     }
 
     /// The `line` it is snapped to, else a tenth of a semitone; a hundredth of the pressure and the timbre. ⇧: ten times finer, never snapped.

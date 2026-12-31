@@ -65,13 +65,21 @@ import Foundation
         let thirds = TuningGrid(tuning: Tuning(id: "x", name: try! JSONDecoder().decode(Tuning.Name.self, from: Data("\"X\"".utf8)),
                                                degrees: (0..<12).map { .init(ratio: "", deviation: $0 == 4 ? -0.137 : 0) }), root: 0)
         let onE = G.Trace(noteID: a, start: 0, length: 4, points: [], y0: 0, pitch: 64)
-        let grid = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [onE], tuning: thirds), plain = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [onE])
-        func set(_ g: G, _ v: Double, fine: Bool = false, snap: Bool = true) -> Double { Double(g.rounded(onE, v, fine: fine, snap: snap)) }
+        let grid = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [onE], line: { p, b, _ in thirds.nearest(pitch: p, bend: b) }), plain = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [onE])
+        func set(_ g: G, _ v: Double, fine: Bool = false, snap: Bool = true) -> Double { Double(g.rounded(onE, v, atBeat: 0, fine: fine, snap: snap)) }
         check("the semitones, from anywhere between", set(plain, 0.45) == 0 && set(plain, 0.55) == 1 && set(plain, -1.4) == -1)
         check("the intervals instead, when they are shown", near(set(grid, 0.3), -0.137) && set(grid, 0.6) == 1)
         check("⌘ lets go: tenths; ⇧: hundredths, snap on or not", near(set(grid, 0.3, snap: false), 0.3) && near(set(grid, -0.05, fine: true), -0.05)
               && near(set(grid, 0.984, fine: true, snap: false), 0.98))
         let pressed = G(kind: .pressure, pxPerBeat: 100, pxPerUnit: 60, traces: [onE])
+        // c: a note on C4 that rises a semitone over its two beats, selected; `onE` is tuned to it.
+        let c = G.Trace(noteID: b, start: 1, length: 2, points: [P(t: 0, v: 0), P(t: 2, v: 1)], y0: 0, pitch: 60)
+        let tuned = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [onE, c], guide: b)
+        func green(_ v: Double, _ beat: Double, snap: Bool = true) -> Double { Double(tuned.rounded(onE, v, atBeat: beat, fine: false, snap: snap)) }
+        check("a true third over the note selected", near(green(-0.2, 1), -0.13686) && near(green(-0.2, 0), -0.13686))
+        check("... which follows its curve, and holds after its end", near(green(0.8, 3), 0.86314) && near(green(0.8, 9), 0.86314))
+        check("the grid when it is nearer; free, neither", green(0.05, 1) == 0 && near(green(-0.2, 1, snap: false), -0.2))
+        check("the note selected has no line of its own", tuned.rounded(c, 0.2, atBeat: 1, fine: false, snap: true) == 0)
         check("the pressure has no pitch grid", near(set(pressed, 0.434), 0.43))
         check("within the range", G.rounded(60, .bend, fine: false) == 48 && G.rounded(-1, .pressure, fine: true) == 0)
         let origs = [a: pa]

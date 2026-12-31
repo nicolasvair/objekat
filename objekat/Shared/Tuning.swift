@@ -57,6 +57,20 @@ nonisolated struct Tuning: Equatable, Sendable {
     }
 }
 
+/// The true intervals round one note (I-MID-38): above, below, and at every octave of each.
+nonisolated enum JustIntervals {
+    static let all: [(ratio: String, semitones: Double)] = [(6, 5), (5, 4), (4, 3), (3, 2), (8, 5), (5, 3), (7, 4), (2, 1)].map {
+        ("\($0.0)/\($0.1)", 12 * log2(Double($0.0) / Double($0.1)))
+    }
+
+    /// The interval height nearest to `height`, both in semitones, counted from a note at `root`.
+    static func nearest(to height: Double, from root: Double) -> Double {
+        let away = abs(height - root), side: Double = height < root ? -1 : 1, octave = max(0, (away / 12).rounded(.down) * 12)
+        let steps = all.flatMap { [octave + $0.semitones, octave + $0.semitones - 12] }.filter { $0 > 1e-9 }
+        return root + side * (steps.min { abs($0 - away) < abs($1 - away) } ?? 12)
+    }
+}
+
 /// What the rows of an MPE clip's piano roll are read against, and what the hand holds to (I-MID-36, 37).
 nonisolated enum PitchGridMode: String, CaseIterable, Sendable {
     case semitones, intervals

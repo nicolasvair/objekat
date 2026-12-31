@@ -332,6 +332,7 @@ struct PianoRollView: View {
             }
 
             if editsBend {
+                if guideID != nil { justLines }
                 noteMarks
                 MidiCurveLayer(viewModel: viewModel, object: object, geo: bendCurves, secPerBeat: secPerBeat,
                                width: width, height: noteAreaHeight, hands: curveHands, onSeekToTime: onSeekToTime)
@@ -373,7 +374,7 @@ struct PianoRollView: View {
                           traces: object.midiNotes.compactMap { n in 
                               // On its number's row, wherever the block is.
                               rect(for: n) == nil ? nil : rowTop(ofPitch: n.pitch).map { trace(n, .bend, y0: $0 + rowHeight / 2) } },
-                          tuning: tuningGrid)
+                          line: tuningGrid.map { grid in { pitch, bend, _ in grid.nearest(pitch: pitch, bend: bend) } }, guide: guideID)
     }
 
     private func bandCurves(_ kind: MidiNoteCurveKind) -> MidiCurveGeometry {
@@ -403,6 +404,46 @@ struct PianoRollView: View {
             ctx.draw(Text(verbatim: cents == 0 ? degree.ratio : degree.ratio + String(format: "  %+d ¢", cents)).font(.system(size: 8))
                         .foregroundColor(.primary.opacity(0.75)), at: CGPoint(x: 28, y: middle), anchor: .leading)
         }
+    }
+
+    // MARK: The true intervals of the note selected (I-MID-38)
+
+    /// The one note whose intervals are drawn, which the others are tuned to.
+    private var guideID: UUID? {
+        guard editsBend, selectedIDs.count == 1, let id = selectedIDs.first, let n = object.midiNotes.first(where: { $0.id == id }) else { return nil }
+        return rect(for: n) == nil ? nil : id
+    }
+
+    private var justLines: some View {
+        PerceivedCanvas { [geo = bendCurves, height = noteAreaHeight] ctx, size in
+            guard let guide = geo.guide, let tr = geo.trace(guide) else { return }
+            let x0 = geo.x(tr, 0), x1 = geo.x(tr, tr.length), path = geo.path(tr)
+            guard let first = path.first, let last = path.last else { return }
+            let start = geo.height(tr, atBeat: tr.start)
+            // The words stand before the note, or after it when it starts at the left; two columns, for the rows are close.
+            let before = x0 > 44
+            for octave in 0...10 {
+                for (i, step) in JustIntervals.all.enumerated() {
+                    for side in [1.0, -1.0] {
+                        let up = side * (step.semitones + 12 * Double(octave)), row = Int((start + up).rounded())
+                        // Drawn against the row it falls in: cropped, the rows do not follow each other.
+                        guard (0...127).contains(row), let top = rowTop(ofPitch: row) else { continue }
+                        let y = top + rowHeight / 2 - (start + up - Double(row)) * rowHeight, dy = y - first.y
+                        var line = Path()
+                        line.move(to: CGPoint(x: 0, y: y))
+                        line.addLines([CGPoint(x: 0, y: y)] + path.map { CGPoint(x: $0.x, y: $0.y + dy) } + [CGPoint(x: size.width, y: last.y + dy)])
+                        let box = line.boundingRect
+                        guard box.maxY >= 0, box.minY <= height else { continue }
+                        ctx.stroke(line, with: .color(.green.opacity(step.semitones == 12 ? 0.9 : 0.6)), lineWidth: step.semitones == 12 ? 1.25 : 1)
+                        guard rowHeight >= 8 else { continue }
+                        let column = Double(i % 2) * 20 + 3
+                        ctx.draw(Text(verbatim: step.ratio).font(.system(size: 8, weight: .medium)).foregroundColor(.green),
+                                 at: CGPoint(x: before ? x0 - column : x1 + column, y: (before ? y : last.y + dy) - 4), anchor: before ? .trailing : .leading)
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     // MARK: Frequencies (I-MID-37)

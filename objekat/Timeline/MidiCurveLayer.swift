@@ -41,8 +41,8 @@ struct MidiCurveLayer: View {
     private struct Drag {
         enum Mode {
             case move(value: Float, time: Double, note: UUID)
-            /// Lines only: time stands still.
-            case shift(value: Float, note: UUID)
+            /// Lines only: time stands still, at the `beat` the hand took it.
+            case shift(value: Float, note: UUID, beat: Double)
             case curve(MidiCurvePointRef, rising: Bool)
             case frame(AutomationTransform.Handle, box: CGRect, span: AutomationTransform.TimeSpan)
             case trace(base: Set<MidiCurvePointRef>)
@@ -129,7 +129,7 @@ struct MidiCurveLayer: View {
         for tr in geo.traces {
             let x0 = geo.x(tr, 0), x1 = geo.x(tr, tr.length)
             guard x1 >= 0, x0 <= width else { continue }
-            let strong = picked.isEmpty || picked.contains(tr.noteID)
+            let strong = picked.isEmpty || picked.contains(tr.noteID) || drag?.taken.contains { $0.noteID == tr.noteID } == true
             if case .line(let id, let pts, _)? = hit, id == tr.noteID {
                 // What the gesture would move, and nothing else.
                 let t = geo.t(tr, atX: hover.x)
@@ -227,6 +227,9 @@ struct MidiCurveLayer: View {
         viewModel.selectMidiCurvePoints(points, kind: kind, inClip: object.id)
     }
 
+    /// The note a drag selects: none while the true intervals of another one are drawn, for the hand to tune to (I-MID-39).
+    private func selecting(_ note: UUID) -> UUID? { geo.guide == nil ? note : nil }
+
     private func handleTap(at p: CGPoint) {
         if let hands, isNotes(at: p) {
             lastTap.time = .distantPast   // the notes count their own double clicks
@@ -288,7 +291,7 @@ struct MidiCurveLayer: View {
         if target == nil, let near = geo.nearestLine(at: p) { target = near.trace }
         guard let tr = target else { return }
         let t = min(max(0, snapped(tr.start + geo.t(tr, atX: p.x)) - tr.start), tr.length)
-        let v = onLine ? geo.value(tr, at: t) : geo.rounded(tr, geo.value(tr, atY: p.y), fine: false, snap: viewModel.effectivePitchSnap)
+        let v = onLine ? geo.value(tr, at: t) : geo.rounded(tr, geo.value(tr, atY: p.y), atBeat: tr.start + t, fine: false, snap: viewModel.effectivePitchSnap)
         // A line cut by a point laid on it keeps its shape.
         var pts = tr.points, c: Float = 0
         if onLine, let cut = AutomationCurveMath.cutCurvatures(at: t, in: pts) { pts[cut.leftIndex].c = cut.left; c = cut.right }
@@ -327,14 +330,14 @@ struct MidiCurveLayer: View {
         switch hit(at: p, first: picked) {
         case .point(let r)?:
             let taken = was.contains(r) ? was : [r]
-            take(taken, note: r.noteID)
+            take(taken, note: selecting(r.noteID))
             viewModel.beginMidiNoteEdit()
             let o = origs[r.noteID]![r.index]
             return Drag(mode: .move(value: o.v, time: o.t, note: r.noteID), origs: origs, taken: taken, starts: starts)
         case .line(let id, let pts, let owner)?:
             let orig = origs[id]!
             if flags.contains(.option), let owner {
-                take([], note: id)
+                take([], note: selecting(id))
                 viewModel.beginMidiNoteEdit()
                 return Drag(mode: .curve(.init(noteID: id, index: owner), rising: orig[owner + 1].v > orig[owner].v),
                             origs: origs, taken: [], starts: starts)
@@ -343,10 +346,10 @@ struct MidiCurveLayer: View {
             if orig.isEmpty { origs[id] = [AutomationPoint(t: 0, v: kind.rest)] }
             let held = Set((orig.isEmpty ? [0] : pts).map { MidiCurvePointRef(noteID: id, index: $0) })
             let carried = !orig.isEmpty && held.isSubset(of: was)
-            take(carried ? was : [], note: id)
+            take(carried ? was : [], note: selecting(id))
             viewModel.beginMidiNoteEdit()
             let v = orig.isEmpty ? kind.rest : orig[pts[0]].v
-            return Drag(mode: .shift(value: v, note: id), origs: origs, taken: carried ? was : held, starts: starts)
+            return Drag(mode: .shift(value: v, note: id, beat: p.x / geo.pxPerBeat), origs: origs, taken: carried ? was : held, starts: starts)
         case nil:
             let base = flags.contains(.shift) || flags.contains(.command) ? was : []
             viewModel.select(object.id, additive: false)
@@ -380,16 +383,16 @@ struct MidiCurveLayer: View {
         switch d.mode {
         case .move(let value, let time, let note):
             guard let held = geo.trace(note) else { return }
-            let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, fine: fine, snap: viewModel.effectivePitchSnap)
             var dt = 0.0
             // A hand that has not gone sideways leaves the time alone.
             if abs(rawDx) >= Self.timeDeadZone, let tr = geo.trace(note), let start = d.starts[note] {
                 dt = min(max(0, snapped(start + time + dx / geo.pxPerBeat) - start), tr.length) - time
             }
+            let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, atBeat: held.start + time + dt, fine: fine, snap: viewModel.effectivePitchSnap)
             carry(d, dt: dt, dv: isStill(dy, fine) ? 0 : v - value, from: value, of: note, at: g.location)
-        case .shift(let value, let note):
+        case .shift(let value, let note, let beat):
             guard let held = geo.trace(note) else { return }
-            let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, fine: fine, snap: viewModel.effectivePitchSnap)
+            let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, atBeat: beat, fine: fine, snap: viewModel.effectivePitchSnap)
             carry(d, dt: 0, dv: isStill(dy, fine) ? 0 : v - value, from: value, of: note, at: g.location)
         case .curve(let r, let rising):
             guard var pts = d.origs[r.noteID] else { return }

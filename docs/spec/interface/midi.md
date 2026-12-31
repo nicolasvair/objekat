@@ -49,8 +49,8 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 
 ### Intervalles justes d'une note
 
-- **I-MID-38** Quand une seule note MPE est sélectionnée et que la hauteur est choisie, ses intervalles justes se dessinent en vert au-dessus et au-dessous, dans toute la partie visible, chacun avec son rapport : 6/5, 5/4, 4/3, 3/2, 8/5, 5/3, 7/4, 2/1, et les mêmes aux octaves suivantes. Ils suivent sa courbe ; avant et après la note, ils gardent sa première et sa dernière hauteur. Aucune extension n'est nécessaire, et tous les modes de la grille les montrent. **[écart E-MID-10]**
-- **I-MID-39** Tirer la courbe d'une autre note s'aimante aux traits verts comme à la grille ; à distance égale, le vert l'emporte. La sélection ne change pas pendant ce geste : la note verte reste le repère. **[écart E-MID-10]**
+- **I-MID-38** Quand une seule note MPE est sélectionnée et que la hauteur est choisie, ses intervalles justes se dessinent en vert au-dessus et au-dessous, dans toute la partie visible, chacun avec son rapport : 6/5, 5/4, 4/3, 3/2, 8/5, 5/3, 7/4, 2/1, et les mêmes aux octaves suivantes. Ils suivent sa courbe ; avant et après la note, ils gardent sa première et sa dernière hauteur. Aucune extension n'est nécessaire, et tous les modes de la grille les montrent.
+- **I-MID-39** Tirer la courbe d'une autre note s'aimante aux traits verts comme à la grille ; à distance égale, le vert l'emporte. La sélection ne change pas pendant ce geste : la note verte reste le repère.
 
 ### Accordage de référence
 
