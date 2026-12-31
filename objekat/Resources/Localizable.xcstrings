@@ -20449,6 +20449,29 @@
         }
       }
     },
+    "menu.context.midiNote.detach": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detach from the Reference"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separar de la referencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détacher de la référence"
+          }
+        }
+      }
+    },
     "menu.context.midiNote.disable": {
       "extractionState": "manual",
       "localizations": {
@@ -20491,6 +20514,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Réactiver"
+          }
+        }
+      }
+    },
+    "menu.context.midiNote.follow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow the Reference Again"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir de nuevo la referencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivre à nouveau la référence"
           }
         }
       }
@@ -21806,6 +21852,190 @@
         }
       }
     },
+    "midi.tuning": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuning"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afinación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accordage"
+          }
+        }
+      }
+    },
+    "midi.tuning.follows": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follows the reference"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sigue la referencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suit la référence"
+          }
+        }
+      }
+    },
+    "midi.tuning.free": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libre"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Libre"
+          }
+        }
+      }
+    },
+    "midi.tuning.freeze": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freeze Tuning"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fijar la afinación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Figer l’accordage"
+          }
+        }
+      }
+    },
+    "midi.tuning.freeze.loop": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This clip is in a looping group where the chord changes from one turn to the next: its notes cannot keep a single pitch."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este clip está en un grupo en bucle donde el acorde cambia de una vuelta a otra: sus notas no pueden conservar una sola altura."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce clip est dans un groupe bouclé où l’accord change d’un tour à l’autre : ses notes ne peuvent pas garder une seule hauteur."
+          }
+        }
+      }
+    },
+    "midi.tuning.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reference: this clip’s pitches tune the clips that follow. Follows the reference: each note takes the pitch that is in tune with the chord played there."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Referencia: las alturas de este clip afinan los clips que la siguen. Sigue la referencia: cada nota toma la altura justa con el acorde que suena en ese punto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Référence : les hauteurs de ce clip accordent les clips qui suivent. Suit la référence : chaque note prend la hauteur juste avec l’accord joué à cet endroit."
+          }
+        }
+      }
+    },
+    "midi.tuning.reference": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reference"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Referencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Référence"
+          }
+        }
+      }
+    },
+    "midi.tuning.tune": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tune…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afinar…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accorder…"
+          }
+        }
+      }
+    },
     "object.kind.aux": {
       "extractionState": "manual",
       "localizations": {
@@ -22216,6 +22446,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sur quoi se lit la hauteur : les demi-tons, les intervalles justes qu’apporte une extension, ou les fréquences en hertz. Le son ne change pas."
+          }
+        }
+      }
+    },
+    "pianoRoll.grid.reference": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From the Reference"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Según la referencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selon la référence"
           }
         }
       }

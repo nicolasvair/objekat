@@ -23,6 +23,8 @@ struct MidiNoteCurves: Equatable {
     var bend: [AutomationPoint] = []
     var pressure: [AutomationPoint] = []
     var timbre: [AutomationPoint] = []
+    /// What the reference adds to the bend (M-MID-43), in what is DRAWN alone (@see EditViewModel.heard). The document has none.
+    var lift = 0.0
 
     init(bend: [AutomationPoint] = [], pressure: [AutomationPoint] = [], timbre: [AutomationPoint] = []) {
         (self.bend, self.pressure, self.timbre) = (bend, pressure, timbre)
@@ -71,7 +73,15 @@ struct MidiNoteCurves: Equatable {
     }
 
     /// How far from its number the note starts to sound, in semitones.
-    var startBend: Double { bend.isEmpty ? 0 : Double(AutomationCurveMath.value(at: 0, in: bend, default: 0)) }
+    var startBend: Double { lift + (bend.isEmpty ? 0 : Double(AutomationCurveMath.value(at: 0, in: bend, default: 0))) }
+
+    /// The whole bend higher, its shape kept.
+    mutating func raise(by semitones: Double) {
+        guard semitones != 0 else { return }
+        if bend.isEmpty { bend = [AutomationPoint(t: 0, v: 0)] }
+        for i in bend.indices { bend[i].v += Float(semitones) }
+        bend = Self.clean(bend, .bend)
+    }
 
     /// The number of an MPE note is the semitone nearest to where it starts (M-MID-38): the number moves, the curve is shifted by
     /// as much, the pitch heard is the same. Left alone when that would take the curve out of its range. True if it moved.

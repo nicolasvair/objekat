@@ -27,7 +27,7 @@ use clip::{Clip, OPKnot, Phases, Source, Table, Warp};
 use dsp::{pan_gains, Compressor, Envelope, Ramp};
 use map::{local, Fold, Map, Runs};
 use meter::Meter;
-use midi::{Events, Follow, MidiClip, MidiIn, OPMidi, OPNote, Player, Post};
+use midi::{Events, Follow, MidiClip, MidiIn, OPMidi, OPNote, OPPass, Player, Post};
 use wait::{now_ticks, relax, Waiter};
 
 #[repr(C)]
@@ -45,6 +45,7 @@ pub struct OPNode {
     loop_in: f64, loop_out: f64, fade_in: f64, fade_out: f64, curve_in: i32, curve_out: i32,
     bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, lead: i32, channels: i32, key: i32, midi: *const OPNote, num_midi: i32, num_curves: i32, curves: *const OPCurve,
     warp: *const OPKnot, num_warp: i32, reversed: i32, folds: *const OPFold, num_folds: i32, meter_pre: i32, print: u64, meter: *const Meter,
+    passes: *const OPPass, num_passes: i32, _pad: i32,
 }
 /// Un groupe borné vu par son contenu : ses bords sur sa timeline, et la boucle (vide = aucune) dans le temps du contenu.
 #[repr(C)]
@@ -1114,7 +1115,8 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             if let Some(a) = &mut taps.last_mut().unwrap().auto { a.phase = first.map_or(0, |p| p - behind(s, 0)); }
             outs.push(Out { buf: stereo(n), silent: true });
         }
-        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if c.compat != 0 { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if c.compat != 0 { n as i64 } else { 0 }, edge: 0, cut: if c.compat != 0 { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: Default::default(), src: x.source as u32, sent: None });
+        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if c.compat != 0 { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if c.compat != 0 { n as i64 } else { 0 }, edge: 0, cut: if c.compat != 0 { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: Default::default(), src: x.source as u32, sent: None, now: 0,
+            passes: sl(x.passes, x.num_passes).iter().enumerate().map(|(k, p)| (dsp::to_samples(p.at, sr), if k == 0 { vec![] } else { sl(p.midi, p.num).to_vec() })).collect() });
         let player = sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2).then(Player::default);
         let gate = (c.compat != 0 && player.is_some() && env.is_some()).then(|| { let mut e = Envelope::new(x.start, x.start + x.duration, sr, 0.0, 0.0, 0, 0, 0.0, 0.0); e.s_in = e.s_in.div_euclid(n as i64) * n as i64; e });
         let folds = sl(x.folds, x.num_folds).iter().map(|f| {

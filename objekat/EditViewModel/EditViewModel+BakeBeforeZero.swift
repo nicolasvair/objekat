@@ -23,7 +23,7 @@ extension EditViewModel {
                            start: Double, end: Double, completion: @escaping (Bool) -> Void) {
         guard let engine else { completion(false); return }
         let shift = bakeShift(from: start)
-        var source = withCapturedPluginStates(object)
+        var source = frozenTuning(withCapturedPluginStates(object))      // the copy plays elsewhere on the timeline
         // Played by the group above it: the copy, which leaves that group, takes its instruments along.
         if source.instruments.isEmpty, source.isMIDI || source.isGroup,
            let host = ancestorChain(of: liveID).first(where: { $0.isGroup && !$0.instruments.isEmpty }) {

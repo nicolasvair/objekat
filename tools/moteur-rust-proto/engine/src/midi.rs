@@ -14,6 +14,9 @@ pub struct OPMidi { pub at: i64, pub b: [u8; 3], pub live: u8, pub src: u32 }
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPNote { pub t: f64, pub b: [u8; 3], pub pad: [u8; 5] }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct OPPass { pub at: f64, pub midi: *const OPNote, pub num: i32, pub pad: i32 }
 /// Message interne : le clavier se retire, tout ce qu'il tient s'éteint.
 pub const RELEASE: u8 = 1;
 
@@ -76,7 +79,9 @@ impl Follow {
 /// elle en est au bord gauche. `cut` : où ses notes s'éteignent. `late` : le retard avec lequel Tracktion reprend ce qui était en cours, `grid`, `edge` : la taille et le bord de ses blocs (`compat`).
 pub struct MidiClip { pub ev: Vec<OPNote>, pub start: f64, pub sr: f64, pub looped: Option<(f64, f64)>, pub late: i64, pub grid: i64, pub edge: i64, pub cut: i64, pub follow: Follow, pub held: Held, pub src: u32,
     /// Après un raccord : jusqu'où les messages sont déjà partis. Une avance changée en laisse à rattraper, ou en ferait rejouer.
-    pub sent: Option<i64> }
+    pub sent: Option<i64>,
+    /// Les tours qui ne sonnent pas pareil : depuis quel échantillon du projet, et leurs messages. Ceux du tour `now` sont dans `ev`.
+    pub passes: Vec<(i64, Vec<OPNote>)>, pub now: usize }
 fn bit(p: u8) -> u128 { 1u128 << (p & 127) }
 fn bits(mut m: u128, mut f: impl FnMut(u8)) { while m != 0 { f(m.trailing_zeros() as u8); m &= m - 1; } }
 fn is_on(b: [u8; 3]) -> bool { b[0] & 0xf0 == 0x90 && b[2] > 0 }
@@ -121,6 +126,12 @@ impl Past {
 }
 
 impl MidiClip {
+    /// Les messages du tour en cours à `t` du projet. Les tours ne diffèrent que par la hauteur : à un échantillon près, rien ne se perd.
+    fn tune(&mut self, t: i64) {
+        if self.passes.is_empty() { return; }
+        let k = self.passes.partition_point(|p| p.0 <= t + 1).saturating_sub(1);
+        if k != self.now { std::mem::swap(&mut self.ev, &mut self.passes[self.now].1); std::mem::swap(&mut self.ev, &mut self.passes[k].1); self.now = k; }
+    }
     fn at(&self, base: f64, x: &OPNote) -> i64 {
         let k = to_samples(base + x.t, self.sr);
         // Tracktion choisit le bloc avant d'arrondir : à moins d'un demi-échantillon de sa fin, un message y reste.
@@ -174,6 +185,7 @@ impl MidiClip {
         let mut landed = jump;
         let (mut t, end) = (u.t.max(e.s_in), (u.t + u.len as i64).min(e.s_out));
         let at = |x: i64| u.off as i64 - split + x - u.t;
+        self.tune(t + u.skew);
         // Le bord gauche d'un clip bouclé peut tomber au milieu d'un tour.
         if t < end && (jump && (u.t > e.s_in || self.late > 0 && u.t == e.s_in) || self.looped.is_some() && t == e.s_in) { self.resume(t, last, at(t), if jump && u.t == t { self.late } else { 0 }, out); }
         let mut low = i64::MIN;
@@ -187,6 +199,7 @@ impl MidiClip {
         }
         while t < end {
             let (base, from, next) = self.turn(t);
+            self.tune(t + u.skew);
             let mut turn = t == from && t > e.s_in;
             // Tracktion pose les expressions du nouveau tour avant d'éteindre l'ancien ; ici non : une pédale reprise le retiendrait.
             if turn && self.late == 0 { let_go(&mut self.held, self.src, at(t), out); }
@@ -377,7 +390,7 @@ mod tests {
     use crate::map::local;
     const SR: f64 = 48000.0;
     fn n(t: f64, a: u8, b: u8, c: u8) -> OPNote { OPNote { t, b: [a, b, c], pad: [0; 5] } }
-    fn clip(ev: Vec<OPNote>, start: f64, looped: Option<(f64, f64)>) -> MidiClip { MidiClip { ev, start, sr: SR, looped, late: 0, grid: 0, edge: 0, cut: i64::MAX, follow: Default::default(), held: Held::default(), src: 0, sent: None } }
+    fn clip(ev: Vec<OPNote>, start: f64, looped: Option<(f64, f64)>) -> MidiClip { MidiClip { ev, start, sr: SR, looped, late: 0, grid: 0, edge: 0, cut: i64::MAX, follow: Default::default(), held: Held::default(), src: 0, sent: None, passes: vec![], now: 0 } }
     /// Joue de `from` à `to`, et rend les messages à leur échantillon absolu.
     fn play(c: &mut MidiClip, e: &Envelope, from: i64, to: i64, block: usize) -> Vec<(i64, [u8; 3])> {
         let (mut v, mut t) = (vec![], from);
@@ -389,6 +402,29 @@ mod tests {
             t += block as i64;
         }
         v
+    }
+    /// Un clip bouclé dans un groupe bouclé : chaque tour a ses messages, à toute taille de bloc, et après un saut.
+    #[test]
+    fn each_turn_has_its_own() {
+        let ev = |v: u8| vec![n(0.0, 0xe1, 0, v), n(0.0, 0x91, 60, 9), n(0.1, 0x81, 60, 0)];
+        let at = |s: f64| crate::dsp::to_samples(s, SR);
+        let e = Envelope::new(1.0, 2.0, SR, 0.0, 0.0, 0, 0, 0.0, 0.0);
+        let f = [crate::map::Fold { start: at(1.0), end: at(5.0), open: at(1.0), close: at(5.0), inn: at(1.0), len: at(1.0), from: 1.0, per: 1.0, sr: SR }];
+        let make = || { let mut c = clip(ev(0), 1.0, Some((0.25, 0.0))); c.src = 1; c.passes = vec![(at(1.0), vec![]), (at(1.5), ev(1)), (at(2.0), ev(2)), (at(3.25), ev(3))]; c };
+        let run = |from: i64, block: usize| {
+            let (mut c, mut v, mut t) = (make(), vec![], from);
+            while t < at(5.0) {
+                let mut out = Events::new(true);
+                for u in local(std::ptr::null(), t, block, &f).iter() { c.render(u, &e, &mut out); }
+                v.extend(out.v.iter().filter(|x| x.b[0] == 0xe1).map(|x| (t + x.at, x.b[2])));
+                t += block as i64;
+            }
+            v
+        };
+        let a = run(0, 512);
+        assert_eq!(a.iter().map(|x| x.1).collect::<Vec<_>>(), [0, 0, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3]);
+        for b in [32, 100, 4096] { assert!(run(0, b) == a, "bloc {b}"); }
+        assert_eq!(run(at(3.3), 512).iter().map(|x| x.1).collect::<Vec<_>>(), [3; 7]);
     }
     #[test]
     fn same_messages_at_any_block() {

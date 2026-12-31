@@ -176,7 +176,7 @@ final class Workspace {
         let clipboard = CrossProjectImport.Clipboard(
             // A take of a recording through a loop leaves with the whole capture it was looking at: the
             // sequence stays behind (@see CrossProjectImport).
-            clips: cb.clips.map { vm.absorbingMidiSequences($0) },
+            clips: cb.clips.map { vm.frozenTuning(vm.absorbingMidiSequences($0)) },
             comments: cb.comments,
             consolidateDefinitions: vm.consolidateDefinitions,
             fxLinks: Dictionary(uniqueKeysWithValues:

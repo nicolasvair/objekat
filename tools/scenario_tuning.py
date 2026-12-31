@@ -51,7 +51,7 @@ try:
 
     l = listed()
     t = {x["id"]: x for x in l[NAME]["tunings"]}
-    check("the extension needs no program and brings three tunings", l[NAME]["available"] and list(t) == ["just", "harmonic", "pythagorean"], l[NAME])
+    check("the extension brings three tunings", l[NAME]["available"] and list(t) == ["just", "harmonic", "pythagorean"], l[NAME])
     check("a true third, 14 cents under", t["just"]["degrees"][4]["ratio"] == "5/4" and abs(t["just"]["degrees"][4]["cents"] + 13.69) < 0.01, t["just"])
     check("a file that cannot be read: greyed, with the reason", not l["broken"]["available"] and "12 ratios" in str(l["broken"]), l["broken"])
 

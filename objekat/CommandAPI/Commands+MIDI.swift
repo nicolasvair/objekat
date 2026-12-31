@@ -34,7 +34,9 @@ extension CommandRegistry {
 
         register("midi.list_notes",
                  summary: "The notes of a MIDI clip, and its MPE box. A note's own curves are given when it has some: `bend`, "
-                        + "`pressure`, `timbre`, as `midi.set_note_curve` takes them.",
+                        + "`pressure`, `timbre`, as `midi.set_note_curve` takes them. `tuning_role`: free, reference or follows; in a clip "
+                        + "that follows, `tuning_lift` is what the reference adds to the note's bend (semitones, the first time it plays) "
+                        + "and `tuning_detached` whether its height was set by hand.",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
@@ -42,7 +44,8 @@ extension CommandRegistry {
             return .object(["id": .string(id.uuidString),
                             "length_beats": .number(clip.midiLengthBeats),
                             "mpe": .bool(clip.mpe),
-                            "notes": .array(clip.midiNotes.map(CommandAdapters.notePayload)),
+                            "tuning_role": .string(clip.tuningRole?.rawValue ?? "free"),
+                            "notes": .array(vm.heard(clip).midiNotes.map { CommandAdapters.notePayload($0, follows: clip.tuningRole == .follows) }),
                             "count": .int(clip.midiNotes.count)])
         }
 
@@ -168,7 +171,7 @@ extension CommandRegistry {
             if case .scale(_, let k) = request.time { factor = k }
             let after = vm.find(id: id)?.midiNotes.filter { wanted.contains($0.id) } ?? []
             return .object(["id": .string(id.uuidString), "factor": .number(factor),
-                            "notes": .array(after.map(CommandAdapters.notePayload))])
+                            "notes": .array(after.map { CommandAdapters.notePayload($0) })])
         }
 
         register("midi.set_notes_enabled",
@@ -227,6 +230,87 @@ extension CommandRegistry {
             _ = try CommandAdapters.requireMIDI(id, in: vm)
             let changed = vm.setMPE(try p.bool("enabled"), clip: id)
             return .object(["id": .string(id.uuidString), "mpe": .bool(vm.find(id: id)?.mpe ?? false), "changed": .bool(changed)])
+        }
+
+        register("midi.set_tuning_role",
+                 summary: "What an MPE clip is to the tuning of the project: `reference` (it dictates the heights), `follows` (its notes "
+                        + "take theirs from the chord the reference plays where they start; nothing is written), or `free` (its notes "
+                        + "come back to their own). `invalid_state` without MPE or inside a consolidated object. One undo.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("role", "string", "free | reference | follows.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), asked = try p.string("role"), role = TuningRole(rawValue: asked)
+            guard asked == "free" || role != nil else { throw CommandError(code: .bad_params, message: "role: free, reference or follows") }
+            guard try CommandAdapters.requireMIDI(id, in: vm).mpe else { throw CommandError(code: .invalid_state, message: "the clip is not MPE: midi.set_mpe") }
+            guard !vm.isInsideConsolidated(id) else { throw CommandError(code: .invalid_state, message: "a clip of a consolidated object has no role") }
+            let changed = vm.setTuningRole(role, clip: id)
+            return .object(["id": .string(id.uuidString), "role": .string(asked), "changed": .bool(changed)])
+        }
+
+        register("midi.freeze_tuning",
+                 summary: "Writes what the reference adds in the curves of a clip that follows it, and frees the clip. A loop whose "
+                        + "turns play different chords is written out. `invalid_state` when the clip does not follow, or sits in a "
+                        + "group that loops over different chords. One undo.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard vm.isFollowing(try CommandAdapters.requireMIDI(id, in: vm)) else { throw CommandError(code: .invalid_state, message: "the clip follows no reference") }
+            guard vm.freezeTuning(clip: id) else { throw CommandError(code: .invalid_state, message: "its group loops over different chords") }
+            return .object(["id": .string(id.uuidString), "notes": .int(vm.find(id: id)?.midiNotes.count ?? 0)])
+        }
+
+        register("midi.reference_notes",
+                 summary: "The notes of the clips that are the reference, as they play along the timeline: {clip, id, start, end (seconds), "
+                        + "height (semitones, where it starts)}. A note that loops comes back at each turn; a disabled one is not there.",
+                 params: []) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            return .object(["notes": .array(vm.referenceNotes.map { n in
+                .object(["clip": .string(n.clip.uuidString), "id": .string(n.id.uuidString), "start": .number(n.note.start),
+                         "end": .number(n.note.end), "height": .number(n.note.height)])
+            })])
+        }
+
+        register("midi.tune_notes",
+                 summary: "Moves notes of an MPE clip to a starting height, the shape of their pitch curve kept (the note takes the number "
+                        + "nearest to it). One undo. With `panel_id`, for all that panel lays while it is open: validated, it stays; "
+                        + "cancelled, closed, or its program gone, everything goes back.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("heights", "object", "Note id → height in semitones (69 = A4)."),
+                          ParamSpec("panel_id", "uuid", required: false, "The panel it is done from (`extension.panel.open`).")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), clip = try CommandAdapters.requireMIDI(id, in: vm)
+            guard clip.mpe else { throw CommandError(code: .invalid_state, message: "the clip is not MPE: midi.set_mpe") }
+            let own = Set(clip.midiNotes.map(\.id))
+            var heights: [UUID: Double] = [:]
+            guard let asked = p.raw["heights"]?.objectValue else { throw CommandError(code: .bad_params, message: "'heights': an object is expected") }
+            for (key, value) in asked {
+                guard let note = UUID(uuidString: key), own.contains(note) else { throw CommandError(code: .not_found, message: "no note \(key)") }
+                guard let h = value.doubleValue, (0...127).contains(h) else { throw CommandError(code: .bad_params, message: "height of \(key): 0 to 127") }
+                heights[note] = h
+            }
+            let panel = try p.optionalUUID("panel_id")
+            if let panel {
+                guard let state = vm.scriptPanels.panels[panel]?.state, state == .open || state == .validated && vm.midiTunings[panel] != nil else {
+                    throw CommandError(code: .invalid_state, message: "the panel is no longer open")
+                }
+            }
+            vm.tuneMidiNotes(heights, clip: id, panel: panel)
+            return .object(["id": .string(id.uuidString), "notes": .int(heights.count)])
+        }
+
+        register("midi.set_notes_following",
+                 summary: "In clips that follow the reference: detaches notes (they keep the height they have now) or puts them back. One undo.",
+                 params: [ParamSpec("following", "bool", "false = detach, true = follow again."),
+                          ParamSpec("note_ids", "array<uuid>", required: false, "Target notes, any clip; default = current note selection.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let following = try p.bool("following")
+            let ids = p.raw["note_ids"] != nil ? Set(try p.uuids("note_ids")) : vm.selectedMidiNoteIDs
+            guard !ids.isEmpty else { throw CommandError(code: .bad_params, message: "no note: note_ids empty and no note selection") }
+            return .object(["changed": .int(vm.setMidiNotesDetached(ids, !following)), "following": .bool(following)])
         }
 
         register("midi.set_note_curve",

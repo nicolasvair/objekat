@@ -639,7 +639,7 @@ extension EditViewModel {
 
     /// ONE MIDI clip out of `a` then `b`: if the instrument and the settings are the same.
     func healGlueMidi(_ a: SoundObject, _ b: SoundObject, map: [UUID: UUID]) -> SoundObject? {
-        guard a.isMIDI, b.isMIDI, a.lane == b.lane, a.mpe == b.mpe,
+        guard a.isMIDI, b.isMIDI, a.lane == b.lane, a.mpe == b.mpe, a.tuningRole == b.tuningRole,
               abs((a.startTime + a.duration) - b.startTime) <= Self.healEps,
               Self.healMixEquivalent(a, b, map),
               let auto = healStrictAutomation(a, b, map: map) else { return nil }
@@ -655,7 +655,11 @@ extension EditViewModel {
     private func healMidiContent(_ a: SoundObject, _ b: SoundObject, automation: [AutomationLane]) -> SoundObject {
         let offset = beatsFromSeconds(b.startTime - a.startTime)
         let lengthA = beatsFromSeconds(a.duration)
+        // Two roles in one clip: the reference stays one, anything else is free, and every note keeps the height it was heard at.
+        let role = a.tuningRole == b.tuningRole ? a.tuningRole : [a.tuningRole, b.tuningRole].contains(.reference) ? .reference : nil
+        let a = a.tuningRole == role ? a : frozenTuning(a), b = b.tuningRole == role ? b : frozenTuning(b)
         var m = a
+        m.tuningRole = role
         healExtend(&m, by: b, automation: automation)
         // Two windows on ONE sequence that follow each other: one longer window on it.
         if a.mpe == b.mpe, let ra = a.liveMidiSequence, let rb = b.liveMidiSequence, ra.id == rb.id,

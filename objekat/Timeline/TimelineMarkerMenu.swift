@@ -233,5 +233,8 @@ func buildMidiNoteMenu(vm: EditViewModel, proxies: inout [MenuActionProxy], note
     if state.anyDisabled {
         addItem(menu, &proxies, L("menu.context.midiNote.enable")) { vm.setMidiNotesDisabled(ids, disabled: false) }
     }
+    let tuning = vm.midiNotesTuningState(ids)
+    if tuning.following { addItem(menu, &proxies, L("menu.context.midiNote.detach")) { vm.setMidiNotesDetached(ids, true) } }
+    if tuning.detached { addItem(menu, &proxies, L("menu.context.midiNote.follow")) { vm.setMidiNotesDetached(ids, false) } }
     return menu
 }

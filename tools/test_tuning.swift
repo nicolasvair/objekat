@@ -27,6 +27,12 @@ import Foundation
               && near(PitchGridMode.hertz(pitch: 60), 261.6256) && near(PitchGridMode.hertz(pitch: 57, bend: 12), 440)
               && abs(PitchGridMode.hertz(pitch: 64, bend: -0.1369) - 261.6256 * 5 / 4) < 0.01)
 
+        let fifth = JustIntervals.all.first { $0.ratio == "3/2" }!.semitones
+        check("a true fifth above, below, two octaves up", near(JustIntervals.nearest(to: 67.1, from: 60), 60 + fifth)
+              && near(JustIntervals.nearest(to: 53.1, from: 60), 60 - fifth) && near(JustIntervals.nearest(to: 91, from: 60), 84 + fifth))
+        check("an octave, just under and just over", near(JustIntervals.nearest(to: 71.8, from: 60), 72) && near(JustIntervals.nearest(to: 72.2, from: 60), 72))
+        check("at the note itself: no line there, the nearest is a third", near(abs(JustIntervals.nearest(to: 60.1, from: 60) - 60), 3.1564))
+
         func refused(_ ratios: [String]) -> Bool {
             let json = try! JSONSerialization.data(withJSONObject: ["tunings": [["id": "x", "name": "X", "ratios": ratios]]])
             return (try? Tuning.read(json)) == nil

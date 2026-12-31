@@ -159,7 +159,7 @@ struct Plan {
     std::map<juce::String, int> soundIndex, stems, ids;
     std::map<juce::String, int> skipped; std::map<juce::String, juce::var> links; std::vector<std::unique_ptr<std::vector<OPNote>>> notes; std::vector<int> tails; double sr = 48000, tempo = 120;
     std::vector<SendDef> pending; std::vector<juce::String> keySources; std::map<juce::String, int> marks;     // la source de chaque clé (numéro - 1), un numéro par aux visé d'un marqueur
-    std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; std::deque<std::vector<OPKnot>> warps; std::deque<std::vector<OPFold>> folds; juce::var lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
+    std::deque<std::vector<OPPoint>> points; std::deque<std::vector<OPCurve>> curves; std::deque<std::vector<OPKnot>> warps; std::deque<std::vector<OPFold>> folds; std::deque<std::vector<OPPass>> passes; juce::var tuning, lanes; double origin = 0; bool compat = false;   // lanes, origin : ceux de l'objet en cours
     juce::File folder; bool loadAudio = true, ara = false;      // ara : l'app sait ouvrir une source ARA ; sinon l'objet joue son fichier
     // Ce qui sort droit sur la carte : le Main, et chaque stem qui a une paire à lui. `pair` -1 : la carte ne l'a pas, il joue sans s'entendre. `latency` : échantillons, 0 = celle de la carte.
     struct Root { int node, pair, latency; }; std::vector<Root> roots; int pairs = 1;      // pairs : combien la carte en a d'ouvertes
@@ -363,6 +363,9 @@ template <typename Q, typename F> static void noteCurve (const juce::var& q, dou
 
 // Un clip MIDI, réduit à ce qu'il JOUE. Les règles sont celles de l'app (syncMidiNotes, MidiContentWindow, MidiExpressions.played) : une note
 // commencée avant le bord gauche est masquée, une note à cheval sur IN part de IN ; une expression entre avec sa valeur en cours et sort au repos.
+//
+// Un clip qui suit la référence d'accordage (`tuning` du document, posé par l'app) : pour chaque tour qui ne sonne pas pareil, son début sur la
+// timeline puis, note par note, ce qui s'ajoute à son bend. Un tour = une liste de messages, les mêmes aux mêmes instants, au bend près.
 static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
     const auto kind = it["kind"]; const double beat = 60.0 / p.tempo, eps = 1e-9; auto ev = std::make_unique<std::vector<OPNote>>();
     OPNode m {}; m.kind = OP_MIDI; m.start = n.start; m.duration = n.duration; m.speed = 1; m.muted = n.muted == 1;
@@ -393,6 +396,8 @@ static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
     // (MidiNote::getPlaybackTime) : inaudible, mais un synthé qui range ses messages par bloc le montre.
     const double early = p.compat ? 0.0001 / beat : 0;
     // MPE : chaque note sur le canal qui se tait depuis le plus longtemps, sa fin n'est pas tordue par la suivante ; à quinze notes, la plus ancienne s'arrête.
+    const auto tours = mpe && p.tuning.isObject() ? p.tuning[juce::Identifier (it["id"].toString())] : juce::var();
+    std::vector<std::unique_ptr<std::vector<OPNote>>> turns;
     if (mpe) {
         struct Seat { double free = -1e300; int note = -1; } seats[16];
         for (size_t i = 0; i < l.size(); ++i) {
@@ -400,15 +405,21 @@ static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
             if (seats[c].free > l[i].a + eps) { c = 1; for (int k = 2; k < 16; ++k) if (l[(size_t) seats[k].note].a < l[(size_t) seats[c].note].a) c = k; auto& was = l[(size_t) seats[c].note]; was.b = l[i].a; }
             l[i].ch = c; seats[c] = { std::min (l[i].b, to), (int) i };
         }
+        const auto shared = *ev;
+        for (int tour = 0; tour < std::max (1, tours.size()); ++tour) {
+        if (tour > 0) { turns.push_back (std::move (ev)); ev = std::make_unique<std::vector<OPNote>> (shared); }
         for (auto& x : l) {
+            const double lift = tours.size() > 0 ? (double) tours[tour][x.index + 1] : 0;
             const auto& q = kind["notes"][x.index]; const double end = std::min (x.b, to); if (end <= x.a) continue;
             const double a = x.a - x.origin, b = end - x.origin, step = 0.003 / beat; const int c = x.ch;
-            noteCurve (q["bend"], a, b, step, 0, [] (double y) { return juce::jlimit (0, 16383, (int) std::lround (8192 + y / 48 * 8192)); }, [&] (double t, int v) { add (x.origin + t, 0xe0 | c, v & 127, v >> 7); });
+            noteCurve (q["bend"], a, b, step, 0, [lift] (double y) { return juce::jlimit (0, 16383, (int) std::lround (8192 + (y + lift) / 48 * 8192)); }, [&] (double t, int v) { add (x.origin + t, 0xe0 | c, v & 127, v >> 7); });
             const auto seven = [] (double y) { return juce::jlimit (0, 127, (int) std::lround (y * 127)); };
             noteCurve (q["pressure"], a, b, step * 2, 0, seven, [&] (double t, int v) { add (x.origin + t, 0xd0 | c, v, 0); });
             noteCurve (q["timbre"], a, b, step * 2, 0.5, seven, [&] (double t, int v) { add (x.origin + t, 0xb0 | c, 74, v); });
             add (x.a, 0x90 | c, x.pitch, x.vel); if (! loop || end < out) add (end, 0x80 | c, x.pitch, 0);
         }
+        }
+        turns.push_back (std::move (ev)); ev = std::move (turns.front());
     }
     else for (size_t i = 0; i < l.size(); ++i) {
         bool covered = false; for (size_t j = i + 1; j < l.size() && l[j].a < l[i].b && ! covered; ++j) covered = l[j].pitch == l[i].pitch;
@@ -423,7 +434,13 @@ static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
     }
     // MPE : l'extinction d'abord, les valeurs de la note suivante ne touchent pas celle qui finit.
     auto rank = [mpe] (const OPNote& x) { const int k = x.b[0] & 0xf0; return k == 0x80 ? (mpe ? 0 : 1) : k == 0x90 ? 2 : mpe ? 1 : 0; };
-    std::stable_sort (ev->begin(), ev->end(), [&] (auto& a, auto& b) { return a.t != b.t ? a.t < b.t : rank (a) < rank (b); });
+    auto order = [&] (std::vector<OPNote>& v) { std::stable_sort (v.begin(), v.end(), [&] (auto& a, auto& b) { return a.t != b.t ? a.t < b.t : rank (a) < rank (b); }); };
+    order (*ev);
+    if (turns.size() > 1) {
+        std::vector<OPPass> v; for (size_t k = 0; k < turns.size(); ++k) { if (k > 0) order (*turns[k]); const auto& t = k > 0 ? *turns[k] : *ev; v.push_back ({ (double) tours[(int) k][0], t.data(), (int32_t) t.size(), 0 }); }
+        p.passes.push_back (std::move (v)); m.passes = p.passes.back().data(); m.num_passes = (int32_t) turns.size();
+        for (size_t k = 1; k < turns.size(); ++k) p.notes.push_back (std::move (turns[k]));
+    }
     m.midi = ev->data(); m.num_midi = (int) ev->size(); p.notes.push_back (std::move (ev)); return m;
 }
 
@@ -574,7 +591,7 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
 }
 
 static bool loadPlan (Plan& p, const juce::var& d, const juce::File& folder, bool audio) {
-    p.folder = folder; p.loadAudio = audio; p.listened = d["listening"].isObject(); if (auto* w = d["listening"]["wetOnly"].getArray()) for (auto& x : *w) p.wetOnly.add (x.toString()); if (auto* w = d["listening"]["shutKeys"].getArray()) for (auto& x : *w) p.shutKeys.add (x.toString());
+    p.folder = folder; p.loadAudio = audio; p.tuning = d["tuning"]; p.listened = d["listening"].isObject(); if (auto* w = d["listening"]["wetOnly"].getArray()) for (auto& x : *w) p.wetOnly.add (x.toString()); if (auto* w = d["listening"]["shutKeys"].getArray()) for (auto& x : *w) p.shutKeys.add (x.toString());
     if (! d.isObject()) return false;
     for (int i = 0; i < d["fxLinks"].size(); ++i) p.links[d["fxLinks"][i]["id"].toString()] = d["fxLinks"][i];
     p.tempo = num (d, "tempo", 120); auto& clock = *p.transport; clock.bpm = p.tempo; clock.sr = p.sr; clock.num = (int) num (d, "timeSigNumerator", 4); clock.den = std::max (1, (int) num (d, "timeSigDenominator", 4)); const auto stems = d["stems"]; int master = -1;
@@ -684,6 +701,7 @@ static std::vector<uint64_t> prints (const Plan& p) {
         if (n.kind == OP_CLIP) for (auto& [path, k] : p.soundIndex) if (k == n.source) { h.str (path); h.num (p.sounds[(size_t) k]->version); }
         if (n.kind == OP_SEND) h.num (n.source); h.nums (n.kind, n.muted, n.start, n.duration, n.offset, n.speed, n.loop_in, n.loop_out, n.fade_in, n.fade_out, n.curve_in, n.curve_out, n.bend_in, n.bend_out, n.channels, n.reversed, n.num_midi, n.num_warp, n.num_curves);
         for (int k = 0; k < n.num_midi; ++k) { h.num (n.midi[k].t); h.raw (n.midi[k].b, 3); }
+        for (int k = 1; k < n.num_passes; ++k) { h.num (n.passes[k].at); for (int j = 0; j < n.passes[k].num; ++j) h.raw (n.passes[k].midi[j].b, 3); }
         for (int k = 0; k < n.num_warp; ++k) h.nums (n.warp[k].t, n.warp[k].st);
         for (int k = 0; k < n.num_folds; ++k) if (n.folds[k].loop_out > n.folds[k].loop_in || n.folds[k].start > n.start || n.folds[k].end < n.start + n.duration) h.nums (n.folds[k].start, n.folds[k].end, n.folds[k].loop_in, n.folds[k].loop_out);
         for (int k = 0; k < n.num_curves; ++k) h.curve (n.curves[k]);

@@ -41,12 +41,15 @@ struct ExtensionManifest: Codable, Sendable {
     var context: String?
 
     /// Menu entries. Absent ⇒ a single entry, carrying the script's name — none at all when the
-    /// extension brings a tool or a panel.
+    /// extension brings a tool, a panel or a tuner.
     var menu: [MenuEntry]?
 
     /// One tool in the timeline's bar, and one permanent panel (M-CTL-15). @see EditViewModel+ExtensionParts
     var tool: Tool?
     var panel: Panel?
+
+    /// Its program tunes the reference of a project (M-MID-45): « Tune… », in the menu of the clip, launches it with that clip.
+    var tuner: Bool?
 
     /// A language of coded image effects.
     var image_effect: ImageEffect?
@@ -104,7 +107,7 @@ struct AppExtension: Identifiable, Sendable {
     var entries: [ExtensionManifest.MenuEntry] {
         if manifest.executable == nil { return [] }
         if let menu = manifest.menu, !menu.isEmpty { return menu }
-        if manifest.tool != nil || manifest.panel != nil { return [] }
+        if manifest.tool != nil || manifest.panel != nil || manifest.tuner == true { return [] }
         return [.init(title: displayName, arguments: nil, context: nil)]
     }
 
@@ -415,6 +418,25 @@ final class ExtensionRegistry {
             errPipe.fileHandleForReading.readabilityHandler = nil
             return (nil, L("extension.error.launchFailed", error.localizedDescription))
         }
+    }
+
+    // MARK: - Tuning the reference (I-MID-42)
+
+    var tuner: AppExtension? { plugins.first { $0.isAvailable && $0.manifest.tuner == true && $0.manifest.executable != nil } }
+    /// One at a time: two would pull the same notes about.
+    @PerceptionIgnored private var tuning: Process?
+    var isTuning: Bool { tuning?.isRunning == true }
+
+    /// The error if it could not start.
+    func tune(clip: UUID) -> String? {
+        guard let tuner else { return L("extension.error.nothing") }
+        guard !isTuning else { return nil }
+        let title = L("midi.tuning.tune")
+        let started = start(tuner, title: title, arguments: tuner.manifest.arguments ?? [], environment: ["OBJEKAT_OBJECT_IDS": clip.uuidString]) { code, reason in
+            if code != 0 { ExtensionRegistry.shared.onFailure?(L("extension.run.failed", title), reason) }
+        }
+        tuning = started.process
+        return started.error
     }
 
     // MARK: - Lookup (for `extension.run` / `extension.list`)

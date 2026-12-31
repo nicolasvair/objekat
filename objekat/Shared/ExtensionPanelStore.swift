@@ -94,6 +94,8 @@ struct ExtensionPanel: Equatable, Sendable {
     /// stops being open. The store itself knows nothing about windows.
     @PerceptionIgnored var panelOpened: ((UUID) -> Void)?
     @PerceptionIgnored var panelEnded: ((UUID) -> Void)?
+    /// By panel, once: something the app holds for as long as it is open (@see EditViewModel.tuneMidiNotes).
+    @PerceptionIgnored var whenEnded: [UUID: (ExtensionPanelState) -> Void] = [:]
 
     /// The hand's slider moves at screen speed; the script needs the last value, not 120 of them
     /// a second. `rev` is bumped at most this often, with a trailing bump so the FINAL value is
@@ -119,6 +121,7 @@ struct ExtensionPanel: Equatable, Sendable {
         p.rev += 1
         panels[id] = p
         panelEnded?(id)
+        whenEnded.removeValue(forKey: id)?(state)
     }
 
     private func remove(_ id: UUID, reason: ExtensionPanelState) {
@@ -178,7 +181,10 @@ struct ExtensionPanel: Equatable, Sendable {
         }
         panels[id] = p
         if immediate { bump(id) } else { bumpCoalesced(id) }
-        if p.state != .open { panelEnded?(id) }
+        if p.state != .open {
+            panelEnded?(id)
+            whenEnded.removeValue(forKey: id)?(p.state)
+        }
     }
 
     /// Something the script did not do itself: its wait answers.
