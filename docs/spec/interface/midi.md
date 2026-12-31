@@ -11,7 +11,7 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-05** Coller se fait au point d'insertion ; le clip s'allonge si besoin, sauf s'il est en boucle.
 - **I-MID-06** Un clip vide sans instrument au-dessus de lui est signalé dans le synoptique ; la timeline ne le marque pas.
 - **I-MID-21** Le menu des expressions commence par « Masquer », puis la vélocité, les expressions que le clip contient, et les autres.
-- **I-MID-22** Dès que deux notes d'un clip sont sélectionnées, un cadre les entoure. Tirer son bord gauche ou droit étire leur temps, débuts et longueurs, en proportion ; l'autre bord ne bouge pas. Rien d'autre ne s'y tire. ⇧ ralentit, ⌘ inverse l'aimant. C'est le cadre des automations (I-CRB-17).
+- **I-MID-22** Dès que deux notes d'un clip sont sélectionnées, un cadre les entoure toutes, même hors de la vue ; ses poignées restent au milieu de la partie visible. Tirer son bord gauche ou droit étire leur temps, débuts et longueurs, en proportion ; l'autre bord ne bouge pas. Rien d'autre ne s'y tire. ⇧ ralentit, ⌘ inverse l'aimant. C'est le cadre des automations (I-CRB-17).
 - **I-MID-23** À droite de la barre du piano-roll, trois boutons : l'ouvrir en bas de la timeline, l'ouvrir dans sa fenêtre, le fermer (comme le double-clic). Recliquer sur l'emplacement en cours, en bleu, le ramène sous le bloc. Le double-clic rouvre au dernier emplacement choisi. Un seul éditeur hors de son bloc à la fois. La zone du bas est celle du MIDI mapping (I-CTL-03) : ouvrir l'un y ferme l'autre.
 - **I-MID-24** Hors de son bloc, le piano-roll montre le clip entier, puis défile. ⌘ molette et le pincement y zooment comme dans la timeline (I-TIM-38), centrés sur la souris ; la grille suit ce zoom.
 

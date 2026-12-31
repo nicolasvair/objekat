@@ -19,7 +19,21 @@ enum PianoRollStretch {
         return .init(t0: lo, t1: hi)
     }
 
-    /// The frame's rectangle: `rows` (the rows shown that hold a selected note) in height, the notes plus `margin` in width, so
+    /// The rows the frame takes, counted from the first one shown: negative above the view, past the last one below it.
+    /// `used`: the crop's pitches, ascending; nil when every semitone has its row.
+    static func rows(of pitches: some Sequence<Int>, top: Int, used: [Int]?) -> ClosedRange<Int>? {
+        let all: [Int]
+        if let used {
+            guard let first = used.firstIndex(of: top) else { return nil }
+            all = pitches.compactMap { p in used.firstIndex(of: p).map { first - $0 } }
+        } else {
+            all = pitches.map { top - $0 }
+        }
+        guard let lo = all.min(), let hi = all.max() else { return nil }
+        return lo...hi
+    }
+
+    /// The frame's rectangle: `top` and `bottom` (the rows of the notes, in the view or not) in height, the notes plus `margin` in width, so
     /// that a grip does not lie on a note's own edge; kept inside `0...width` where it can be grabbed.
     static func box(x0: Double, x1: Double, top: Double, bottom: Double, margin: Double, width: Double) -> CGRect? {
         let lo = max(0, x0 - margin), hi = min(width, x1 + margin)
@@ -27,9 +41,11 @@ enum PianoRollStretch {
         return CGRect(x: lo, y: top, width: hi - lo, height: bottom - top)
     }
 
-    /// Its two grips, out of the automation box's eight.
-    static func grips(of box: CGRect) -> [(AutomationTransform.Handle, CGPoint)] {
-        AutomationBoxGrips.centers(of: box).filter { $0.0.movesTime }
+    /// Its two grips, out of the automation box's eight, in the middle of what the view (`height`) shows of it.
+    static func grips(of box: CGRect, height: Double) -> [(AutomationTransform.Handle, CGPoint)] {
+        let top = max(0, box.minY), bottom = min(height, box.maxY)
+        guard bottom > top else { return [] }
+        return AutomationBoxGrips.centers(of: CGRect(x: box.minX, y: top, width: box.width, height: bottom - top)).filter { $0.0.movesTime }
     }
 
     /// What pulling `handle` to `target` asks for. The left edge never takes a note before the clip's start (a note already

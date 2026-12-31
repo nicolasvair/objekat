@@ -358,10 +358,10 @@ struct PianoRollView: View {
 
             // The frame of the selected notes
             if let box = frameBox {
-                PerceivedCanvas { [shown = overFrame || stretch != nil] ctx, _ in
+                PerceivedCanvas { [shown = overFrame || stretch != nil, height = noteAreaHeight] ctx, _ in
                     TransformBoxDrawing.draw(outline: [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY),
                                                        CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.minX, y: box.maxY)],
-                                             grips: shown ? PianoRollStretch.grips(of: box).map(\.1) : [], color: .primary, in: ctx)
+                                             grips: shown ? PianoRollStretch.grips(of: box, height: height).map(\.1) : [], color: .primary, in: ctx)
                 }
                 .allowsHitTesting(false)
             }
@@ -625,22 +625,23 @@ struct PianoRollView: View {
         return spans(of: Dictionary(uniqueKeysWithValues: object.midiNotes.filter { selectedIDs.contains($0.id) }.map { ($0.id, $0) }))
     }
 
-    /// The frame, following the notes; nil with fewer than two, or with none of them on a row shown.
+    /// The frame, following ALL the notes selected: those above or below the rows shown take it out of the view. nil with
+    /// fewer than two.
     private var frameBox: CGRect? {
         guard selectedIDs.count >= 2 else { return nil }
         let notes = object.midiNotes.filter { selectedIDs.contains($0.id) }
         guard let extent = PianoRollStretch.extent(notes.map { .init(start: $0.startBeat, length: $0.lengthBeats) }) else { return nil }
-        let pitches = Set(notes.map(\.pitch))
-        let rows = rowPitches.indices.filter { pitches.contains(rowPitches[$0]) }
-        guard let first = rows.first, let last = rows.last else { return nil }
+        let used = cropOn ? usedPitches : []
+        guard let top = rowPitches.first,
+              let rows = PianoRollStretch.rows(of: notes.map(\.pitch), top: top, used: used.isEmpty ? nil : used) else { return nil }
         let px = secPerBeat * pixelsPerSecond
-        return PianoRollStretch.box(x0: extent.t0 * px, x1: extent.t1 * px, top: Double(first) * rowHeight,
-                                    bottom: min(noteAreaHeight, Double(last + 1) * rowHeight),
+        return PianoRollStretch.box(x0: extent.t0 * px, x1: extent.t1 * px, top: Double(rows.lowerBound) * rowHeight,
+                                    bottom: Double(rows.upperBound + 1) * rowHeight,
                                     margin: AutomationBoxGrips.grab, width: width)
     }
 
     private func frameGrip(at p: CGPoint) -> AutomationTransform.Handle? {
-        frameBox.flatMap { AutomationBoxGrips.hit(at: p, among: PianoRollStretch.grips(of: $0)) }
+        frameBox.flatMap { AutomationBoxGrips.hit(at: p, among: PianoRollStretch.grips(of: $0, height: noteAreaHeight)) }
     }
 
     private func noteHover(_ phase: HoverPhaseCompat) {

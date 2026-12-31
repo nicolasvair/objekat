@@ -44,10 +44,20 @@ func at(_ r: [UUID: S], _ id: UUID, _ start: Double, _ length: Double) -> Bool {
     check("the box stays where it can be grabbed", P.box(x0: 0, x1: 398, top: 0, bottom: 10, margin: 6, width: 400) ==
           CGRect(x: 0, y: 0, width: 400, height: 10))
     check("a selection wholly past the clip's end has no box", P.box(x0: 500, x1: 600, top: 0, bottom: 10, margin: 6, width: 400) == nil)
-    check("only the left and right grips exist", P.grips(of: box).map(\.0) == [.left, .right])
+    check("only the left and right grips exist", P.grips(of: box, height: 200).map(\.0) == [.left, .right])
     check("a corner grabs nothing", AutomationBoxGrips.hit(at: CGPoint(x: 94, y: 40), among:
-          P.grips(of: CGRect(x: 94, y: 40, width: 200, height: 100))) == nil)
-    check("the middle of the right side grabs right", AutomationBoxGrips.hit(at: CGPoint(x: 304, y: 14), among: P.grips(of: box)) == .right)
+          P.grips(of: CGRect(x: 94, y: 40, width: 200, height: 100), height: 200)) == nil)
+    check("the middle of the right side grabs right", AutomationBoxGrips.hit(at: CGPoint(x: 304, y: 14), among: P.grips(of: box, height: 200)) == .right)
+
+    // ── Notes out of the view (⌘A) ─────────────────────────────────────────────────────────
+    // Ten rows shown, from pitch 69 down to 60.
+    check("in the view, the notes' own rows", P.rows(of: [62, 67], top: 69, used: nil) == 2...7)
+    check("notes above and below the view count", P.rows(of: [84, 65, 40], top: 69, used: nil) == -15...29)
+    check("crop: the rows of the pitches used", P.rows(of: [40, 64, 90], top: 64, used: [40, 50, 64, 70, 90]) == -2...2)
+    let tall = CGRect(x: 94, y: -150, width: 200, height: 450)
+    check("the frame goes past the view, its grips stay in it", P.grips(of: tall, height: 100).allSatisfy { $0.1.y == 50 })
+    check("half out: the grips in the middle of what shows", P.grips(of: CGRect(x: 0, y: 60, width: 50, height: 300), height: 100).allSatisfy { $0.1.y == 80 })
+    check("wholly out: nothing to grab", P.grips(of: CGRect(x: 0, y: 120, width: 50, height: 30), height: 100).isEmpty)
 
     // ── Stretching ─────────────────────────────────────────────────────────────────────────
     check("at rest nothing changes", pull(three, .right, to: 5) == three)
