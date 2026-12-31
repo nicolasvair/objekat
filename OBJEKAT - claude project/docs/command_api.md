@@ -2132,6 +2132,10 @@ Float as is: no format change, and a file written with whole dB reads the same.
 The pair is what a scenario needs to drive a tempo remap: in **`bpm`** mode a tempo change stretches the positions by
 old/new, in **`time`** mode nothing moves in seconds and only the musical (MIDI) content follows.
 
+`project.set_time_signature` (`numerator`, `denominator`) is the transport's menu, one undo step. A bar lasts what the fraction says
+(spec M-TMP-04): 6/8 is three crotchets and its beats are quavers, in the grid, the ruler and the `bar:beat:tick` times alike. The tempo
+stays in crotchets. `tools/scenario_time_signature.py`.
+
 What a tempo change does to an object's LOOP bounds (`object.get`: `loop_start` / `loop_end`, seconds local to the object):
 a looping **group** in `bpm` mode and a **MIDI clip** in both modes have them multiplied by the same ratio as their
 duration (the bounds name a place in musical content; without it the period handed to the engine stayed the old one on a

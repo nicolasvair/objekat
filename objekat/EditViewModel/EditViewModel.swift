@@ -1505,6 +1505,7 @@ final class EditViewModel {
         didSet {
             engine?.setTimeSig(timeSigNumerator, denominator: timeSigDenominator)
             if timeSigDenominator != oldValue && !isRestoringTransport { isDirty = true }
+            if timeSigDenominator != oldValue { videoGridDidChange() }
         }
     }
 
@@ -1985,7 +1986,7 @@ final class EditViewModel {
     /// The grid as a surface at its own zoom shows it (the detached MIDI editor).
     func gridLevels(at pixelsPerSecond: Double) -> [GridLevel] {
         if gridMode == .bpm {
-            let spb      = 60.0 / max(1.0, tempo)
+            let spb      = 60.0 / max(1.0, tempo) * 4 / Double(max(1, timeSigDenominator))   // a beat is the signature's own (M-TMP-04)
             let spBar    = spb * Double(timeSigNumerator)
             let bpx      = spb * pixelsPerSecond
             let barPx    = spBar * pixelsPerSecond

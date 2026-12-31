@@ -21,6 +21,7 @@ extension EditViewModel {
         var built = VideoObjectIndex(items: items, audibility: audibility)
         built.tempo = tempo
         built.beatsPerBar = timeSigNumerator
+        built.beatUnit = timeSigDenominator
         if let size = firstPicture(in: built)?.pixelSize { built.frame = CGSize(width: size.width, height: size.height) }
         return built
     }

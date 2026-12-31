@@ -735,7 +735,8 @@ extension CommandAdapters {
         }
         let musical = text.filter { $0 == ":" }.count == 2
         let parsed = musical
-            ? MusicalTimecode.seconds(text, tempo: vm.tempo, beatsPerBar: vm.timeSigNumerator)
+            ? MusicalTimecode.seconds(text, tempo: vm.tempo, beatsPerBar: vm.timeSigNumerator,
+                                      beatUnit: vm.timeSigDenominator)
             : ExportTimecode.seconds(text)
         guard let value = parsed, value >= 0 else {
             throw CommandError(code: .bad_params,

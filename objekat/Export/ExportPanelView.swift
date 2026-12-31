@@ -149,7 +149,7 @@ struct ExportPanelView: View {
     /// `MusicalTimecode` (which numbers the first bar '1').
     private var durationInBars: String? {
         guard timeFieldMode == .bpm, let seconds = exportedSeconds else { return nil }
-        let beats = seconds * viewModel.tempo / 60
+        let beats = seconds * viewModel.tempo / 60 * Double(viewModel.timeSigDenominator) / 4
         let bars = beats / Double(max(1, viewModel.timeSigNumerator))
         return String(format: bars < 10 ? L("export.duration.barsFine") : L("export.duration.bars"), bars)
     }
@@ -434,14 +434,14 @@ struct ExportPanelView: View {
     private func parseTime(_ text: String) -> Double? {
         timeFieldMode == .bpm
             ? MusicalTimecode.seconds(text, tempo: viewModel.tempo,
-                                      beatsPerBar: viewModel.timeSigNumerator)
+                                      beatsPerBar: viewModel.timeSigNumerator, beatUnit: viewModel.timeSigDenominator)
             : ExportTimecode.seconds(text)
     }
 
     private func formatTime(_ seconds: Double) -> String {
         timeFieldMode == .bpm
             ? MusicalTimecode.string(seconds, tempo: viewModel.tempo,
-                                     beatsPerBar: viewModel.timeSigNumerator)
+                                     beatsPerBar: viewModel.timeSigNumerator, beatUnit: viewModel.timeSigDenominator)
             : ExportTimecode.string(seconds)
     }
 

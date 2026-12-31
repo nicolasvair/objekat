@@ -173,6 +173,8 @@ nonisolated struct VideoObjectIndex: Equatable, Sendable {
     /// The project's musical grid: what a datamosh cleaned « on the beat » or « on the bar » reads.
     var tempo: Double = 120
     var beatsPerBar: Int = 4
+    /// What a beat is: 4 = a crotchet, 8 = a quaver (M-TMP-04). The tempo stays in crotchets.
+    var beatUnit: Int = 4
     /// The size of the exported image: the one a group that is an image is drawn in.
     var frame = VideoObjectIndex.defaultFrame
     /// Without any picture in the project.
@@ -409,7 +411,7 @@ nonisolated extension VideoObjectIndex {
                 if let c = VideoResolver.arrival(of: p, at: t) { cut = max(cut, c) }
             }
         }
-        return VideoResolver.moshAnchors(of: e, at: t, tempo: tempo, beatsPerBar: beatsPerBar, contentCut: cut)
+        return VideoResolver.moshAnchors(of: e, at: t, tempo: tempo * Double(max(1, beatUnit)) / 4, beatsPerBar: beatsPerBar, contentCut: cut)
     }
 }
 

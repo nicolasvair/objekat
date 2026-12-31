@@ -63,7 +63,7 @@ struct TimeRulerView: View {
 
             // Musical grid (bars / beats) — BPM mode, the LOWER zone (continuous with the clips)
             if gridMode == .bpm && tempo > 0 {
-                let secondsPerBeat = 60.0 / tempo
+                let secondsPerBeat = 60.0 / tempo * 4 / Double(max(1, timeSigDenominator))
                 let secondsPerBar  = secondsPerBeat * Double(timeSigNumerator)
                 if secondsPerBar > 0 {
                     let barWidthPx      = secondsPerBar * pixelsPerSecond
@@ -188,7 +188,7 @@ struct TimeRulerView: View {
             let isBpm        = gridMode == .bpm
             let barXPositions: [Double] = {
                 guard isBpm, tempo > 0 else { return [] }
-                let spBar = (60.0 / tempo) * Double(timeSigNumerator)
+                let spBar = (60.0 / tempo) * 4 / Double(max(1, timeSigDenominator)) * Double(timeSigNumerator)
                 guard spBar > 0 else { return [] }
                 // Only the bars that ACTUALLY carry a time label (the major level) screen the
                 // upper zone's graduations. Listing every bar hid them ALL when zooming out: at

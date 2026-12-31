@@ -6,7 +6,6 @@ Ceux du système de design : [ecarts_design.md](ecarts_design.md).
 
 Tempo, dans l'ordre où les faire ; chaque étape sert seule :
 
-- **E-TMP-01** Mesures en x/8 : la grille compte 6 noires dans un 6/8, les plugins en reçoivent 3 (M-TMP-04, 20).
 - **E-TMP-02** Courbe de tempo et changements de mesure du projet (I-TMP-01 à 05, M-TMP-01 à 12, M-TMP-19 à 21, S-TMP-01 à 08).
 - **E-TMP-03** Tempo propre à un groupe (I-TMP-06 à 10, M-TMP-01, M-TMP-09, M-TMP-12 à 18, S-TMP-03, S-TMP-05 à 08).
 - **E-PRJ-09** Déposer un projet dans un autre (I-PRJ-09 à 11, M-PRJ-21 à 27). Demande E-TMP-03.

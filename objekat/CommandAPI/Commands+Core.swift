@@ -451,6 +451,24 @@ extension CommandRegistry {
                             "grid_mode": .string(vm.gridMode.rawValue)])
         }
 
+        register("project.set_time_signature",
+                 summary: "Sets the project's time signature, as the transport's menu does. A bar lasts what the fraction says "
+                        + "(6/8 = three crotchets, its beats quavers): the grid is redrawn, no object moves. Undoable. "
+                        + "Answers the signature and the length of a bar and of a beat, in seconds.",
+                 params: [ParamSpec("numerator", "integer", "1 to 64."), ParamSpec("denominator", "integer", "1, 2, 4, 8, 16 or 32.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let n = try p.int("numerator"), d = try p.int("denominator")
+            guard (1...64).contains(n), [1, 2, 4, 8, 16, 32].contains(d) else {
+                throw CommandError(code: .bad_params, message: "numerator: 1 to 64; denominator: 1, 2, 4, 8, 16 or 32")
+            }
+            vm.applyTimeSig(numerator: n, denominator: d)
+            let beat = 60 / vm.tempo * 4 / Double(vm.timeSigDenominator)
+            return .object(["numerator": .number(Double(vm.timeSigNumerator)), "denominator": .number(Double(vm.timeSigDenominator)),
+                            "beat_seconds": .number(beat), "bar_seconds": .number(beat * Double(vm.timeSigNumerator)),
+                            "grid": .array(vm.gridLevels.map { .number($0.interval) })])
+        }
+
         register("project.set_grid_mode",
                  summary: "Sets the grid mode: 'time' (positions in seconds, a tempo change moves "
                         + "nothing) or 'bpm' (positions are musical, a tempo change stretches them). "

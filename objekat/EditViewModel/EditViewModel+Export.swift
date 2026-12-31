@@ -1184,9 +1184,8 @@ enum ExportTimecode {
 /// to musical units. Bars and beats are numbered from 1 (like the ruler, which
 /// labels its first bar "1") and ticks from 0.
 ///
-/// A bar is `timeSigNumerator` crotchets: that is the convention already applied by the timeline's grid
-/// and ruler, which ignore the denominator. Staying consistent with what is seen
-/// on screen takes precedence here over theoretical rigour.
+/// A bar and its beats are the time signature's (M-TMP-04): 6/8 has six beats, quavers, and lasts three crotchets.
+/// The tempo is always in crotchets.
 enum MusicalTimecode {
 
     /// Ticks per beat. 960 is the resolution of the sequencers that show this format (Pro Tools,
@@ -1194,9 +1193,9 @@ enum MusicalTimecode {
     /// longer be pointed at without rounding.
     static let ticksPerBeat = 960
 
-    static func string(_ seconds: Double, tempo: Double, beatsPerBar: Int) -> String {
+    static func string(_ seconds: Double, tempo: Double, beatsPerBar: Int, beatUnit: Int) -> String {
         let bpb = max(1, beatsPerBar)
-        let beatsTotal = max(0, seconds) * max(1, tempo) / 60
+        let beatsTotal = max(0, seconds) * max(1, tempo) / 60 * Double(max(1, beatUnit)) / 4
         var bar  = Int(beatsTotal) / bpb
         var beat = Int(beatsTotal) % bpb
         var tick = Int(((beatsTotal - beatsTotal.rounded(.down)) * Double(ticksPerBeat)).rounded())
@@ -1210,7 +1209,7 @@ enum MusicalTimecode {
     /// Tolerant input: "5" = bar 5 on its first beat, "5:3" = bar 5 beat 3,
     /// "5:3:480" = plus half a beat. Values out of bounds are accepted and carried over
     /// ("1:9" in 4/4 means "3:1") — that is more useful than refusing the keystroke.
-    static func seconds(_ text: String, tempo: Double, beatsPerBar: Int) -> Double? {
+    static func seconds(_ text: String, tempo: Double, beatsPerBar: Int, beatUnit: Int) -> Double? {
         let parts = text.trimmingCharacters(in: .whitespaces)
             .split(separator: ":", omittingEmptySubsequences: false)
         guard !parts.isEmpty, parts.count <= 3 else { return nil }
@@ -1221,6 +1220,6 @@ enum MusicalTimecode {
         let beat = parts.count > 1 ? (numbers[1] ?? 1) - 1 : 0
         let tick = parts.count > 2 ? (numbers[2] ?? 0) : 0
         let beats = bar * Double(max(1, beatsPerBar)) + beat + tick / Double(ticksPerBeat)
-        return max(0, beats) * 60 / max(1, tempo)
+        return max(0, beats) * 4 / Double(max(1, beatUnit)) * 60 / max(1, tempo)
     }
 }

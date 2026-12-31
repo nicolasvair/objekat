@@ -96,6 +96,7 @@ extension EditViewModel {
         guard !index.isEmpty else { return nil }
         index.tempo = tempo
         index.beatsPerBar = timeSigNumerator
+        index.beatUnit = timeSigDenominator
         var pictures: [UUID: VideoExportSource.Picture] = [:]
         func walk(_ o: SoundObject) {
             if o.isClip, let v = o.video {

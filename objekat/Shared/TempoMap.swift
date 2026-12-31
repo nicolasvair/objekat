@@ -1,0 +1,268 @@
+import Foundation
+
+// Where the beats fall (spec M-TMP-01 to 05): tempo points and time signature changes, both counted in CROTCHETS from
+// the map's own zero. Pure: no model, no engine. Test: tools/test_tempo_map.swift.
+
+/// The tempo at one place, in crotchets per minute.
+nonisolated struct TempoPoint: Codable, Equatable {
+    var at: Double
+    var bpm: Double
+}
+
+/// The time signature that holds from one place on. It always opens a bar.
+nonisolated struct TimeSignatureChange: Codable, Equatable {
+    var at: Double
+    var numerator: Int
+    var denominator: Int
+
+    /// The length of a full bar, and of one of its beats, in crotchets: 6/8 is three crotchets, its beats quavers.
+    var barLength: Double { Double(numerator) * beatLength }
+    var beatLength: Double { 4 / Double(denominator) }
+}
+
+nonisolated struct TempoMap: Codable, Equatable {
+    static let bpmRange = 20.0...300.0
+
+    /// Sorted, never empty. Two points at the same place make a jump: the first closes what comes before, the last
+    /// opens what follows.
+    private(set) var points: [TempoPoint]
+    /// Sorted, never empty, the first one at 0, never two at the same place.
+    private(set) var signatures: [TimeSignatureChange]
+    /// The second each point falls on, from the map's zero. Derived.
+    private var seconds: [Double]
+
+    init(points: [TempoPoint], signatures: [TimeSignatureChange] = []) {
+        let clean = points.filter { $0.at.isFinite && $0.bpm.isFinite }
+            .map { TempoPoint(at: $0.at, bpm: min(max($0.bpm, Self.bpmRange.lowerBound), Self.bpmRange.upperBound)) }
+        // A stable sort: the order of two points at the same place IS the jump.
+        var sorted = clean.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
+        if sorted.isEmpty { sorted = [TempoPoint(at: 0, bpm: 120)] }
+        self.points = sorted
+
+        var kept: [TimeSignatureChange] = []
+        let valid = signatures.filter { $0.at.isFinite && $0.numerator > 0 && $0.denominator > 0 }
+        for s in valid.enumerated().sorted(by: { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }).map(\.element) {
+            var s = s
+            s.at = max(0, s.at)
+            if let last = kept.last, abs(last.at - s.at) < Self.epsilon { kept.removeLast(); s.at = last.at }
+            kept.append(s)
+        }
+        if kept.first.map({ $0.at > 0 }) ?? true { kept.insert(.init(at: 0, numerator: 4, denominator: 4), at: 0) }
+        self.signatures = kept
+
+        // From the first point, then the whole laid so that crotchet 0 falls on second 0.
+        var s = [0.0]
+        for i in 1..<max(1, sorted.count) { s.append(s[i - 1] + Self.span(sorted[i - 1], sorted[i])) }
+        self.seconds = s
+        let zero = time(at: 0)
+        self.seconds = s.map { $0 - zero }
+    }
+
+    /// One tempo, one time signature: what every project was before.
+    init(bpm: Double, numerator: Int = 4, denominator: Int = 4) {
+        self.init(points: [.init(at: 0, bpm: bpm)],
+                  signatures: [.init(at: 0, numerator: numerator, denominator: denominator)])
+    }
+
+    static let epsilon = 1e-9
+
+    static func == (a: TempoMap, b: TempoMap) -> Bool { a.points == b.points && a.signatures == b.signatures }
+
+    enum CodingKeys: String, CodingKey { case points, signatures }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(points: try c.decodeIfPresent([TempoPoint].self, forKey: .points) ?? [],
+                  signatures: try c.decodeIfPresent([TimeSignatureChange].self, forKey: .signatures) ?? [])
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(points, forKey: .points)
+        try c.encode(signatures, forKey: .signatures)
+    }
+
+    // MARK: Crotchets ↔ seconds
+
+    /// The tempo goes in a straight line in TIME, so a segment lasts its crotchets at the mean of its two tempi.
+    private static func span(_ a: TempoPoint, _ b: TempoPoint) -> Double { 120 * (b.at - a.at) / (a.bpm + b.bpm) }
+
+    /// The last point at or before `value` in `keys`, nil before the first.
+    private func index(_ value: Double, in key: (Int) -> Double) -> Int? {
+        var lo = 0, hi = points.count
+        while lo < hi { let mid = (lo + hi) / 2; if key(mid) <= value { lo = mid + 1 } else { hi = mid } }
+        return lo == 0 ? nil : lo - 1
+    }
+
+    /// The second crotchet `q` falls on.
+    func time(at q: Double) -> Double {
+        guard let i = index(q, in: { points[$0].at }) else { return seconds[0] + (q - points[0].at) * 60 / points[0].bpm }
+        let a = points[i], d = q - a.at
+        guard i + 1 < points.count else { return seconds[i] + d * 60 / a.bpm }
+        return seconds[i] + 120 * d / (a.bpm + bpmInside(i, d))
+    }
+
+    /// The crotchet that falls on second `t`.
+    func beat(at t: Double) -> Double {
+        guard let i = index(t, in: { seconds[$0] }) else { return points[0].at + (t - seconds[0]) * points[0].bpm / 60 }
+        let a = points[i], d = t - seconds[i]
+        guard i + 1 < points.count, seconds[i + 1] > seconds[i] else { return a.at + d * a.bpm / 60 }
+        let slope = (points[i + 1].bpm - a.bpm) / (seconds[i + 1] - seconds[i])
+        return a.at + d * (a.bpm + slope * d / 2) / 60
+    }
+
+    /// The tempo `d` crotchets after point `i`: its SQUARE is what goes straight along the crotchets.
+    private func bpmInside(_ i: Int, _ d: Double) -> Double {
+        let a = points[i], b = points[i + 1]
+        guard b.at > a.at else { return b.bpm }
+        return (a.bpm * a.bpm + (b.bpm * b.bpm - a.bpm * a.bpm) * d / (b.at - a.at)).squareRoot()
+    }
+
+    /// The tempo at crotchet `q`; on a jump, the one that follows.
+    func bpm(atBeat q: Double) -> Double {
+        guard let i = index(q, in: { points[$0].at }) else { return points[0].bpm }
+        return i + 1 < points.count ? bpmInside(i, q - points[i].at) : points[i].bpm
+    }
+    func bpm(atTime t: Double) -> Double { bpm(atBeat: beat(at: t)) }
+
+    /// The tempo when it never varies.
+    var constantBPM: Double? { points.allSatisfy { $0.bpm == points[0].bpm } ? points[0].bpm : nil }
+    var isSimple: Bool { constantBPM != nil && signatures.count == 1 }
+    var bpmExtent: ClosedRange<Double> { points.map(\.bpm).min()!...points.map(\.bpm).max()! }
+
+    // MARK: Bars
+
+    /// The signature that holds at crotchet `q`. Before 0, the first one.
+    func signature(atBeat q: Double) -> TimeSignatureChange { signatures[signatureIndex(q)] }
+    private func signatureIndex(_ q: Double) -> Int { signatures.lastIndex { $0.at <= q + Self.epsilon } ?? 0 }
+
+    /// How many bars a signature opens before the next one, the last of them cut short if it must.
+    private func barCount(_ i: Int) -> Int {
+        guard i + 1 < signatures.count else { return .max }
+        return max(1, Int(((signatures[i + 1].at - signatures[i].at) / signatures[i].barLength - 1e-6).rounded(.up)))
+    }
+    private func firstBar(_ i: Int) -> Int { (0..<i).reduce(0) { $0 + barCount($1) } }
+
+    /// Where bar `n` starts and ends, in crotchets. Bar 0 opens at 0; the ones before it are negative.
+    func bar(_ n: Int) -> (start: Double, end: Double) {
+        var i = 0, first = 0
+        while i + 1 < signatures.count, n >= first + barCount(i) { first += barCount(i); i += 1 }
+        let s = signatures[i], start = s.at + Double(n - first) * s.barLength
+        return (start, i + 1 < signatures.count ? min(start + s.barLength, signatures[i + 1].at) : start + s.barLength)
+    }
+
+    /// The bar crotchet `q` is in.
+    func barIndex(atBeat q: Double) -> Int {
+        let i = signatureIndex(q), s = signatures[i]
+        let n = Int(((q - s.at) / s.barLength + 1e-9).rounded(.down))
+        return firstBar(i) + (i + 1 < signatures.count ? min(n, barCount(i) - 1) : n)
+    }
+
+    /// The place on the grid nearest to `q`: `step` crotchets counted from the start of its bar, or the next bar.
+    func snapped(_ q: Double, step: Double) -> Double {
+        let b = bar(barIndex(atBeat: q))
+        guard step > 0 else { return q }
+        let on = b.start + ((q - b.start) / step).rounded() * step
+        return on >= b.end || b.end - q < abs(q - on) ? b.end : on
+    }
+
+    // MARK: Changing it
+
+    func with(points: [TempoPoint]) -> TempoMap { TempoMap(points: points, signatures: signatures) }
+    func with(signatures: [TimeSignatureChange]) -> TempoMap { TempoMap(points: points, signatures: signatures) }
+
+    /// Matter inserted at `q`: it takes the tempo and the signature of the place, what follows keeps its own.
+    func inserting(_ length: Double, at q: Double) -> TempoMap {
+        guard length > 0 else { return self }
+        var out = splitting(at: q)
+        let hold = points.last { $0.at <= q }?.bpm ?? points[0].bpm
+        if out.constantBPM == nil {
+            let before = out.points.filter { $0.at < q }, on = out.points.filter { $0.at == q }, after = out.points.filter { $0.at > q }
+            let value = points.contains { $0.at == q } ? hold : bpm(atBeat: q)
+            let opened = [TempoPoint(at: q, bpm: on.first?.bpm ?? value), .init(at: q, bpm: value),
+                          .init(at: q + length, bpm: value), .init(at: q + length, bpm: on.last?.bpm ?? value)]
+            out = out.with(points: before + Self.withoutRepeats(opened) + after.map { .init(at: $0.at + length, bpm: $0.bpm) })
+        }
+        return out.with(signatures: signatures.map { $0.at > max(0, q - Self.epsilon) && $0.at > 0
+            ? .init(at: $0.at + length, numerator: $0.numerator, denominator: $0.denominator) : $0 })
+    }
+
+    /// Matter removed: what follows keeps the tempo and the signature it had.
+    func removing(_ range: Range<Double>) -> TempoMap {
+        let length = range.upperBound - range.lowerBound
+        guard length > 0 else { return self }
+        var out = self
+        if constantBPM == nil {
+            let cut = splitting(at: range.lowerBound).splitting(at: range.upperBound)
+            // On the bounds, the first point belongs to what comes before and the last to what follows.
+            var kept = cut.points.filter { $0.at < range.lowerBound }
+            if let first = cut.points.first(where: { $0.at == range.lowerBound }) { kept.append(first) }
+            var joined: [TempoPoint] = []
+            if let last = cut.points.last(where: { $0.at == range.upperBound }) { joined.append(.init(at: range.lowerBound, bpm: last.bpm)) }
+            joined += cut.points.filter { $0.at > range.upperBound }.map { .init(at: $0.at - length, bpm: $0.bpm) }
+            out = out.with(points: Self.withoutRepeats(kept + joined))
+        }
+        var sigs = signatures.filter { $0.at < range.lowerBound - Self.epsilon }
+        let after = signature(atBeat: range.upperBound)
+        let opens = signatures.contains { $0.at > range.lowerBound - Self.epsilon && $0.at <= range.upperBound + Self.epsilon }
+        if sigs.isEmpty || opens {
+            sigs.append(.init(at: max(0, range.lowerBound), numerator: after.numerator, denominator: after.denominator))
+        }
+        sigs += signatures.filter { $0.at > range.upperBound + Self.epsilon }
+            .map { .init(at: $0.at - length, numerator: $0.numerator, denominator: $0.denominator) }
+        return out.with(signatures: sigs)
+    }
+
+    /// The zone copied, laid at its own end; what followed it goes later.
+    func duplicating(_ range: Range<Double>) -> TempoMap {
+        let length = range.upperBound - range.lowerBound
+        guard length > 0 else { return self }
+        let q = range.upperBound
+        var out = self
+        if constantBPM == nil {
+            let cut = splitting(at: range.lowerBound).splitting(at: q)
+            let head = cut.points.filter { $0.at < q } + [cut.points.first { $0.at == q }!]
+            let zone = [cut.points.last { $0.at == range.lowerBound }!]
+                + cut.points.filter { $0.at > range.lowerBound && $0.at < q } + [cut.points.first { $0.at == q }!]
+            let tail = [cut.points.last { $0.at == q }!] + cut.points.filter { $0.at > q }
+            func later(_ list: [TempoPoint]) -> [TempoPoint] { list.map { .init(at: $0.at + length, bpm: $0.bpm) } }
+            out = out.with(points: Self.withoutRepeats(head + later(zone) + later(tail)))
+        }
+        func later(_ s: TimeSignatureChange) -> TimeSignatureChange {
+            .init(at: s.at + length, numerator: s.numerator, denominator: s.denominator)
+        }
+        let inside = signatures.filter { $0.at >= range.lowerBound - Self.epsilon && $0.at < q - Self.epsilon }
+        var sigs = signatures.filter { $0.at < q - Self.epsilon }
+        if signatures.count > 1 {
+            let first = signature(atBeat: range.lowerBound), last = signature(atBeat: q - 2 * Self.epsilon)
+            // The copy opens as the zone did, and what follows it goes on as it did.
+            if first.numerator != last.numerator || first.denominator != last.denominator {
+                sigs.append(.init(at: q, numerator: first.numerator, denominator: first.denominator))
+            }
+        }
+        sigs += inside.filter { $0.at > 0 || range.lowerBound > 0 }.map(later)
+        sigs += signatures.filter { $0.at >= q - Self.epsilon && $0.at > 0 }.map(later)
+        return out.with(signatures: sigs)
+    }
+
+    /// The same map with a point laid at `q`, on its own line: it sounds the same.
+    private func splitting(at q: Double) -> TempoMap {
+        guard constantBPM == nil, !points.contains(where: { $0.at == q }) else { return self }
+        return with(points: points + [.init(at: q, bpm: bpm(atBeat: q))])
+    }
+    private static func withoutRepeats(_ list: [TempoPoint]) -> [TempoPoint] {
+        list.reduce(into: []) { if $0.last != $1 { $0.append($1) } }
+    }
+}
+
+/// A map laid on the timeline: `origin` is the second its zero falls on. What an object reads its beats from.
+nonisolated struct TempoFrame: Equatable {
+    var map: TempoMap
+    var origin: Double = 0
+
+    func beat(at t: Double) -> Double { map.beat(at: t - origin) }
+    func time(at q: Double) -> Double { map.time(at: q) + origin }
+    /// The crotchets held between two instants.
+    func beats(from a: Double, to b: Double) -> Double { beat(at: b) - beat(at: a) }
+    /// The instant `beats` crotchets after `t`.
+    func time(from t: Double, plus beats: Double) -> Double { time(at: beat(at: t) + beats) }
+    func bpm(at t: Double) -> Double { map.bpm(atTime: t - origin) }
+}

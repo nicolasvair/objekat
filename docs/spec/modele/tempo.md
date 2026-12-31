@@ -7,7 +7,7 @@ Interface : [../interface/tempo.md](../interface/tempo.md) · Son : [../moteur/t
 - **M-TMP-01** Une carte de tempo dit où tombent les temps : des points de tempo et des changements de mesure. Le projet en a toujours une. Un groupe peut avoir la sienne ; sinon il suit celle du groupe le plus proche au-dessus de lui, à défaut celle du projet. Aucun autre objet n'en a. **[écart E-TMP-02, E-TMP-03]**
 - **M-TMP-02** Le tempo est en noires par minute, de 20 à 300. Entre deux points, il va en ligne droite dans le temps ; deux points au même endroit font un saut. Avant le premier et après le dernier, il ne varie pas (M-CRB-04). **[écart E-TMP-02]**
 - **M-TMP-03** Points et changements se comptent en temps musical depuis le début de la carte : déplacer ou régler un point décale dans le temps tout ce qui le suit. **[écart E-TMP-02]**
-- **M-TMP-04** Une mesure dure ce que dit sa fraction : 6/8 vaut trois noires, et ses temps sont des croches. **[écart E-TMP-01]**
+- **M-TMP-04** Une mesure dure ce que dit sa fraction : 6/8 vaut trois noires, et ses temps sont des croches.
 - **M-TMP-05** Un changement de mesure ouvre toujours une nouvelle mesure ; si la précédente n'est pas finie, elle est écourtée. Il redessine la grille et ne déplace aucun objet. **[écart E-TMP-02]**
 
 ## Ce qui suit le tempo
@@ -33,4 +33,4 @@ Interface : [../interface/tempo.md](../interface/tempo.md) · Son : [../moteur/t
 ## Enregistrement et annulation
 
 - **M-TMP-19** Une carte est enregistrée dans le projet, et un geste dessus est un pas d'annulation. Ni écriture en direct, ni contrôle externe, comme la courbe de vitesse (M-CRB-12). **[écart E-TMP-02]**
-- **M-TMP-20** Un projet ancien s'ouvre avec une carte d'un seul tempo et sonne pareil. S'il est en x/8, sa grille change (M-TMP-04) mais aucun objet ne bouge. **[écart E-TMP-01, E-TMP-02]**
+- **M-TMP-20** Un projet ancien s'ouvre avec une carte d'un seul tempo et sonne pareil. S'il est en x/8, sa grille change (M-TMP-04) mais aucun objet ne bouge. **[écart E-TMP-02]**
