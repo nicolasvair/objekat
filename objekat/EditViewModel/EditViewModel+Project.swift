@@ -276,6 +276,7 @@ extension EditViewModel {
                         gridMode: gridMode,
                         snapEnabled: snapEnabled,
                         timeLocked: timeLocked ? true : nil,
+                        pitchGrid: pitchGridSettings,
                         consolidateDefinitions: defs.isEmpty ? nil : defs,
                         viewport: currentViewport,
                         leftPanel: currentLeftPanel,
@@ -579,6 +580,8 @@ extension EditViewModel {
         gridMode = .time
         snapEnabled = true          // a fresh project is on the grid — @see ProjectDocument.snapEnabled
         timeLocked = false          // and free in time — @see ProjectDocument.timeLocked
+        pitchGridChoice = nil
+        pitchSnapEnabled = true
         projectURL = nil
         newerFormatVersion = nil
         projectName = L("project.untitled")

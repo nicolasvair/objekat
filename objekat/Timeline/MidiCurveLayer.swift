@@ -8,7 +8,8 @@ import Perception
 ///
 /// Gestures, the automations' own (@see AutomationBandView): a double click makes a point (on the line, exactly on it) or
 /// deletes the one there; dragging a point or a line moves it; ⌥ on a line bends it, ⌥ + double click straightens it; dragging the
-/// background (with ⌥ on the notes) takes points, that move together and, from two on, wear the frame with eight grips. ⇧ = fine, ⌘ inverts the grid.
+/// background (with ⌥ on the notes) takes points, that move together and, from two on, wear the frame with eight grips. ⇧ = fine, ⌘ inverts the grid: the time's, and
+/// for the bend the pitch's, each with its own snap.
 /// The notes selected answer first where several curves cross. The geometry and its rules are `MidiCurveGeometry`'s.
 struct MidiCurveLayer: View {
     var viewModel: EditViewModel
@@ -169,13 +170,14 @@ struct MidiCurveLayer: View {
         return p
     }
 
-    private func text(_ v: Float) -> String {
+    private func text(_ v: Float, of note: UUID) -> String {
         guard kind == .bend else { return String(format: "%.0f %%", Double(v) * 100) }
+        if viewModel.pitchGridMode == .frequencies, let pitch = geo.trace(note)?.pitch { return PianoRollView.hertz(pitch, Double(v)) }
         let s = v == v.rounded() ? String(format: v == 0 ? "%.0f" : "%+.0f", v) : String(format: "%+.2f", v)
         return L("midi.curve.semitones", s)
     }
 
-    private func show(_ v: Float, at p: CGPoint) { readout = (p, text(v)) }
+    private func show(_ v: Float, of note: UUID, at p: CGPoint) { readout = (p, text(v, of: note)) }
 
     // MARK: Hover
 
@@ -196,12 +198,12 @@ struct MidiCurveLayer: View {
         if hover.hit != hit || hover.frame != over { hover = (hit, over, p.x) }
         switch hit {
         case .point(let r)?:
-            if let tr = geo.trace(r.noteID) { show(tr.points[r.index].v, at: geo.center(tr, r.index)) }
+            if let tr = geo.trace(r.noteID) { show(tr.points[r.index].v, of: r.noteID, at: geo.center(tr, r.index)) }
             TimelineCursorKeeper.set(.openHand)
         case .line(let id, _, let owner)?:
             if let tr = geo.trace(id) {
                 let v = geo.value(tr, at: geo.t(tr, atX: p.x))
-                show(v, at: CGPoint(x: p.x, y: geo.y(tr, v)))
+                show(v, of: id, at: CGPoint(x: p.x, y: geo.y(tr, v)))
             }
             TimelineCursorKeeper.set(owner != nil && NSEvent.modifierFlags.contains(.option) ? .crosshair : .resizeUpDown)
         case nil:
@@ -286,7 +288,7 @@ struct MidiCurveLayer: View {
         if target == nil, let near = geo.nearestLine(at: p) { target = near.trace }
         guard let tr = target else { return }
         let t = min(max(0, snapped(tr.start + geo.t(tr, atX: p.x)) - tr.start), tr.length)
-        let v = onLine ? geo.value(tr, at: t) : geo.rounded(tr, geo.value(tr, atY: p.y), fine: false)
+        let v = onLine ? geo.value(tr, at: t) : geo.rounded(tr, geo.value(tr, atY: p.y), fine: false, snap: viewModel.effectivePitchSnap)
         // A line cut by a point laid on it keeps its shape.
         var pts = tr.points, c: Float = 0
         if onLine, let cut = AutomationCurveMath.cutCurvatures(at: t, in: pts) { pts[cut.leftIndex].c = cut.left; c = cut.right }
@@ -378,17 +380,17 @@ struct MidiCurveLayer: View {
         switch d.mode {
         case .move(let value, let time, let note):
             guard let held = geo.trace(note) else { return }
-            let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, fine: fine)
+            let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, fine: fine, snap: viewModel.effectivePitchSnap)
             var dt = 0.0
             // A hand that has not gone sideways leaves the time alone.
             if abs(rawDx) >= Self.timeDeadZone, let tr = geo.trace(note), let start = d.starts[note] {
                 dt = min(max(0, snapped(start + time + dx / geo.pxPerBeat) - start), tr.length) - time
             }
-            carry(d, dt: dt, dv: abs(dy) < 1 ? 0 : v - value, from: value, at: g.location)
+            carry(d, dt: dt, dv: isStill(dy, fine) ? 0 : v - value, from: value, of: note, at: g.location)
         case .shift(let value, let note):
             guard let held = geo.trace(note) else { return }
-            let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, fine: fine)
-            carry(d, dt: 0, dv: abs(dy) < 1 ? 0 : v - value, from: value, at: g.location)
+            let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, fine: fine, snap: viewModel.effectivePitchSnap)
+            carry(d, dt: 0, dv: isStill(dy, fine) ? 0 : v - value, from: value, of: note, at: g.location)
         case .curve(let r, let rising):
             guard var pts = d.origs[r.noteID] else { return }
             pts[r.index].c = AutomationCurveShape.detented(pts[r.index].c, knobTravel: (rising ? 1 : -1) * dy * 2 / Self.curveTravel,
@@ -421,11 +423,16 @@ struct MidiCurveLayer: View {
         }
     }
 
-    private func carry(_ d: Drag, dt: Double, dv: Float, from value: Float, at p: CGPoint) {
+    /// Not gone up or down: the value stays, on a line of the grid or off it. Snapped, one pixel would send it to the nearest line.
+    private func isStill(_ dy: Double, _ fine: Bool) -> Bool {
+        abs(dy) < (kind == .bend && !fine && viewModel.effectivePitchSnap ? 3 : 1)
+    }
+
+    private func carry(_ d: Drag, dt: Double, dv: Float, from value: Float, of note: UUID, at p: CGPoint) {
         let out = MidiCurveGeometry.moved(d.origs, d.taken, dt: dt, dv: dv, kind)
         viewModel.setMidiNoteCurves(out.curves, kind: kind, inObject: object.id)
         // A line held without its points selected stays that way.
         if !selected.isEmpty { viewModel.selectMidiCurvePoints(out.taken, kind: kind, inClip: object.id) }
-        show(min(max(value + dv, kind.range.lowerBound), kind.range.upperBound), at: p)
+        show(min(max(value + dv, kind.range.lowerBound), kind.range.upperBound), of: note, at: p)
     }
 }

@@ -22151,6 +22151,121 @@
         }
       }
     },
+    "pianoRoll.grid": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grid"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rejilla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grille"
+          }
+        }
+      }
+    },
+    "pianoRoll.grid.frequencies": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frequencies"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frecuencias"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fréquences"
+          }
+        }
+      }
+    },
+    "pianoRoll.grid.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What the pitch is read against: the semitones, the true intervals an extension brings, or the frequencies in hertz. The sound does not change."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con qué se lee la altura: los semitonos, los intervalos justos que aporta una extensión o las frecuencias en hercios. El sonido no cambia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur quoi se lit la hauteur : les demi-tons, les intervalles justes qu’apporte une extension, ou les fréquences en hertz. Le son ne change pas."
+          }
+        }
+      }
+    },
+    "pianoRoll.grid.semitones": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semitones"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semitonos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demi-tons"
+          }
+        }
+      }
+    },
+    "pianoRoll.grid.snap.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snap the pitch curves to the grid (⌘: the opposite, ⇧: fine and free)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustar las curvas de altura a la rejilla (⌘: lo contrario, ⇧: fino y libre)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aimanter les courbes de hauteur à la grille (⌘ : l’inverse, ⇧ : fin et libre)"
+          }
+        }
+      }
+    },
     "pianoRoll.mpe.help": {
       "extractionState": "manual",
       "localizations": {
@@ -22262,29 +22377,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Intervalles"
-          }
-        }
-      }
-    },
-    "pianoRoll.tuning.help": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Draws the true height of each interval, counted from a reference note. The sound does not change: bend the notes onto the lines."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dibuja la altura justa de cada intervalo, contada desde una nota de referencia. El sonido no cambia: lleva las notas a las líneas."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dessine la hauteur juste de chaque intervalle, comptée depuis une note de référence. Le son ne change pas : amène les notes sur les lignes."
           }
         }
       }

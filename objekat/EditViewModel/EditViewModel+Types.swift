@@ -29,6 +29,8 @@ struct ProjectDocument: Codable {
     /// Whether time was LOCKED (moves vertical only, @see EditViewModel.timeLocked) as the project
     /// was left. A project's setting, like the snap. Written only when on; absent ⇒ off.
     var timeLocked: Bool?
+    /// The pitch grid of the MPE clips (optional, added within format 60). nil/absent ⇒ the defaults.
+    var pitchGrid: PitchGridSettings?
     /// The registry of the consolidated objects referenced by `SoundObject.consolidateID` in
     /// `items`. nil/absent ⇒ none.
     var consolidateDefinitions: [ConsolidateDefinition]?
@@ -94,7 +96,7 @@ struct ProjectDocument: Codable {
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
         case version, items, listening, stems, tempo, timeSigNumerator, timeSigDenominator
-        case gridMode, snapEnabled, timeLocked, viewport, leftPanel, imageSynoptics, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, extensions, editorLocks, audioLocks
+        case gridMode, snapEnabled, timeLocked, pitchGrid, viewport, leftPanel, imageSynoptics, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, extensions, editorLocks, audioLocks
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
         // key (cas E7: rename the code, never the key).
@@ -108,6 +110,7 @@ struct ProjectDocument: Codable {
          gridMode: GridMode? = nil,
          snapEnabled: Bool? = nil,
          timeLocked: Bool? = nil,
+         pitchGrid: PitchGridSettings? = nil,
          consolidateDefinitions: [ConsolidateDefinition]? = nil,
          viewport: ViewportState? = nil,
          leftPanel: LeftPanelState? = nil,
@@ -135,6 +138,7 @@ struct ProjectDocument: Codable {
         self.gridMode = gridMode
         self.snapEnabled = snapEnabled
         self.timeLocked = timeLocked
+        self.pitchGrid = pitchGrid
         self.consolidateDefinitions = consolidateDefinitions
         self.viewport = viewport
         self.leftPanel = leftPanel

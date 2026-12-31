@@ -30,12 +30,12 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-25** La case « MPE », en bas de l'éditeur, donne à chaque note ses propres courbes (M-MID-31). La cocher affiche la hauteur ; le sélecteur propose alors aussi « Hauteur de la note », « Pression de la note » et « Timbre de la note ».
 - **I-MID-26** La hauteur se dessine sur les notes, un demi-ton par ligne ; la pression et le timbre dans la bande du bas. Avec la hauteur choisie, la main règle la courbe quand elle est dessus, la note partout ailleurs (I-MID-34) ; avec un autre choix, les hauteurs restent visibles et la main n'a que les notes.
 - **I-MID-27** Sur une courbe, les gestes sont ceux des automations (I-CRB-03, I-CRB-04, I-CRB-06, I-CRB-17) : double-clic, glisser un point ou une ligne, ⌥ pour courber, cadre à huit poignées. La molette, elle, fait défiler. Haut et bas du cadre amplifient ou réduisent la hauteur autour de celle où la note commence. Un rectangle tiré dans le vide prend des notes ; avec ⌥, les points de la hauteur.
-- **I-MID-28** À la main, la hauteur va par dixièmes de demi-ton et s'aimante à la grille de hauteur (I-MID-36) ; pression et timbre vont par 1 %. ⇧ est dix fois plus fin, sans aimant ; ⌘ inverse l'aimant (I-TIM-01). **[écart E-MID-09]**
+- **I-MID-28** À la main, la hauteur va au trait le plus proche de la grille de hauteur (I-MID-36), comme le temps sur la sienne ; sans aimant, par dixièmes de demi-ton. ⌘ inverse l'aimant (I-TIM-01) ; ⇧ est dix fois plus fin, sans aimant. Pression et timbre vont par 1 %.
 - **I-MID-29** Là où plusieurs courbes se croisent, les notes sélectionnées répondent d'abord.
 - **I-MID-30** ⌘C et ⌫ valent pour ce qu'on a pris en dernier : des points, ou des notes, jamais les deux. Cliquer une note hors de sa courbe lâche les points, et ⌫ efface alors la note ; cliquer un point le prend, et ⌫ n'efface que lui. Après avoir réglé une courbe sans prendre de point, ⌫ ne fait rien. ⌘V pose ce qui a été copié : des points, sur les notes sélectionnées, depuis le début de chacune ; des notes, comme en I-MID-05.
-- **I-MID-31** Avec une extension d'accords (M-CTL-18), le mode « Intervalles » de la grille de hauteur (I-MID-36) propose ses accords et la note de référence, prise dans la liste ou sur la note sélectionnée. Sans extension, il ne reste que « Selon la référence » (I-MID-40). **[écart E-MID-09]**
+- **I-MID-31** Avec une extension d'accords (M-CTL-18), le mode « Intervalles » de la grille de hauteur (I-MID-36) propose ses accords et la note de référence, prise dans la liste ou sur la note sélectionnée. Sans extension, il est grisé ; il ne restera que « Selon la référence » (I-MID-40) **[écart E-MID-11]**.
 - **I-MID-32** Un trait fin par ligne montre la hauteur juste du degré, avec son rapport et son écart en centièmes de demi-ton si la ligne est assez haute ; celui de la note de référence est plein. Le son ne change pas.
-- **I-MID-33** En mode « Intervalles », l'aimant de la hauteur est sur les traits, au lieu des demi-tons entiers. **[écart E-MID-09]**
+- **I-MID-33** En mode « Intervalles », l'aimant de la hauteur est sur les traits, au lieu des demi-tons entiers.
 
 ### Notes et courbes ensemble
 
@@ -44,8 +44,8 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 
 ### Grille de hauteur
 
-- **I-MID-36** Un sélecteur « Grille » en bas de l'éditeur d'un clip MPE a trois modes : « Demi-tons », « Intervalles » (I-MID-31 à I-MID-33, I-MID-40) et « Fréquences ». Il vaut pour le projet. L'aimant de la hauteur a son bouton à côté, indépendant de celui du temps. **[écart E-MID-09]**
-- **I-MID-37** En mode « Fréquences », chaque ligne et chaque note montrent leur fréquence en hertz, à deux décimales : celle de la note à son début, et celle sous la main pendant un geste. L'aimant reste sur les demi-tons. **[écart E-MID-09]**
+- **I-MID-36** Un sélecteur « Grille » en bas de l'éditeur d'un clip MPE a trois modes : « Demi-tons », « Intervalles » (I-MID-31 à I-MID-33, I-MID-40) et « Fréquences ». Il vaut pour le projet. Choisir un accord passe en « Intervalles » ; en changeant de mode, l'accord reste retenu. L'aimant de la hauteur a son bouton à côté, indépendant de celui du temps. Un projet neuf est en demi-tons, aimant mis.
+- **I-MID-37** En mode « Fréquences », chaque ligne et chaque note montrent leur fréquence en hertz, à deux décimales : celle de la note à son début, et celle sous la main pendant un geste. L'aimant reste sur les demi-tons. Sur des lignes trop basses, seuls les do disent la leur ; si deux notes se gênent, la sélectionnée garde la sienne, sinon la première.
 
 ### Intervalles justes d'une note
 

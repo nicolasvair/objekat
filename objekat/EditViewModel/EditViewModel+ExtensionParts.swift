@@ -172,7 +172,29 @@ extension EditViewModel {
         return nil
     }
 
-    /// nil = none. One undo step.
+    /// The mode in force: the intervals need a tuning, else the semitones stand in.
+    var pitchGridMode: PitchGridMode {
+        switch pitchGridChoice {
+        case .semitones?: return .semitones
+        case .frequencies?: return .frequencies
+        case .intervals?, nil: return tuningGrid == nil ? .semitones : .intervals
+        }
+    }
+
+    /// The true heights drawn, and held to by the hand.
+    var shownTuning: TuningGrid? { pitchGridMode == .intervals ? tuningGrid : nil }
+
+    /// The hand's choices; nil leaves one as it is. No undo, as for the time's grid and its snap.
+    func setPitchGrid(_ mode: PitchGridMode? = nil, snap: Bool? = nil) {
+        if let mode, mode != pitchGridChoice { pitchGridChoice = mode; isDirty = true }
+        if let snap, snap != pitchSnapEnabled { pitchSnapEnabled = snap; isDirty = true }
+    }
+
+    var pitchGridSettings: PitchGridSettings? {
+        pitchGridChoice == nil && pitchSnapEnabled ? nil : .init(mode: pitchGridChoice?.rawValue, snap: pitchSnapEnabled ? nil : false)
+    }
+
+    /// nil = none. One undo step. Choosing one shows it.
     func setTuning(_ chosen: (folder: String, id: String)?, root: Int) {
         var data = extensionData
         for (folder, _) in tunings {
@@ -187,6 +209,7 @@ extension EditViewModel {
             own["root"] = .int(root)
             data[chosen.folder] = .object(own)
         }
+        if chosen != nil { setPitchGrid(.intervals) }
         guard data != extensionData else { return }
         pushUndo()
         if let chosen { noteExtension(chosen.folder) }

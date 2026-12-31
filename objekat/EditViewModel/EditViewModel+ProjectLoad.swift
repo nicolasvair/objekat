@@ -256,6 +256,8 @@ extension EditViewModel {
         if let g = doc.gridMode { gridMode = g }
         snapEnabled = doc.snapEnabled ?? true
         timeLocked = doc.timeLocked ?? false
+        pitchGridChoice = doc.pitchGrid?.mode.flatMap(PitchGridMode.init)
+        pitchSnapEnabled = doc.pitchGrid?.snap ?? true
         // The export window's last settings (format 41), the templates read back in canonical keys. The ticked boxes
         // are what `resetTransientSessionState` just emptied, given back minus the regions that no longer exist:
         // an id naming nothing is purged here and is not written again at the next save.
