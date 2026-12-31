@@ -1532,7 +1532,7 @@ extension TimelineView {
                 proxies = []
                 MainActor.assumeIsolated {
                     if plan.offersObjectMarker, let target = probe.entry?.item {
-                        let t = vm.snapTime(max(0, pos.x / vm.pixelsPerSecond))
+                        let t = vm.snapTime(max(0, pos.x / vm.pixelsPerSecond), on: .object(target.id))
                         addObjectMarkerItem(menu: timeMenu, proxies: &proxies, vm: vm,
                                             objectID: target.id, atAbsoluteTime: t)
                     }

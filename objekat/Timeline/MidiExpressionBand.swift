@@ -14,7 +14,7 @@ struct MidiExpressionBand: View {
     let object: SoundObject
     let kind: MidiExpressionKind
     let pixelsPerSecond: Double
-    let secPerBeat: Double
+    let scale: BeatScale
     let width: Double
     let height: Double
     var onSeekToTime: (Double) -> Void = { _ in }
@@ -34,8 +34,8 @@ struct MidiExpressionBand: View {
     @State private var lastTap: (time: Date, loc: CGPoint) = (.distantPast, .zero)
 
     private var points: [MidiExpressionPoint] { object.midiExpressions.first { $0.kind == kind }?.points ?? [] }
-    private var pxPerBeat: Double { secPerBeat * pixelsPerSecond }
-    private var snapOn: Bool { viewModel.effectiveSnapEnabled && viewModel.snapGrid(at: pixelsPerSecond) > 0 }
+    private var snapOn: Bool { viewModel.effectiveSnapEnabled }
+    private var grid: SnapGrid { viewModel.grid(.object(object.id), at: pixelsPerSecond) }
     private var selected: MidiExpressionRange? {
         viewModel.midiExpressionRange.flatMap { $0.clipID == object.id && $0.kind == kind ? $0 : nil }
     }
@@ -51,16 +51,15 @@ struct MidiExpressionBand: View {
     }
     private func snapped(_ beat: Double, floor: Bool = false) -> Double {
         guard snapOn else { return beat }
-        let g = viewModel.snapGrid(at: pixelsPerSecond), f = (object.startTime + beat * secPerBeat) / g
-        return ((floor ? f.rounded(.down) : f.rounded()) * g - object.startTime) / secPerBeat
+        return floor ? scale.cell(beat, of: grid).lower : scale.snapped(beat, to: grid)
     }
     private func beat(atX x: Double, floor: Bool = false) -> Double {
-        snapped(x / pxPerBeat, floor: floor).clamped(to: 0...max(0, width / pxPerBeat))
+        snapped(scale.beat(atX: x), floor: floor).clamped(to: 0...max(0, scale.beat(atX: width)))
     }
     /// The point under the hand, the nearest one.
     private func pointIndex(at p: CGPoint) -> Int? {
         let pts = points
-        let near = pts.indices.map { i in (i, hypot(pts[i].beat * pxPerBeat - p.x, y(pts[i].value) - p.y)) }.min { $0.1 < $1.1 }
+        let near = pts.indices.map { i in (i, hypot(scale.x(pts[i].beat) - p.x, y(pts[i].value) - p.y)) }.min { $0.1 < $1.1 }
         guard let near, near.1 <= 7 else { return nil }
         return near.0
     }
@@ -98,8 +97,8 @@ struct MidiExpressionBand: View {
 
     private func draw(_ ctx: GraphicsContext, size: CGSize) {
         if let r = selected {
-            let x0 = r.from * pxPerBeat
-            ctx.fill(Path(CGRect(x: x0, y: 0, width: max(1, (r.to - r.from) * pxPerBeat), height: size.height)),
+            let x0 = scale.x(r.from)
+            ctx.fill(Path(CGRect(x: x0, y: 0, width: max(1, scale.x(r.to) - x0), height: size.height)),
                      with: .color(.accentColor.opacity(0.18)))
         }
         let base = y(kind.rest ?? 0)
@@ -112,8 +111,8 @@ struct MidiExpressionBand: View {
         var line = Path(), fill = Path(), dots = Path(), picked = Path()
         var lastDot = -Double.infinity
         for i in pts.indices {
-            let x0 = max(0, pts[i].beat * pxPerBeat)
-            let x1 = min(size.width, i + 1 < pts.count ? pts[i + 1].beat * pxPerBeat : size.width)
+            let x0 = max(0, scale.x(pts[i].beat))
+            let x1 = min(size.width, i + 1 < pts.count ? scale.x(pts[i + 1].beat) : size.width)
             guard x1 >= x0, x0 <= size.width else { continue }
             let h = y(pts[i].value)
             if line.isEmpty { line.move(to: CGPoint(x: x0, y: h)) } else { line.addLine(to: CGPoint(x: x0, y: h)) }
@@ -161,7 +160,7 @@ struct MidiExpressionBand: View {
             viewModel.selectedMidiNoteIDs = []
             viewModel.selectMidiExpression(nil)
             viewModel.focusedMidiClipID = object.id
-            onSeekToTime(max(0, object.startTime + snapped(p.x / pxPerBeat) * secPerBeat))
+            onSeekToTime(max(0, object.startTime + scale.seconds(snapped(scale.beat(atX: p.x)))))
         }
     }
 
@@ -198,7 +197,7 @@ struct MidiExpressionBand: View {
             let first = moved.map { orig[$0].beat }.min() ?? 0
             // ⌘ held at the press is the grid's inversion, as everywhere; a travel of time only past a few pixels, so
             // that a change of value alone does not bring an off-grid point onto the grid.
-            let db = abs(dx) < 4 ? 0 : max(-first, snapped(orig[grabbed].beat + dx / pxPerBeat) - orig[grabbed].beat)
+            let db = abs(dx) < 4 ? 0 : max(-first, snapped(scale.beat(orig[grabbed].beat, carried: dx)) - orig[grabbed].beat)
             let target = value(atY: y(orig[grabbed].value) + dy)
             let dv = abs(dy) < 1 ? 0 : target - orig[grabbed].value
             let travelled = moved.sorted().map { MidiExpressionPoint(beat: orig[$0].beat + db, value: (orig[$0].value + dv).clamped(to: kind.range)) }
@@ -210,7 +209,7 @@ struct MidiExpressionBand: View {
                 viewModel.selectMidiExpression(r)
             }
             let shown = (orig[grabbed].value + dv).clamped(to: kind.range)
-            readout = (CGPoint(x: (orig[grabbed].beat + db) * pxPerBeat, y: y(shown)), shown)
+            readout = (CGPoint(x: scale.x(orig[grabbed].beat + db), y: y(shown)), shown)
         case .draw(let last):
             stroke(from: last, to: g.location)
             drag = .draw(last: g.location)
@@ -222,21 +221,24 @@ struct MidiExpressionBand: View {
     /// The pencil from one place of the hand to the next: the points over the stretch are replaced by the line drawn.
     private func stroke(from a: CGPoint, to b: CGPoint) {
         let (l, r) = a.x <= b.x ? (a, b) : (b, a)
-        let step = snapOn ? viewModel.snapGrid(at: pixelsPerSecond) / secPerBeat : Self.pencilStep / pxPerBeat
-        guard step > 0 else { return }
         var drawn: [MidiExpressionPoint] = []
         // The cells crossed, the hand's own included. Each takes the value the line has in it, the hand's in its cell.
-        var t = snapOn ? beat(atX: l.x, floor: true) : (l.x / pxPerBeat / step).rounded(.down) * step
-        let end = r.x / pxPerBeat
-        while t <= end + 1e-9, drawn.count < 4000 {
-            let x = ((t + step / 2) * pxPerBeat).clamped(to: l.x...max(l.x, r.x))
-            let f = r.x - l.x < 0.5 ? 1 : (x - l.x) / (r.x - l.x)
-            let h = r.x - l.x < 0.5 ? b.y : l.y + (r.y - l.y) * f
-            if t >= -1e-9, t * pxPerBeat < width { drawn.append(.init(beat: max(0, t), value: value(atY: h))) }
-            t += step
+        func cell(atX x: Double) -> (lower: Double, upper: Double) {
+            if snapOn { return scale.cell(scale.beat(atX: x), of: grid) }
+            let k = (x / Self.pencilStep + 1e-9).rounded(.down)
+            return (scale.beat(atX: k * Self.pencilStep), scale.beat(atX: (k + 1) * Self.pencilStep))
         }
-        guard let from = drawn.first?.beat, let to = drawn.last?.beat else { return }
-        let kept = points.filter { $0.beat < from - 1e-6 || $0.beat >= to + step - 1e-6 }
+        var x = l.x, reached = 0.0
+        while x <= r.x + 1e-9, drawn.count < 4000 {
+            let c = cell(atX: x), x0 = scale.x(c.lower), x1 = scale.x(c.upper)
+            let middle = ((x0 + x1) / 2).clamped(to: l.x...max(l.x, r.x))
+            let h = r.x - l.x < 0.5 ? b.y : l.y + (r.y - l.y) * (middle - l.x) / (r.x - l.x)
+            if x0 < width, x1 > 0 { drawn.append(.init(beat: max(0, c.lower), value: value(atY: h))) }
+            reached = c.upper
+            x = max(x1 + 1e-6, x + 0.1)
+        }
+        guard let from = drawn.first?.beat else { return }
+        let kept = points.filter { $0.beat < from - 1e-6 || $0.beat >= reached - 1e-6 }
         viewModel.setMidiExpressionPoints(kept + drawn, kind: kind, inClip: object.id)
     }
 }

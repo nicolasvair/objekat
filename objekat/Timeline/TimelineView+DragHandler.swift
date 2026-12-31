@@ -541,8 +541,8 @@ extension TimelineView {
     private func beginTimeSelectionDrag(_ value: CanvasDrag, zone: ClipEditZone?, item: SoundObject?) {
         let p = value.startLocation
         let shift = NSEvent.modifierFlags.contains(.shift)
-        let t0 = viewModel.snapTime(max(0, p.x / pixelsPerSecond))
         let l0 = max(0, Int((p.y - rulerHeight) / laneStep))
+        let t0 = viewModel.snapTime(max(0, p.x / pixelsPerSecond), on: .row(l0))
         // ⌥ on the RANGE itself — a bare canvas or a block's upper band, inside the
         // rectangle: it is the range one grabs, hence a slip. An object's body, on the other
         // hand, stays an object's body: ⌥ copies the object there, whether the range covers it
@@ -565,7 +565,7 @@ extension TimelineView {
         )
         let endX = p.x + value.translation.width
         let endY = p.y + value.translation.height
-        state.currentTime = viewModel.snapTime(max(0, endX / pixelsPerSecond))
+        state.currentTime = viewModel.snapTime(max(0, endX / pixelsPerSecond), on: .row(state.anchorLane))
         state.currentLane = max(0, Int((endY - rulerHeight) / laneStep))
         viewModel.caretLane = nil
         viewModel.timeSelection = state.selection
@@ -974,7 +974,7 @@ extension TimelineView {
         if var state = timeSelectionDrag {
             let endX = value.startLocation.x + value.translation.width
             let endY = value.startLocation.y + value.translation.height
-            state.currentTime = viewModel.snapTime(max(0, endX / pixelsPerSecond))
+            state.currentTime = viewModel.snapTime(max(0, endX / pixelsPerSecond), on: .row(state.anchorLane))
             state.currentLane = max(0, Int((endY - rulerHeight) / laneStep))
             viewModel.caretLane = nil
 
@@ -1204,7 +1204,7 @@ extension TimelineView {
             // visual guide. `snapTime` reasons in TIMELINE time while the bounds live local to the block,
             // hence the round trip through `absStart`. Nothing is excluded from the snap: hooking the OUT
             // onto the right edge of its own block is precisely useful.
-            let snappedAbs = viewModel.snapTime(state.absStart + state.anchorLocal + rawDt)
+            let snappedAbs = viewModel.snapTime(state.absStart + state.anchorLocal + rawDt, on: .object(state.id))
             state.dDrag = snappedAbs - state.absStart - state.anchorLocal
             TimelineCursorKeeper.set(NSCursor.resizeLeftRight)
 
@@ -1231,7 +1231,7 @@ extension TimelineView {
             let rawDt   = Double(value.translation.width) / pixelsPerSecond
             let snappedEnd = viewModel.snapTime(grabbed.start + grabbed.duration + rawDt,
                                                 excluding: Set(state.anchors.keys).union(state.comments.map(\.id)),
-                                                includeCaret: true)
+                                                includeCaret: true, on: .object(state.grabbedID))
             var dDur = snappedEnd - grabbed.start - grabbed.duration
 
             // The comments cropped with them hold the gesture back by their own floor (the same delta for all).
@@ -1272,7 +1272,7 @@ extension TimelineView {
             let rawDt   = Double(value.translation.width) / pixelsPerSecond
             let snappedStart = viewModel.snapTime(grabbed.start + rawDt,
                                                   excluding: Set(state.anchors.keys).union(state.comments.map(\.id)),
-                                                  includeCaret: true)
+                                                  includeCaret: true, on: .object(state.grabbedID))
             var dStart = snappedStart - grabbed.start
 
             // The left limit: timeline 0 for every object at any depth, and the end of the source
@@ -1345,7 +1345,7 @@ extension TimelineView {
             let selExcl = state.isAltCopy ? []
                 : viewModel.selectionMoveExcluded(range: anchor.timeRange, lanes: anchor.lanes, moved: excl)
             dt = viewModel.snapSelectionMove(range: anchor.timeRange, rawDt: rawDt,
-                                             excluding: selExcl).dt
+                                             excluding: selExcl, on: .row(anchor.lanes.min() ?? 0)).dt
             // The one floor of every move (@see ZeroFloor). Cut at the bounds, the carried objects
             // all start at or after the range's start, so the range's own wall is the stronger and
             // this changes nothing — it is here so that a single rule answers for every move.
@@ -1357,7 +1357,7 @@ extension TimelineView {
             // magnet here (@see CaretSnap) — for the plain move only, not for the carried time
             // selection above, which snaps by its own rules.
             let snap = viewModel.snapMove(grabbedStart: heldStart, grabbedDuration: grabbedDur,
-                                          moved: excl, rawDt: rawDt)
+                                          moved: excl, rawDt: rawDt, on: .object(state.grabbedID))
             let useEnd = snap.useEnd
             dt = snap.dt
             // The floor at t = 0, for every moved object at any depth (@see ZeroFloor): the most
@@ -1888,6 +1888,7 @@ extension TimelineView {
         guard dLeft != 0 || dRight != 0 else { return nil }
         return viewModel.previewMidiWindowNotes(of: object, startShiftSeconds: dLeft / pixelsPerSecond,
                                                 duration: object.duration + (dRight - dLeft) / pixelsPerSecond)
+            .map { viewModel.drawn($0, of: object) }
     }
 
     func previewFadeIn(for object: SoundObject) -> Double? {
@@ -2011,7 +2012,7 @@ extension TimelineView {
         let bw = max(entry.item.duration * pixelsPerSecond, 2)
         guard (point.x - bx) >= 10 && (point.x - bx) <= bw - 10 else { return nil }
 
-        let t = viewModel.snapTime(max(0, point.x / pixelsPerSecond))
+        let t = viewModel.snapTime(max(0, point.x / pixelsPerSecond), on: .object(entry.item.id))
         return (viewModel.cutTargetIDs(hit: entry.item.id, atTime: t), t, entry)
     }
 
@@ -2530,7 +2531,7 @@ extension TimelineView {
         // last put it and would be its own magnet (@see EditViewModel.snapTargets).
         let dt = Double(value.translation.width) / pixelsPerSecond
         let t  = viewModel.snapTime(max(0, st.objectOrigin + st.originTime + dt),
-                                    excluding: [st.markerID])
+                                    excluding: [st.markerID], on: .object(st.objectID))
         let window = viewModel.find(id: st.objectID)?.markerWindow ?? 0...0
         let rel = (t - st.objectOrigin).clamped(to: window)
         // Clamped to the object's window: past an edge the mark stops, so the line stops too

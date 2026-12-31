@@ -43,6 +43,8 @@ struct SoundBlockView: View {
     /// The notes a MIDI take draws while an edge is being pulled (its window on the shared sequence, resolved for
     /// the new edges and already rebased on the new start). nil = the object's own notes.
     var previewMidiNotes: [MidiNote]? = nil
+    /// The notes counted at the document's one tempo, where the tempo varies (@see EditViewModel.drawnNotes). nil: the object's own.
+    var drawnMidi: (notes: [MidiNote], loop: (start: Double, end: Double)?)? = nil
     let previewFadeIn: Double?
     let previewFadeOut: Double?
     var previewFadeInCurve:  FadeCurve? = nil
@@ -186,11 +188,11 @@ struct SoundBlockView: View {
                     .allowsHitTesting(false)
             } else if object.isMIDI {
                 // A MIDI clip: no audio file → a small note preview (instead of the waveform).
-                MidiNotesPreview(notes: previewMidiNotes ?? object.midiNotes, secPerBeat: secPerBeat,
+                MidiNotesPreview(notes: previewMidiNotes ?? drawnMidi?.notes ?? object.midiNotes, secPerBeat: secPerBeat,
                                  pixelsPerSecond: pixelsPerSecond,
                                  xOffset: previewMidiNotes == nil ? geo.midiContentDX : 0, color: stemColor,
                                  isMuted: object.isMuted,
-                                 loopRange: geo.effectiveLoopRange)
+                                 loopRange: drawnMidi.map(\.loop) ?? geo.effectiveLoopRange)
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
                     .allowsHitTesting(false)
             } else {

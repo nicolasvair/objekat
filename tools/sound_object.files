@@ -7,6 +7,7 @@
 ../objekat/ControlMapping/MappingCutPlanner.swift
 ../objekat/ControlMapping/OSCSettings.swift
 ../objekat/Shared/TempoMap.swift
+../objekat/Shared/SnapGrid.swift
 ../objekat/EditViewModel/EditViewModel+Types.swift
 ../objekat/EditViewModel/ProjectPaths.swift
 ../objekat/EditViewModel/SessionSchema.swift

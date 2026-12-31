@@ -121,7 +121,7 @@ extension EditViewModel {
         // frame and its children keep an absolute start; the engine bridge translates such a head
         // into a source offset, [[project-negative-start-convention]]).
         // A group's children follow it wherever that takes them.
-        let raw = snap ? snapTime(newStart) : newStart
+        let raw = snap ? snapTime(newStart, on: .object(id)) : newStart
         guard let obj = find(id: id) else { return }
         let snapped = ZeroFloor.clampedStart(from: obj.startTime, to: raw)
         let delta = snapped - obj.startTime

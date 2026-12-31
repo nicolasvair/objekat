@@ -54,19 +54,19 @@ enum SelectionMoveSnap {
 
     /// - `lo`, `hi`: the range BEFORE the travel. `rawDt`: what the hand asked for.
     /// - `targets`: what is on screen, the grid aside (@see `EditViewModel.snapTargets`).
-    /// - `gridInterval`: the grid; <= 0 means none.
+    /// - `grid`: nil means none.
     /// - `tolerance`: the reach of a target, in seconds (`SnapReach.pixels`, so it follows the zoom).
     /// - `onTargetEpsilon`: how close a grid line must fall to a mark to count as landing on it.
     /// - `minDt`: the floor of the travel (the range's start at zero is `-lo`).
     static func resolve(lo: Double, hi: Double, rawDt: Double,
-                        targets: SnapTargets, gridInterval: Double,
+                        targets: SnapTargets, grid: SnapGrid?,
                         tolerance: Double, onTargetEpsilon: Double,
                         snapEnabled: Bool, minDt: Double) -> Result {
 
-        let onGrid = SnapReach.gridPoint(near: lo + rawDt, interval: gridInterval)
+        let onGrid = SnapReach.gridPoint(near: lo + rawDt, grid: grid)
         func nearest(to t: Double) -> Double? {
             SnapReach.target(near: t, in: targets, tolerance: tolerance,
-                             gridTravel: gridInterval > 0 ? abs(onGrid - (lo + rawDt)) : nil)
+                             gridTravel: grid != nil ? abs(onGrid - (lo + rawDt)) : nil)
         }
 
         var dt = rawDt
@@ -80,7 +80,7 @@ enum SelectionMoveSnap {
             } else if let h = nearest(to: hi + rawDt) {
                 // 2. the range's end against the targets
                 dt = h - hi; edge = .end; onTarget = true
-            } else if gridInterval > 0 {
+            } else if grid != nil {
                 // 3. the grid, on the start
                 dt = onGrid - lo; edge = .start
                 onTarget = targets.contains(onGrid, within: onTargetEpsilon)

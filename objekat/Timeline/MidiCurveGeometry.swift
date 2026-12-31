@@ -44,7 +44,7 @@ struct MidiCurveGeometry {
     typealias Curves = [UUID: [AutomationPoint]]
 
     let kind: MidiNoteCurveKind
-    let pxPerBeat: Double
+    let scale: BeatScale
     /// One semitone, or the whole 0…1.
     let pxPerUnit: Double
     let traces: [Trace]
@@ -76,10 +76,10 @@ struct MidiCurveGeometry {
     }
 
     func trace(_ id: UUID) -> Trace? { traces.first { $0.noteID == id } }
-    func x(_ tr: Trace, _ t: Double) -> Double { (tr.start + t) * pxPerBeat }
+    func x(_ tr: Trace, _ t: Double) -> Double { scale.x(tr.start + t) }
     func y(_ tr: Trace, _ v: Float) -> Double { tr.y0 - Double(v) * pxPerUnit }
     func value(_ tr: Trace, atY y: Double) -> Double { (tr.y0 - y) / pxPerUnit }
-    func t(_ tr: Trace, atX x: Double) -> Double { x / pxPerBeat - tr.start }
+    func t(_ tr: Trace, atX x: Double) -> Double { scale.beat(atX: x) - tr.start }
     func center(_ tr: Trace, _ i: Int) -> CGPoint { CGPoint(x: x(tr, tr.points[i].t), y: y(tr, tr.points[i].v)) }
     func value(_ tr: Trace, at t: Double) -> Float { AutomationCurveMath.value(at: t, in: tr.points, default: tr.rest ?? kind.rest) }
 
@@ -95,7 +95,7 @@ struct MidiCurveGeometry {
             let end = i < tr.points.count ? min(tr.points[i].t, hi) : hi
             guard end >= lo else { continue }
             if i > 0, i < tr.points.count, tr.points[i - 1].c != 0, tr.points[i - 1].v != tr.points[i].v, end > last {
-                let steps = max(2, min(256, Int((end - last) * pxPerBeat / 2)))
+                let steps = max(2, min(256, Int((x(tr, end) - x(tr, last)) / 2)))
                 for s in 1..<steps {
                     let t = last + (end - last) * Double(s) / Double(steps)
                     out.append(CGPoint(x: x(tr, t), y: y(tr, value(tr, at: t))))

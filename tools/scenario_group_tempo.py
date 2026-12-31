@@ -88,6 +88,17 @@ def C(a):
     c = [o["id"] for o in a.objs().values() if o["kind"] == "group"][0]; a("group.expand", id=c, expanded=True) if not kids(a, c) else None
     check("C pasted into another project: it keeps its tempo", near(heard(a, c), [5, 6, 7, 7.5]), heard(a, c))
 
+def G(a):
+    a.new(); g, i = group(a, start=2.3); a("project.set_grid_mode", mode="bpm"); give(a, g, (0, 90)); n = a.tone(20, 1, lane=4)
+    snap = lambda t, **k: a("debug.snap_time", time=t, zoom=40, **k); row = a.objs()[i]["display_lane"]
+    beat = 60 / 90
+    check("G the magnet: the group's own bars for its content (I-TMP-10)", near(snap(3.7, object=i)["time"], 2.3 + 2 * beat) and near(snap(3.7, lane=row)["time"], 2.3 + 2 * beat), snap(3.7, object=i))
+    check("G the project's for the group itself, and elsewhere", near([snap(3.7, object=g)["time"], snap(3.7, lane=4)["time"], snap(3.7)["time"]], [3.5, 3.5, 3.5]) or near(snap(3.7, object=g)["time"], 4), [snap(3.7, object=g), snap(3.7)])
+    a("project.set_tempo_map", points=[{"at": 0, "bpm": 120}, {"at": 8, "bpm": 120}, {"at": 8, "bpm": 60}], signatures=[{"at": 0, "numerator": 4, "denominator": 4}, {"at": 10, "numerator": 3, "denominator": 4}])
+    z = lambda t: a("debug.snap_time", time=t, zoom=10)
+    check("G the project's bars stand on its map: one cut short by 3/4 (M-TMP-05)", near([z(3.4)["lower"], z(3.4)["upper"]], [2, 4]) and near([z(5)["lower"], z(5)["upper"]], [4, 6]) and near([z(6.5)["lower"], z(6.5)["upper"]], [6, 9]), [z(3.4), z(5), z(6.5)])
+    a("project.set_grid_mode", mode="time"); check("G in seconds: the same steps everywhere", near(snap(3.7, object=i)["time"], snap(3.7)["time"]))
+
 def T(a):
     def fresh():
         a.new(); i = a.midi(2, 3, [0, 1]); j = a.midi(4, 5, [0, 1]); g = a("group.create", ids=[i, j])["id"]; a("group.expand", id=g, expanded=True)
@@ -142,7 +153,7 @@ def S(a):
     same("S the same once consolidated")
 
 if __name__ == "__main__":
-    M.PARTS.clear(); M.PARTS.update({"N": N, "C": C, "T": T, "K": K, "S": S})
+    M.PARTS.clear(); M.PARTS.update({"N": N, "C": C, "G": G, "T": T, "K": K, "S": S})
     with M.ThreadPoolExecutor(4) as ex: list(ex.map(M.run, sys.argv[2:] or list(M.PARTS)))
     M.shutil.rmtree(M.WORK, ignore_errors=True)
     print("\n%d checks, %d failed" % (M.TOTAL[0], len(M.FAILS))); sys.exit(1 if M.FAILS else 0)

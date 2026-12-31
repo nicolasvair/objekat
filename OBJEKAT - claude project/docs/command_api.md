@@ -2149,6 +2149,7 @@ the ruler, the grid, the magnet and the piano roll still show the first tempo. T
 (grid in bars: its content is laid by the map above; in seconds: nothing moves). `group.set_tempo_map` (`id`, `points`?,
 `signatures`?, `continuing`?) sets it: the content follows, the start stays. `invalid_state` on an infinite group, an open
 consolidated object, or a group with no tempo of its own. Test: `tools/scenario_group_tempo.py`.
+`debug.snap_time` (`time`, `zoom`, `object`? or `lane`?) says where the grid of a place brings an instant.
 
 What a tempo change does to an object's LOOP bounds (`object.get`: `loop_start` / `loop_end`, seconds local to the object):
 a looping **group** in `bpm` mode and a **MIDI clip** in both modes have them multiplied by the same ratio as their

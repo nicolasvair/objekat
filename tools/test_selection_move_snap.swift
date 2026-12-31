@@ -3,7 +3,7 @@
 // it, which is why it can be compiled and run alone, like `CrossfadeGrab` / `CutSelection`.
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/SnapReach.swift ../objekat/Shared/SelectionMoveSnap.swift test_selection_move_snap.swift \
+//         ../objekat/Shared/TempoMap.swift ../objekat/Shared/SnapGrid.swift ../objekat/Shared/SnapReach.swift ../objekat/Shared/SelectionMoveSnap.swift test_selection_move_snap.swift \
 //         -o /tmp/selmovesnap && /tmp/selmovesnap
 //
 // Numbers are chosen EXACT in binary (multiples of 1/16 and 1/8) where a tie has to be a tie: a
@@ -31,7 +31,7 @@ func resolve(lo: Double = 4, hi: Double = 6, rawDt: Double,
              targets: [Double] = [], marks: [Double] = [], grid: Double = 0.5, snap: Bool = true,
              minDt: Double? = nil) -> S.Result {
     S.resolve(lo: lo, hi: hi, rawDt: rawDt,
-              targets: SnapTargets(edges: targets, marks: marks), gridInterval: grid, tolerance: SnapReach.pixels / 100, onTargetEpsilon: 0.005,
+              targets: SnapTargets(edges: targets, marks: marks), grid: grid > 0 ? .even(fine: grid, major: grid) : nil, tolerance: SnapReach.pixels / 100, onTargetEpsilon: 0.005,
               snapEnabled: snap, minDt: minDt ?? -lo)
 }
 

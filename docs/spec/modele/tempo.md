@@ -8,7 +8,7 @@ Interface : [../interface/tempo.md](../interface/tempo.md) · Son : [../moteur/t
 - **M-TMP-02** Le tempo est en noires par minute, de 20 à 300. Entre deux points, il va en ligne droite dans le temps ; deux points au même endroit font un saut. Avant le premier et après le dernier, il ne varie pas (M-CRB-04).
 - **M-TMP-03** Points et changements se comptent en temps musical depuis le début de la carte : déplacer ou régler un point décale dans le temps tout ce qui le suit.
 - **M-TMP-04** Une mesure dure ce que dit sa fraction : 6/8 vaut trois noires, et ses temps sont des croches.
-- **M-TMP-05** Un changement de mesure ouvre toujours une nouvelle mesure ; si la précédente n'est pas finie, elle est écourtée. Il redessine la grille **[écart E-TMP-02 : pour le dessin et l'aimant]** et ne déplace aucun objet.
+- **M-TMP-05** Un changement de mesure ouvre toujours une nouvelle mesure ; si la précédente n'est pas finie, elle est écourtée. Il redessine la grille et ne déplace aucun objet.
 
 ## Ce qui suit le tempo
 

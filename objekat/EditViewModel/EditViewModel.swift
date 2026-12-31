@@ -1481,6 +1481,7 @@ final class EditViewModel {
     /// @see EditViewModel+Tempo
     @PerceptionIgnored var tempoGesture: TempoGesture?
     @PerceptionIgnored var tempoPlaces: [UUID: TempoPlace] = [:]
+    @PerceptionIgnored var drawnTempo = DrawnTempo()
     /// The map each piece held apart from the model is counted in: its id names no object.
     @PerceptionIgnored var fragmentFrames: [UUID: TempoFrame] = [:]
     /// Whose map will follow the time being opened or closed (nil: the project's): the objects are then laid as they were.
@@ -1958,52 +1959,24 @@ final class EditViewModel {
     }
     var snapGuide: SnapGuide? = nil
 
-    var gridLevels: [GridLevel] { gridLevels(at: pixelsPerSecond) }
+    /// Whose bars a gesture lands on (I-TMP-10): the project's, those an object follows, those of a row's content.
+    enum GridPlace: Equatable { case project, object(UUID), row(Int) }
 
-    /// The grid as a surface at its own zoom shows it (the detached MIDI editor).
-    func gridLevels(at pixelsPerSecond: Double) -> [GridLevel] {
-        if gridMode == .bpm {
-            let spb      = 60.0 / max(1.0, tempo) * 4 / Double(max(1, timeSigDenominator))   // a beat is the signature's own (M-TMP-04)
-            let spBar    = spb * Double(timeSigNumerator)
-            let bpx      = spb * pixelsPerSecond
-            let barPx    = spBar * pixelsPerSecond
-            let showBeat = bpx > bpmGridThresholdPx
-            // The bar is no longer the widest marker: when it falls below the threshold,
-            // the anchor rises by itself to 4, 8, 16… bars (see BarLadder). At the current zoom
-            // anchor = major = 1 bar → strictly the earlier behaviour.
-            let anchor = BarLadder.anchor(barWidthPx: barPx, minPx: bpmGridThresholdPx)
-            let major  = BarLadder.anchor(barWidthPx: barPx, minPx: gridMajorThresholdPx)
-
-            var levels: [GridLevel] = []
-            if major > anchor {
-                levels.append(GridLevel(interval: spBar * major, opacity: 0.16, kind: .barGroup))
-            }
-            levels.append(GridLevel(interval: spBar * anchor,
-                                    opacity: major > anchor ? 0.10 : 0.16,
-                                    kind: anchor > 1 ? .barGroup : .bar))
-            // Individual bars fallen below the anchor: kept as ghosts for as long as they
-            // stay legible, otherwise the density would jump by a factor of 4 from one step to the next.
-            if anchor > 1 && barPx >= barGhostThresholdPx {
-                levels.append(GridLevel(interval: spBar, opacity: 0.05, kind: .bar))
-            }
-            if !showBeat && timeSigNumerator >= 4 && spBar / 2.0 * pixelsPerSecond > bpmGridThresholdPx {
-                levels.append(GridLevel(interval: spBar / 2.0, opacity: 0.08, kind: .halfBar))
-            }
-            if showBeat                          { levels.append(GridLevel(interval: spb,     opacity: 0.16,  kind: .beat))        }
-            if bpx / 2.0 > bpmGridThresholdPx   { levels.append(GridLevel(interval: spb / 2, opacity: 0.08, kind: .halfBeat))    }
-            if bpx / 4.0 > bpmGridThresholdPx   { levels.append(GridLevel(interval: spb / 4, opacity: 0.04, kind: .quarterBeat)) }
-            return levels
-        } else {
-            let fine  = TimeLadder.interval(pixelsPerSecond: pixelsPerSecond, minPx: bpmGridThresholdPx)
-            let major = TimeLadder.interval(pixelsPerSecond: pixelsPerSecond, minPx: gridMajorThresholdPx)
-            if major == fine { return [GridLevel(interval: fine, opacity: 0.16, kind: .fine)] }
-            return [GridLevel(interval: major, opacity: 0.12, kind: .major),
-                    GridLevel(interval: fine,  opacity: 0.08, kind: .fine)]
+    func tempoFrame(_ place: GridPlace) -> TempoFrame {
+        switch place {
+        case .project: return projectFrame
+        case .object(let id): return tempoFrame(of: id)
+        case .row(let lane): return tempoFrame(atDisplayLane: lane)
         }
     }
 
-    var effectiveSnapGrid: Double { snapGrid(at: pixelsPerSecond) }
-    func snapGrid(at pixelsPerSecond: Double) -> Double { gridLevels(at: pixelsPerSecond).last?.interval ?? 1.0 }
+    /// The grid of the project's ruler, at the timeline's zoom.
+    var grid: SnapGrid { grid(.project) }
+    /// The grid of a place; at its own zoom, for a surface that has one (the detached MIDI editor).
+    func grid(_ place: GridPlace, at zoom: Double? = nil) -> SnapGrid {
+        let pps = zoom ?? pixelsPerSecond
+        return gridMode == .bpm ? .bars(tempoFrame(place), pixelsPerSecond: pps) : .seconds(pixelsPerSecond: pps)
+    }
 
     /// Every instant a gesture can LAND on, the grid aside: the two edges of each top-level
     /// object, and the MARKS — a point marker's instant, a region's two bounds, and the marks an
@@ -2082,8 +2055,8 @@ final class EditViewModel {
     /// than from the grid. A grid line that happens to FALL on a mark counts as landing on it —
     /// the eye sees an alignment there, and a guide that stayed grey over it would be lying.
     func snappedTime(_ t: Double, excluding: Set<UUID> = [],
-                     includeCaret: Bool = false) -> (time: Double, onTarget: Bool) {
-        Self.snappedTime(t, in: snapFrame(excluding: excluding, includeCaret: includeCaret))
+                     includeCaret: Bool = false, on place: GridPlace = .project) -> (time: Double, onTarget: Bool) {
+        Self.snappedTime(t, in: snapFrame(excluding: excluding, includeCaret: includeCaret, on: place))
     }
 
     /// Everything a snap reads, taken ONCE: whether it is on, the grid, the tolerance, and the marks
@@ -2092,17 +2065,17 @@ final class EditViewModel {
     /// cannot change under a hand that writes nothing.
     struct SnapFrame {
         let enabled: Bool
-        let grid: Double
+        let grid: SnapGrid?
         let threshold: Double
         let eps: Double
         let targets: SnapTargets
     }
 
-    func snapFrame(excluding: Set<UUID> = [], includeCaret: Bool = false) -> SnapFrame {
+    func snapFrame(excluding: Set<UUID> = [], includeCaret: Bool = false, on place: GridPlace = .project) -> SnapFrame {
         guard effectiveSnapEnabled else {
-            return SnapFrame(enabled: false, grid: 0, threshold: 0, eps: 0, targets: SnapTargets())
+            return SnapFrame(enabled: false, grid: nil, threshold: 0, eps: 0, targets: SnapTargets())
         }
-        return SnapFrame(enabled: true, grid: effectiveSnapGrid,
+        return SnapFrame(enabled: true, grid: grid(place),
                          threshold: SnapReach.pixels / pixelsPerSecond,
                          // The grid won — but it may have won ON a mark. Half a pixel of tolerance:
                          // the two are computed by different routes and an exact equality would
@@ -2113,9 +2086,9 @@ final class EditViewModel {
 
     static func snappedTime(_ t: Double, in f: SnapFrame) -> (time: Double, onTarget: Bool) {
         guard f.enabled else { return (t, false) }
-        let onGrid = SnapReach.gridPoint(near: t, interval: f.grid)
+        let onGrid = SnapReach.gridPoint(near: t, grid: f.grid)
         if let target = SnapReach.target(near: t, in: f.targets, tolerance: f.threshold,
-                                         gridTravel: f.grid > 0 ? abs(onGrid - t) : nil) { return (target, true) }
+                                         gridTravel: f.grid != nil ? abs(onGrid - t) : nil) { return (target, true) }
         return (onGrid, f.targets.contains(onGrid, within: f.eps))
     }
 
@@ -2128,8 +2101,8 @@ final class EditViewModel {
         return r.time
     }
 
-    func snappedTimePure(_ t: Double, excluding: Set<UUID> = []) -> Double {
-        snappedTime(t, excluding: excluding).time
+    func snappedTimePure(_ t: Double, excluding: Set<UUID> = [], on place: GridPlace = .project) -> Double {
+        snappedTime(t, excluding: excluding, on: place).time
     }
 
     /// Re-pins the guide onto the value the gesture actually KEPT, once the caller has clamped it.
@@ -2149,8 +2122,8 @@ final class EditViewModel {
     /// The snap, PLUS the guide line it leaves behind. The line stands wherever the value landed,
     /// whether or not anything was there to catch it: with the snap off, or on a plain stretch of
     /// grid, it simply follows the edge, in grey.
-    func snapTime(_ t: Double, excluding: Set<UUID> = [], includeCaret: Bool = false) -> Double {
-        let r = snappedTime(t, excluding: excluding, includeCaret: includeCaret)
+    func snapTime(_ t: Double, excluding: Set<UUID> = [], includeCaret: Bool = false, on place: GridPlace = .project) -> Double {
+        let r = snappedTime(t, excluding: excluding, includeCaret: includeCaret, on: place)
         snapGuide = SnapGuide(time: r.time, onTarget: r.onTarget)
         return r.time
     }

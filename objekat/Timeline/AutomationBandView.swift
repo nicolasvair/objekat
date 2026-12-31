@@ -107,7 +107,7 @@ struct AutomationBandView: View {
     /// the gesture. `cmdKeyHeld` is still useful for REFRESHING without moving the mouse (@see body),
     /// where the monitor, for its part, misses it.
     private var snapOn: Bool { viewModel.snapEnabled != NSEvent.modifierFlags.contains(.command) }
-    private var snapGrid: Double { viewModel.effectiveSnapGrid }       // in SECONDS
+    private var grid: SnapGrid { viewModel.grid(.row(bandTopLane)) }
 
     /// The vertical movement (px) that sweeps the whole KNOB (-1 → +1, @see
     /// AutomationCurveShape.knob): 60 px from straight to the near-step. Fixed, and not
@@ -998,7 +998,7 @@ struct AutomationBandView: View {
         // (@see EditViewModel.handleTimeSelectionClick). It answers true only when it has made a
         // RANGE; a plain click carries on below.
         let lane = bandTopLane + (geo.rowIndex(atY: p.y) ?? 0)
-        let tapT = viewModel.snapTime(max(0, bandStartTime + p.x / pixelsPerSecond))
+        let tapT = viewModel.snapTime(max(0, bandStartTime + p.x / pixelsPerSecond), on: .row(lane))
         let mods = NSEvent.modifierFlags
         if viewModel.handleTimeSelectionClick(
             lane: lane, time: tapT,
@@ -1499,16 +1499,16 @@ struct AutomationBandView: View {
         if speed {
             let pps = geo.pixelsPerSecond
             let t = pps > 0 ? max(0, x / pps) : 0
-            guard snapOn, snapGrid > 0 else { return t }
+            guard snapOn else { return t }
             let absT = bandStartTime + t
-            let snapped = (absT / snapGrid).rounded() * snapGrid
+            let snapped = grid.nearest(to: absT)
             guard abs(snapped - absT) * pps <= Self.speedSnapMagnetPx else { return t }
             return max(0, snapped - bandStartTime)
         }
         let t = geo.t(atX: x)
-        guard snapOn, snapGrid > 0 else { return t }
+        guard snapOn else { return t }
         let absT = bandStartTime + t
-        let snapped = (absT / snapGrid).rounded() * snapGrid
+        let snapped = grid.nearest(to: absT)
         return (snapped - bandStartTime).clamped(to: 0...max(0, geo.maxT))
     }
 

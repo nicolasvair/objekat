@@ -469,7 +469,7 @@ extension CommandRegistry {
             let beat = 60 / vm.tempo * 4 / Double(vm.timeSigDenominator)
             return .object(["numerator": .number(Double(vm.timeSigNumerator)), "denominator": .number(Double(vm.timeSigDenominator)),
                             "beat_seconds": .number(beat), "bar_seconds": .number(beat * Double(vm.timeSigNumerator)),
-                            "grid": .array(vm.gridLevels.map { .number($0.interval) })])
+                            "grid": .array(vm.grid.steps(at: 0).map { .number($0) })])
         }
 
         register("project.tempo_map",

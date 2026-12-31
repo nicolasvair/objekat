@@ -15,7 +15,6 @@ struct MidiCurveLayer: View {
     var viewModel: EditViewModel
     let object: SoundObject
     let geo: MidiCurveGeometry
-    let secPerBeat: Double
     let width: Double
     let height: Double
     /// The bend's layer lies on the notes: their own gestures, for all that is not a curve's. nil in the band under them.
@@ -157,7 +156,7 @@ struct MidiCurveLayer: View {
             }
         }
         if case .frame(_, let box, _)? = drag?.mode, let r = drag?.live {
-            let quad = AutomationTransform.drawnQuad(r, box: box, t0: box.minX / geo.pxPerBeat, t1: box.maxX / geo.pxPerBeat) { $0 * geo.pxPerBeat }
+            let quad = AutomationTransform.drawnQuad(r, box: box, t0: geo.scale.beat(atX: box.minX), t1: geo.scale.beat(atX: box.maxX)) { geo.scale.x($0) }
             TransformBoxDrawing.draw(outline: quad, grips: AutomationTransform.quadHandles(quad), color: .primary, in: ctx)
         } else if let box = frame {
             let grips = AutomationBoxGrips.centers(of: box).map(\.1)
@@ -259,7 +258,7 @@ struct MidiCurveLayer: View {
             // The background: nothing selected, and the playback cursor goes there, as in the notes.
             viewModel.selectedMidiNoteIDs = []
             take([])
-            onSeekToTime(max(0, object.startTime + snapped(p.x / geo.pxPerBeat) * secPerBeat))
+            onSeekToTime(max(0, object.startTime + geo.scale.seconds(snapped(geo.scale.beat(atX: p.x)))))
         }
     }
 
@@ -320,9 +319,7 @@ struct MidiCurveLayer: View {
 
     /// A beat of the clip, on the grid.
     private func snapped(_ beat: Double) -> Double {
-        let g = viewModel.snapGrid(at: geo.pxPerBeat / secPerBeat)
-        guard viewModel.effectiveSnapEnabled, g > 0 else { return beat }
-        return (((object.startTime + beat * secPerBeat) / g).rounded() * g - object.startTime) / secPerBeat
+        geo.scale.snapped(beat, to: viewModel.effectiveSnapEnabled ? viewModel.grid(.object(object.id), at: geo.scale.pixelsPerSecond) : nil)
     }
 
     private func begin(at p: CGPoint) -> Drag {
@@ -357,7 +354,7 @@ struct MidiCurveLayer: View {
             take(carried ? was : [], note: selecting(id))
             viewModel.beginMidiNoteEdit()
             let v = orig.isEmpty ? rest : orig[pts[0]].v
-            return Drag(mode: .shift(value: v, note: id, beat: p.x / geo.pxPerBeat), origs: origs, taken: carried ? was : held, starts: starts, heard: heard)
+            return Drag(mode: .shift(value: v, note: id, beat: geo.scale.beat(atX: p.x)), origs: origs, taken: carried ? was : held, starts: starts, heard: heard)
         case nil:
             let base = flags.contains(.shift) || flags.contains(.command) ? was : []
             viewModel.select(object.id, additive: false)
@@ -394,7 +391,7 @@ struct MidiCurveLayer: View {
             var dt = 0.0
             // A hand that has not gone sideways leaves the time alone.
             if abs(rawDx) >= Self.timeDeadZone, let tr = geo.trace(note), let start = d.starts[note] {
-                dt = min(max(0, snapped(start + time + dx / geo.pxPerBeat) - start), tr.length) - time
+                dt = min(max(0, snapped(geo.scale.beat(start + time, carried: dx)) - start), tr.length) - time
             }
             let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, atBeat: held.start + time + dt, fine: fine, snap: viewModel.effectivePitchSnap)
             carry(d, dt: dt, dv: isStill(dy, fine) ? 0 : v - value, from: value, of: note, at: g.location)
@@ -415,7 +412,7 @@ struct MidiCurveLayer: View {
             let r = AutomationTransform.request(handle, span: span,
                                                 verticalK: AutomationTransform.boxFactor(pulled: pulled, opposite: opposite,
                                                                                          pointer: pulled + g.location.y - g.startLocation.y),
-                                                targetT: snapped(edge + rawDx / geo.pxPerBeat), fine: fine, travel: &d.grip)
+                                                targetT: snapped(geo.scale.beat(edge, carried: rawDx)), fine: fine, travel: &d.grip)
             d.live = r
             drag = d
             let out = MidiCurveGeometry.transformed(d.origs, d.taken, r, starts: d.starts, kind)

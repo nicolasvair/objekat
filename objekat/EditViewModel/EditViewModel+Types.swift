@@ -460,56 +460,6 @@ enum GridMode: String, CaseIterable, Codable {
     case bpm  = "BPM"
 }
 
-let bpmGridThresholdPx: Double = 24.0
-/// The minimum spacing of a MAJOR level: a more marked line, and the one that carries the
-/// ruler's labels. Twice the normal threshold → the labels never touch.
-let gridMajorThresholdPx: Double = 48.0
-/// The minimum spacing of a GHOST marker: the individual bars when the anchor has
-/// moved on to a multiple (4, 8, 16…). Deliberately lower than the normal threshold — just
-/// enough to stay legible, so that the density does not jump by a factor of 4 at a change of
-/// step (the bar fades out gradually instead of vanishing all at once).
-let barGhostThresholdPx: Double = 10.0
-
-struct GridLevel {
-    enum Kind {
-        case bar, halfBar, beat, halfBeat, quarterBeat
-        /// A group of bars (4, 8, 16…): the marker that takes over from the bar when zooming out.
-        case barGroup
-        case major, fine
-    }
-    let interval: Double
-    let opacity: Double
-    let kind: Kind
-}
-
-/// The scale of the musical markers FROM the bar upwards: 1, then phrase lengths
-/// (4, 8, 16, 32, 64 bars). Without it the bar stayed the widest marker whatever the
-/// zoom: zoomed out, a line every 2 px instead of an adaptive grid.
-/// The musical counterpart of `TimeLadder`.
-enum BarLadder {
-    static let multiples: [Double] = [1, 4, 8, 16, 32, 64]
-
-    /// The smallest multiple whose spacing reaches `minPx`. Past the last step we
-    /// keep 64 bars: a wide grid is better than falling back to the bar, which would
-    /// hatch the screen (that was exactly the bug).
-    static func anchor(barWidthPx: Double, minPx: Double) -> Double {
-        multiples.first { $0 * barWidthPx >= minPx } ?? multiples.last!
-    }
-}
-
-/// The scale of the time grid's intervals (in seconds). The SINGLE source: the canvas's grid,
-/// the snap and the ruler's graduations all draw on it — otherwise the three diverge.
-enum TimeLadder {
-    static let intervals: [Double] = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60,
-                                      120, 300, 600, 1800, 3600]
-
-    /// The smallest interval whose spacing reaches `minPx`. The last step serves as a
-    /// floor — never a fallback onto a fixed value, which would tighten the grid when zooming out.
-    static func interval(pixelsPerSecond pps: Double, minPx: Double) -> Double {
-        intervals.first { $0 * pps >= minPx } ?? intervals.last!
-    }
-}
-
 // MARK: - Annotation selection
 
 /// What is selected among the things that are NOT consolidated objects: a marker or a region on a row of

@@ -13,7 +13,7 @@ extension TimelineView {
     /// seconds — the same reading the file drop makes (`placeDroppedEntries`).
     private func recordDropPoint(at loc: CGPoint) -> (lane: Int, time: Double, visibleSecs: Double) {
         let lane = max(0, Int((loc.y - rulerHeight) / laneStep))
-        let time = max(0, viewModel.snappedTimePure(loc.x / pixelsPerSecond))
+        let time = max(0, viewModel.snappedTimePure(loc.x / pixelsPerSecond, on: .row(lane)))
         return (lane, time, Double(viewportWidth) / pixelsPerSecond)
     }
 

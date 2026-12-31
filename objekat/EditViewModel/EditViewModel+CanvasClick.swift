@@ -40,7 +40,7 @@ extension EditViewModel {
     func handleLaneClick(_ hit: LaneClickHit, shift: Bool, cmd: Bool, option: Bool,
                          isDoubleTap: Bool, isPlaying: Bool,
                          onMoveCursor: (Double) -> Void) {
-        let tapTime = snapTime(max(0, hit.time))
+        let tapTime = snapTime(max(0, hit.time), on: .row(hit.lane))
         let inBody = hit.zone == .body
 
         if handleTimeSelectionClick(lane: hit.lane, time: tapTime, shift: shift, cmd: cmd,

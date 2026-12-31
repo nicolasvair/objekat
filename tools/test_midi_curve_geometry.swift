@@ -1,6 +1,6 @@
 // The hand on the curves of the notes (`Timeline/MidiCurveGeometry.swift`): what is under it, what it sets, the frame.
 //
-//     swiftc -parse-as-library @sound_object.files ../objekat/Timeline/MidiCurveGeometry.swift \
+//     swiftc -parse-as-library @sound_object.files ../objekat/Shared/BeatScale.swift ../objekat/Timeline/MidiCurveGeometry.swift \
 //         ../objekat/Timeline/AutomationSelection.swift ../objekat/Shared/FineAdjust.swift \
 //         test_midi_curve_geometry.swift -o /tmp/tmcg && /tmp/tmcg
 import CoreGraphics
@@ -16,7 +16,7 @@ import Foundation
         let a = UUID(), b = UUID(), e = UUID()
         // a: beats 0…4, one point masked past the end; b: over it in time, two rows up; e: no curve. 100 px a beat, 10 a semitone.
         let pa = [P(t: 0, v: 0, c: 0.6), P(t: 2, v: 2), P(t: 3, v: 2), P(t: 6, v: 9)]
-        let g = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [
+        let g = G(kind: .bend, scale: BeatScale(pxPerBeat: 100), pxPerUnit: 10, traces: [
             .init(noteID: a, start: 0, length: 4, points: pa, y0: 200),
             .init(noteID: b, start: 1, length: 2, points: [P(t: 1, v: 0)], y0: 180),
             .init(noteID: e, start: 5, length: 1, points: [], y0: 100)])
@@ -39,7 +39,7 @@ import Foundation
 
         print("on a note's body (I-MID-34)")
         // Rows of 24 px: a sixth is 4 px; `a` has its first point at (0, 200).
-        let h = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 24, traces: [.init(noteID: a, start: 0, length: 4, points: [P(t: 0, v: 0), P(t: 3, v: 0)], y0: 200)])
+        let h = G(kind: .bend, scale: BeatScale(pxPerBeat: 100), pxPerUnit: 24, traces: [.init(noteID: a, start: 0, length: 4, points: [P(t: 0, v: 0), P(t: 3, v: 0)], y0: 200)])
         let line = G.Hit.line(a, points: [0, 1], owner: nil), start = G.Hit.point(.init(noteID: a, index: 0))
         check("the line within a sixth of a row, the note beyond", h.hit(at: .init(x: 150, y: 204), under: .body(edge: false)) == line
               && h.hit(at: .init(x: 150, y: 205), under: .body(edge: false)) == nil)
@@ -47,7 +47,7 @@ import Foundation
         check("the edge wins over the line", h.hit(at: .init(x: 20, y: 200), under: .body(edge: true)) == nil)
         check("... not over a point, in the middle of its height", h.hit(at: .init(x: 2, y: 203), under: .body(edge: true)) == start
               && h.hit(at: .init(x: 2, y: 206), under: .body(edge: true)) == nil)
-        let low = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 8, traces: h.traces)
+        let low = G(kind: .bend, scale: BeatScale(pxPerBeat: 100), pxPerUnit: 8, traces: h.traces)
         check("rows too low: the note's body is the note's", low.hit(at: .init(x: 150, y: 200), under: .body(edge: false)) == nil
               && low.hit(at: .init(x: 150, y: 200)) == line)
 
@@ -65,16 +65,16 @@ import Foundation
         let thirds = TuningGrid(tuning: Tuning(id: "x", name: try! JSONDecoder().decode(Tuning.Name.self, from: Data("\"X\"".utf8)),
                                                degrees: (0..<12).map { .init(ratio: "", deviation: $0 == 4 ? -0.137 : 0) }), root: 0)
         let onE = G.Trace(noteID: a, start: 0, length: 4, points: [], y0: 0, pitch: 64)
-        let grid = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [onE], line: { p, b, _ in thirds.nearest(pitch: p, bend: b) }), plain = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [onE])
+        let grid = G(kind: .bend, scale: BeatScale(pxPerBeat: 100), pxPerUnit: 10, traces: [onE], line: { p, b, _ in thirds.nearest(pitch: p, bend: b) }), plain = G(kind: .bend, scale: BeatScale(pxPerBeat: 100), pxPerUnit: 10, traces: [onE])
         func set(_ g: G, _ v: Double, fine: Bool = false, snap: Bool = true) -> Double { Double(g.rounded(onE, v, atBeat: 0, fine: fine, snap: snap)) }
         check("the semitones, from anywhere between", set(plain, 0.45) == 0 && set(plain, 0.55) == 1 && set(plain, -1.4) == -1)
         check("the intervals instead, when they are shown", near(set(grid, 0.3), -0.137) && set(grid, 0.6) == 1)
         check("⌘ lets go: tenths; ⇧: hundredths, snap on or not", near(set(grid, 0.3, snap: false), 0.3) && near(set(grid, -0.05, fine: true), -0.05)
               && near(set(grid, 0.984, fine: true, snap: false), 0.98))
-        let pressed = G(kind: .pressure, pxPerBeat: 100, pxPerUnit: 60, traces: [onE])
+        let pressed = G(kind: .pressure, scale: BeatScale(pxPerBeat: 100), pxPerUnit: 60, traces: [onE])
         // c: a note on C4 that rises a semitone over its two beats, selected; `onE` is tuned to it.
         let c = G.Trace(noteID: b, start: 1, length: 2, points: [P(t: 0, v: 0), P(t: 2, v: 1)], y0: 0, pitch: 60)
-        let tuned = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [onE, c], guide: b)
+        let tuned = G(kind: .bend, scale: BeatScale(pxPerBeat: 100), pxPerUnit: 10, traces: [onE, c], guide: b)
         func green(_ v: Double, _ beat: Double, snap: Bool = true) -> Double { Double(tuned.rounded(onE, v, atBeat: beat, fine: false, snap: snap)) }
         check("a true third over the note selected", near(green(-0.2, 1), -0.13686) && near(green(-0.2, 0), -0.13686))
         check("... which follows its curve, and holds after its end", near(green(0.8, 3), 0.86314) && near(green(0.8, 9), 0.86314))

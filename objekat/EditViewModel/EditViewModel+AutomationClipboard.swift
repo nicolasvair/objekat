@@ -138,9 +138,7 @@ extension EditViewModel {
 
         let anchorAbs: Double = {
             if !automationRowsInTimeSelection().isEmpty { return t.start }
-            let g = effectiveSnapGrid
-            return (effectiveSnapEnabled && g > 0)
-                ? (cursorPosition / g).rounded() * g : cursorPosition
+            return effectiveSnapEnabled ? grid(t.rows.first.map { .object($0.objectID) } ?? .project).nearest(to: cursorPosition) : cursorPosition
         }()
 
         // A speed curve does not go on a Melodyne clip: that row alone is left out.

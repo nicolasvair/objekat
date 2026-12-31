@@ -401,6 +401,20 @@ extension CommandRegistry {
             return .object(["entries": JSONValue.fromFoundation(engine.debugEngineLayout())])
         }
 
+        register("debug.snap_time",
+                 summary: "Where the grid brings an instant, marks left aside, and the lines around it, at a zoom. The bars are "
+                        + "those `object` follows, or those of the content of display row `lane`, else the project's.",
+                 params: [ParamSpec("time", "number", "The instant, in seconds."), ParamSpec("zoom", "number", "Pixels per second."),
+                          ParamSpec("object", "uuid", required: false, "Whose bars."), ParamSpec("lane", "int", required: false, "Whose row.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let place: EditViewModel.GridPlace
+            if let id = try p.optionalUUID("object") { place = .object(id) }
+            else if let lane = try p.optionalInt("lane") { place = .row(lane) } else { place = .project }
+            let grid = vm.grid(place, at: try p.double("zoom")), t = try p.double("time"), cell = grid.cell(at: t)
+            return .object(["time": .number(grid.nearest(to: t)), "lower": .number(cell.lower), "upper": .number(cell.upper)])
+        }
+
         register("debug.move_snap",
                  summary: """
                  DEBUG. The SNAP of a plain move, with no mouse: the very function the drag handler \

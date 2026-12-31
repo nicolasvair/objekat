@@ -9,7 +9,7 @@ struct MidiVelocityBandView: View {
     var viewModel: EditViewModel
     let object: SoundObject
     let pixelsPerSecond: Double
-    let secPerBeat: Double
+    let scale: BeatScale
     let width: Double
     let height: Double
     var onSeekToTime: (Double) -> Void = { _ in }
@@ -25,16 +25,17 @@ struct MidiVelocityBandView: View {
     @State private var drag: Drag? = nil
     @State private var readout: (p: CGPoint, value: Int)? = nil
 
-    private var pxPerBeat: Double { secPerBeat * pixelsPerSecond }
     private var bars: [MidiVelocityBand.Bar] {
-        let end = width / pxPerBeat
+        let end = scale.beat(atX: width)
         return object.midiNotes.filter { $0.startBeat >= -1e-9 && $0.startBeat < end }
             .map { .init(id: $0.id, beat: $0.startBeat, velocity: $0.velocity) }
     }
+    /// The same, counted in pixels: what is under the hand is.
+    private var placed: [MidiVelocityBand.Bar] { bars.map { .init(id: $0.id, beat: scale.x($0.beat), velocity: $0.velocity) } }
     private func y(_ v: Double) -> Double { Self.pad + (1 - v / 127) * (height - 2 * Self.pad) }
     private func value(atY y: Double) -> Double { ((1 - (y - Self.pad) / (height - 2 * Self.pad)) * 127).clamped(to: 0...127) }
     private func bar(at p: CGPoint) -> MidiVelocityBand.Bar? {
-        MidiVelocityBand.bar(at: p.x / pxPerBeat, value: Int(value(atY: p.y)), reach: Self.reach / pxPerBeat, among: bars,
+        MidiVelocityBand.bar(at: p.x, value: Int(value(atY: p.y)), reach: Self.reach, among: placed,
                              selected: viewModel.selectedMidiNoteIDs)
     }
 
@@ -43,11 +44,10 @@ struct MidiVelocityBandView: View {
     private var perceivedBody: some View {
         let bars = self.bars, selected = viewModel.selectedMidiNoteIDs
         let off = Set(object.midiNotes.filter { $0.disabled }.map(\.id))
-        let px = pxPerBeat
         return ZStack(alignment: .topLeading) {
             PerceivedCanvas { ctx, _ in
                 for b in bars {
-                    let x = b.beat * px, top = y(Double(b.velocity))
+                    let x = scale.x(b.beat), top = y(Double(b.velocity))
                     let c: Color = off.contains(b.id) ? .secondary.opacity(0.5) : selected.contains(b.id) ? .white : .accentColor
                     ctx.fill(Path(CGRect(x: x, y: top, width: 1.5, height: max(0, height - top))), with: .color(c.opacity(0.7)))
                     ctx.fill(Path(ellipseIn: CGRect(x: x - 2, y: top - 2.5, width: 5, height: 5)), with: .color(c))
@@ -114,8 +114,8 @@ struct MidiVelocityBandView: View {
             viewModel.setMidiVelocities(new, inClip: object.id)
             if let v = new[grabbed] { readout = (g.location, v) }
         case .draw(let last):
-            let new = MidiVelocityBand.drawn(from: (last.x / pxPerBeat, value(atY: last.y)),
-                                             to: (g.location.x / pxPerBeat, value(atY: g.location.y)), reach: 0.5 / pxPerBeat, over: bars)
+            let new = MidiVelocityBand.drawn(from: (last.x, value(atY: last.y)),
+                                             to: (g.location.x, value(atY: g.location.y)), reach: 0.5, over: placed)
             viewModel.setMidiVelocities(new, inClip: object.id)
             drag = .draw(last: g.location)
             readout = (g.location, Int(value(atY: g.location.y).rounded()))

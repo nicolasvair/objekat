@@ -486,15 +486,11 @@ struct TimelineView: View {
             pixelsPerSecond: pixelsPerSecond,
             height: MarkerBandGeometry.rulerCoreHeight,
             snapEnabled: viewModel.effectiveSnapEnabled,
-            snapGrid: viewModel.effectiveSnapGrid,
-            gridLevels: viewModel.gridLevels,
+            grid: viewModel.grid,
             loopRegion: viewModel.loopRegion,
             loopModeEnabled: viewModel.loopModeEnabled,
             onLoopRegionChanged: { viewModel.loopRegionDragging = true; viewModel.loopRegion = $0 },
             onLoopRegionDragEnded: { viewModel.endLoopRegionDrag() },
-            tempo: viewModel.tempo,
-            timeSigNumerator: viewModel.timeSigNumerator,
-            timeSigDenominator: viewModel.timeSigDenominator,
             gridMode: viewModel.gridMode,
             scrollOffsetX: cullScrollX,
             viewportWidth: cullViewportWidth
@@ -612,40 +608,16 @@ struct TimelineView: View {
                 // group's drop lane, so the order between the two is not visible).
 
                 // Grid
-                PerceivedCanvas { context, size in
-                    let snapOn = viewModel.effectiveSnapEnabled
-                    let isBpm  = viewModel.gridMode == .bpm
-                    guard snapOn || isBpm else { return }
-                    let style: StrokeStyle = (!snapOn && isBpm)
-                        ? StrokeStyle(lineWidth: 0.5, dash: [2, 3])
-                        : StrokeStyle(lineWidth: 0.5)
-                    // Clamped to the viewport: we only draw the visible lines, not the
-                    // thousands spread over the content's whole width.
-                    let visX0 = Double(cullScrollX) - 1
-                    let visX1 = Double(cullScrollX) + Double(cullViewportWidth) + 1
-                    for level in viewModel.gridLevels {
-                        guard level.interval > 0 else { continue }
-                        let stepPx = level.interval * pixelsPerSecond
-                        guard stepPx > 0 else { continue }
-                        let steps  = Int(totalDuration / level.interval) + 1
-                        let firstI = max(0, Int((visX0 / stepPx).rounded(.down)))
-                        let lastI  = min(steps, Int((visX1 / stepPx).rounded(.up)))
-                        guard lastI >= firstI else { continue }
-                        for i in firstI...lastI {
-                            let x = Double(i) * stepPx
-                            guard x <= size.width + 1 else { break }
-                            var line = Path()
-                            line.move(to: CGPoint(x: x, y: 0))
-                            line.addLine(to: CGPoint(x: x, y: size.height))
-                            context.stroke(line,
-                                           with: .color(.primary.opacity(level.opacity)),
-                                           style: style)
-                        }
-                    }
-                }
+                gridCanvas(inlineBands)
                 .frame(width: totalDuration * pixelsPerSecond, height: canvasHeight - rulerHeight)
                 .offset(x: 0, y: rulerHeight)
                 .allowsHitTesting(false)
+
+                ownBarsCanvas(visibleEntries)
+                    .frame(width: totalDuration * pixelsPerSecond, height: canvasHeight - rulerHeight)
+                    .offset(x: 0, y: rulerHeight)
+                    .allowsHitTesting(false)
+                    .zIndex(2.655)
 
                 // The markers the objects carry, and the comments laid on the surface. Both above the
                 // blocks — a mark one cannot see names nothing — and both below the sticky header,
@@ -873,7 +845,7 @@ struct TimelineView: View {
                         viewModel: viewModel,
                         object: viewModel.heard(entry.item),
                         pixelsPerSecond: pixelsPerSecond,
-                        secPerBeat: 60.0 / viewModel.tempo,
+                        frame: viewModel.tempoFrame(of: entry.item.id),
                         bandHeight: bandH,
                         onSeekToTime: { t in
                             viewModel.timeSelection = nil
@@ -1606,7 +1578,7 @@ struct TimelineView: View {
             let canCut = localX >= 10 && localX <= bw - 10
             TimelineCursorKeeper.set(canCut ? NSCursor.crosshair : NSCursor.operationNotAllowed)
             // A line set on the snap (the same computation as handleCutTap)
-            let snappedX = viewModel.snappedTimePure(max(0, pos.x / pixelsPerSecond)) * pixelsPerSecond - bx
+            let snappedX = viewModel.snappedTimePure(max(0, pos.x / pixelsPerSecond), on: .object(entry.item.id)) * pixelsPerSecond - bx
             hoverStore.setCutHover(canCut ? TimelineHoverStore.CutHover(id: entry.item.id, localX: snappedX) : nil)
         case .toolVolume:
             // No level to drag on an empty MIDI clip (mute only).
@@ -1925,7 +1897,7 @@ struct TimelineView: View {
                                  sendRows memo: [UUID: [SendRow]]? = nil,
                                  ghost: (y: Double, refused: Bool)? = nil) -> some View {
         InfiniteBusBandView(
-            item: item,
+            item: viewModel.drawn(item),
             color: item.customColor ?? viewModel.stemColor(for: item.id),
             isSelected: viewModel.isSelected(item.id),
             isMuted: viewModel.isShownMuted(item),
@@ -2438,6 +2410,88 @@ struct TimelineView: View {
         .allowsHitTesting(false)
     }
 
+    // MARK: - The grid
+
+    /// The lines of the grid, the project's on every row but those of an open group that has its own tempo: there its own bars
+    /// stand, numbered from its start (I-TMP-09).
+    private func gridCanvas(_ bands: [InlineGroupBand]) -> some View {
+        let own = viewModel.gridMode == .bpm ? bands.compactMap { b in b.entry.item.ownTempo.map { (rows: b.range, frame: $0) } } : []
+        return PerceivedCanvas { context, size in
+            let snapOn = viewModel.effectiveSnapEnabled
+            let isBpm  = viewModel.gridMode == .bpm
+            guard snapOn || isBpm else { return }
+            let style: StrokeStyle = (!snapOn && isBpm)
+                ? StrokeStyle(lineWidth: 0.5, dash: [2, 3])
+                : StrokeStyle(lineWidth: 0.5)
+            // Clamped to the viewport: only the visible lines, not the thousands spread over the content's whole width.
+            let t0 = max(0, Double(cullScrollX) - 1) / pixelsPerSecond
+            let t1 = min(size.width + 1, Double(cullScrollX) + Double(cullViewportWidth) + 1) / pixelsPerSecond
+            /// `free`: the heights the lines cross.
+            func draw(_ lines: [GridLine], _ free: [ClosedRange<Double>]) {
+                for l in lines {
+                    let x = l.time * pixelsPerSecond
+                    var line = Path()
+                    for r in free { line.move(to: CGPoint(x: x, y: r.lowerBound)); line.addLine(to: CGPoint(x: x, y: r.upperBound)) }
+                    context.stroke(line, with: .color(.primary.opacity(l.opacity)), style: style)
+                }
+            }
+            /// `rows` without those a group deeper in the list gives its own bars.
+            func heights(_ rows: ClosedRange<Double>, under inner: ArraySlice<(rows: ClosedRange<Int>, frame: TempoFrame)>) -> [ClosedRange<Double>] {
+                var out: [ClosedRange<Double>] = [], y = rows.lowerBound
+                for g in inner {
+                    let top = Double(g.rows.lowerBound) * laneStep, bottom = Double(g.rows.upperBound + 1) * laneStep
+                    guard bottom > y, top < rows.upperBound else { continue }
+                    if top > y { out.append(y...top) }
+                    y = max(y, bottom)
+                }
+                if y < rows.upperBound { out.append(y...rows.upperBound) }
+                return out
+            }
+            draw(viewModel.grid.lines(from: t0, to: t1), heights(0...size.height, under: own[...]))
+            for (i, g) in own.enumerated() {
+                let top = Double(g.rows.lowerBound) * laneStep, bottom = Double(g.rows.upperBound + 1) * laneStep
+                let lines = SnapGrid.bars(g.frame, pixelsPerSecond: pixelsPerSecond).lines(from: t0, to: t1)
+                draw(lines, heights(top...bottom, under: own[(i + 1)...]))
+                drawBarNumbers(lines, context, y: top + 1)
+            }
+        }
+    }
+
+    private func drawBarNumbers(_ lines: [GridLine], _ context: GraphicsContext, y: Double, before right: Double = .infinity) {
+        for l in lines {
+            let x = l.time * pixelsPerSecond
+            guard case .bar(let number, true) = l.kind, number > 0, x + 14 < right else { continue }
+            context.draw(Text(verbatim: "\(number)").font(.system(size: 9).monospacedDigit()).foregroundColor(.secondary),
+                         at: CGPoint(x: x + 3, y: y), anchor: .topLeading)
+        }
+    }
+
+    /// The bars of the groups that have their own tempo, along the foot of their blocks (I-TMP-09): ticks and numbers, where
+    /// the block is high enough to keep its waveform.
+    @ViewBuilder private func ownBarsCanvas(_ entries: [LaneEntry]) -> some View {
+        let shown = viewModel.gridMode == .bpm && blockHeight >= 40 ? entries.filter { $0.item.ownTempo != nil && $0.item.duration * pixelsPerSecond > 40 } : []
+        if !shown.isEmpty {
+            PerceivedCanvas { context, _ in
+                for e in shown {
+                    guard let own = e.item.ownTempo else { continue }
+                    let start = e.absStart, end = start + e.item.duration, bottom = Double(e.displayLane) * laneStep + blockHeight
+                    let t0 = max(start, (Double(cullScrollX) - 1) / pixelsPerSecond)
+                    let t1 = min(end, (Double(cullScrollX) + Double(cullViewportWidth) + 1) / pixelsPerSecond)
+                    guard t1 > t0 else { continue }
+                    let lines = SnapGrid.bars(own, pixelsPerSecond: pixelsPerSecond).lines(from: t0, to: t1)
+                    for l in lines {
+                        guard case .bar = l.kind else { continue }
+                        var p = Path()
+                        p.move(to: CGPoint(x: l.time * pixelsPerSecond, y: bottom - 12))
+                        p.addLine(to: CGPoint(x: l.time * pixelsPerSecond, y: bottom - 1))
+                        context.stroke(p, with: .color(.primary.opacity(0.45)), lineWidth: 0.75)
+                    }
+                    drawBarNumbers(lines, context, y: bottom - 12, before: end * pixelsPerSecond)
+                }
+            }
+        }
+    }
+
     // MARK: - Background layers drawn by Canvas (E1)
 
     /// The columns every culled layer draws: the viewport's notch window, clamped to the content.
@@ -2755,7 +2809,7 @@ struct TimelineView: View {
             let y = rulerHeight + Double(e.displayLane + 1) * laneStep
             let roll = PianoRollView(viewModel: viewModel, object: viewModel.heard(e.item),
                                      pixelsPerSecond: pixelsPerSecond,
-                                     secPerBeat: 60.0 / viewModel.tempo,
+                                     frame: viewModel.tempoFrame(of: e.item.id),
                                      bandHeight: Double(SoundObject.pianoRollLaneSpan) * laneStep)
             if let n = roll.noteHit(atLocal: CGPoint(x: point.x - x, y: point.y - y)) {
                 return (e.item.id, n.id)
@@ -2994,6 +3048,7 @@ struct TimelineView: View {
             previewResizeDX:  previewResizeDX(for: object),
             previewTrimDX:    previewTrimDX(for: object),
             previewMidiNotes: previewMidiNotes(for: object),
+            drawnMidi: object.isMIDI ? viewModel.drawnNotes(object, looping: previewLoopRange(for: object)) : nil,
             previewFadeIn:    previewFadeIn(for: object),
             previewFadeOut:   previewFadeOut(for: object),
             previewFadeInCurve:  previewFadeCurveIn(for: object),
@@ -3328,7 +3383,7 @@ struct TimelineView: View {
                 || viewModel.isSoloDimmed(item.id)
             let shared = crossfadeSharedPx(for: item)
             return CanvasGroup(
-                entry: entry,
+                entry: viewModel.drawn(entry),
                 stem: viewModel.stemColor(for: item.id),
                 selected: selectedIDs.contains(item.id),
                 dim: dim,
@@ -3759,14 +3814,15 @@ struct TimelineView: View {
                         guard rect.maxY >= rows.y0, rect.minY <= rows.y1 else { continue }
                         // A take of a recording through a loop under an edge's gesture draws the window it is
                         // going to have (already rebased on the new start: no offset); any other clip its own notes.
-                        var shownNotes = item.midiNotes
+                        let steady = viewModel.drawnNotes(item, looping: blockLook.loopRange)
+                        var shownNotes = steady.notes
                         var notesOffset = blockLook.midiContentDX
                         if item.midiSequence != nil,
                            blockLook.trimDX != 0 || blockLook.duration != item.duration,
                            let window = viewModel.previewMidiWindowNotes(
                                 of: item, startShiftSeconds: blockLook.trimDX / pixelsPerSecond,
                                 duration: blockLook.duration) {
-                            shownNotes = window
+                            shownNotes = viewModel.drawn(window, of: item)
                             notesOffset = 0
                         }
                         MidiNotesDrawing.append(
@@ -3776,7 +3832,7 @@ struct TimelineView: View {
                             // `xOffset: -previewTrimDX`).
                             xOffset: notesOffset,
                             size: CGSize(width: w, height: blockHeight),
-                            loopRange: blockLook.loopRange,
+                            loopRange: steady.loop,
                             visibleX: (Double(cullScrollX) - x - 1)...(Double(cullScrollX) + Double(cullViewportWidth) - x + 1),
                             color: stem, muted: item.isMuted, dim: isDim(item))
                         continue
@@ -4132,7 +4188,7 @@ struct TimelineView: View {
                             sendRows memo: [UUID: [SendRow]]? = nil) -> some View {
         let shared = crossfadeSharedPx(for: group)   // once per block, not once per end
         return GroupBlockView(
-            group: group,
+            group: viewModel.drawn(group),
             displayName: viewModel.displayName(of: group),
             inputPrefix: viewModel.recordZoneInputPrefix(of: group),
             inputGlyph: viewModel.recordZoneInputGlyph(of: group),
