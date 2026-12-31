@@ -1790,6 +1790,9 @@ final class EditViewModel {
     /// gesture on time (trim, fades, cut, insert / delete time, paste) is untouched. The PROJECT's
     /// setting like the snap: saved with the file, off in a fresh project (@see ProjectDocument.timeLocked).
     var timeLocked: Bool = false
+    /// The pitch grid of the MPE clips, and its snap (@see `pitchGridMode`, `setPitchGrid`). The project's, like the time's: no undo.
+    var pitchGridChoice: PitchGridMode? = nil
+    var pitchSnapEnabled: Bool = true
     /// The MIDI sequences the takes of a recording made through a loop look through (format 37, @see
     /// `MidiSequenceWindow`). IMMUTABLE once recorded, outside the undo (a snapshot's clip may name a sequence the
     /// live model no longer uses: it stays here until the project closes). Replaced on every load; the file keeps
@@ -1947,6 +1950,7 @@ final class EditViewModel {
     var recordDropGhosts: [RecordDropGhost] = []
     var cmdKeyHeld: Bool = false
     var effectiveSnapEnabled: Bool { snapEnabled != cmdKeyHeld }
+    var effectivePitchSnap: Bool { pitchSnapEnabled != cmdKeyHeld }
     /// ⌥ held at this instant. The counterpart of `cmdKeyHeld` above, and for the same reason:
     /// a drag under way only re-reads the modifiers on each frame, hence never while
     /// the mouse does not move. Pressing ⌥ WITHOUT moving did not switch the move to

@@ -5,7 +5,8 @@ when their frequencies are in a simple ratio, and those fall a little beside the
 hundredths of a semitone lower than the piano's, a true fifth (3/2) 2 higher. This extension draws where they are, in the
 piano roll of an MPE clip, counted from a reference note: usually the root of the chord or the key.
 
-It changes no sound. Show the pitch of the notes, then bend each one onto its line: the hand holds there.
+It changes no sound. Show the pitch of the notes, choose a tuning in the « grid »
+selector, then bend each one: it snaps to the lines (⌘ lets go, ⇧ is finer).
 
 | tuning | for |
 |---|---|

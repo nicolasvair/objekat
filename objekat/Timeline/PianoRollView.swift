@@ -327,6 +327,9 @@ struct PianoRollView: View {
             if let grid = tuningGrid {
                 PerceivedCanvas { ctx, size in drawTuning(grid, ctx, size: size) }.allowsHitTesting(false)
             }
+            if showsHertz {
+                PerceivedCanvas { ctx, size in drawHertz(ctx, size: size) }.allowsHitTesting(false)
+            }
 
             if editsBend {
                 noteMarks
@@ -383,7 +386,7 @@ struct PianoRollView: View {
     }
 
     /// The true heights, for the notes that can be bent there.
-    private var tuningGrid: TuningGrid? { object.mpe ? viewModel.tuningGrid : nil }
+    private var tuningGrid: TuningGrid? { object.mpe ? viewModel.shownTuning : nil }
 
     /// A thin line per row, where the degree sounds true with the reference note; its ratio and its cents at the left, where
     /// the row is tall enough to read them.
@@ -402,26 +405,97 @@ struct PianoRollView: View {
         }
     }
 
-    /// The tuning and its reference note.
-    private var tuningControl: some View {
-        let grid = viewModel.tuningGrid
+    // MARK: Frequencies (I-MID-37)
+
+    private var showsHertz: Bool { object.mpe && viewModel.pitchGridMode == .frequencies }
+
+    static func hertz(_ pitch: Int, _ bend: Double = 0) -> String {
+        String(format: "%.2f Hz", PitchGridMode.hertz(pitch: pitch, bend: bend))
+    }
+
+    /// The frequency of each row at the left, of the Cs alone where the rows are too low to read them all; and over each note, the
+    /// one it starts at. Of two notes whose words would cover each other, the one selected keeps its own, else the first.
+    private func drawHertz(_ ctx: GraphicsContext, size: CGSize) {
+        for (row, p) in rowPitches.enumerated() where rowHeight >= 9 || p % 12 == 0 {
+            ctx.draw(Text(verbatim: Self.hertz(p)).font(.system(size: 8)).foregroundColor(.primary.opacity(0.75)),
+                     at: CGPoint(x: 28, y: rowsY + (Double(row) + 0.5) * rowHeight), anchor: .leading)
+        }
+        let picked = selectedIDs
+        let shown = object.midiNotes.compactMap { n in rect(for: n).map { (note: n, box: $0) } }
+        var laid: [CGRect] = []
+        for (n, box) in shown.filter({ picked.contains($0.note.id) }) + shown.filter({ !picked.contains($0.note.id) }) {
+            let words = ctx.resolve(Text(verbatim: Self.hertz(n.pitch, n.curves.startBend)).font(.system(size: 8, weight: .medium)).foregroundColor(.white))
+            let s = words.measure(in: size)
+            // Above the block, for its curve runs along it; under it at the top of the view.
+            let y = box.minY >= s.height ? box.minY - s.height : box.maxY
+            let r = CGRect(x: box.minX, y: y, width: s.width + 4, height: s.height)
+            guard !laid.contains(where: { $0.intersects(r) }) else { continue }
+            laid.append(r)
+            ctx.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(.black.opacity(0.6)))
+            ctx.draw(words, at: CGPoint(x: r.minX + 2, y: r.midY), anchor: .leading)
+        }
+    }
+
+    // MARK: The pitch grid (I-MID-36)
+
+    private static func name(_ mode: PitchGridMode) -> String {
+        switch mode {
+        case .semitones: return L("pianoRoll.grid.semitones")
+        case .intervals: return L("pianoRoll.tuning")
+        case .frequencies: return L("pianoRoll.grid.frequencies")
+        }
+    }
+
+    /// The mode, with the tuning and its reference note for the intervals; and the snap.
+    private var gridControl: some View {
+        let mode = viewModel.pitchGridMode, grid = viewModel.shownTuning, snap = viewModel.pitchSnapEnabled
         let title = grid.map { "\($0.tuning.name.shown(in: Localization.current)) · \(EditViewModel.noteNames[$0.root])" }
-        return SelectorChip(title: title ?? L("pianoRoll.tuning"), height: 16) { [viewModel, object] in
-            let grid = viewModel.tuningGrid, all = viewModel.tunings, root = grid?.root ?? 0
-            let current = all.first { $0.tuning == grid?.tuning }
-            @MainActor func choose(_ root: Int) { if let current { viewModel.setTuning((current.folder, current.tuning.id), root: root) } }
-            let picked = object.midiNotes.filter { viewModel.selectedMidiNoteIDs.contains($0.id) }
-            var list: [SelectorEntry] = [.choice(L("pianoRoll.expression.hide"), isOn: false, isEnabled: grid != nil) { viewModel.setTuning(nil, root: 0) }, .divider]
-            list += all.map { t in
-                .choice(t.tuning.name.shown(in: Localization.current), isOn: t.tuning == grid?.tuning) { viewModel.setTuning((t.folder, t.tuning.id), root: root) }
+        return HStack(spacing: 2) {
+            Text(L("pianoRoll.grid")).font(.system(size: 9)).foregroundStyle(.white.opacity(0.55))
+            SelectorChip(title: title ?? Self.name(mode), height: 16) { gridEntries }
+                .fixedSize()
+                .environment(\.colorScheme, .dark)
+                .help(L("pianoRoll.grid.help"))
+            Button { viewModel.setPitchGrid(snap: !snap) } label: {
+                // The words of the time's own (@see TransportView).
+                HStack(spacing: 2) {
+                    Text(L("transport.snap")).font(.system(size: 9, weight: .medium))
+                    Image(systemName: "command").font(.system(size: 7, weight: .semibold)).opacity(0.55).accessibilityHidden(true)
+                }
+                .foregroundStyle(snap ? Color.white : .white.opacity(0.55))
+                .padding(.horizontal, 4)
+                .frame(height: 14)
+                .background(RoundedRectangle(cornerRadius: 3).fill(snap ? Color.accentColor : .white.opacity(0.1)))
+                .contentShape(Rectangle())
             }
-            list += [.divider, .header(L("pianoRoll.tuning.root")),
-                     .choice(L("pianoRoll.tuning.root.note"), isOn: false, isEnabled: grid != nil && picked.count == 1) { if let n = picked.first { choose(n.pitch % 12) } }]
-            list += (0..<12).map { pc in .choice(EditViewModel.noteNames[pc], isOn: grid?.root == pc, isEnabled: grid != nil) { choose(pc) } }
-            return list
+            .buttonStyle(.plain)
+            .help(L("pianoRoll.grid.snap.help"))
         }
         .fixedSize()
-        .environment(\.colorScheme, .dark)
+    }
+
+    /// Read at the click. The intervals are chosen by their tuning; without an extension that brings one, their name alone, greyed.
+    private var gridEntries: [SelectorEntry] {
+        let vm = viewModel, mode = vm.pitchGridMode, all = vm.tunings
+        let shown = vm.shownTuning, root = vm.tuningGrid?.root ?? 0
+        let current = shown.flatMap { s in all.first { $0.tuning == s.tuning } }
+        @MainActor func choose(_ root: Int) { if let current { vm.setTuning((current.folder, current.tuning.id), root: root) } }
+        let picked = object.midiNotes.filter { vm.selectedMidiNoteIDs.contains($0.id) }
+        var list: [SelectorEntry] = [PitchGridMode.semitones, .frequencies].map { m in
+            .choice(Self.name(m), isOn: m == mode) { vm.setPitchGrid(m) }
+        }
+        list.append(.divider)
+        guard !all.isEmpty else { return list + [.choice(Self.name(.intervals), isOn: false, isEnabled: false) {}] }
+        list.append(.header(Self.name(.intervals)))
+        list += all.map { t in
+            .choice(t.tuning.name.shown(in: Localization.current), isOn: t.folder == current?.folder && t.tuning.id == current?.tuning.id) {
+                vm.setTuning((t.folder, t.tuning.id), root: root)
+            }
+        }
+        list += [.divider, .header(L("pianoRoll.tuning.root")),
+                 .choice(L("pianoRoll.tuning.root.note"), isOn: false, isEnabled: shown != nil && picked.count == 1) { if let n = picked.first { choose(n.pitch % 12) } }]
+        list += (0..<12).map { pc in .choice(EditViewModel.noteNames[pc], isOn: shown?.root == pc, isEnabled: shown != nil) { choose(pc) } }
+        return list
     }
 
     /// The frame of the notes selected, and the rectangle being drawn.
@@ -546,7 +620,7 @@ struct PianoRollView: View {
 
             expressionControls
 
-            if object.mpe, !viewModel.tunings.isEmpty { tuningControl.help(L("pianoRoll.tuning.help")) }
+            if object.mpe { gridControl }
 
             Spacer(minLength: 0)
         }

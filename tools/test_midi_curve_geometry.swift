@@ -59,11 +59,20 @@ import Foundation
         check("no curve: at rest", g.path(g.trace(e)!).map(\.y) == [100, 100])
 
         print("what the hand sets")
-        check("a tenth, held at the whole ones", near(Double(G.rounded(1.43, .bend, fine: false)), 1.4) && G.rounded(1.88, .bend, fine: false) == 2)
-        check("⇧: a hundredth, not held", near(Double(G.rounded(1.884, .bend, fine: true)), 1.88))
-        let third = Double(G.rounded(-0.05, .bend, fine: false, held: -0.137))
-        check("held at a true height, no longer at the whole one", near(third, -0.137) && near(Double(G.rounded(0.02, .bend, fine: false, held: -0.137)), 0)
-              && near(Double(G.rounded(-0.05, .bend, fine: true, held: -0.137)), -0.05))
+        check("free: a tenth, even close to a whole one", near(Double(G.rounded(1.43, .bend, fine: false)), 1.4) && near(Double(G.rounded(1.88, .bend, fine: false)), 1.9))
+        check("snapped: always on the line", G.rounded(1.43, .bend, fine: false, line: 1) == 1)
+        check("⇧: a hundredth, never snapped", near(Double(G.rounded(1.884, .bend, fine: true, line: 2)), 1.88))
+        let thirds = TuningGrid(tuning: Tuning(id: "x", name: try! JSONDecoder().decode(Tuning.Name.self, from: Data("\"X\"".utf8)),
+                                               degrees: (0..<12).map { .init(ratio: "", deviation: $0 == 4 ? -0.137 : 0) }), root: 0)
+        let onE = G.Trace(noteID: a, start: 0, length: 4, points: [], y0: 0, pitch: 64)
+        let grid = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [onE], tuning: thirds), plain = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 10, traces: [onE])
+        func set(_ g: G, _ v: Double, fine: Bool = false, snap: Bool = true) -> Double { Double(g.rounded(onE, v, fine: fine, snap: snap)) }
+        check("the semitones, from anywhere between", set(plain, 0.45) == 0 && set(plain, 0.55) == 1 && set(plain, -1.4) == -1)
+        check("the intervals instead, when they are shown", near(set(grid, 0.3), -0.137) && set(grid, 0.6) == 1)
+        check("⌘ lets go: tenths; ⇧: hundredths, snap on or not", near(set(grid, 0.3, snap: false), 0.3) && near(set(grid, -0.05, fine: true), -0.05)
+              && near(set(grid, 0.984, fine: true, snap: false), 0.98))
+        let pressed = G(kind: .pressure, pxPerBeat: 100, pxPerUnit: 60, traces: [onE])
+        check("the pressure has no pitch grid", near(set(pressed, 0.434), 0.43))
         check("within the range", G.rounded(60, .bend, fine: false) == 48 && G.rounded(-1, .pressure, fine: true) == 0)
         let origs = [a: pa]
         let m = G.moved(origs, [.init(noteID: a, index: 1)], dt: 1.5, dv: 1, .bend)

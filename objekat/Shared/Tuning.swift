@@ -57,6 +57,24 @@ nonisolated struct Tuning: Equatable, Sendable {
     }
 }
 
+/// What the rows of an MPE clip's piano roll are read against, and what the hand holds to (I-MID-36, 37).
+nonisolated enum PitchGridMode: String, CaseIterable, Sendable {
+    case semitones, intervals
+    /// The rows and the notes say their frequency; the hand holds to the semitones.
+    case frequencies
+
+    /// Equal temperament, A4 (69) at 440 Hz.
+    static func hertz(pitch: Int, bend: Double = 0) -> Double { 440 * pow(2, (Double(pitch) + bend - 69) / 12) }
+}
+
+/// The project's choice, in its file: nothing written while it is the default. A mode of a later build is read as none.
+nonisolated struct PitchGridSettings: Codable, Equatable, Sendable {
+    /// nil = never chosen: the intervals when the project has a tuning, else the semitones.
+    var mode: String? = nil
+    /// Absent = on.
+    var snap: Bool? = nil
+}
+
 /// A tuning laid on a reference note (0 = C … 11 = B).
 nonisolated struct TuningGrid: Equatable, Sendable {
     var tuning: Tuning

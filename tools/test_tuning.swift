@@ -23,6 +23,10 @@ import Foundation
         check("... and to the next degree's when bent there", near(onD.nearest(pitch: 66, bend: 1.05), 0.98))
         check("between two, the nearest", near(onD.nearest(pitch: 66, bend: 0.4), -0.137) && near(onD.nearest(pitch: 66, bend: 0.45), 0.98))
 
+        check("the frequencies: A4 is 440, middle C 261.63, an octave doubles", PitchGridMode.hertz(pitch: 69) == 440
+              && near(PitchGridMode.hertz(pitch: 60), 261.6256) && near(PitchGridMode.hertz(pitch: 57, bend: 12), 440)
+              && abs(PitchGridMode.hertz(pitch: 64, bend: -0.1369) - 261.6256 * 5 / 4) < 0.01)
+
         func refused(_ ratios: [String]) -> Bool {
             let json = try! JSONSerialization.data(withJSONObject: ["tunings": [["id": "x", "name": "X", "ratios": ratios]]])
             return (try? Tuning.read(json)) == nil

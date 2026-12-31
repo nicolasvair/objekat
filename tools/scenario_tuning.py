@@ -59,7 +59,11 @@ try:
     check("chosen, on D", r == {"tuning": "just", "root": 2}, r)
     path, ext = saved(os.path.join(WORK, "one.objekat.json"))
     check("saved with the project", ext.get(NAME, {}).get("data") == {"tuning": "just", "root": 2}, ext)
+    r = S("midi.pitch_grid")
+    check("the grid shows its intervals, snapped", r == {"mode": "intervals", "snap": True}, r)
     S("edit.undo")
+    r = S("midi.pitch_grid")
+    check("undone: the semitones", r["mode"] == "semitones", r)
     _, ext = saved(os.path.join(WORK, "two.objekat.json"))
     check("one undo takes it back", not ext.get(NAME, {}).get("data"), ext)
     for p, code in (({"script": NAME, "tuning": "nope"}, "not_found"), ({"script": NAME, "tuning": "just", "root": 12}, "bad_params")):
@@ -78,6 +82,33 @@ try:
     r = S("extension.tuning.set", {})
     _, ext = saved(os.path.join(WORK, "four.objekat.json"))
     check("none: nothing is left in the project", r == {"tuning": None, "root": None} and not ext.get(NAME, {}).get("data"), (r, ext))
+
+    def grid(path):
+        S("project.save_as", {"path": path})
+        text = open(path).read()
+        return json.loads(text[text.index("{"):]).get("pitchGrid")
+
+    S("extension.tuning.set", {"script": NAME, "tuning": "just", "root": 2})
+    r = S("midi.pitch_grid", {"mode": "frequencies", "snap": False})
+    check("frequencies, free", r == {"mode": "frequencies", "snap": False}, r)
+    path = os.path.join(WORK, "grid.objekat.json")
+    check("saved with the project", grid(path) == {"mode": "frequencies", "snap": False}, grid(path))
+    check("the tuning is kept meanwhile", S("midi.pitch_grid", {"mode": "intervals"})["mode"] == "intervals")
+    S("midi.pitch_grid", {"mode": "frequencies"}); S("project.save_as", {"path": path})
+    S("extension.tuning.set", {}); S("project.new")
+    r = S("midi.pitch_grid")
+    check("a new project: semitones, snapped", r == {"mode": "semitones", "snap": True}, r)
+    check("... and writes nothing", grid(os.path.join(WORK, "none.objekat.json")) is None)
+    for p, code in (({"mode": "intervals"}, "invalid_state"), ({"mode": "x"}, "bad_params")):
+        try: S("midi.pitch_grid", p); check("refused", False, p)
+        except ObjekatError as e: check("refused: " + code, code in str(e) + str(getattr(e, "code", "")), str(e))
+    S("project.open", {"path": path})
+    r = S("midi.pitch_grid")
+    check("reopened as it was", r == {"mode": "frequencies", "snap": False}, r)
+    d = json.loads(open(path).read()[open(path).read().index("{"):]); d["pitchGrid"] = {"mode": "later"}
+    json.dump(d, open(path, "w")); S("project.new"); S("project.open", {"path": path})
+    r = S("midi.pitch_grid")
+    check("a mode of a later build: opened all the same", r == {"mode": "intervals", "snap": True}, r)
 finally:
     app.terminate(); app.wait(20)
 print("%d FAIL   (%s)" % (bad, WORK))
