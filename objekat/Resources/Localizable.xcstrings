@@ -22013,6 +22013,29 @@
         }
       }
     },
+    "midi.tuning.tune": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tune…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afinar…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accorder…"
+          }
+        }
+      }
+    },
     "object.kind.aux": {
       "extractionState": "manual",
       "localizations": {

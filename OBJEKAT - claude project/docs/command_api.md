@@ -2288,6 +2288,13 @@ its notes takes the height of the chord the reference plays where it starts) or 
 writes the heights and frees the clip. `midi.pitch_grid {mode: "reference"}` draws the chords. Tested by
 `tools/scenario_reference_tuning.py`, the rules alone by `tools/test_reference_tuning.swift`.
 
+**« Tune… »** (M-MID-45). An extension whose manifest says `"tuner": true` computes the heights of the reference.
+`extension.tune {id}` launches it on a clip that is the reference, as the menu does; it reads `midi.reference_notes` (the notes of all
+the reference's clips along the timeline, a loop's at each turn) and lays `midi.tune_notes {id, heights: {note_id: semitones}, panel_id?}`:
+where each note starts, its curve keeping its shape. With `panel_id`, one undo for all the panel lays; unless it is validated,
+everything goes back (cancelled, closed, program dead, other tab). `selection.get` gives the picked notes in `selected_note_ids`. Tested by
+`tools/scenario_tune_reference.py`, the calculation alone by `tools/scripts/just-intervals/test_tune.py`.
+
 `midi.select_curve_points` (`id`, `kind`, optional `points` `[[note_id, index], …]`) shows that curve in the open piano roll and
 selects points of it (all, without `points`): `edit.copy`, `edit.cut` and `edit.paste` act on them, a paste going to the notes
 selected. `invalid_state` when MPE is off or the piano roll closed.
@@ -4176,6 +4183,7 @@ would cost the sound. Here, the worst a script can do is die.
 |---|---|
 | `executable` | **relative to the script's folder**, must stay in it (`..` refused) and carry the execute bit |
 | `image_effect` | `{language, compiler, models?}`: a language of coded image effects, read by the app and run in a closed JavaScript world; `executable` may then be absent. The contract: `tools/scripts/hydra/README.md`. `extension.list` answers its `language` |
+| `tuner` | `true`: its program tunes the reference (`extension.tune`, « Tune… ») and shows in no menu of the extensions. The contract: `tools/scripts/just-intervals/README.md` |
 | `tunings` | a file of the folder: the true height of the twelve degrees, drawn by the piano roll of an MPE clip; `executable` may then be absent. The contract: `tools/scripts/just-intervals/README.md`. `extension.list` answers them, `extension.tuning.set {script, tuning, root}` picks one and its reference note for the project (nothing = none) `midi.pitch_grid {mode?, snap?}` chooses what the piano roll shows and holds to (semitones, these intervals, the reference, frequencies). |
 | `requires` | the commands needed, checked against the registry **at load time**: an entry one of whose commands is missing is greyed out, with the reason in a tooltip |
 | `context` | `"app"` (the default, absent = `"app"`) or `"object"` — where the entry shows (see below). Set on the manifest (every entry) or on one `menu` entry (that entry alone, overriding the manifest's) |

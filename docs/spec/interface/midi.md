@@ -55,8 +55,8 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 ### Accordage de référence
 
 - **I-MID-40** Un bouton « Accordage » dans la ligne d'options d'un clip MPE dit son rôle : « Libre », « Référence » ou « Suit la référence » (M-MID-39 à M-MID-44). Dès que le projet a une référence, le mode « Intervalles » propose « Selon la référence » : les traits changent alors avec ses accords, au fil du temps ; un clip de la référence, lui, garde alors les demi-tons. Une note posée dans un clip qui suit est juste d'emblée.
-- **I-MID-41** Le même menu a « Figer l'accordage » (M-MID-44) et, clip en « Référence » avec l'extension « Intervalles justes », « Accorder… » (M-MID-45) **[écart E-MID-12]**. Clic droit sur une note qui suit : la détacher ou la rattacher. Une note détachée a un contour pointillé.
-- **I-MID-42** « Accorder… » ouvre un panneau : pureté (du piano aux accords purs), notes tenues (de libres à fixes), septième naturelle ou classique. Le résultat se voit et s'entend pendant le réglage ; Annuler rend tout. S'il y a des notes sélectionnées, elles seules bougent, les autres servent d'appui. **[écart E-MID-12]**
+- **I-MID-41** Le même menu a « Figer l'accordage » (M-MID-44) et, clip en « Référence » avec l'extension « Intervalles justes », « Accorder… » (M-MID-45). Clic droit sur une note qui suit : la détacher ou la rattacher. Une note détachée a un contour pointillé.
+- **I-MID-42** « Accorder… » ouvre un panneau : pureté (du piano aux accords purs), notes tenues (de libres à fixes), septième naturelle ou classique. Le résultat se voit et s'entend pendant le réglage ; Annuler rend tout. S'il y a des notes sélectionnées, elles seules bougent, les autres servent d'appui.
 
 ## Enregistrer
 

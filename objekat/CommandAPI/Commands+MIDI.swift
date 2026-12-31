@@ -261,6 +261,46 @@ extension CommandRegistry {
             return .object(["id": .string(id.uuidString), "notes": .int(vm.find(id: id)?.midiNotes.count ?? 0)])
         }
 
+        register("midi.reference_notes",
+                 summary: "The notes of the clips that are the reference, as they play along the timeline: {clip, id, start, end (seconds), "
+                        + "height (semitones, where it starts)}. A note that loops comes back at each turn; a disabled one is not there.",
+                 params: []) { _ in
+            let vm = try CommandContext.shared.requireViewModel()
+            return .object(["notes": .array(vm.referenceNotes.map { n in
+                .object(["clip": .string(n.clip.uuidString), "id": .string(n.id.uuidString), "start": .number(n.note.start),
+                         "end": .number(n.note.end), "height": .number(n.note.height)])
+            })])
+        }
+
+        register("midi.tune_notes",
+                 summary: "Moves notes of an MPE clip to a starting height, the shape of their pitch curve kept (the note takes the number "
+                        + "nearest to it). One undo. With `panel_id`, for all that panel lays while it is open: validated, it stays; "
+                        + "cancelled, closed, or its program gone, everything goes back.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("heights", "object", "Note id → height in semitones (69 = A4)."),
+                          ParamSpec("panel_id", "uuid", required: false, "The panel it is done from (`extension.panel.open`).")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), clip = try CommandAdapters.requireMIDI(id, in: vm)
+            guard clip.mpe else { throw CommandError(code: .invalid_state, message: "the clip is not MPE: midi.set_mpe") }
+            let own = Set(clip.midiNotes.map(\.id))
+            var heights: [UUID: Double] = [:]
+            guard let asked = p.raw["heights"]?.objectValue else { throw CommandError(code: .bad_params, message: "'heights': an object is expected") }
+            for (key, value) in asked {
+                guard let note = UUID(uuidString: key), own.contains(note) else { throw CommandError(code: .not_found, message: "no note \(key)") }
+                guard let h = value.doubleValue, (0...127).contains(h) else { throw CommandError(code: .bad_params, message: "height of \(key): 0 to 127") }
+                heights[note] = h
+            }
+            let panel = try p.optionalUUID("panel_id")
+            if let panel {
+                guard let state = vm.scriptPanels.panels[panel]?.state, state == .open || state == .validated && vm.midiTunings[panel] != nil else {
+                    throw CommandError(code: .invalid_state, message: "the panel is no longer open")
+                }
+            }
+            vm.tuneMidiNotes(heights, clip: id, panel: panel)
+            return .object(["id": .string(id.uuidString), "notes": .int(heights.count)])
+        }
+
         register("midi.set_notes_following",
                  summary: "In clips that follow the reference: detaches notes (they keep the height they have now) or puts them back. One undo.",
                  params: [ParamSpec("following", "bool", "false = detach, true = follow again."),

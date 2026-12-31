@@ -31,6 +31,7 @@ extension CommandRegistry {
                     }),
                     "tool": plugin.manifest.tool.map { .object(["title": .string($0.title), "key": .stringOrNull($0.key)]) } ?? .null,
                     "panel": plugin.manifest.panel.map { .object(["title": .string($0.title)]) } ?? .null,
+                    "tuner": .bool(plugin.manifest.tuner == true),
                     "tunings": .array(plugin.tunings.map { t in
                         .object(["id": .string(t.id), "name": .string(t.name.shown(in: Localization.current)),
                                  "degrees": .array(t.degrees.map { .object(["ratio": .string($0.ratio), "cents": .number($0.deviation * 100)]) })])
@@ -136,6 +137,23 @@ extension CommandRegistry {
             }
             vm.showExtensionPanel(folder, shown)
             return .object(["shown": .bool(vm.isExtensionPanelOpen(folder))])
+        }
+
+        register("extension.tune",
+                 summary: "Tunes the reference, as « Tune… » does: launches the extension that knows how (`tuner` in `extension.list`) on that "
+                        + "clip, which opens its panel. Not waited for. `invalid_state` when the clip is not the reference, no "
+                        + "extension tunes, or one is already at it.",
+                 params: [ParamSpec("id", "uuid", "A clip that is the reference.")]) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), clip = try CommandAdapters.requireMIDI(id, in: vm), registry = ExtensionRegistry.shared
+            guard clip.tuningRole == .reference, clip.mpe, !vm.isInsideConsolidated(id) else {
+                throw CommandError(code: .invalid_state, message: "the clip is not the reference: midi.set_tuning_role")
+            }
+            guard registry.tuner != nil, !registry.isTuning else {
+                throw CommandError(code: .invalid_state, message: registry.isTuning ? "a tuning is under way" : "no extension tunes")
+            }
+            if let error = registry.tune(clip: id) { throw CommandError(code: .invalid_state, message: error) }
+            return .object(["started": .bool(true)])
         }
 
         register("extension.tuning.set",

@@ -593,7 +593,11 @@ struct PianoRollView: View {
         let vm = viewModel, id = object.id, inside = vm.isInsideConsolidated(id)
         return [nil, TuningRole.reference, .follows].map { role in
             .choice(Self.name(role), isOn: object.tuningRole == role, isEnabled: !inside) { vm.setTuningRole(role, clip: id) }
-        } + [.divider, .choice(L("midi.tuning.freeze"), isOn: false, isEnabled: vm.isFollowing(object)) { vm.freezeTuning(clip: id) }]
+        } + [.divider, .choice(L("midi.tuning.freeze"), isOn: false, isEnabled: vm.isFollowing(object)) { vm.freezeTuning(clip: id) },
+             .choice(L("midi.tuning.tune"), isOn: false, isEnabled: object.tuningRole == .reference && !inside
+                     && ExtensionRegistry.shared.tuner != nil && !ExtensionRegistry.shared.isTuning) {
+                 if let error = ExtensionRegistry.shared.tune(clip: id) { vm.notify(L("extension.run.failed", L("midi.tuning.tune")), error) }
+             }]
     }
 
     /// The frame of the notes selected, and the rectangle being drawn.

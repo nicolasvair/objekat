@@ -1,6 +1,10 @@
 {
   "name": "Just intervals",
-  "description": "Draws the true height of each interval in the piano roll of an MPE clip, counted from a reference note.",
-  "version": "1.0",
+  "description": "Draws the true height of each interval in the piano roll of an MPE clip, and tunes the reference of the project.",
+  "version": "1.1",
+  "executable": "tune.py",
+  "tuner": true,
+  "requires": ["midi.list_notes", "midi.reference_notes", "midi.tune_notes", "selection.get", "extension.panel.open", "extension.panel.get",
+               "extension.panel.wait", "extension.panel.update"],
   "tunings": "tunings.json"
 }

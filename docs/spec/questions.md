@@ -2,9 +2,7 @@
 
 ## Écarts : décidés, pas encore dans le code
 
-Ceux du système de design : [ecarts_design.md](ecarts_design.md). Dans l'ordre où les faire :
-
-- **E-MID-12** Accorder la référence par les ressorts, dans l'extension « Intervalles justes » (I-MID-42, M-MID-45, M-CTL-18).
+Ceux du système de design : [ecarts_design.md](ecarts_design.md). Aucun autre pour le moment.
 
 ## Questions : à trancher
 

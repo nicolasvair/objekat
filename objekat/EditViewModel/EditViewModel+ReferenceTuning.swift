@@ -54,25 +54,33 @@ extension EditViewModel {
             .init(notes: clip.midiNotes, start: clip.startTime, loop: Self.loop(of: clip).map { [$0.from, $0.to] } ?? [], passes: Self.passes(clip, in: outer))
         }, tempo: tempo)
         if let kept = referenceCache, kept.source == source { return kept.tuning }
+        let tuning = ReferenceTuning(Self.played(found, tempo: tempo).map(\.note))
+        referenceCache = (source, tuning)
+        return tuning
+    }
+
+    /// The notes of the reference as they play along the timeline: one that loops comes back at each turn.
+    var referenceNotes: [(clip: UUID, id: UUID, note: ReferenceTuning.Note)] { Self.played(tunedClips(.reference), tempo: tempo) }
+
+    private static func played(_ found: [(clip: SoundObject, outer: [TimePass])], tempo: Double) -> [(clip: UUID, id: UUID, note: ReferenceTuning.Note)] {
         let beat = 60 / tempo
-        var notes: [ReferenceTuning.Note] = []
-        for (clip, held) in zip(found.map(\.clip), source.clips) {
+        var notes: [(clip: UUID, id: UUID, note: ReferenceTuning.Note)] = []
+        for (clip, outer) in found {
+            let passes = Self.passes(clip, in: outer)
             let looped = Self.loop(of: clip)
-            for n in held.notes where !n.disabled {
+            for n in clip.midiNotes where !n.disabled {
                 // What the engine plays of it (@see midiNode): masked before the left edge, cut to the pattern of a loop.
                 let a = n.startBeat * beat, b = a + n.lengthBeats * beat
                 guard looped != nil || a >= 0 else { continue }
                 let from = looped.map { max(a, $0.from) } ?? a, to = looped.map { min(b, $0.to) } ?? b
                 guard to > from else { continue }
-                for p in held.passes {
+                for p in passes {
                     let s = max(p.from, clip.startTime + from + p.shift), e = min(p.to, clip.startTime + to + p.shift)
-                    if e > s { notes.append(.init(start: s, end: e, height: Double(n.pitch) + n.curves.startBend)) }
+                    if e > s { notes.append((clip.id, n.id, .init(start: s, end: e, height: Double(n.pitch) + n.curves.startBend))) }
                 }
             }
         }
-        let tuning = ReferenceTuning(notes)
-        referenceCache = (source, tuning)
-        return tuning
+        return notes
     }
 
     var hasReference: Bool { !tunedClips(.reference).isEmpty }
@@ -219,6 +227,84 @@ extension EditViewModel {
                     notes[i].tuningDetached = detached
                 }
                 notes[i].curves.bend = MidiNoteCurves.clean(pts, .bend)
+            }
+        }
+    }
+
+    // MARK: Tuning the reference (M-MID-45). The calculation is an extension's.
+
+    /// What a panel under way has laid, and what was there before it.
+    struct MidiTuning {
+        typealias Pitch = [UUID: (pitch: Int, bend: [AutomationPoint])]
+        var before: Pitch = [:]
+        var laid: Pitch = [:]
+        /// Its undo step, valid as long as nobody else touched the stack.
+        var step: (pushes: Int, depth: Int, wasDirty: Bool)?
+    }
+
+    /// Moves notes of an MPE clip to these starting heights (semitones), the shape of their curves kept. One undo; with a `panel`, one
+    /// for all it lays while it is open: validated, it stays; ended any other way, everything goes back.
+    func tuneMidiNotes(_ heights: [UUID: Double], clip id: UUID, panel: UUID? = nil) {
+        guard let clip = find(id: id), clip.isMIDI, clip.mpe else { return }
+        midiTunings = midiTunings.filter { scriptPanels.panels[$0.key] != nil }
+        var t = panel.flatMap { midiTunings[$0] } ?? MidiTuning()
+        // A note somebody else moved meanwhile starts again from there.
+        for n in clip.midiNotes where heights[n.id] != nil || t.laid[n.id] != nil {
+            if let laid = t.laid[n.id], laid.pitch == n.pitch, laid.bend == n.curves.bend { continue }
+            t.before[n.id] = (n.pitch, n.curves.bend)
+        }
+        var next: MidiTuning.Pitch = [:]
+        for (note, was) in t.before {
+            guard let to = heights[note] else { continue }
+            var curves = MidiNoteCurves(bend: was.bend), pitch = was.pitch
+            curves.raise(by: to - Double(pitch) - curves.startBend)
+            _ = curves.settle(&pitch)
+            next[note] = (pitch, curves.bend)
+        }
+        if !holdsStep(t) {
+            let wasDirty = isDirty
+            pushUndo()
+            t.step = (Int(undoPushCount), undoStack.count, wasDirty)
+        }
+        lay(next.merging(t.before) { new, _ in new }, over: nil, inClip: id)
+        t.laid = next
+        guard let panel, scriptPanels.panels[panel]?.state == .open else { panel.map { midiTunings[$0] = nil }; return }
+        midiTunings[panel] = t
+        scriptPanels.whenEnded[panel] = { [weak self] state in
+            // Validated, its program may still have the last values to lay.
+            if state != .validated { self?.giveBackTuning(panel, clip: id) }
+        }
+    }
+
+    /// Before the document leaves the screen: what no one has validated goes back while it can still be found.
+    func endMidiTunings() {
+        for panel in midiTunings.keys { scriptPanels.end(panel, as: .closed) }
+    }
+
+    private func holdsStep(_ t: MidiTuning) -> Bool {
+        t.step.map { $0.pushes == Int(undoPushCount) && $0.depth == undoStack.count } ?? false
+    }
+
+    private func giveBackTuning(_ panel: UUID, clip id: UUID) {
+        guard let t = midiTunings.removeValue(forKey: panel), let clip = find(id: id),
+              clip.midiNotes.contains(where: { n in t.laid[n.id].map { $0.pitch == n.pitch && $0.bend == n.curves.bend } ?? false }) else { return }
+        let mine = holdsStep(t)
+        if !mine { pushUndo() }
+        lay(t.before, over: t.laid, inClip: id)
+        if mine, let step = t.step {
+            dropUndoPoint()
+            isDirty = step.wasDirty
+        }
+    }
+
+    /// `over`: only the notes still as they are there.
+    private func lay(_ pitches: MidiTuning.Pitch, over: MidiTuning.Pitch?, inClip id: UUID) {
+        updateMidiNotes(inObject: id) { notes in
+            for i in notes.indices {
+                guard let to = pitches[notes[i].id] else { continue }
+                if let over { guard let was = over[notes[i].id], was.pitch == notes[i].pitch, was.bend == notes[i].curves.bend else { continue } }
+                notes[i].pitch = to.pitch
+                notes[i].curves.bend = to.bend
             }
         }
     }
