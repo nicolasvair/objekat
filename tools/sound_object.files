@@ -27,6 +27,7 @@
 ../objekat/Shared/LeftPanelLayout.swift
 ../objekat/Shared/Localization.swift
 ../objekat/Shared/LoopRetrim.swift
+../objekat/Shared/MpeDecoder.swift
 ../objekat/Shared/ObjectColorChoice.swift
 ../objekat/Shared/ObjekatPalette.swift
 ../objekat/Shared/SendChain.swift

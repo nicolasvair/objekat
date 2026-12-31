@@ -22,6 +22,31 @@ struct RecordedMidi: Equatable {
     let length: Double
     let notes: [MidiTakePlanner.RawNote]
     let expressions: [MidiExpressions.Raw]
+    /// The controller played MPE: the notes hold their own curves.
+    var mpe = false
+}
+
+extension RecordedMidi {
+    /// The capture read as MPE; nil when it is not. `messages`: 16 bytes each, the time then the three bytes.
+    init?(mpe messages: Data, zone: UUID, origin: Double, length: Double, known: Bool) {
+        let list = messages.withUnsafeBytes { raw in
+            stride(from: 0, to: raw.count - raw.count % 16, by: 16).map {
+                Mpe.Message(at: raw.loadUnaligned(fromByteOffset: $0, as: Double.self), status: raw[$0 + 8], d1: raw[$0 + 9], d2: raw[$0 + 10])
+            }
+        }
+        guard let read = Mpe.decode(list, end: origin + length, perSecond: 1, known: known) else { return nil }
+        self.init(zone: zone, origin: origin, length: length,
+                  notes: read.notes.map { .init(pitch: $0.pitch, start: $0.start, end: $0.end, velocity: $0.velocity, curves: $0.curves) },
+                  expressions: read.shared.compactMap { m in
+                      let (d1, d2) = (Int(m.d1), Int(m.d2))
+                      switch m.kind {
+                      case 0xA0: return .init(kind: .polyPressure(d1), time: m.at, value: d2)
+                      case 0xB0: return .init(kind: .controller(d1), time: m.at, value: d2)
+                      case 0xD0: return .init(kind: .channelPressure, time: m.at, value: d1)
+                      default: return .init(kind: .pitchBend, time: m.at, value: d2 << 7 | d1)
+                      }
+                  }, mpe: true)
+    }
 }
 
 extension EditViewModel {
@@ -172,6 +197,7 @@ extension EditViewModel {
         var o = SoundObject(id: UUID(), startTime: plan.take.start, duration: plan.take.duration,
                             lane: plan.take.lane, kind: .midiClip(notes: notes, lengthBeats: lengthBeats))
         o.midiExpressions = MidiExpressions.lanes(midi.expressions, start: plan.take.start, bpm: bpm)
+        o.mpe = midi.mpe
         return o
     }
 }
@@ -205,6 +231,7 @@ extension EditViewModel {
             o.midiExpressions = MidiExpressions.window(expressions, offsetBeats: ref.offsetBeats,
                                                        lengthBeats: t.duration * perSecond)
             o.isMuted = !t.audible
+            o.mpe = midi.mpe
             return o
         }
         return (sequence, objects)

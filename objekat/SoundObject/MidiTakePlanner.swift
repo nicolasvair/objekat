@@ -23,6 +23,8 @@ enum MidiTakePlanner {
         var start: Double
         var end: Double
         var velocity: Int
+        /// Its own (MPE), in seconds from its start.
+        var curves = Mpe.Curves()
     }
 
     /// The notes of the take, in beats relative to `takeStart`, ordered by start (then pitch); nil when the
@@ -34,10 +36,12 @@ enum MidiTakePlanner {
 
         let perSecond = bpm / 60
         let out = valid.map { n -> MidiNote in
-            MidiNote(pitch: n.pitch,
+            var m = MidiNote(pitch: n.pitch,
                      startBeat: (n.start + shift - takeStart) * perSecond,
                      lengthBeats: max(0.01, (n.end - n.start) * perSecond),
                      velocity: min(127, max(1, n.velocity)))
+            m.curves = MidiNoteCurves(n.curves, scale: perSecond)
+            return m
         }
         return out.sorted { a, b in a.startBeat != b.startBeat ? a.startBeat < b.startBeat : a.pitch < b.pitch }
     }

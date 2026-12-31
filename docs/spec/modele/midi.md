@@ -48,12 +48,16 @@ Interface : [../interface/midi.md](../interface/midi.md) · Son : [../moteur/mid
 - **M-MID-33** Quinze notes MPE à la fois par instrument, tous clips réunis ; au-delà, la plus ancienne s'arrête. Deux clips MPE sur un même instrument ne se mélangent pas.
 - **M-MID-34** L'instrument doit être en mode MPE. Objekat lui annonce l'étendue de ±48 demi-tons ; un instrument qui l'ignore se règle à la main. Les expressions du clip entier restent communes à toutes ses notes.
 
+- **M-MID-35** Une prise ou un fichier MPE devient un clip MPE : le bend, la pression et le timbre (contrôleur 74) de chaque canal vont à la note qui s'y joue ; ce qui vient du canal principal reste au clip entier. Sans annonce de l'étendue du bend, ±48 demi-tons.
+- **M-MID-36** Le MPE se reconnaît à son annonce (message de configuration), sinon à son jeu : au moins deux notes, une seule à la fois par canal, aucune sur le canal 1, au moins deux canaux ayant leur propre expression, et pas de réglage d'instrument par canal (programme, volume, panoramique). Une entrée reconnue l'est jusqu'à la fermeture de l'app. En cas d'erreur, la case MPE (I-MID-25) se décoche.
+- **M-MID-37** Les courbes reçues sont simplifiées à l'arrivée, sans écart audible, pour rester éditables point par point.
+
 ## Fichiers MIDI
 
 - **M-MID-24** Fichiers lus : `.mid`, `.midi`, `.smf`, `.kar` et `.rmi`, de type 0, 1 et 2, calés en temps musical ou en timecode. Un fichier abîmé donne ce qui a pu en être lu ; un fichier illisible ou sans aucune note est refusé, avec la raison.
-- **M-MID-25** Une piste qui a des notes devient un clip vide (M-MID-06), à son nom. Plusieurs pistes : un groupe au nom du fichier, une ligne par piste, dans l'ordre du fichier. Une seule : un clip au nom du fichier. Si une seule piste porte des notes sur plusieurs canaux, comme dans un type 0, chaque canal compte pour une piste.
+- **M-MID-25** Une piste qui a des notes devient un clip vide (M-MID-06), à son nom. Plusieurs pistes : un groupe au nom du fichier, une ligne par piste, dans l'ordre du fichier. Une seule : un clip au nom du fichier. Si une seule piste porte des notes sur plusieurs canaux, comme dans un type 0, chaque canal compte pour une piste, sauf en MPE (M-MID-35) : tout reste dans un seul clip.
 - **M-MID-26** Un clip commence au début du fichier, silence compris, et finit à la fin de sa piste : les pistes restent calées entre elles.
-- **M-MID-27** Sont gardés : notes, vélocités, contrôleurs, pitch bend, pressions. Sont ignorés : choix de son (programme, banque), réglages RPN et NRPN, messages système, paroles, mesure, changements de tempo en cours de fichier.
+- **M-MID-27** Sont gardés : notes, vélocités, contrôleurs, pitch bend, pressions. Sont ignorés : choix de son (programme, banque), réglages RPN et NRPN (hors annonce MPE, M-MID-36), messages système, paroles, mesure, changements de tempo en cours de fichier.
 - **M-MID-28** Les notes gardent leurs mesures, au tempo du projet. Prendre le tempo du fichier (I-MID-19) le règle comme à la main (M-AUD-05), dans le même pas d'annulation que le dépôt. Un fichier en timecode garde ses durées en secondes.
 - **M-MID-29** Tout est copié dans le projet : le fichier MIDI n'est plus nécessaire ensuite.
 - **M-MID-30** Un dossier déposé ignore les fichiers MIDI qu'il contient.

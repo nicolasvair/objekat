@@ -8,7 +8,9 @@ import Foundation
 //
 // A damaged file gives what could be read of it: a chunk cut short ends its track, an unknown chunk is skipped.
 //
-// Foundation only, compiled and asserted alone (tools/test_midi_file.swift).
+// An MPE track is one part, whatever its channels: each note carries its own curves (@see Mpe).
+//
+// Foundation only, compiled with `MpeDecoder.swift` and asserted alone (tools/test_midi_file.swift).
 
 nonisolated struct MidiFile: Equatable, Sendable {
 
@@ -25,6 +27,8 @@ nonisolated struct MidiFile: Equatable, Sendable {
         var start: Double
         var length: Double
         var velocity: Int
+        /// Its own (MPE), in the file's unit from its start.
+        var curves = Mpe.Curves()
     }
 
     enum ControlKind: Hashable, Sendable {
@@ -44,6 +48,7 @@ nonisolated struct MidiFile: Equatable, Sendable {
         var controls: [Control]
         /// The end of the track, never before the end of its last note.
         var length: Double
+        var mpe = false
     }
 
     var unit: Unit
@@ -122,12 +127,28 @@ nonisolated struct MidiFile: Equatable, Sendable {
                 length: Double(max(t.end, notes.map { max($0.end, $0.start + 1) }.max() ?? 0)) / ticksPerUnit)
         }
 
+        /// The track as MPE; nil when it is not.
+        func mpePart(_ t: Track) -> Part? {
+            let perSecond = unit == .beats ? (tempo ?? 120) / 60 : 1
+            let messages = t.messages.map { m in Mpe.Message(at: m.at / ticksPerUnit, status: m.status, d1: m.d1, d2: m.d2) }
+            guard let read = Mpe.decode(messages, end: Double(t.end) / ticksPerUnit, perSecond: perSecond) else { return nil }
+            let notes = read.notes.map {
+                Note(pitch: $0.pitch, start: $0.start, length: max(1 / ticksPerUnit, $0.end - $0.start), velocity: $0.velocity,
+                     curves: $0.curves)
+            }
+            return Part(name: t.name, notes: notes,
+                        controls: read.shared.compactMap { m in Track.control(m).map { .init(kind: $0.kind, at: m.at, value: $0.value) } },
+                        length: max(Double(t.end) / ticksPerUnit, notes.map { $0.start + $0.length }.max() ?? 0), mpe: true)
+        }
+
         let parts: [Part]
         let channels = Set(sounding[0].notes.map(\.channel)).sorted()
-        if sounding.count == 1, channels.count > 1, type != 2 {
+        if sounding.count == 1, let whole = mpePart(sounding[0]) {
+            parts = [whole]
+        } else if sounding.count == 1, channels.count > 1, type != 2 {
             parts = channels.map { part(sounding[0], name: nil, channel: $0) }
         } else {
-            parts = sounding.map { part($0, name: $0.name, channel: nil) }
+            parts = sounding.map { mpePart($0) ?? part($0, name: $0.name, channel: nil) }
         }
         return MidiFile(unit: unit, tempo: unit == .beats ? tempo : nil, parts: parts)
     }
@@ -142,12 +163,21 @@ nonisolated struct MidiFile: Equatable, Sendable {
         var notes: [RawNote] = []
         var controls: [RawControl] = []
         var tempos: [(tick: Int, bpm: Double)] = []
+        /// Everything a channel said, at its tick, for `Mpe`.
+        var messages: [Mpe.Message] = []
         var end = 0
 
-        /// Controllers that are orders to the synthesiser and not a performance: bank select, RPN / NRPN and their
-        /// data, and the channel mode messages. A lane apiece cannot keep their order, which is all their meaning.
-        static func isSetting(_ cc: Int) -> Bool {
-            [0, 32, 6, 38].contains(cc) || (96...101).contains(cc) || cc >= 120
+        /// What a message sets, nil for a note, a program or a setting (@see Mpe.isSetting): a lane apiece cannot keep
+        /// the order of the settings, which is all their meaning.
+        static func control(_ m: Mpe.Message) -> (kind: ControlKind, value: Int)? {
+            let d1 = Int(m.d1), d2 = Int(m.d2)
+            switch m.kind {
+            case 0xA0: return (.polyPressure(d1), d2)
+            case 0xB0: return Mpe.isSetting(d1) ? nil : (.controller(d1), d2)
+            case 0xD0: return (.channelPressure, d1)
+            case 0xE0: return (.pitchBend, d2 << 7 | d1)
+            default: return nil
+            }
         }
 
         init(_ b: ArraySlice<UInt8>) {
@@ -200,6 +230,8 @@ nonisolated struct MidiFile: Equatable, Sendable {
                     guard b.endIndex - i >= count else { break reading }
                     let d1 = Int(b[i] & 0x7F), d2 = count == 2 ? Int(b[i + 1] & 0x7F) : 0
                     i += count
+                    let m = Mpe.Message(at: Double(tick), status: UInt8(status), d1: UInt8(d1), d2: UInt8(d2))
+                    messages.append(m)
                     let key = channel << 7 | d1
                     switch kind {
                     case 0x9 where d2 > 0:
@@ -210,12 +242,8 @@ nonisolated struct MidiFile: Equatable, Sendable {
                             notes[open.removeFirst()].end = tick
                             held[key] = open
                         }
-                    case 0xA: controls.append(.init(channel: channel, kind: .polyPressure(d1), tick: tick, value: d2))
-                    case 0xB where !Self.isSetting(d1):
-                        controls.append(.init(channel: channel, kind: .controller(d1), tick: tick, value: d2))
-                    case 0xD: controls.append(.init(channel: channel, kind: .channelPressure, tick: tick, value: d1))
-                    case 0xE: controls.append(.init(channel: channel, kind: .pitchBend, tick: tick, value: d2 << 7 | d1))
-                    default: break
+                    default:
+                        if let c = Self.control(m) { controls.append(.init(channel: channel, kind: c.kind, tick: tick, value: c.value)) }
                     }
                 default:
                     break reading      // data with no status: nothing after it can be trusted

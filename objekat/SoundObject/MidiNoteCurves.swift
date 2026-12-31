@@ -24,6 +24,10 @@ struct MidiNoteCurves: Equatable {
     var pressure: [AutomationPoint] = []
     var timbre: [AutomationPoint] = []
 
+    init(bend: [AutomationPoint] = [], pressure: [AutomationPoint] = [], timbre: [AutomationPoint] = []) {
+        (self.bend, self.pressure, self.timbre) = (bend, pressure, timbre)
+    }
+
     subscript(kind: MidiNoteCurveKind) -> [AutomationPoint] {
         get {
             switch kind {
@@ -64,6 +68,14 @@ struct MidiNoteCurves: Equatable {
     /// Stretched with its note.
     mutating func scale(by k: Double) {
         if k.isFinite, k > 0, k != 1 { mapTimes { $0 * k } }
+    }
+
+    /// Curves received (a file, a controller); `scale`: beats in their unit of time.
+    init(_ c: Mpe.Curves, scale: Double) {
+        func points(_ p: [Mpe.Point], _ kind: MidiNoteCurveKind) -> [AutomationPoint] {
+            Self.clean(p.map { AutomationPoint(t: $0.t * scale, v: $0.v) }, kind)
+        }
+        self.init(bend: points(c.bend, .bend), pressure: points(c.pressure, .pressure), timbre: points(c.timbre, .timbre))
     }
 
     // In the file: flat, [beat, value, curvature, …], one key per curve on the note.

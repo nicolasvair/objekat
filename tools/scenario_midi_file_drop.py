@@ -167,6 +167,17 @@ try:
     r = send("debug.file_drop", {"paths": [one, one], "lane": 4, "mode": "sequential"})
     check("end to end", near(r["placed"][1]["start"], 0.5) and r["placed"][0]["lane"] == r["placed"][1]["lane"], r)
 
+    # 5b. An MPE file: one clip, its notes with their curves, whatever the channels.
+    zone = bytes([0, 0xB0, 101, 0, 0, 100, 6, 0, 6, 15])
+    mpe = smf("Mpe.mid", [("Lead", [zone, bytes([0, 0xE1, 0, 64, 0, 0x91, 60, 100, 0, 0x92, 64, 100, 48, 0xE1, 0, 96, 48, 0x81, 60, 0, 0, 0x82, 64, 0])])], kind=0)
+    fresh()
+    r = send("debug.file_drop", {"paths": [mpe], "lane": 0, "start": 0.0})
+    got = send("midi.list_notes", {"id": r["placed"][0]["id"]})
+    curve = got["notes"][0].get("bend", []) if got["notes"] else []
+    check("an MPE file: one clip, MPE on", len(r["placed"]) == 1 and got["mpe"] is True and [n["pitch"] for n in got["notes"]] == [60, 64], got)
+    check("... the bend is the note's, in beats and semitones", len(curve) == 3 and near(curve[2][0], 0.5) and near(curve[2][1], 24, 0.01)
+          and not got["notes"][1].get("bend"), got)
+
     # 6. Sound: one instrument on the group plays every track. And the file given, if any.
     for path, t1 in [(two, 1.0)] + [(p, 60.0) for p in sys.argv[2:]]:
         name = os.path.basename(path)

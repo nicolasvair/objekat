@@ -12,6 +12,7 @@ The synth's own reverb keeps the pitch it has just left for half a second: nothi
   E  edges mask a curve, the frame stretches it; undo; the file (format 60) reopened; refusals; live playing survives edits
 
   F  points selected, copied onto other notes, cut
+  G  recorded from a controller: recognised, each note with its curves, then heard; through a loop; a plain keyboard stays plain
 
     ./scenario_mpe.py /path/to/objekat.app
 
@@ -317,6 +318,62 @@ try:
         check("F5 cut takes the point, the notes stay", near_pts(bend(0), [[0, 0], [3, -1]]) and len(notes(m)) == 3, bend(0))
         c.send("midi.set_mpe", {"id": m, "enabled": False})
         check("F6 MPE off: the curve is no longer shown", c.send("midi.expressions", {"id": m})["shown"] is None)
+
+        print("\n== G recorded")
+        c.send("project.new")
+        c.send("project.set_tempo", {"bpm": 120})
+        c.send("input.enable")
+        vid = c.send("midi.virtual.status")["device_id"]
+
+        def zone(lane):
+            c.send("timesel.set", {"start": 0, "end": 4, "lanes": [lane]})
+            g = c.send("rec.drop", {"midi": vid, "lane": lane, "time": 2})["group"]
+            c.send("timesel.clear")
+            c.send("rec.arm", {"group": g, "on": True})
+            return g
+
+        def take(events, seconds):
+            c.send("transport.seek", {"seconds": 0})
+            c.send("rec.start")
+            time.sleep(0.3)
+            c.send("midi.virtual.send", {"events": [dict(zip(("kind", "note", "velocity", "channel", "delay_ms"), e)) for e in events]})
+            time.sleep(seconds)
+            return c.send("rec.stop")["last_takes"]
+
+        def read(g, t):
+            c.send("group.expand", {"id": g, "expanded": True})
+            return c.send("midi.list_notes", {"id": t["object"]})
+
+        g = zone(0)
+        plain = read(g, take([("on", 60, 100, 1, 0), ("bend", 0, 12000, 1, 100), ("off", 60, 0, 1, 300)], 0.6)[0])
+        check("G1 a plain keyboard: a plain clip, its bend the clip's", plain["mpe"] is False and not plain["notes"][0].get("bend"), plain)
+        # F#4 holds on channel 2, A4 slides a tone up on channel 3: 8192 + 2/48 * 8191.
+        up = 8192 + 341
+        slide = [("bend", 0, 8192, 2, 0), ("on", 66, 110, 2, 0), ("pressure", 0, 90, 2, 50), ("bend", 0, 8192, 3, 0), ("on", 69, 110, 3, 0)]
+        slide += [("bend", 0, 8192 + 341 * i // 50, 3, 500 + 4 * i) for i in range(1, 51)] + [("off", 66, 0, 2, 2600), ("off", 69, 0, 3, 2600), ("cc", 64, 0, 1, 2650)]
+        t = take(slide, 3.0)[0]
+        got = read(g, t)
+        ns = sorted(got["notes"], key=lambda n: n["pitch"])
+        b = ns[-1].get("bend", [])
+        check("G2 a controller: MPE, two notes", got["mpe"] is True and [n["pitch"] for n in ns] == [66, 69], got)
+        check("G3 the slide is the note's, in a few points", 3 <= len(b) <= 8 and near(b[0][1], 0, 0.01) and near(b[-1][1], 2, 0.02) and near(b[-1][0], 1.4, 0.1), b)
+        check("G4 the other holds, its pressure kept", not ns[0].get("bend") and near(ns[0]["pressure"][-1][1], 90 / 127, 0.01), ns[0])
+        c.send("instrument.set", dict(inst, id=g))
+        x = export(c, 0, 4)
+        on = t["start"] + min(n["start_beat"] for n in ns) * spb
+        check("G5 heard as played", tones(x, on + 0.15) == "FA" and tones(x, on + 1.9) == "FB", (tones(x, on + 0.15), tones(x, on + 1.9)))
+        one = read(g, take([("on", 60, 100, 5, 0), ("bend", 0, up, 5, 100), ("off", 60, 0, 5, 300)], 0.6)[0])
+        check("G6 the input is known: one note is enough", one["mpe"] is True and near(one["notes"][0]["bend"][-1][1], 2, 0.02), one)
+        # What it announces when plugged in counts, long before the take: here a reach of 24.
+        c.send("midi.virtual.send", {"events": [{"kind": "cc", "note": n, "velocity": v, "channel": 2} for n, v in ((101, 0), (100, 0), (6, 24))]})
+        time.sleep(0.2)
+        one = read(g, take([("on", 60, 100, 5, 0), ("bend", 0, up, 5, 100), ("off", 60, 0, 5, 300)], 0.6)[0])
+        check("G7 the reach announced before the take", near(one["notes"][0]["bend"][-1][1], 1, 0.02), one)
+        c.send("debug.transport_loop", {"start": 0, "end": 1, "enabled": True})
+        ts = take([e for k in range(3) for e in (("on", 60, 100, 2, k * 900), ("bend", 0, up, 2, k * 900 + 200), ("off", 60, 0, 2, k * 900 + 400), ("bend", 0, 8192, 2, k * 900 + 450))], 3.0)
+        got = [read(g, t) for t in ts]
+        check("G8 through a loop: every take is MPE, its notes curved", len(ts) >= 3 and all(r["mpe"] for r in got)
+              and sum(1 for r in got for n in r["notes"] if n.get("bend")) == 3, got)
 finally:
     proc.terminate()
     proc.wait(20)

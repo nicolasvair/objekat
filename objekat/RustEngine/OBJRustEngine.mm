@@ -54,6 +54,14 @@ struct OBJRustRender {
 /// One MIDI input: a port of the system, or one of ours (no port).
 struct OBJRustMidiInput : juce::MidiInputCallback {
     juce::String id, name; bool isVirtual = false; OBJMidiActivityCore activity; std::function<void(OBJRustMidiInput*, const juce::MidiMessage&)> got;
+    /// The MPE it announced (RPN 6: its zones; RPN 0: the reach of the bend), by channel then number: said once, when it is plugged in, long
+    /// before a recording. `rpn`: what each channel is setting.
+    std::map<std::pair<int, int>, uint8_t> said; std::array<std::pair<int, int>, 16> rpn {};
+    void hear(const uint8_t* b) {
+        auto& n = rpn[b[0] & 15]; const int c = b[0] & 15;
+        if (b[1] == 101) n.first = b[2] + 1; else if (b[1] == 100) n.second = b[2] + 1; else if (b[1] == 98 || b[1] == 99) n = {};
+        else if (b[1] == 6 && n.first == 1 && (n.second == 1 || n.second == 7)) said[{ n.second - 1, c }] = b[2];
+    }
     std::unique_ptr<juce::MidiInput> port;                  // last: closed first
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& m) override { got(this, m); }
 };

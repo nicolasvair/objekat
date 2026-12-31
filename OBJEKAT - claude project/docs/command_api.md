@@ -2285,6 +2285,9 @@ each. `midi.list_notes` answers `mpe` and, on each note, the curves it has. Scen
 selects points of it (all, without `points`): `edit.copy`, `edit.cut` and `edit.paste` act on them, a paste going to the notes
 selected. `invalid_state` when MPE is off or the piano roll closed.
 
+A take (`rec.stop`) and a MIDI file recognised as MPE (`Shared/MpeDecoder.swift`, spec M-MID-35 to 37) give a clip with `mpe` on,
+each note with its curves. `midi.virtual.send` with a `channel` per event plays such a controller.
+
 ### Control mapping (`mapping.*`)
 
 A **mapping** ties a control (a MIDI CC, a MIDI note, a key of the computer keyboard) to a FIXED target of the project:
