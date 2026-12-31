@@ -89,7 +89,7 @@ final class EditViewModel {
     @PerceptionIgnored var photographingForRustPlayback = false
     /// The content roots about to be rendered, when they are not the model's own object as it stands: the Rust engine
     /// reads the document and never the engine calls made around the render. Taken by the render itself.
-    @PerceptionIgnored var rustRenderContent: [UUID: SoundObject] = [:]
+    @PerceptionIgnored var rustRenderContent: [UUID: (object: SoundObject, frame: TempoFrame)] = [:]
     @PerceptionIgnored var itemsWriteCount = 0
     /// By panel (@see `tuneMidiNotes`).
     @PerceptionIgnored var midiTunings: [UUID: MidiTuning] = [:]

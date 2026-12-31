@@ -7,7 +7,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/VideoShader.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
+//         ../objekat/Shared/VideoShader.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/TempoMap.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/FadeCurve.swift ../objekat/SoundObject/SpeedWarp.swift \
 //         ../objekat/SoundObject/Automation.swift ../objekat/SoundObject/AutomationCurveMath.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift ../objekat/Shared/SeriesLocation.swift \

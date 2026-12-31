@@ -46,7 +46,7 @@ world of its own. The file leaves a global object `__objekat`, which the app tak
 |---|---|
 | `begin()` | before the user's code is evaluated |
 | `describe(trial)` | after it. JSON text: `{ shown, sliders: [{ name, value, min, max, step? }], passes: [{ output, frag, uniforms: [[name, type]], textures: [name] }] }`. `trial`: evaluate one frame, to find every slider |
-| `frame(json)` | the values of one frame. Receives `{ time, bpm, sliders: { name: number }, step, width, height }`, answers `{ time, passes: [{ output, values }] }`, one value per uniform, in order |
+| `frame(json)` | the values of one frame. Receives `{ time, bpm, sliders: { name: number }, step, width, height }`, answers `{ time, passes: [{ output, values }] }`, one value per uniform, in order. `time * bpm / 60` is the beats gone by: where the tempo varies, `bpm` is its mean since `time` 0 |
 | `read(code)` | optional. JSON text `{ memory, chain, follows }`, from the text alone: the picture depends on the ones before; the code is one plain chain; that chain continues from the entering picture |
 | `join(codes)` | optional. Chains that follow each other as one code, or null. The knob `Angle` of the second is then named `1\|Angle` |
 | `mix(code, mode, knob)` | optional. A chain mixed with the entering picture (`blend`, `add`, `mult`, `diff`, `modulate`), the amount being the knob `knob`; or null |

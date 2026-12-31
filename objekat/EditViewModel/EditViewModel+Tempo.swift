@@ -283,8 +283,7 @@ extension EditViewModel {
             var r = o
             let inside = frame(inside: o, above: f)
             r.kind = .group(children: children.map { steady($0, in: inside) }, isExpanded: open)
-            r.ownTempo = nil
-            return r
+            return r            // its own tempo stays: its plugins read it
         case .midiClip:
             if let bpm = f.map.constantBPM {
                 guard bpm != tempo else { return o }

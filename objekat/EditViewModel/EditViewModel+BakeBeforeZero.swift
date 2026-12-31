@@ -23,7 +23,8 @@ extension EditViewModel {
                            start: Double, end: Double, completion: @escaping (Bool) -> Void) {
         guard let engine else { completion(false); return }
         let shift = bakeShift(from: start)
-        var source = steady(frozenTuning(withCapturedPluginStates(object)), in: tempoFrame(of: liveID))      // the copy plays elsewhere on the timeline
+        let place = tempoFrame(of: liveID)
+        var source = steady(frozenTuning(withCapturedPluginStates(object)), in: place)      // the copy plays elsewhere on the timeline
         // Played by the group above it: the copy, which leaves that group, takes its instruments along.
         if source.instruments.isEmpty, source.isMIDI || source.isGroup,
            let host = ancestorChain(of: liveID).first(where: { $0.isGroup && !$0.instruments.isEmpty }) {
@@ -34,7 +35,7 @@ extension EditViewModel {
         work.engineCopies[copy.id] = copy
         syncAdd(copy)
         bakeRenderKeys[liveID] = copy.id
-        rustRenderContent[copy.id] = copy
+        rustRenderContent[copy.id] = (copy, place.shifted(by: shift))
         let done: (Bool) -> Void = { [weak self] ok in
             work.bakeRenderKeys[liveID] = nil
             self?.dropEngineCopy(copy.id, of: work)

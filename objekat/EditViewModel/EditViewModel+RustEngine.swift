@@ -42,6 +42,7 @@ extension EditViewModel {
         var doc = withoutLetGoFiles(withoutRefusedRoutes(asked))
         doc.items = steady(doc.items)         // the engine counts the notes at one tempo: each at its instant on the map
         doc.tempoMap = nil
+        doc.heardTempo = heardTempo(projectFrame)
         doc.tuning = tuningForEngine(doc.items)
         var inFile = inFile
         #if DEBUG
@@ -66,6 +67,11 @@ extension EditViewModel {
         heard.stems = doc.stems?.map { var s = $0; if s.id != mainStemID { s.muted = false }; return s }   // laid on each object above
         heard.listening = RustListening(wetOnly: Array(audibility.wetOnlySenders), shutKeys: Array(shutKeySources))
         return heard
+    }
+
+    /// nil where the project's one tempo and its one signature say it all: the document's own keys do.
+    private func heardTempo(_ f: TempoFrame) -> RustTempo? {
+        f == projectFrame && tempoMap.isSimple ? nil : RustTempo(map: f.map, origin: f.origin)
     }
 
     /// An object whose volume leaves has no engine clip any more, but the model keeps its path: here it loses it, so that
@@ -139,9 +145,10 @@ extension EditViewModel {
         defer { photographingForRust = false }
         var doc = projectDocument(items: items, consolidateDefinitions: Array(consolidateDefinitions.values))
         if let objectID {
-            guard let id = UUID(uuidString: objectID), let root = rustRenderRoot(id, neutral: neutral) else { return nil }
+            guard let id = UUID(uuidString: objectID), let (root, tempo) = rustRenderRoot(id, neutral: neutral) else { return nil }
             doc.items = [root]
             doc.tempoMap = nil
+            doc.heardTempo = tempo
             doc = withoutRefusedRoutes(doc)
             doc.tuning = tuningForEngine(doc.items)
             // Nothing of the bus it goes through: the Main alone, bare.
@@ -153,11 +160,17 @@ extension EditViewModel {
         return { try? JSONEncoder().encode(doc) }
     }
 
+    /// What the next render of `id` reads in place of the model's object: `o`, counted in `f`.
+    func layRenderContent(_ o: SoundObject, id: UUID, in f: TempoFrame) { rustRenderContent[id] = (steady(o, in: f), f) }
+
     /// The object as a render of it alone reads it: on the Main, with none of what surrounds it. `neutral` = a bake,
     /// whose fader, window and fades stay live on the instance: they are left out, and the tail of its chain is let ring.
-    private func rustRenderRoot(_ id: UUID, neutral: Bool) -> SoundObject? {
+    /// With the map of the place it was counted at (S-TMP-06).
+    private func rustRenderRoot(_ id: UUID, neutral: Bool) -> (SoundObject, RustTempo?)? {
         let given = rustRenderContent.removeValue(forKey: id)
-        guard var root = given ?? find(id: id).map({ steady($0, in: tempoFrame(of: id)) }) else { return nil }   // `given` already is
+        let place = given?.frame ?? tempoFrame(of: id)
+        guard var root = given?.object ?? find(id: id).map({ steady($0, in: place) }) else { return nil }   // `given` already is
+        var tempo = heardTempo(place)
         // The object alone is as audible as it is in the mix (the caller lays a solo on it otherwise). A bake and a
         // content are the model's, whatever is being listened to.
         if given == nil, !neutral, audibility.isSilenced(root) { root.isMuted = true }
@@ -174,6 +187,11 @@ extension EditViewModel {
                 var chain = root
                 chain.id = UUID(); chain.instruments = []; chain.sends = []; chain.loopEnabled = false
                 chain.duration += ring; chain.channelMode = .lr
+                if root.ownTempo != nil, let r = root.loopMarkerLocalRange {        // its plugins' beats go on coming back
+                    let s = root.startTime
+                    tempo = tempo ?? RustTempo(map: place.map, origin: place.origin)
+                    tempo?.turns = [chain.id.uuidString: [s, s + r.start, s + r.end]]
+                }
                 root.plugins = []; root.automation = root.automation.filter { lane in
                     if case .plugin(let key, _) = lane.param { return root.instruments.contains { $0.id == key } }
                     return false
@@ -194,10 +212,18 @@ extension EditViewModel {
                 return false
             }.shiftedInTime(by: host.automationOrigin)      // an infinite bus counts from the project's zero
             frame.isInfinite = true
+            let inside = self.frame(inside: host, above: tempoFrame(of: host.id))
+            if inside != place {                                 // a group between the two has its own, or the copy plays elsewhere
+                var own = frame
+                own.id = UUID(); own.instruments = []; own.automation = []; own.ownTempo = place
+                own.kind = .group(children: [root], isExpanded: false)
+                root = own
+            }
+            frame.ownTempo = inside == place ? nil : inside      // else the document's
             frame.kind = .group(children: [root], isExpanded: false)
             root = frame
         }
-        return root
+        return (root, tempo)
     }
 
     /// Hands the current document over, and listens for its next change.

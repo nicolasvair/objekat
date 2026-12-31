@@ -115,6 +115,9 @@ enum VideoModelTest {
         check("a group's fades and curves reach its window",
               gw?.fadeIn == 3 && gw?.fadeOut == 2 && gw?.fadeOutCurve == FadeCurve(shape: .sCurve, amount: 1)
               && gw?.fadeInCurve == .linear)
+        var timed = fadedGroup; timed.ownTempo = TempoFrame(map: TempoMap(bpm: 90), origin: 1)
+        check("a group's own tempo reaches its window (S-TMP-07)", gw?.clock == nil
+              && VideoObjectIndex(items: [timed]).entries.first?.ancestors.first?.clock == timed.ownTempo)
         // The index as the preview sees it while a fade is being dragged (the model untouched).
         let base = VideoObjectIndex(items: [fadedGroup])
         let dragged = base.previewing(id: fadedPic.id, fadeIn: 2.5, fadeInCurve: .linear)

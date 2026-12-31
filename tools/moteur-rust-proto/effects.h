@@ -28,6 +28,8 @@ struct Effect : juce::AudioPluginInstance {
             { "gainTester", "Gain Tester", { { "", "", "gainDb", -200, 200, 0, 0 } } },
             { "clipTester", "Clip Tester", { { "", "", "ceilingDb", -200, 200, 0, 0 } } },
             { "objKeyProbe", "Key Probe", {} },
+            // Ce que le plugin apprend de la carte, en son : le tempo et la position (/ 1000), ou le début de sa mesure (/ 1000) et sa mesure (3/4 = 0,0304).
+            { "beatProbe", "Beat Probe", { { "", "", "what", 0, 1, 0, 0 } } },
         };
         return k;
     }
@@ -81,6 +83,12 @@ struct Effect : juce::AudioPluginInstance {
         if (is ("latencyTester")) { late (ch, n); return; }
         if (is ("gainTester")) { b.applyGain (juce::Decibels::decibelsToGain (at (0))); return; }
         if (is ("clipTester")) { const float c = juce::Decibels::decibelsToGain (at (0)); for (auto* d : ch) juce::FloatVectorOperations::clip (d, d, -c, c, n); return; }
+        if (is ("beatProbe")) {
+            const auto at0 = getPlayHead() ? getPlayHead()->getPosition() : juce::Optional<juce::AudioPlayHead::PositionInfo>(); if (! at0) { b.clear(); return; }
+            const auto s = at0->getTimeSignature().orFallback (juce::AudioPlayHead::TimeSignature {}); const bool bar = at (0) > 0.5f;
+            juce::FloatVectorOperations::fill (ch[0], (float) ((bar ? at0->getPpqPositionOfLastBarStart().orFallback (0) : at0->getBpm().orFallback (0)) / 1000), n);
+            juce::FloatVectorOperations::fill (ch[1], bar ? (float) (s.numerator * 100 + s.denominator) / 10000 : (float) (at0->getPpqPosition().orFallback (0) / 1000), n); return;
+        }
         if (is ("objKeyProbe")) { if (b.getNumChannels() > 2) b.copyFrom (1, 0, b, 2, 0, n); return; }
         switch (what.id[0]) { case '4': eq (ch, n); break; case 'r': verb (ch, n); break; case 'c': chorus (ch, n); break; case 'd': delay (ch, n); break; case 'l': filter (ch, n); break; case 'p': if (what.id[1] == 'h') phaser (ch, n); break; default: break; }
     }

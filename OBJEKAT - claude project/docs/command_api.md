@@ -998,7 +998,9 @@ taken before the bake. The `lost` ones go with the children whatever the choice.
 DEBUG, INC 2: `debug.send_marker_audit {}` -> `{violations, markers, ok}`
 (model rules: `orphan`, `duplicate`, `nested`, `on_aux`, `on_stem`, `in_instruments`, `phantom`); a measuring gain on a
 chain's ends is now two gain stages (`plugin.add_gain_stage`, `debug.set_chain_gain` is gone);
-`debug.add_test_plugin` also takes `gainTester` (+ `gain_db`);
+`debug.add_test_plugin` also takes `gainTester` (+ `gain_db`) and `beatProbe` (what a plugin is told of the tempo, constant over
+each block: left bpm / 1000, right position in crotchets / 1000; `what` 1: left the crotchet its bar opens at / 1000, right (numerator × 100 +
+denominator) / 10000);
 `debug.send_target_menu {id, retargeting?}` -> the data of the signal view's "Send to..." menu as the pure builder
 makes it (`sections` [{tier, title_key, entries [{aux, name, enabled, reason}]}]); `debug.route_pick {action,...}`
 drives the timeline's "choose an object" mode without a screen (`begin_send` with `id` and a position,
@@ -1080,7 +1082,8 @@ archive only to RECREATE the instance (load, copy, tab return, undo of a removal
 the same plugin id keeps the live archive. The archive is refreshed at each undo point and, debounced
 (0.5 s), after a retouch.
 
-DEBUG builds add `debug.ara_report {}` (instances alive, failures, stale count, capture counters,
+DEBUG builds add `debug.ara_tempo {id}` → `{told: {tempo: [[second, crotchet]], bars: [[crotchet, numerator, denominator]], context,
+reads}}` (what Melodyne is told of the tempo), and `debug.ara_report {}` (instances alive, failures, stale count, capture counters,
 archive bytes, `rss_mb`), `debug.ara_mark_stale {ids?}` (simulates a retouch: the next undo point pays
 one capture each) and `debug.ara_probe {identifier, format, name?}` (does a plugin act as an ARA source,
 read from the module's real factory; opens no window) and `debug.ara_picker {host, pick?, search?}` (the ARA

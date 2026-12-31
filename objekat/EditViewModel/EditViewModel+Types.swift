@@ -19,6 +19,8 @@ struct ProjectDocument: Codable {
     /// What the Rust engine adds to the bends of the clips that follow the reference (@see EditViewModel.tuningForEngine). NEVER in a
     /// file either.
     var tuning: [String: [[Double]]]? = nil
+    /// What the plugins are told of the beats (S-TMP-03). NEVER in a file either.
+    var heardTempo: RustTempo? = nil
     var stems: [Stem]?
     var tempo: Double?
     var timeSigNumerator: Int?
@@ -100,7 +102,7 @@ struct ProjectDocument: Codable {
 
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
-        case version, items, listening, tuning, stems, tempo, timeSigNumerator, timeSigDenominator, tempoMap
+        case version, items, listening, tuning, heardTempo, stems, tempo, timeSigNumerator, timeSigDenominator, tempoMap
         case gridMode, snapEnabled, timeLocked, pitchGrid, viewport, leftPanel, imageSynoptics, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, extensions, editorLocks, audioLocks
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
@@ -547,6 +549,14 @@ struct LaneEntry: Identifiable {
     func isUnmasked(atX x: Double, pixelsPerSecond pps: Double) -> Bool {
         LaneClip.unmasked(x: x, clipLo: clipLo, clipHi: clipHi, pixelsPerSecond: pps)
     }
+}
+
+/// The map the plugins follow, as the Rust engine reads it. A group that has its own carries it itself (`ownTempo`).
+struct RustTempo: Codable {
+    var map: TempoMap
+    var origin: Double
+    /// By object: [start, in, out] of a loop that brings its beats back though the copy given to a render no longer loops.
+    var turns: [String: [Double]]? = nil
 }
 
 /// A solo, as the Rust engine reads it: its presence says the mutes and the sends of the document are already composed.

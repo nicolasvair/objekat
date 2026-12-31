@@ -31,7 +31,10 @@ struct Bounce {
             return;
         }
 #endif
-        if (far && ! Effect::kind (d.identifier)) {
+        // OP_FAR_PROBE, un fichier : la sonde de tempo va dans un hôte elle aussi, et le fichier le dit (tools/scenario_tempo_plugins.py).
+        const auto* mark = d.identifier == "beatProbe" ? getenv ("OP_FAR_PROBE") : nullptr;
+        if (far && (mark || ! Effect::kind (d.identifier))) {
+            if (mark) juce::File (juce::String::fromUTF8 (mark)).create();
             if (! hosts) { hosts = std::make_unique<Hosts> (gAway->exe, 4, x.sr, kBlock, false, (mach_port_t) MACH_PORT_NULL, 30000.0); hosts->offline = true; hosts->limitMs = 30000; }
             coming[k] = hosts->begin (d); return;
         }

@@ -66,6 +66,13 @@ static juce::String araKey(NSString* uuid) { return rustJ(uuid) + "/ara"; }
     if (!s) return @{ @"valid": @NO, @"analysing": @NO, @"regions": @0, @"mode": clip ? @"disabled" : @"none", @"plugin": @"" };
     return @{ @"valid": @YES, @"analysing": @((BOOL) oprust::Bay::analysing(*s)), @"regions": @1, @"mode": @"ara", @"plugin": rustNS(s->name) };
 }
+- (NSDictionary*)debugARATempoForObjectID:(NSString*)uuid {
+    auto s = _bay->find(araKey(uuid)); if (!s || !s->music) return nil; auto& m = *s->music; const int reads = m.reads; oprust::AraContent c; NSMutableArray *tempo = [NSMutableArray array], *bars = [NSMutableArray array];
+    auto each = [&](ARA::ARAContentType k, auto take) { auto h = c.createMusicalContextContentReader(oprust::araRef<oprust::AraMusic, ARA::ARAMusicalContextHostRef>(&m), k, nullptr); for (int i = 0; i < c.getContentReaderEventCount(h); ++i) take(c.getContentReaderDataForEvent(h, i)); c.destroyContentReader(h); };
+    each(ARA::kARAContentTypeTempoEntries, [&](const void* p) { auto* e = (const ARA::ARAContentTempoEntry*) p; [tempo addObject:@[ @(e->timePosition), @(e->quarterPosition) ]]; });
+    each(ARA::kARAContentTypeBarSignatures, [&](const void* p) { auto* e = (const ARA::ARAContentBarSignature*) p; [bars addObject:@[ @(e->position), @(e->numerator), @(e->denominator) ]]; });
+    m.reads = reads; return @{ @"tempo": tempo, @"bars": bars, @"reads": @(reads), @"context": @((long long) (intptr_t) &m) };
+}
 - (NSArray<NSDictionary*>*)araAnalysedNotesForObjectID:(NSString*)uuid {
     NSMutableArray* out = [NSMutableArray array]; auto s = _bay->find(araKey(uuid)); if (!s) return out;
     for (auto& n : oprust::Bay::notes(*s)) [out addObject:@{ @"pitch": @(n.pitch), @"start": @(n.start), @"duration": @(n.duration), @"velocity": @((int) juce::MidiMessage::floatValueToMidiByte(juce::jlimit(0.0f, 1.0f, n.level))) }];

@@ -94,9 +94,7 @@ extension EditViewModel {
     private func pictureSource(of content: SoundObject) -> VideoExportSource? {
         var index = VideoObjectIndex(items: [content])
         guard !index.isEmpty else { return nil }
-        index.tempo = tempo
-        index.beatsPerBar = timeSigNumerator
-        index.beatUnit = timeSigDenominator
+        index.clock = find(id: content.id) == nil ? content.countedIn ?? projectFrame : tempoFrame(of: content.id)
         var pictures: [UUID: VideoExportSource.Picture] = [:]
         func walk(_ o: SoundObject) {
             if o.isClip, let v = o.video {

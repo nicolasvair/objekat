@@ -344,6 +344,9 @@
 // {valid, analysing, regions, mode ("ara"|"disabled"|"none"), plugin}
 - (NSDictionary<NSString*, id>* _Nonnull)araStatusForObjectID:(NSString* _Nonnull)uuid;
 // Les notes que Melodyne a analysées : [{pitch, start, duration, velocity}] (secondes du contenu).
+/// What its source reads of the tempo: `tempo` [[second, crotchet]], `bars` [[crotchet, numerator, denominator]], `context` (the same
+/// number = the same map), `reads` (how many times the plugin asked). nil: no live source. For the tests.
+- (NSDictionary* _Nullable)debugARATempoForObjectID:(NSString* _Nonnull)uuid;
 - (NSArray<NSDictionary*>* _Nonnull)araAnalysedNotesForObjectID:(NSString* _Nonnull)uuid;
 // L'éditeur natif de la source ; `sourceKey` = clé de fenêtre (pas un plugin de pluginMap).
 - (void)openARAEditorForObjectID:(NSString* _Nonnull)uuid sourceKey:(NSString* _Nonnull)key colorHex:(NSInteger)colorHex;
