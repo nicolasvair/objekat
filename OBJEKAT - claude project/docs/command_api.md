@@ -2281,6 +2281,10 @@ curves are kept, silent. `midi.set_note_curve` (`id`, `note_id`, `kind`, `points
 (-48…48), `pressure` and `timbre` 0…1, points `[beat, value, curvature?]` from the start of the NOTE; empty = none. One undo
 each. `midi.list_notes` answers `mpe` and, on each note, the curves it has. Scenario: `tools/scenario_mpe.py`.
 
+`midi.select_curve_points` (`id`, `kind`, optional `points` `[[note_id, index], …]`) shows that curve in the open piano roll and
+selects points of it (all, without `points`): `edit.copy`, `edit.cut` and `edit.paste` act on them, a paste going to the notes
+selected. `invalid_state` when MPE is off or the piano roll closed.
+
 ### Control mapping (`mapping.*`)
 
 A **mapping** ties a control (a MIDI CC, a MIDI note, a key of the computer keyboard) to a FIXED target of the project:

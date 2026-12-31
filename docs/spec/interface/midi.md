@@ -24,6 +24,15 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-16** Plusieurs entrées sélectionnées se groupent avec ⌘G ou au clic droit, et se dégroupent au clic droit. Le groupe a un nom, un VU, une écoute et des effets ; il s'ouvre et se ferme pour montrer ses entrées. Celles-ci restent aussi dans la liste, en dessous.
 - **I-MID-17** Glisser un groupe d'entrées sur la timeline crée un groupe du même nom, avec une zone d'enregistrement par entrée, une par ligne, dans l'ordre de la liste. Son rond [ o ] arme toutes les zones, son haut-parleur les fait toutes entendre ; chaque zone garde les siens.
 
+## MPE
+
+- **I-MID-25** La case « MPE », en bas de l'éditeur, donne à chaque note ses propres courbes (M-MID-31). La cocher affiche la hauteur ; le sélecteur propose alors aussi « Hauteur de la note », « Pression de la note » et « Timbre de la note ».
+- **I-MID-26** La hauteur se dessine sur les notes, un demi-ton par ligne ; la pression et le timbre dans la bande du bas. Tant que la hauteur est choisie, la main règle les courbes, pas les notes ; avec un autre choix, les hauteurs restent visibles sur les notes.
+- **I-MID-27** Les gestes sont ceux des automations (I-CRB-03, I-CRB-04, I-CRB-06, I-CRB-17) : double-clic, glisser un point ou une ligne, ⌥ pour courber, sélection au rectangle, cadre à huit poignées. La molette, elle, fait défiler. Haut et bas du cadre amplifient ou réduisent la hauteur autour de celle de la note.
+- **I-MID-28** À la main, la hauteur va par dixièmes de demi-ton, avec un cran sur les demi-tons entiers ; pression et timbre vont par 1 %. ⇧ est dix fois plus fin.
+- **I-MID-29** Là où plusieurs courbes se croisent, les notes sélectionnées répondent d'abord.
+- **I-MID-30** ⌘C copie les points sélectionnés ; ⌘V les pose sur les notes sélectionnées, depuis le début de chacune. ⌫ n'efface que des points, jamais une note.
+
 ## Enregistrer
 
 - **I-MID-11** Le rond [ o ] d'un groupe l'arme. S'il fait partie de la sélection, les autres zones sélectionnées suivent.

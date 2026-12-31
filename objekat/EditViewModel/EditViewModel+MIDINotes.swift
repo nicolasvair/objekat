@@ -28,6 +28,8 @@ extension EditViewModel {
         /// A passage of expression copied INSTEAD of notes (its points from beat 0), and how long it lasts.
         var expression: MidiExpressionLane? = nil
         var expressionLength: Double = 0
+        /// Points of the notes' curves copied INSTEAD of notes.
+        var curves: MidiCurvePassage? = nil
     }
 
     /// Every MIDI clip in the project (top-level + descendants of groups), flattened.
@@ -173,9 +175,11 @@ extension EditViewModel {
     /// goes to the end of what was pasted (`seekRequest`, like the objects' paste), so a second ⌘V
     /// chains onto the first.
     func pasteMidiNotes() {
-        guard let cb = midiNotesClipboard, !cb.notes.isEmpty || cb.expression != nil,
+        guard let cb = midiNotesClipboard, !cb.notes.isEmpty || cb.expression != nil || cb.curves != nil,
               let targetID = midiPasteTargetClipID(cb),
               let clip = find(id: targetID), clip.isMIDI else { return }
+
+        if let curves = cb.curves { pasteMidiCurves(curves, inClip: targetID); return }
 
         let secPerBeat = 60.0 / tempo
         let g = effectiveSnapGrid

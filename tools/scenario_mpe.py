@@ -11,6 +11,8 @@ The synth's own reverb keeps the pitch it has just left for half a second: nothi
   D  started in the middle, trimmed, cut, joined, looped, duplicated, consolidated
   E  edges mask a curve, the frame stretches it; undo; the file (format 60) reopened; refusals; live playing survives edits
 
+  F  points selected, copied onto other notes, cut
+
     ./scenario_mpe.py /path/to/objekat.app
 
 Exit: 0 if every assertion passes, 1 if one fails, 2 on bad usage.
@@ -285,6 +287,36 @@ try:
                 break
             time.sleep(0.1)
         check("E9 reopened as it was", c.send("midi.list_notes", {"id": m})["mpe"] and notes(m) == was, notes(m))
+
+        print("\n== F the hand's selection: copy, paste, cut")
+        c.send("project.new")
+        c.send("project.save_as", {"path": os.path.join(tmp, "r", "r.objekat")})
+        c.send("project.set_tempo", {"bpm": 120})
+        m = clip(0, 8, 0, [(60, 0, 2, {"bend": [(0, 0, 0.4), (0.5, 2), (1.5, -1)]}), (64, 2, 2, {"bend": [(0.25, 5), (1.8, 1)]}), (67, 4, 2, {})])
+        a, b, d = [n["id"] for n in notes(m)]
+        pick = lambda **k: c.send("midi.select_curve_points", dict(k, id=m, kind="bend"))
+        bend = lambda i: notes(m)[i].get("bend", [])
+        near_pts = lambda p, q: len(p) == len(q) and all(near(x, y, 1e-6) for r, s in zip(p, q) for x, y in zip(r[:2], s[:2]))
+        try:
+            pick()
+            check("F1 refused with the piano roll closed", False)
+        except ObjekatError:
+            check("F1 refused with the piano roll closed", True)
+        c.send("midi.piano_roll", {"id": m, "open": True})
+        check("F2 every point; the piano roll shows the pitch", len(pick()["points"]) == 5 and c.send("midi.expressions", {"id": m})["shown"] == "note.bend")
+        pick(points=[[a, 0], [a, 1]])
+        c.send("edit.copy")
+        c.send("midi.select_notes", {"id": m, "note_ids": [b, d]})
+        c.send("edit.paste")
+        check("F3 pasted on the notes selected: what was under the passage goes, the rest stays",
+              near_pts(bend(1), [[0, 0], [1, 2], [3.6, 1]]) and near_pts(bend(2), [[0, 0], [1, 2]]) and near(bend(2)[0][2], 0.4, 1e-6), (bend(1), bend(2)))
+        c.send("edit.undo")
+        check("F4 one undo", near_pts(bend(1), [[0.5, 5], [3.6, 1]]) and bend(2) == [], (bend(1), bend(2)))
+        pick(points=[[a, 1]])
+        c.send("edit.cut")
+        check("F5 cut takes the point, the notes stay", near_pts(bend(0), [[0, 0], [3, -1]]) and len(notes(m)) == 3, bend(0))
+        c.send("midi.set_mpe", {"id": m, "enabled": False})
+        check("F6 MPE off: the curve is no longer shown", c.send("midi.expressions", {"id": m})["shown"] is None)
 finally:
     proc.terminate()
     proc.wait(20)

@@ -343,6 +343,7 @@ extension EditViewModel {
         // is worse. Pruning would have to compare the curves point by point to know the
         // difference; letting go costs one rectangle.
         clearAutomationPointSelection()
+        if midiCurveSelection?.points.isEmpty == false { midiCurveSelection?.points = [] }   // the same reason
 
         if let snapDefs = snapshot.consolidateDefinitions {
             consolidateDefinitions = snapDefs

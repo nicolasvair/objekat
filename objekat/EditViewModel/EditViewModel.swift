@@ -272,11 +272,14 @@ final class EditViewModel {
             if !selectedMidiNoteIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
             // Whatever selects notes, or lets go of them, lets go of the passage of expression: one thing under ⌫.
             if midiExpressionRange != nil { midiExpressionRange = nil }
+            if midiCurveSelection != nil { midiCurveSelection = nil }
         }
     }
     /// The passage of an expression selected in a piano roll (@see EditViewModel+MidiExpressions). Read through
     /// `liveMidiExpressionRange`, written through `selectMidiExpression`.
     var midiExpressionRange: MidiExpressionRange? = nil
+    /// The points of the notes' curves selected (@see EditViewModel+MidiCurves). Read through `liveMidiCurveSelection`.
+    var midiCurveSelection: MidiCurveSelection? = nil
     /// The automation points selected in the open bands. EXCLUSIVE with `selectedMidiNoteIDs`: ⌫
     /// must have exactly one thing in front of it (@see setAutomationPointSelection).
     ///

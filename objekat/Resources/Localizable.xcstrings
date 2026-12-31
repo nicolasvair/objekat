@@ -21438,6 +21438,121 @@
         }
       }
     },
+    "midi.curve.bend": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note pitch"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altura de la nota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hauteur de la note"
+          }
+        }
+      }
+    },
+    "midi.curve.paste.noNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No note is selected to receive the curve."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay ninguna nota seleccionada para recibir la curva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune note n'est sélectionnée pour recevoir la courbe."
+          }
+        }
+      }
+    },
+    "midi.curve.pressure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note pressure"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Presión de la nota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pression de la note"
+          }
+        }
+      }
+    },
+    "midi.curve.semitones": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ st"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ st"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ dt"
+          }
+        }
+      }
+    },
+    "midi.curve.timbre": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note timbre"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timbre de la nota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timbre de la note"
+          }
+        }
+      }
+    },
     "midi.expression.bend": {
       "extractionState": "manual",
       "localizations": {
@@ -22009,6 +22124,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Crayon : glisser dessine"
+          }
+        }
+      }
+    },
+    "pianoRoll.mpe.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each note has its own pitch, pressure and timbre. The instrument must be in MPE mode."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada nota tiene su propia altura, presión y timbre. El instrumento debe estar en modo MPE."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque note a sa hauteur, sa pression et son timbre. L’instrument doit être en mode MPE."
           }
         }
       }

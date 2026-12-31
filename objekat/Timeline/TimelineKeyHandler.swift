@@ -674,6 +674,10 @@ extension TimelineView {
                 else if vm.liveMidiExpressionRange != nil {
                     DispatchQueue.main.async { vm.deleteSelectedMidiExpression() }  // internal undo push
                 }
+                // The notes' curves: ⌫ takes the points selected, never a note, and is swallowed with none.
+                else if vm.liveMidiCurveSelection != nil {
+                    DispatchQueue.main.async { vm.deleteSelectedMidiCurvePoints() }  // internal undo push
+                }
                 // The piano roll: if notes are selected, we delete them (NOT the clip).
                 // That is the 'we are in the piano roll' signal on the keyboard's side.
                 else if !vm.selectedMidiNoteIDs.isEmpty {
@@ -939,7 +943,7 @@ extension TimelineView {
                     // Where ⌘D serves something else (cards, notes, expressions), ⌥ is ignored.
                     if flags.contains(.command), flags.contains(.option), !vm.pluginSurfaceHasKeyboard,
                        !vm.sendSurfaceHasKeyboard,
-                       vm.timeSelection != nil || (vm.liveMidiExpressionRange == nil && vm.selectedMidiNoteIDs.isEmpty) {
+                       vm.timeSelection != nil || (vm.liveMidiExpressionRange == nil && vm.liveMidiCurveSelection == nil && vm.selectedMidiNoteIDs.isEmpty) {
                         DispatchQueue.main.async { vm.duplicateSelectedInserting() }  // internal undo step
                         return nil
                     }

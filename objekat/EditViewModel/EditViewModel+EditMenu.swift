@@ -37,8 +37,8 @@ extension EditViewModel {
         } else if sendSurfaceHasKeyboard {
             // The send cards hold the keyboard and have no ⌘D: a dead key, not a duplication of the
             // OBJECTS the hand is plainly not pointing at.
-        } else if liveMidiExpressionRange != nil {
-            // A passage of expression has no ⌘D: a dead key, not a duplication of the clip.
+        } else if liveMidiExpressionRange != nil || liveMidiCurveSelection != nil {
+            // A passage of expression, a note's curve, has no ⌘D: a dead key, not a duplication of the clip.
         } else if !selectedMidiNoteIDs.isEmpty {
             duplicateSelectedMidiNotes()   // the piano-roll context (internal undo push)
         } else {
@@ -57,11 +57,13 @@ extension EditViewModel {
     }
 
     /// ⌘A. The Inputs tab's list when it holds the keyboard (@see KeyboardClaim); the piano-roll context:
-    /// every note of the focused clip; else every object.
+    /// every note of the focused clip, or every point when the hand is in the notes' curves; else every object.
     func performSelectAllShortcut() {
         // A list that holds the keyboard and selects its own rows (the Inputs tab) takes it first.
         if KeyboardClaim.shared.performSelectAll() { return }
-        if let cid = focusedMidiClipID, let clip = find(id: cid), midiEditorPlace(of: clip) != nil {
+        if liveMidiCurveSelection != nil {
+            selectAllMidiCurvePoints()
+        } else if let cid = focusedMidiClipID, let clip = find(id: cid), midiEditorPlace(of: clip) != nil {
             selectedMidiNoteIDs = shownMidiNoteIDs(of: clip)   // never a note masked behind an edge
         } else {
             selectAll()
@@ -110,6 +112,9 @@ extension EditViewModel {
         } else if liveMidiExpressionRange != nil {
             cutSelectedMidiExpression()    // the band under the notes (internal undo push)
             return .midiNotes
+        } else if liveMidiCurveSelection != nil {
+            cutSelectedMidiCurvePoints()   // the notes' curves (internal undo push)
+            return .midiNotes
         } else if !selectedMidiNoteIDs.isEmpty {
             cutSelectedMidiNotes()         // the piano-roll context (internal undo push)
             return .midiNotes
@@ -146,6 +151,9 @@ extension EditViewModel {
             return .automation
         } else if liveMidiExpressionRange != nil {
             copySelectedMidiExpression()       // the band under the notes
+            return .midiNotes
+        } else if liveMidiCurveSelection != nil {
+            copySelectedMidiCurvePoints()      // the notes' curves
             return .midiNotes
         } else if !selectedMidiNoteIDs.isEmpty {
             copySelectedMidiNotes()            // the piano-roll context

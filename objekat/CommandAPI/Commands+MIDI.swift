@@ -280,12 +280,13 @@ extension CommandRegistry {
                  summary: "The expressions of a MIDI clip: `[{kind, points: [[beat, value], …]}]` — beats from the clip's "
                         + "start (negative = behind a trimmed edge), a value holds until the next point. `kind`: bend "
                         + "(0…16383, 8192 = centre), pressure, cc<n>, poly<pitch> (0…127). `shown` = the one the piano roll "
-                        + "shows under its notes (`velocity` = the notes' velocities), null = none.",
+                        + "shows under its notes (`velocity` = the notes' velocities, `note.bend` / `note.pressure` / `note.timbre` = the notes' own curves), null = none.",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let clip = try CommandAdapters.requireMIDI(try p.uuid("id"), in: vm)
             return .object(["id": .string(clip.id.uuidString),
-                            "shown": .stringOrNull(vm.showsMidiVelocities(of: clip) ? EditViewModel.velocityBandCode : vm.shownMidiExpression(of: clip)?.code),
+                            "shown": .stringOrNull(vm.showsMidiVelocities(of: clip) ? EditViewModel.velocityBandCode
+                                : vm.shownMidiCurve(of: clip).map(EditViewModel.midiCurveCode) ?? vm.shownMidiExpression(of: clip)?.code),
                             "expressions": .array(clip.midiExpressions.map(CommandAdapters.expressionPayload))])
         }
 
@@ -337,6 +338,41 @@ extension CommandRegistry {
                 throw CommandError(code: .invalid_state, message: "the piano roll of \(id.uuidString) is not open on screen")
             }
             return CommandAdapters.selectionPayload(vm)
+        }
+
+        register("midi.select_curve_points",
+                 summary: "Selects points of the notes' own curves (MPE) in a MIDI clip's OPEN piano roll, as the hand does: the "
+                        + "piano roll shows that curve and `edit.copy` / `edit.cut` / `edit.paste` act on the points — a paste lays "
+                        + "them on the notes selected. Without `points`, all those shown, of the notes selected or of every note. "
+                        + "The notes selected stay. Answers `points`.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip, its MPE on."),
+                          ParamSpec("kind", "string", "bend | pressure | timbre."),
+                          ParamSpec("points", "array<array>", required: false, "[[note_id, index], …]; empty = none.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            let clip = try CommandAdapters.requireMIDI(id, in: vm)
+            guard let kind = MidiNoteCurveKind(rawValue: try p.string("kind")) else {
+                throw CommandError(code: .bad_params, message: "kind: bend, pressure or timbre")
+            }
+            let asked = try p.raw["points"]?.arrayValue.map { try $0.map { e -> MidiCurvePointRef in
+                guard let a = e.arrayValue, a.count == 2, let n = a[0].stringValue.flatMap(UUID.init(uuidString:)), let i = a[1].doubleValue,
+                      let count = clip.midiNotes.first(where: { $0.id == n })?.curves[kind].count, i >= 0, i < Double(count) else {
+                    throw CommandError(code: .bad_params, message: "each point is [note_id, index] of a point there is")
+                }
+                return .init(noteID: n, index: Int(i))
+            } }
+            vm.select(id, additive: false)
+            if vm.shownMidiCurve(of: clip) != kind { vm.showMidiCurve(kind, inClip: id) }
+            vm.selectMidiCurvePoints(Set(asked ?? []), kind: kind, inClip: id)
+            if asked == nil { vm.selectAllMidiCurvePoints() }
+            guard let live = vm.liveMidiCurveSelection else {
+                vm.midiCurveSelection = nil
+                throw CommandError(code: .invalid_state, message: "MPE is off, or the piano roll of \(id.uuidString) is not open on screen")
+            }
+            return .object(["id": .string(id.uuidString),
+                            "points": .array(live.points.sorted { ($0.noteID.uuidString, $0.index) < ($1.noteID.uuidString, $1.index) }
+                                .map { .array([.string($0.noteID.uuidString), .int($0.index)]) })])
         }
 
         // MARK: the piano roll as a surface of the keyboard (notes' clipboard, @see EditViewModel+MIDINotes)

@@ -50,8 +50,11 @@ struct PianoRollView: View {
     /// The expression shown under the notes (@see MidiExpressionBand), and the height it takes: nothing when there is none.
     private var expressionKind: MidiExpressionKind? { viewModel.shownMidiExpression(of: object) }
     private var showsVelocities: Bool { viewModel.showsMidiVelocities(of: object) }
+    /// The curve of the notes the hand edits (MPE): the bend on the notes themselves, the others in the band.
+    private var curveKind: MidiNoteCurveKind? { viewModel.shownMidiCurve(of: object) }
+    private var editsBend: Bool { curveKind == .bend }
     private var expressionHeight: Double {
-        expressionKind == nil && !showsVelocities ? 0 : (bandHeight * 0.32).clamped(to: 26...90)
+        expressionKind == nil && !showsVelocities && (curveKind == nil || editsBend) ? 0 : (bandHeight * 0.32).clamped(to: 26...90)
     }
 
     /// The height reserved for drawing the notes (the band minus the expression and the control band).
@@ -229,6 +232,11 @@ struct PianoRollView: View {
             if let kind = expressionKind {
                 MidiExpressionBand(viewModel: viewModel, object: object, kind: kind, pixelsPerSecond: pixelsPerSecond,
                                    secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
+            } else if let kind = curveKind, kind != .bend {
+                MidiCurveLayer(viewModel: viewModel, object: object, geo: bandCurves(kind), secPerBeat: secPerBeat,
+                               width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
+                    .background(Color.primary.opacity(0.05))
+                    .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.18)).frame(height: 0.5) }
             } else if showsVelocities {
                 MidiVelocityBandView(viewModel: viewModel, object: object, pixelsPerSecond: pixelsPerSecond,
                                      secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
@@ -253,11 +261,53 @@ struct PianoRollView: View {
                                 .stroke(isSel ? Color.white : Color.black.opacity(0.45),
                                         lineWidth: isSel ? 1.5 : 0.5)
                         )
+                        .opacity(editsBend ? 0.55 : 1)
                         .frame(width: r.width, height: r.height)
                         .offset(x: r.minX, y: r.minY)
                         .allowsHitTesting(false)
                 }
             } }
+
+            if editsBend {
+                MidiCurveLayer(viewModel: viewModel, object: object, geo: bendCurves, secPerBeat: secPerBeat,
+                               width: width, height: noteAreaHeight, noteAt: { note(at: $0)?.id }, onSeekToTime: onSeekToTime)
+            } else {
+                if object.mpe { bendLines }
+                noteHands
+            }
+        }
+    }
+
+    /// The bends of the notes, to be read only: the hand has the notes.
+    private var bendLines: some View {
+        PerceivedCanvas { [geo = bendCurves] ctx, _ in
+            for tr in geo.traces where !tr.points.isEmpty {
+                var line = Path()
+                line.addLines(geo.path(tr))
+                ctx.stroke(line, with: .color(.black.opacity(0.4)), lineWidth: 2.5)
+                ctx.stroke(line, with: .color(.white.opacity(0.75)), lineWidth: 1)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The bends lie on the notes: a semitone is a row.
+    private var bendCurves: MidiCurveGeometry {
+        MidiCurveGeometry(kind: .bend, pxPerBeat: secPerBeat * pixelsPerSecond, pxPerUnit: rowHeight,
+                          traces: object.midiNotes.compactMap { n in rect(for: n).map { trace(n, .bend, y0: $0.midY) } })
+    }
+
+    private func bandCurves(_ kind: MidiNoteCurveKind) -> MidiCurveGeometry {
+        MidiCurveGeometry(kind: kind, pxPerBeat: secPerBeat * pixelsPerSecond, pxPerUnit: max(1, expressionHeight - 12),
+                          traces: visibleNotes.map { trace($0, kind, y0: expressionHeight - 6) })
+    }
+
+    private func trace(_ n: MidiNote, _ kind: MidiNoteCurveKind, y0: Double) -> MidiCurveGeometry.Trace {
+        .init(noteID: n.id, start: n.startBeat, length: n.lengthBeats, points: n.curves[kind], y0: y0)
+    }
+
+    /// The frame of the notes selected, and the hand on the notes.
+    @ViewBuilder private var noteHands: some View {
 
             // The frame of the selected notes
             if let box = frameBox {
@@ -323,7 +373,6 @@ struct PianoRollView: View {
                         break
                     }
                 }
-        }
     }
 
     // MARK: - Control band (oct / crop / zoom)
@@ -348,6 +397,17 @@ struct PianoRollView: View {
             }
             .toggleStyle(.checkbox)
             .controlSize(.mini)
+
+            // MPE: each note plays its own curves.
+            Toggle(isOn: Binding(
+                get: { object.mpe },
+                set: { _ in viewModel.toggleMPE(clip: object.id) }
+            )) {
+                Text(verbatim: "MPE").font(.system(size: 9)).foregroundStyle(.white.opacity(0.85))
+            }
+            .toggleStyle(.checkbox)
+            .controlSize(.mini)
+            .help(L("pianoRoll.mpe.help"))
 
             // Zoom +/-: the height per note (global), decoupled from the vertical zoom.
             HStack(spacing: 2) {
@@ -404,9 +464,9 @@ struct PianoRollView: View {
         HStack(spacing: 2) {
             // The strip is dark in both themes: the chip takes its dark colours.
             SelectorChip(title: showsVelocities ? L("midi.expression.velocity")
-                         : expressionKind.map(EditViewModel.midiExpressionName) ?? L("pianoRoll.expression"),
+                         : curveKind.map(EditViewModel.midiCurveName) ?? expressionKind.map(EditViewModel.midiExpressionName) ?? L("pianoRoll.expression"),
                          height: 16) { [kind = expressionKind, velocities = showsVelocities] in
-                expressionEntries(kind: kind, velocities: velocities)
+                expressionEntries(kind: kind, velocities: velocities, curve: curveKind)
             }
             .fixedSize()
             .environment(\.colorScheme, .dark)
@@ -417,8 +477,8 @@ struct PianoRollView: View {
         }
     }
 
-    /// « Hide » (at hand whatever the clip holds), the velocities, the kinds the clip holds, the usual others.
-    private func expressionEntries(kind: MidiExpressionKind?, velocities: Bool) -> [SelectorEntry] {
+    /// « Hide » (at hand whatever the clip holds), the velocities, the notes' own curves (MPE), the kinds the clip holds, the usual others.
+    private func expressionEntries(kind: MidiExpressionKind?, velocities: Bool, curve: MidiNoteCurveKind?) -> [SelectorEntry] {
         func line(_ k: MidiExpressionKind) -> SelectorEntry {
             .choice(EditViewModel.midiExpressionName(k), isOn: !velocities && k == kind) {
                 viewModel.showMidiExpression(k, inClip: object.id)
@@ -427,11 +487,18 @@ struct PianoRollView: View {
         let held = object.midiExpressions.map(\.kind)
         var list: [SelectorEntry] = [
             .choice(L("pianoRoll.expression.hide"), isOn: false,
-                    isEnabled: kind != nil || velocities) { viewModel.showMidiExpression(nil, inClip: object.id) },
+                    isEnabled: kind != nil || velocities || curve != nil) { viewModel.showMidiExpression(nil, inClip: object.id) },
             .divider,
             .choice(L("midi.expression.velocity"), isOn: velocities) { viewModel.showMidiVelocities(inClip: object.id) },
             .divider,
         ]
+        // MPE: the notes' own curves, before what the whole clip shares.
+        if object.mpe {
+            list += MidiNoteCurveKind.allCases.map { k in
+                .choice(EditViewModel.midiCurveName(k), isOn: k == curve) { viewModel.showMidiCurve(k, inClip: object.id) }
+            }
+            list.append(.divider)
+        }
         list += held.map(line)
         if !held.isEmpty { list.append(.divider) }
         list += EditViewModel.usualMidiExpressions.filter { !held.contains($0) }.map(line)
