@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 60
+    static let formatVersion = 61
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -430,6 +430,12 @@ enum SessionSchema {
         "  \"follows\" = its notes take theirs from the chord the reference plays where they start. Nothing is written of the",
         "  correction: it is computed again, the bends stay the notes' own. tuningDetached (true only) — on a note of a clip that",
         "  follows: it keeps its own height. Absent or unknown = free; a build that does not know them plays the notes' own heights.",
+        "tempo, timeSigNumerator, timeSigDenominator — crotchets per minute, and the bar: 6/8 lasts three crotchets.",
+        "tempoMap (format 61, optional) — there when the tempo or the bar varies; the three keys above then say what it opens",
+        "  with. { points: [ { at, bpm } ], signatures: [ { at, numerator, denominator } ] }, `at` in CROTCHETS from the project's",
+        "  start. Between two points the tempo goes in a straight line in TIME; two points at one place = a jump; none before the",
+        "  first nor after the last. A signature opens a bar, the one before cut short if need be. A clip's notes are in crotchets",
+        "  from its start, along this map. A build before 61 ignores it and plays the first tempo.",
         "osc (format 46, optional) — the project's OSC: { enabled, listenPort, replyPort }. Listening on UDP listenPort",
         "  while enabled; the LEDs / values sent back go to the last sender, on replyPort. Absent = off, 8000 / 9000.",
         "editorLocks (format 52, optional) — the LOCKED editor windows (Esc and f + H pass over them), by the id of the",

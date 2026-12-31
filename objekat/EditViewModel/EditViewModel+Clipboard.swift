@@ -17,6 +17,8 @@ struct ClipboardContent {
     /// The FREE comments copied (those of the timeline, or of a group that is not itself copied).
     /// The comments of a copied group travel inside `clips[*].comments`, with the group.
     var comments: [TimelineComment] = []
+    /// The tempo map each of `clips` was counted in when it was copied (M-TMP-10).
+    var frames: [UUID: TempoFrame] = [:]
 }
 
 extension EditViewModel {
@@ -232,6 +234,7 @@ extension EditViewModel {
             )
         }
         idMap[item.id] = copy.id
+        rememberCopy(copy.id, of: item)
         return copy
     }
 
@@ -318,7 +321,8 @@ extension EditViewModel {
             originLane: (clips.map(\.lane) + notes.map(\.lane)).min()!,
             selectionDuration: nil,
             lanes: nil,
-            comments: notes
+            comments: notes,
+            frames: Dictionary(clips.map { ($0.id, tempoFrame(of: $0.id)) }) { a, _ in a }
         )
         // Tabs INC2: lets `Workspace` hoist this clipboard, with its origin context, into its own
         // cross-project record — a no-op outside a multi-tab session (nil hook).
@@ -390,6 +394,7 @@ extension EditViewModel {
             let newAbsStart = src.startTime + pasteDt
             let targetDL    = src.lane + laneShift
             let copy        = makeCopy(src, startTime: newAbsStart, lane: targetDL, idMap: &idMap)
+            tempoPlaces[copy.id] = TempoPlace(frame: cb.frames[src.id] ?? projectFrame, start: src.startTime)
             maxAbsEnd       = max(maxAbsEnd, newAbsStart + src.duration)
 
             let spot = pastePlacement(targetDL: targetDL, anchorDL: cb.originLane + laneShift,
@@ -415,6 +420,7 @@ extension EditViewModel {
                 allPasted.append(placed)
             }
         }
+        settleTempo(allPasted.map(\.id))
         // A sender added BEFORE the aux it aims at could not be wired along the way: the
         // final reconciliation catches the order up (it is idempotent).
         resyncAllSends()
@@ -466,6 +472,7 @@ extension EditViewModel {
         defer { fragmentsKeepPlugins = false }
         var capturedGroupIDs: Set<UUID> = []
         var fragments: [SoundObject] = []
+        fragmentFrames = [:]
 
         for rawEntry in laneEntries {
             guard lanes.contains(rawEntry.displayLane) else { continue }
@@ -531,6 +538,7 @@ extension EditViewModel {
                 // The same sound seen through the zone's window (@see ClipReading.window).
                 frag.takeMatter(of: entry.item.reading, from: fragStart - s)
                 fragments.append(frag)
+                fragmentFrames[frag.id] = tempoFrame(of: entry.item.id)
 
             case .midiClip:
                 // The same semantics as audio clips: the fragment is the same matter seen through a
@@ -554,6 +562,7 @@ extension EditViewModel {
                 )
                 adopt(piece, in: &frag)
                 fragments.append(frag)
+                fragmentFrames[frag.id] = tempoFrame(of: entry.item.id)
 
             case .aux:
                 fragments.append(entry.item.derivedCopy(
@@ -621,6 +630,7 @@ extension EditViewModel {
                     frag.loopRangeEnd   = looped.loopEnd
                 }
                 fragments.append(frag)
+                fragmentFrames[frag.id] = tempoFrame(of: entry.item.id)
             }
         }
         return (fragments, capturedGroupIDs)
@@ -644,7 +654,8 @@ extension EditViewModel {
             originLane: sel.lanes.min()!,
             selectionDuration: hi - lo,
             lanes: sel.lanes,
-            comments: notes
+            comments: notes,
+            frames: fragmentFrames
         )
         // Tabs INC2: a zone is hoisted exactly as an object copy is — without this, a zone copied
         // here left the cross-tab record stale (or empty): a brand-new tab pasted nothing, or the
@@ -768,7 +779,7 @@ extension EditViewModel {
                     obj.startTime    += delta
                     // A MIDI clip has no source offset: its notes are relative to its start, so they
                     // are laid in the new frame (and a looping one's bounds with them).
-                    if obj.isMIDI { adopt(midiPiece(of: obj, from: delta, freshIDs: false), in: &obj) }
+                    if obj.isMIDI { adopt(midiPiece(of: obj, from: delta, freshIDs: false, start: s), in: &obj) }
                     obj.duration      = e - hi
                     obj.fadeIn        = fi
                     EditViewModel.clampFades(&obj)   // the mirror of the branch above
@@ -782,7 +793,7 @@ extension EditViewModel {
                     // leaves the loop in phase. The bounds become negative, like the right half of a
                     // cut (@see loopedGroupRightHalf).
                     if let rebased, case .group = obj.kind {
-                        obj.shiftContent(by: rebased.shift)   // children and the group's comments
+                        shiftPattern(of: &obj, by: rebased.shift)   // children and the group's comments
                         obj.loopRangeStart = rebased.loopStart
                         obj.loopRangeEnd   = rebased.loopEnd
                     }
@@ -1176,6 +1187,7 @@ extension EditViewModel {
         // A translate lifts each object out and puts it back somewhere else — another
         // lane, inside a group, out of one. Every one of those ENDS a crossfade, and
         // the fades have to go with it (@see withCrossfadeRefit).
+        rememberPlaces(anchors.keys)
         withCrossfadeRefit(around: Set(anchors.keys)) {
             var placed: [SoundObject] = []
             for (id, anchor) in anchors {
@@ -1203,6 +1215,7 @@ extension EditViewModel {
                 placed.append(placeClip(obj, snapshot: snapshot, excludingGroups: excluded))
             }
 
+            settleTempo(placed.map(\.id))
             for obj in placed { resolveOverlaps(for: obj.id) }
             applyCommentCarry(noteCarry, dt: dt, copying: false)
             selectedIDs = Set(placed.map(\.id))
@@ -1233,6 +1246,7 @@ extension EditViewModel {
         for f in copies {
             placed.append(placeClip(f, snapshot: snapshot))
         }
+        settleTempo(placed.map(\.id))
         for obj in placed { resolveOverlaps(for: obj.id) }
         // The zone's comments are copied too (the originals stay: it is a copy), into the frame
         // each target row belongs to.
@@ -1311,6 +1325,7 @@ extension EditViewModel {
             resyncAllSends()
 
             sanitizeInfiniteConflicts(newlyPlaced: placed.map(\.id))
+            settleTempo(placed.map(\.id))
             for obj in placed { resolveOverlaps(for: obj.id) }
             layCommentPlan(notePlan)
             selectedIDs = Set(placed.map(\.id)).union(inside)
@@ -1358,6 +1373,7 @@ extension EditViewModel {
             resyncAllSends()
 
             sanitizeInfiniteConflicts(newlyPlaced: added.map(\.id))
+            settleTempo(added.map(\.id))
             // Every kind, as with paste (resolveOverlaps handles clips, MIDI, auxes and groups).
             for dup in added { resolveOverlaps(for: dup.id) }
             let dupNotes = layCommentPlan(notePlan)

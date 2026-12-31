@@ -826,17 +826,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
         return LoopRetrim.markerPositions(start: r.start, end: r.end, frame: f, duration: duration)
     }
 
-    /// Stretches the loop's IN/OUT bounds (local seconds) by `ratio` — a tempo remap stretches the
-    /// musical content they point into (@see EditViewModel.resyncPositionsAfterTempoChange).
-    /// Bounds never set stay unset.
-    mutating func scaleLoopRange(by ratio: Double) {
-        guard ratio.isFinite, ratio > 0, ratio != 1 else { return }
-        if let s = loopRangeStart { loopRangeStart = s * ratio }
-        if let e = loopRangeEnd { loopRangeEnd = e * ratio }
-    }
-
     /// The musical times of a MIDI clip counted again, the seconds they stand for not moving
-    /// (@see EditViewModel.recountMidiBeats). Masked notes and expressions follow like the others.
+    /// (@see EditViewModel.steady). Masked notes and expressions follow like the others.
     mutating func scaleMidiBeats(by ratio: Double) {
         guard case .midiClip(var notes, let length) = kind else { return }
         for i in notes.indices { notes[i].startBeat *= ratio; notes[i].lengthBeats *= ratio; notes[i].curves.scale(by: ratio) }
@@ -845,6 +836,21 @@ struct SoundObject: Identifiable, Codable, Equatable {
             var l = lane
             for i in l.points.indices { l.points[i].beat *= ratio }
             return l
+        }
+    }
+
+    /// The musical times of a MIDI clip rewritten one by one, masked ones included: `f` says where a crotchet of the clip goes.
+    mutating func mapMidiBeats(_ f: (Double) -> Double) {
+        guard case .midiClip(var notes, let length) = kind else { return }
+        for i in notes.indices {
+            let a = notes[i].startBeat, from = f(a)
+            notes[i].lengthBeats = f(a + notes[i].lengthBeats) - from
+            notes[i].startBeat = from
+            notes[i].curves.mapTimes { f(a + $0) - from }
+        }
+        kind = .midiClip(notes: notes, lengthBeats: f(length))
+        for l in midiExpressions.indices {
+            for p in midiExpressions[l].points.indices { midiExpressions[l].points[p].beat = f(midiExpressions[l].points[p].beat) }
         }
     }
 
@@ -879,12 +885,6 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// False for a mark waiting behind an edge: kept, but neither drawn, grabbed nor snapped to.
     func showsMarker(at t: Double) -> Bool {
         t >= markerWindow.lowerBound - 1e-9 && t <= markerWindow.upperBound + 1e-9
-    }
-    /// Stretches in time what is held in seconds from the object's own zero over MUSICAL content: its
-    /// automation points and its marks (a tempo change, @see EditViewModel.resyncPositionsAfterTempoChange).
-    mutating func scaleCurvesAndMarkers(by k: Double) {
-        automation = automation.timeScaled(by: k)
-        markers    = markers.timeScaled(by: k)
     }
     /// The object's own colour as 0xRRGGBB: the free colour if it has one, otherwise the old pastel
     /// its `colorIndex` points at. nil = none (the stem's).

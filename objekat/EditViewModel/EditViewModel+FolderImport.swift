@@ -321,6 +321,10 @@ extension EditViewModel {
                     add(obj)
                 }
             }
+            if case .midi(let m) = entry {        // written in crotchets: laid by the tempo of its place, whatever the grid
+                tempoPlaces[obj.id] = TempoPlace(frame: TempoFrame(map: TempoMap(bpm: m.bpm)), start: obj.startTime)
+                settleTempo([obj.id], musical: true)
+            }
             resolveOverlaps(for: obj.id)
             placed.append(obj.id)
         }

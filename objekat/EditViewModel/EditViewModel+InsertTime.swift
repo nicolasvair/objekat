@@ -105,6 +105,7 @@ extension EditViewModel {
         let after = insertionUnits(container: container, rows: rows)
         let movers = after.units.filter { $0.startTime >= lo - 1e-6 }.map(\.id)
 
+        rememberPlaces(movers)
         batchItemsMutation {
             for id in movers {
                 update(id: id) { o in
@@ -118,6 +119,7 @@ extension EditViewModel {
         for id in movers {
             if let o = find(id: id) { syncPosition(o) }
         }
+        settleTempo(movers)
         outcome.shifted = movers.count
 
         // The FREE comments of the scope (the container's own, the timeline's, the groups' that no
@@ -310,6 +312,8 @@ extension EditViewModel {
 
         // While playing, the cut is HEARD at once and the graph rebuilt at the end (@see `cut`).
         pushUndo()
+        tempoMapFollows = marksFollow
+        defer { tempoMapFollows = false }
         let outcome = rippleInsertTime(at: lo, length: length, container: container, rows: rows,
                                        skipTimelineComments: marksFollow, joinGroups: join,
                                        zoneStart: zoneStart, roomAtEnd: roomAtEnd)
@@ -318,7 +322,12 @@ extension EditViewModel {
             let band  = insertMarkerLanes(at: lo, length: length)
             let notes = insertComments(at: lo, length: length)     // all three run: no short-circuit
             let loop  = insertLoopRegion(at: lo, length: length)
-            marksMoved = band || notes || loop
+            // The map of the project too (M-TMP-12): the blank takes the tempo and the bar of its place, a duplicated zone its own.
+            let map = followTime { m in
+                let q = m.beat(at: lo)
+                return zoneStart.map { m.duplicating(m.beat(at: $0)..<q) } ?? m.inserting(length * m.bpm(atBeat: q) / 60, at: q)
+            }
+            marksMoved = band || notes || loop || map
         }
         guard outcome.changed || marksMoved else {
             dropUndoPoint()

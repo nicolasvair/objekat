@@ -534,7 +534,7 @@ extension EditViewModel {
         if let g = find(id: id), !g.isInfiniteBus, let r = g.loopMarkerLocalRange, let f = g.loopMarkerFrame,
            f.shift > 0, r.end + f.shift <= g.duration + SliverFloor.duration {
             update(id: id) { o in
-                o.shiftContent(by: f.shift)
+                shiftPattern(of: &o, by: f.shift)
                 o.loopRangeStart = r.start + f.shift
                 o.loopRangeEnd = r.end + f.shift
             }
@@ -776,6 +776,7 @@ extension EditViewModel {
         // between siblings of one lane, and these stop being siblings of what they
         // leave behind. Nothing put the zone's fades away, and each object went on
         // wearing the one the zone had given it (@see withCrossfadeRefit).
+        rememberPlaces(clipIDs)
         withCrossfadeRefit(around: clipIDs) {
             guard let group = find(id: groupID), case .group = group.kind else { return }
             guard let grabbedBaseLane = anchors[grabbedID]?.lane else { return }
@@ -804,6 +805,7 @@ extension EditViewModel {
             selectedIDs.subtract(movedIDs)
 
             for child in moved { addChild(child, toGroupID: groupID) }
+            settleTempo(moved.map(\.id))
             for child in moved { resolveOverlaps(for: child.id) }
             // The membership has changed: a send between siblings can become routable or stop
             // being so. resyncAllSends reconciles both ways.
@@ -819,6 +821,7 @@ extension EditViewModel {
     ) {
         // Leaving a container ENDS every crossfade the ejected were in, for the same
         // reason as entering one: a zone lives between siblings (@see withCrossfadeRefit).
+        rememberPlaces(childIDs)
         withCrossfadeRefit(around: childIDs) {
             guard let group = find(id: groupID),
                   case .group(let children, let isExpanded) = group.kind else { return }
@@ -852,6 +855,7 @@ extension EditViewModel {
                 items.append(obj)
                 syncAdd(obj)
             }
+            settleTempo(ejected.map(\.id))
             // A pose OVERWRITES, wherever it lands (the same rule as `reparentToGroup`, as the move
             // within a level and as `altEjectFromGroup`): an object brought up to the root over a
             // neighbour of the same lane used to sit ON it, both intact and superposed — the only
@@ -873,6 +877,7 @@ extension EditViewModel {
         if refusesAdding(ids: childIDs, toGroup: targetGroupID) { return }
         // Changing container ENDS every crossfade the movers were in, both with what
         // they leave and with what they join (@see withCrossfadeRefit).
+        rememberPlaces(childIDs)
         withCrossfadeRefit(around: childIDs) {
             guard let source = find(id: sourceGroupID),
                   case .group(let srcChildren, _) = source.kind,
@@ -907,6 +912,7 @@ extension EditViewModel {
                                   isExpanded: isExpanded)
             }
             for child in moved { addChild(child, toGroupID: targetGroupID) }
+            settleTempo(moved.map(\.id))
             for child in moved { resolveOverlaps(for: child.id) }
             // The membership has changed: a send between siblings can become routable or stop
             // being so. resyncAllSends reconciles both ways.
@@ -936,6 +942,7 @@ extension EditViewModel {
                 lane: max(0, baseLane + (anchor.lane - grabbedBaseLane))))
         }
         for obj in copies { add(obj) }
+        settleTempo(copies.map(\.id))
         // Every kind, as with paste (resolveOverlaps handles clips, MIDI, auxes and groups).
         for obj in copies { resolveOverlaps(for: obj.id) }
         // The membership has changed: a send between siblings can become routable or stop
@@ -966,6 +973,7 @@ extension EditViewModel {
                 lane: max(0, grabbedChildLane + (anchor.lane - grabbedBaseLane))))
         }
         for copy in copies { addChild(copy, toGroupID: targetGroupID) }
+        settleTempo(copies.map(\.id))
         for copy in copies { resolveOverlaps(for: copy.id) }
         // The membership has changed: a send between siblings can become routable or stop
         // being so. resyncAllSends reconciles both ways.
@@ -992,6 +1000,7 @@ extension EditViewModel {
                 lane: max(0, anchor.lane + dl)))
         }
         for copy in copies { addChild(copy, toGroupID: groupID) }
+        settleTempo(copies.map(\.id))
         for copy in copies { resolveOverlaps(for: copy.id) }
         // The membership has changed: a send between siblings can become routable or stop
         // being so. resyncAllSends reconciles both ways.

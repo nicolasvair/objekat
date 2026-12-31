@@ -40,6 +40,8 @@ extension EditViewModel {
     /// `inFile`: an export, which ignores the solo (S-EXP-04).
     private func underListening(_ asked: ProjectDocument, inFile: Bool = false) -> ProjectDocument {
         var doc = withoutLetGoFiles(withoutRefusedRoutes(asked))
+        doc.items = steady(doc.items)         // the engine counts the notes at one tempo: each at its instant on the map
+        doc.tempoMap = nil
         doc.tuning = tuningForEngine(doc.items)
         var inFile = inFile
         #if DEBUG
@@ -139,6 +141,7 @@ extension EditViewModel {
         if let objectID {
             guard let id = UUID(uuidString: objectID), let root = rustRenderRoot(id, neutral: neutral) else { return nil }
             doc.items = [root]
+            doc.tempoMap = nil
             doc = withoutRefusedRoutes(doc)
             doc.tuning = tuningForEngine(doc.items)
             // Nothing of the bus it goes through: the Main alone, bare.
@@ -154,7 +157,7 @@ extension EditViewModel {
     /// whose fader, window and fades stay live on the instance: they are left out, and the tail of its chain is let ring.
     private func rustRenderRoot(_ id: UUID, neutral: Bool) -> SoundObject? {
         let given = rustRenderContent.removeValue(forKey: id)
-        guard var root = given ?? find(id: id) else { return nil }
+        guard var root = given ?? find(id: id).map({ steady($0, in: tempoFrame(of: id)) }) else { return nil }   // `given` already is
         // The object alone is as audible as it is in the mix (the caller lays a solo on it otherwise). A bake and a
         // content are the model's, whatever is being listened to.
         if given == nil, !neutral, audibility.isSilenced(root) { root.isMuted = true }
@@ -217,7 +220,7 @@ extension EditViewModel {
         // The paths are absolute in memory: the folder only serves a project that kept relative ones.
         RustDocumentFeed.shared.post(doc, folder: projectURL?.deletingLastPathComponent().path ?? NSTemporaryDirectory(), to: rust)
         withPerceptionTracking {
-            _ = (items, stems, tempo, timeSigNumerator, timeSigDenominator)
+            _ = (items, stems, tempoMap)
             _ = (consolidateDefinitions, fxLinks, recordInputs, inputChains)
             _ = audibility
         } onChange: { [weak self] in

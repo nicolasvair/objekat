@@ -442,6 +442,9 @@ extension CommandRegistry {
             guard bpm.isFinite, bpm > 0 else {
                 throw CommandError(code: .bad_params, message: "bpm must be a positive number")
             }
+            guard vm.tempoMap.constantBPM != nil else {
+                throw CommandError(code: .invalid_state, message: "the tempo follows a curve: set its points with project.set_tempo_map")
+            }
             let before = vm.tempo
             vm.applyTempo(bpm)
             CommandQuestion.noteLimit("bpm", asked: bpm, kept: vm.tempo, tolerance: 0.01)
@@ -467,6 +470,32 @@ extension CommandRegistry {
             return .object(["numerator": .number(Double(vm.timeSigNumerator)), "denominator": .number(Double(vm.timeSigDenominator)),
                             "beat_seconds": .number(beat), "bar_seconds": .number(beat * Double(vm.timeSigNumerator)),
                             "grid": .array(vm.gridLevels.map { .number($0.interval) })])
+        }
+
+        register("project.tempo_map",
+                 summary: "Where the beats of the project fall: `points` ({at, bpm}) and `signatures` ({at, numerator, denominator}), "
+                        + "`at` in crotchets from the project's start; `varies`; and, for each instant of `times` (seconds), its "
+                        + "crotchet, its tempo and its `bar:beat:tick`.",
+                 params: [ParamSpec("times", "array<number>", required: false, "Instants to read, in seconds.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let times: [JSONValue] = p.raw["times"] == nil ? [] : try p.array("times")
+            return .object(CommandAdapters.json(vm.tempoMap, reading: times.compactMap { if case .number(let t) = $0 { return t } else { return nil } }))
+        }
+
+        register("project.set_tempo_map",
+                 summary: "Replaces the project's tempo points, its time signatures, or both. Between two points the tempo goes in a "
+                        + "straight line in time; two points at one place = a jump. In 'bpm' grid mode everything keeps its musical "
+                        + "place, in 'time' mode nothing moves and the notes are counted again; a signature moves nothing. "
+                        + "Tempi are clamped to [20, 300]. One undo step, none when nothing changes. Answers like project.tempo_map.",
+                 params: [ParamSpec("points", "array<object>", required: false, "[{at, bpm}], `at` in crotchets."),
+                          ParamSpec("signatures", "array<object>", required: false, "[{at, numerator, denominator}]."),
+                          ParamSpec("continuing", "bool", required: false, "The next value of the same gesture: no new undo step. Default false.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let map = try CommandAdapters.tempoMap(p, from: vm.tempoMap)
+            vm.applyTempoMap(map, continuing: try p.bool("continuing", or: false))
+            return .object(CommandAdapters.json(vm.tempoMap))
         }
 
         register("project.set_grid_mode",

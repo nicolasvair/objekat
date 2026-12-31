@@ -23,6 +23,8 @@ struct ProjectDocument: Codable {
     var tempo: Double?
     var timeSigNumerator: Int?
     var timeSigDenominator: Int?
+    /// Written when the tempo or the time signature varies (format 61); the three keys above then say what the map opens with.
+    var tempoMap: TempoMap?
     var gridMode: GridMode?
     /// Whether the snap is on, as the project was left. It is a PROJECT's setting and not a
     /// preference of the app: a session built off the grid is meant to reopen off the grid, and
@@ -98,7 +100,7 @@ struct ProjectDocument: Codable {
 
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
-        case version, items, listening, tuning, stems, tempo, timeSigNumerator, timeSigDenominator
+        case version, items, listening, tuning, stems, tempo, timeSigNumerator, timeSigDenominator, tempoMap
         case gridMode, snapEnabled, timeLocked, pitchGrid, viewport, leftPanel, imageSynoptics, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, extensions, editorLocks, audioLocks
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
@@ -110,6 +112,7 @@ struct ProjectDocument: Codable {
          tempo: Double? = nil,
          timeSigNumerator: Int? = nil,
          timeSigDenominator: Int? = nil,
+         tempoMap: TempoMap? = nil,
          gridMode: GridMode? = nil,
          snapEnabled: Bool? = nil,
          timeLocked: Bool? = nil,
@@ -138,6 +141,7 @@ struct ProjectDocument: Codable {
         self.tempo = tempo
         self.timeSigNumerator = timeSigNumerator
         self.timeSigDenominator = timeSigDenominator
+        self.tempoMap = tempoMap
         self.gridMode = gridMode
         self.snapEnabled = snapEnabled
         self.timeLocked = timeLocked
@@ -242,9 +246,7 @@ struct EditSnapshot {
     var consolidateDefinitions: [UUID: ConsolidateDefinition]? = nil
     // Tempo / time signature: without them, undoing a tempo change in BPM mode restored the
     // positions from BEFORE the remap while leaving the new tempo — model and grid out of tune.
-    var tempo: Double? = nil
-    var timeSigNumerator: Int? = nil
-    var timeSigDenominator: Int? = nil
+    var tempoMap = TempoMap(bpm: 120)
     // The marker rows and the comments: they live beside `items`, so nothing else in the snapshot
     // carries them. Restoring them costs nothing on the engine's side — they have no engine object
     // — but leaving them out would make undo silently drop a marker created just before an
@@ -278,7 +280,7 @@ struct EditSnapshot {
     func isSameState(as other: EditSnapshot) -> Bool {
         sessions.map(\.token) == other.sessions.map(\.token) && itemsWithoutMirroredContent == other.itemsWithoutMirroredContent
             && stems == other.stems && consolidateDefinitions == other.consolidateDefinitions
-            && tempo == other.tempo && timeSigNumerator == other.timeSigNumerator && timeSigDenominator == other.timeSigDenominator
+            && tempoMap == other.tempoMap
             && markerLanes == other.markerLanes && comments == other.comments && fxLinks == other.fxLinks
             && inputChains == other.inputChains && extensionData == other.extensionData && mappingCuts.isEmpty && other.mappingCuts.isEmpty
             && loop == nil && other.loop == nil

@@ -735,8 +735,7 @@ extension CommandAdapters {
         }
         let musical = text.filter { $0 == ":" }.count == 2
         let parsed = musical
-            ? MusicalTimecode.seconds(text, tempo: vm.tempo, beatsPerBar: vm.timeSigNumerator,
-                                      beatUnit: vm.timeSigDenominator)
+            ? MusicalTimecode.seconds(text, map: vm.tempoMap)
             : ExportTimecode.seconds(text)
         guard let value = parsed, value >= 0 else {
             throw CommandError(code: .bad_params,
@@ -762,5 +761,50 @@ extension CommandRegistry {
         throw CommandError(code: .invalid_state,
                            message: "\(count) plugin id(s) of this file are carried twice: "
                                   + "pass repair_plugin_ids: true (repair) or false (open it as it is)")
+    }
+}
+
+extension CommandAdapters {
+
+    /// A tempo map as the API writes it (@see project.tempo_map).
+    static func json(_ map: TempoMap, reading times: [Double] = []) -> [String: JSONValue] {
+        var out: [String: JSONValue] = [
+            "points": .array(map.points.map { .object(["at": .number($0.at), "bpm": .number($0.bpm)]) }),
+            "signatures": .array(map.signatures.map {
+                .object(["at": .number($0.at), "numerator": .int($0.numerator), "denominator": .int($0.denominator)])
+            }),
+            "varies": .bool(!map.isSimple)]
+        if !times.isEmpty {
+            out["times"] = .array(times.map {
+                .object(["time": .number($0), "crotchet": .number(map.beat(at: $0)), "bpm": .number(map.bpm(atTime: $0)),
+                         "bar": .string(MusicalTimecode.string($0, map: map))])
+            })
+        }
+        return out
+    }
+
+    /// `points` and `signatures`, each kept from `now` when it is not given.
+    static func tempoMap(_ p: CommandParams, from now: TempoMap) throws -> TempoMap {
+        func list(_ key: String) throws -> [[String: JSONValue]]? {
+            guard p.raw[key] != nil else { return nil }
+            return try p.array(key).map {
+                guard case .object(let o) = $0 else { throw CommandError(code: .bad_params, message: "\(key): a list of objects") }
+                return o
+            }
+        }
+        func number(_ o: [String: JSONValue], _ key: String) throws -> Double {
+            guard case .number(let v)? = o[key], v.isFinite else { throw CommandError(code: .bad_params, message: "\(key) must be a number") }
+            return v
+        }
+        let points = try list("points")?.map { TempoPoint(at: try number($0, "at"), bpm: try number($0, "bpm")) }
+        let signatures = try list("signatures")?.map { o -> TimeSignatureChange in
+            let n = try number(o, "numerator"), d = try number(o, "denominator")
+            guard (1...64).contains(n), n == n.rounded(), [1, 2, 4, 8, 16, 32].contains(d) else {
+                throw CommandError(code: .bad_params, message: "numerator: 1 to 64; denominator: 1, 2, 4, 8, 16 or 32")
+            }
+            return TimeSignatureChange(at: try number(o, "at"), numerator: Int(n), denominator: Int(d))
+        }
+        if let points, points.isEmpty { throw CommandError(code: .bad_params, message: "points: at least one") }
+        return TempoMap(points: points ?? now.points, signatures: signatures ?? now.signatures)
     }
 }

@@ -36,13 +36,14 @@ extension EditViewModel {
     private func tunedClips(_ role: TuningRole) -> [(clip: SoundObject, outer: [TimePass])] {
         var out: [(SoundObject, [TimePass])] = []
         let closed = sessionContentRootIDs
-        func walk(_ list: [SoundObject], _ outer: () -> [TimePass]) {
+        func walk(_ list: [SoundObject], _ frame: TempoFrame, _ outer: () -> [TimePass]) {
             for o in list where !closed.contains(o.id) {
-                if o.tuningRole == role, o.isMIDI, o.mpe { out.append((o, outer())) }
-                if case .group(let children, _) = o.kind { walk(children) { Self.passes(o, in: outer()) } }
+                // As the engine has it: counted at one tempo, its turns written out where they are not all as long.
+                if o.tuningRole == role, o.isMIDI, o.mpe { out.append((steady(o, in: frame), outer())) }
+                if case .group(let children, _) = o.kind { walk(children, self.frame(inside: o, above: frame)) { Self.passes(o, in: outer()) } }
             }
         }
-        walk(items) { [.whole] }
+        walk(items, projectFrame) { [.whole] }
         return out
     }
 
@@ -138,9 +139,9 @@ extension EditViewModel {
     func heard(_ clip: SoundObject) -> SoundObject {
         guard clip.tuningRole == .follows, isFollowing(clip), let ref = referenceTuning,
               case .midiClip(var notes, let length) = clip.kind else { return clip }
-        let beat = 60 / tempo, passes = Self.passes(clip, in: outerPasses(of: clip.id))
+        let frame = tempoFrame(of: clip.id), passes = Self.passes(clip, in: outerPasses(of: clip.id))
         for i in notes.indices {
-            let t = clip.startTime + notes[i].startBeat * beat
+            let t = frame.time(from: clip.startTime, plus: notes[i].startBeat)
             let p = passes.first { t + $0.shift >= $0.from - 1e-9 && t + $0.shift < $0.to } ?? passes.first
             notes[i].curves.lift = lift(notes[i], at: t + (p?.shift ?? 0), ref)
         }
@@ -153,14 +154,14 @@ extension EditViewModel {
     /// clip plays at, the first time it does. A clip of the reference would only be shown its own notes: none.
     func referenceGrid(of clip: SoundObject) -> (tuning: ReferenceTuning, time: (Double) -> Double, changes: [Double])? {
         guard clip.mpe, clip.tuningRole != .reference, pitchGridMode == .reference, let ref = referenceTuning else { return nil }
-        let beat = 60 / tempo, start = clip.startTime
+        let frame = tempoFrame(of: clip.id), start = clip.startTime
         let passes = Array(Self.passes(clip, in: outerPasses(of: clip.id)).prefix(4))
         let time: (Double) -> Double = { b in
-            let t = start + b * beat
+            let t = frame.time(from: start, plus: b)
             return t + (passes.first { t + $0.shift >= $0.from - 1e-9 && t + $0.shift < $0.to } ?? passes.first ?? .whole).shift
         }
-        let last = clip.duration / beat
-        let changes = passes.flatMap { p in ([p.from, p.to] + ref.times.map { $0 - ReferenceTuning.early }).map { ($0 - p.shift - start) / beat } }
+        let last = frame.beats(from: start, to: start + clip.duration)
+        let changes = passes.flatMap { p in ([p.from, p.to] + ref.times.map { $0 - ReferenceTuning.early }).map { frame.beats(from: start, to: $0 - p.shift) } }
         return (ref, time, [0] + Set(changes.filter { $0 > 1e-6 && $0 < last - 1e-6 }).sorted() + [last])
     }
 
@@ -341,6 +342,9 @@ extension EditViewModel {
             guard o.isMIDI, o.tuningRole != nil else { return r }
             r = absorbingMidiSequence(o)
             r.tuningRole = nil
+            // Reckoned at one tempo, then told again in the crotchets of its place.
+            let frame = tempoFrame(of: o.id), constant = TempoFrame(map: TempoMap(bpm: tempo))
+            r = steady(r, in: frame)
             if o.tuningRole == .follows, o.mpe, let ref {
                 let passes = Self.passes(r, in: outer), all = lifts(of: r, passes, ref)
                 if all.count > 1, outer.count == 1, let loop = Self.loop(of: r) {
@@ -352,7 +356,7 @@ extension EditViewModel {
                 }
             }
             r.midiNotes = r.midiNotes.map { var n = $0; n.tuningDetached = false; return n }
-            return r
+            return recounted(r, from: constant, to: frame)
         }
         return freeze(o, find(id: o.id) == nil ? [.whole] : outerPasses(of: o.id))
     }

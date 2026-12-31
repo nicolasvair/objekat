@@ -317,7 +317,7 @@ def section_absent():
     a("project.save_as", path=path)
     kept = on_disk(path)
     check("the file holds both", set(kept["extensions"]) == {NUMBER, CHECK}, kept.get("extensions"))
-    check("the format is the one of before", kept["version"] == 60, kept["version"])
+    check("the format is the one of before", kept["version"] == 61, kept["version"])
     quit_app(a)
 
     # Without them.

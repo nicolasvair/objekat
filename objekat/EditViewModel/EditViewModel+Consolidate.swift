@@ -505,7 +505,7 @@ extension EditViewModel {
             NSLog("[OBJECT] headless rebake \(defID) → \(wav.lastPathComponent) (revision \(nextRevision))")
             completion(true)
         }
-        rustRenderContent[restored.id] = restored
+        rustRenderContent[restored.id] = steady(restored, in: tempoFrame(of: restored.id))
         engine.renderConsolidateContent(toFileAsync: restored.id.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: restored),
@@ -649,7 +649,7 @@ extension EditViewModel {
                               start: renderStart, end: renderEnd, completion: completion)
             return
         }
-        rustRenderContent[clipID] = content
+        rustRenderContent[clipID] = steady(content, in: tempoFrame(of: clipID))
         engine.renderConsolidateContent(toFileAsync: clipID.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: content),
@@ -1150,7 +1150,7 @@ extension EditViewModel {
                               start: renderStart, end: renderEnd, completion: completion)
             return
         }
-        rustRenderContent[contentID] = content
+        rustRenderContent[contentID] = steady(content, in: tempoFrame(of: contentID))
         engine.renderConsolidateContent(toFileAsync: contentID.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: content),
@@ -1438,8 +1438,7 @@ extension EditViewModel {
             before = EditSnapshot(items: Self.replacingSubtree(placementID, with: originalPlacement,
                                                                 in: snap.items),
                                   stems: snap.stems, consolidateDefinitions: snap.consolidateDefinitions,
-                                  tempo: snap.tempo, timeSigNumerator: snap.timeSigNumerator,
-                                  timeSigDenominator: snap.timeSigDenominator,
+                                  tempoMap: snap.tempoMap,
                                   markerLanes: snap.markerLanes, comments: snap.comments, extensionData: snap.extensionData,
                                   sessions: Array(consolidateEditStack.dropLast()))
         }
@@ -1475,8 +1474,7 @@ extension EditViewModel {
         let reverted = Self.revertingTraffic(traffic, in: Self.replacingSubtree(placementID, with: original, in: snap.items))
         return EditSnapshot(items: reverted,
                             stems: snap.stems, consolidateDefinitions: snap.consolidateDefinitions,
-                            tempo: snap.tempo, timeSigNumerator: snap.timeSigNumerator,
-                            timeSigDenominator: snap.timeSigDenominator,
+                            tempoMap: snap.tempoMap,
                             markerLanes: snap.markerLanes, comments: snap.comments, extensionData: snap.extensionData,
                             sessions: Array(consolidateEditStack.dropLast()))
     }

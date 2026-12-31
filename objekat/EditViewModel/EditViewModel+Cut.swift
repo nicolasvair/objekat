@@ -2,11 +2,6 @@ import Foundation
 
 extension EditViewModel {
 
-    /// Converting timeline seconds → beats at the current tempo (MIDI clips = beats-based).
-    func beatsFromSeconds(_ secs: Double) -> Double {
-        secs * (engine?.getTempo() ?? 120) / 60.0
-    }
-
     // MARK: - Scissors (split)
 
     func split(id: UUID, atTime splitTime: Double) {
@@ -488,7 +483,11 @@ extension EditViewModel {
         -> (children: [SoundObject], comments: [TimelineComment], loopStart: Double, loopEnd: Double)? {
 
         guard let p = portholeRebased(group, at: splitTime) else { return nil }
-        let copies = children.map { makeCopy($0, startTime: $0.startTime + p.shift, lane: $0.lane, idMap: &idMap) }
+        // On another turn, the pattern sounds as it did (M-TMP-11).
+        let inside = frame(inside: group, above: tempoFrame(of: group.id))
+        let copies = children.map {
+            recounted(makeCopy($0, startTime: $0.startTime + p.shift, lane: $0.lane, idMap: &idMap), from: inside, to: inside, moved: p.shift)
+        }
         // The group's own comments sit on its content like the children do: the right half gets a
         // COPY of them (fresh ids), carried with it, the originals staying left.
         return (copies, group.comments.shiftedInTime(by: p.shift).withFreshIDs, p.loopStart, p.loopEnd)

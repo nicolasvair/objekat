@@ -112,6 +112,8 @@ extension EditViewModel {
     ///   travel off the grabbed object, and snapping each start again on its own pulled every
     ///   object to its nearest grid line — the gaps between them changed (5 October 2026).
     func updateStartTime(id: UUID, newStart: Double, snap: Bool = true) {
+        rememberPlaces([id])
+        defer { settleTempo([id]) }
         // The stage of an open consolidated object does not move in time (E7).
         if refusedBySession(.moveInTime, ids: [id]) { return }
         // The floor at 0, at any depth (@see ZeroFloor): the object stops at 0 — unless it already
@@ -176,21 +178,22 @@ extension EditViewModel {
         // A LOOPING take: its window is a porthole onto a pattern, not a stretch of the capture. It becomes
         // a classic clip holding all of it, or the window closing would take the pattern away.
         if obj.loopMarkerLocalRange != nil { obj = absorbingMidiSequence(obj) }
+        let length = beats(of: obj.id, at: obj.startTime, to: obj.duration)
         guard case .midiClip(let notes, _) = obj.kind,
               let ref = obj.midiSequence,
               let hit = MidiSequenceWindow.resolved(ref: ref, current: notes, sequence: midiSequences[ref.id],
                                                     shiftedByBeats: startShiftBeats,
-                                                    lengthBeats: beatsFromSeconds(obj.duration), clipID: obj.id)
+                                                    lengthBeats: length, clipID: obj.id)
         else {
             obj.midiSequence = nil      // an edited clip, or a sequence that is gone: a classic clip from here on
             return false
         }
         // The clip's length follows its window, the creation rule (@see `midiLoopTakes`): a stretch to the right
         // used to leave the old length behind. Nothing on the engine side reads it (`syncMidiNotes` pushes notes).
-        obj.kind = .midiClip(notes: hit.notes, lengthBeats: max(1.0, beatsFromSeconds(obj.duration)))
+        obj.kind = .midiClip(notes: hit.notes, lengthBeats: max(1.0, length))
         obj.midiSequence = hit.ref
         obj.midiExpressions = MidiExpressions.window(midiSequences[ref.id]?.expressions ?? [],
-                                                     offsetBeats: hit.ref.offsetBeats, lengthBeats: beatsFromSeconds(obj.duration))
+                                                     offsetBeats: hit.ref.offsetBeats, lengthBeats: length)
         return true
     }
 
@@ -204,8 +207,8 @@ extension EditViewModel {
         guard obj.loopMarkerLocalRange == nil,     // a looping take is a pattern, its window resolves nothing
               let ref = obj.liveMidiSequence, case .midiClip(let notes, _) = obj.kind,
               let hit = MidiSequenceWindow.resolved(ref: ref, current: notes, sequence: midiSequences[ref.id],
-                                                    shiftedByBeats: beatsFromSeconds(startShiftSeconds),
-                                                    lengthBeats: beatsFromSeconds(max(0.01, duration)),
+                                                    shiftedByBeats: beats(of: obj.id, at: obj.startTime, to: startShiftSeconds),
+                                                    lengthBeats: beats(of: obj.id, at: obj.startTime + startShiftSeconds, to: max(0.01, duration)),
                                                     clipID: obj.id)
         else { return nil }
         return hit.notes
@@ -256,7 +259,7 @@ extension EditViewModel {
         // edge — EXCEPT here: the looped group's content is laid again on the repeat under way at
         // the new edge, and its notes sit on that content like the children do.
         if let porthole, case .group = obj.kind {
-            if porthole.shift != 0 { obj.shiftContent(by: porthole.shift) }
+            shiftPattern(of: &obj, by: porthole.shift)
             obj.loopRangeStart = porthole.loopStart
             obj.loopRangeEnd   = porthole.loopEnd
         }
@@ -275,8 +278,8 @@ extension EditViewModel {
             // A take of a recording through a loop resolves its window on the shared sequence instead
             // (the notes it reveals are the capture's, not a rebasing of what the clip holds).
             // A LOOPING clip keeps its pattern anchored, its bounds following the edge (@see midiPiece).
-            if !resolveMidiSequenceWindow(of: &obj, startShiftBeats: beatsFromSeconds(delta)) {
-                adopt(midiPiece(of: obj, from: delta, freshIDs: false), in: &obj)
+            if !resolveMidiSequenceWindow(of: &obj, startShiftBeats: beats(of: obj.id, at: newStart - delta, to: delta)) {
+                adopt(midiPiece(of: obj, from: delta, freshIDs: false, start: newStart - delta), in: &obj)
             }
         }
     }

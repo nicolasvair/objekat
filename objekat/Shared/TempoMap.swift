@@ -166,6 +166,16 @@ nonisolated struct TempoMap: Codable, Equatable {
 
     // MARK: Changing it
 
+    /// Without the points an operation laid to hold a stretch that was already level; `own`: where the user's stand.
+    private func without(addedOver own: [Double]) -> TempoMap {
+        guard points.count > 1 else { return self }
+        let level = points.indices.filter { i in
+            (i == 0 || points[i - 1].bpm == points[i].bpm) && (i == points.count - 1 || points[i + 1].bpm == points[i].bpm)
+                && !own.contains { abs($0 - points[i].at) < Self.epsilon }
+        }
+        return level.count == points.count ? self : with(points: points.indices.filter { !level.contains($0) }.map { points[$0] })
+    }
+
     func with(points: [TempoPoint]) -> TempoMap { TempoMap(points: points, signatures: signatures) }
     func with(signatures: [TimeSignatureChange]) -> TempoMap { TempoMap(points: points, signatures: signatures) }
 
@@ -180,6 +190,7 @@ nonisolated struct TempoMap: Codable, Equatable {
             let opened = [TempoPoint(at: q, bpm: on.first?.bpm ?? value), .init(at: q, bpm: value),
                           .init(at: q + length, bpm: value), .init(at: q + length, bpm: on.last?.bpm ?? value)]
             out = out.with(points: before + Self.withoutRepeats(opened) + after.map { .init(at: $0.at + length, bpm: $0.bpm) })
+                .without(addedOver: points.flatMap { p in p.at < q ? [p.at] : p.at > q ? [p.at + length] : [q, q + length] })
         }
         return out.with(signatures: signatures.map { $0.at > max(0, q - Self.epsilon) && $0.at > 0
             ? .init(at: $0.at + length, numerator: $0.numerator, denominator: $0.denominator) : $0 })
@@ -198,7 +209,9 @@ nonisolated struct TempoMap: Codable, Equatable {
             var joined: [TempoPoint] = []
             if let last = cut.points.last(where: { $0.at == range.upperBound }) { joined.append(.init(at: range.lowerBound, bpm: last.bpm)) }
             joined += cut.points.filter { $0.at > range.upperBound }.map { .init(at: $0.at - length, bpm: $0.bpm) }
-            out = out.with(points: Self.withoutRepeats(kept + joined))
+            out = out.with(points: Self.withoutRepeats(kept + joined)).without(addedOver: points.compactMap { p in
+                p.at < range.lowerBound ? p.at : p.at > range.upperBound ? p.at - length
+                    : p.at == range.lowerBound || p.at == range.upperBound ? range.lowerBound : nil })
         }
         var sigs = signatures.filter { $0.at < range.lowerBound - Self.epsilon }
         let after = signature(atBeat: range.upperBound)
@@ -225,6 +238,7 @@ nonisolated struct TempoMap: Codable, Equatable {
             let tail = [cut.points.last { $0.at == q }!] + cut.points.filter { $0.at > q }
             func later(_ list: [TempoPoint]) -> [TempoPoint] { list.map { .init(at: $0.at + length, bpm: $0.bpm) } }
             out = out.with(points: Self.withoutRepeats(head + later(zone) + later(tail)))
+                .without(addedOver: points.flatMap { p in p.at < range.lowerBound ? [p.at] : p.at <= q ? [p.at, p.at + length] : [p.at + length] })
         }
         func later(_ s: TimeSignatureChange) -> TimeSignatureChange {
             .init(at: s.at + length, numerator: s.numerator, denominator: s.denominator)

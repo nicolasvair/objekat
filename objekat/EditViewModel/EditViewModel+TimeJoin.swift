@@ -152,6 +152,7 @@ extension EditViewModel {
                 }
             }
         }
+        rememberPlaces(movers)
         batchItemsMutation {
             for id in movers {
                 update(id: id) { o in
@@ -161,6 +162,7 @@ extension EditViewModel {
             }
         }
         for id in movers { if let o = find(id: id) { syncPosition(o) } }
+        settleTempo(movers)
     }
 
     // MARK: - Delete time inside a group
@@ -199,6 +201,7 @@ extension EditViewModel {
                 rippleShrinkContainer(c.id, lo: lo, hi: hi)
             }
         }
+        rememberPlaces(movers)
         batchItemsMutation {
             for id in movers {
                 update(id: id) { o in
@@ -208,6 +211,7 @@ extension EditViewModel {
             }
         }
         for id in movers { if let o = find(id: id) { syncPosition(o) } }
+        settleTempo(movers)
         let notes = g.comments.splicedInTime(removing: lo, to: hi)
         if notes != g.comments { update(id: gid) { $0.comments = notes } }
         rippleShrinkContainer(gid, lo: lo, hi: hi)
@@ -249,7 +253,10 @@ extension EditViewModel {
         for copy in fresh.map({ Self.remappingSends($0, using: copyMap) }) {
             addChild(copy, toGroupID: gid)
             placed.append(copy.id)
+            // A piece the window cut has an id of its own: what it was counted in is what the group's content follows.
+            tempoPlaces[copy.id] = TempoPlace(frame: tempoFrame(of: copy.id), start: copy.startTime - length)
         }
+        settleTempo(placed)
         // The group's free comments of the zone, copied into the blank under fresh ids.
         let notes = g.comments.inSpan(a, hi).withFreshIDs.shiftedInTime(by: length)
         if !notes.isEmpty, let now = find(id: gid) {

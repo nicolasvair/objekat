@@ -194,6 +194,7 @@ extension EditViewModel {
                 // The crossfades FOLLOW: the zone is the span the two have in common,
                 // and moving one of them changes that span, nothing more. What is refitted
                 // is then invisible to `resolveOverlaps` below; what is not, it settles.
+                rememberPlaces(anchors.keys)
                 withCrossfadeRefit(around: ids) {
                     for (id, anchor) in anchors {
                         // `dt` is already floored (@see ZeroFloor): a carried group's children
@@ -207,6 +208,7 @@ extension EditViewModel {
                         updateLane(id: id, lane: max(0, anchor.lane + dLane))
                         if let obj = find(id: id) { syncPosition(obj) }
                     }
+                    settleTempo(anchors.keys)
                 }
                 for id in anchors.keys { resolveOverlaps(for: id) }
             }
@@ -224,6 +226,7 @@ extension EditViewModel {
                                               lane: max(0, anchor.lane + dActual)))
                 }
                 for obj in copies { add(obj) }
+                settleTempo(copies.map(\.id))
                 // An infinite bus copied along: never two things on its row.
                 settleCopiedRows(copies.map(\.id))
                 // Every kind, as `altEjectFromGroup` and the paste do: a pose OVERWRITES wherever it

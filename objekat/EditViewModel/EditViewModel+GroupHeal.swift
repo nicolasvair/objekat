@@ -653,8 +653,8 @@ extension EditViewModel {
     /// `a` stretched over `b`, its notes and `b`'s in one clip (@see MidiContentWindow.joined): what is masked at
     /// the two outer ends stays there, what is masked at the junction goes, a note a cut went through is whole.
     private func healMidiContent(_ a: SoundObject, _ b: SoundObject, automation: [AutomationLane]) -> SoundObject {
-        let offset = beatsFromSeconds(b.startTime - a.startTime)
-        let lengthA = beatsFromSeconds(a.duration)
+        let offset = beats(of: a.id, at: a.startTime, to: b.startTime - a.startTime)
+        let lengthA = beats(of: a.id, at: a.startTime, to: a.duration)
         // Two roles in one clip: the reference stays one, anything else is free, and every note keeps the height it was heard at.
         let role = a.tuningRole == b.tuningRole ? a.tuningRole : [a.tuningRole, b.tuningRole].contains(.reference) ? .reference : nil
         let a = a.tuningRole == role ? a : frozenTuning(a), b = b.tuningRole == role ? b : frozenTuning(b)

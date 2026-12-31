@@ -2136,6 +2136,14 @@ old/new, in **`time`** mode nothing moves in seconds and only the musical (MIDI)
 (spec M-TMP-04): 6/8 is three crotchets and its beats are quavers, in the grid, the ruler and the `bar:beat:tick` times alike. The tempo
 stays in crotchets. `tools/scenario_time_signature.py`.
 
+`project.tempo_map` (`times`?) reads the project's tempo map: `points` ({`at`, `bpm`}) and `signatures` ({`at`, `numerator`,
+`denominator`}), `at` in CROTCHETS from the project's start, `varies`, and for each instant of `times` (seconds) its `crotchet`, `bpm`
+and `bar` (`bar:beat:tick`). `project.set_tempo_map` (`points`?, `signatures`?, `continuing`?) replaces either list, or both: one undo
+step (`continuing: true` = the next value of the same gesture, no new step). Between two points the tempo goes in a straight line in
+TIME; two points at one place are a jump. Grid in bars, everything keeps its musical place; grid in seconds, nothing moves and the
+notes are counted again; a signature moves nothing. While the tempo varies `project.set_tempo` answers `invalid_state`. Not drawn yet:
+the ruler, the grid, the magnet and the piano roll still show the first tempo. Test: `tools/scenario_tempo_map.py`.
+
 What a tempo change does to an object's LOOP bounds (`object.get`: `loop_start` / `loop_end`, seconds local to the object):
 a looping **group** in `bpm` mode and a **MIDI clip** in both modes have them multiplied by the same ratio as their
 duration (the bounds name a place in musical content; without it the period handed to the engine stayed the old one on a

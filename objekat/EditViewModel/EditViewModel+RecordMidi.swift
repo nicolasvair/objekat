@@ -185,7 +185,7 @@ extension EditViewModel {
     // MARK: Finishing
 
     /// The tempo the notes of a take are expressed against (`MidiNote` is in beats).
-    private var recordingBPM: Double { engine?.getTempo() ?? 120 }
+    private var recordingBPM: Double { tempo }
 
     /// The take a MIDI zone receives, as a model object: the notes in beats relative to the take's start
     /// (handles negative). A clip with no instrument of its own: the zone's plays the take. Nothing played = a clip with
@@ -198,7 +198,7 @@ extension EditViewModel {
                             lane: plan.take.lane, kind: .midiClip(notes: notes, lengthBeats: lengthBeats))
         o.midiExpressions = MidiExpressions.lanes(midi.expressions, start: plan.take.start, bpm: bpm)
         o.mpe = midi.mpe
-        return o
+        return counted(o, in: tempoFrame(inside: zone.id))
     }
 }
 
@@ -211,8 +211,9 @@ extension EditViewModel {
     /// whose notes are only its window of the sequence (`MidiSequenceWindow`); the window resolves again when its
     /// edges move. nil when no pass gives a take; a pass where nothing was played is a clip with no note. The caller registers the
     /// sequence (`midiSequences`) when it keeps the takes.
-    func midiLoopTakes(from midi: RecordedMidi, plan: RecordLoopPlanner.Plan)
+    func midiLoopTakes(from midi: RecordedMidi, plan: RecordLoopPlanner.Plan, zone: UUID)
         -> (sequence: MidiSequence, objects: [SoundObject])? {
+        let frame = tempoFrame(inside: zone)
         let bpm = recordingBPM
         guard !plan.takes.isEmpty else { return nil }
         let notes = MidiTakePlanner.notes(midi.notes, takeStart: midi.origin, bpm: bpm) ?? []
@@ -232,6 +233,13 @@ extension EditViewModel {
                                                        lengthBeats: t.duration * perSecond)
             o.isMuted = !t.audible
             o.mpe = midi.mpe
+            // Where the tempo varies, a pass is not worth the same crotchets as its neighbour: each take holds the capture for itself.
+            if frame.map.constantBPM != tempo {
+                o.kind = .midiClip(notes: Self.freshNoteIDs(MidiContentWindow.rebased(notes, by: ref.offsetBeats)), lengthBeats: lengthBeats)
+                o.midiExpressions = MidiExpressions.shifted(expressions, by: ref.offsetBeats)
+                o.midiSequence = nil
+                return counted(o, in: frame)
+            }
             return o
         }
         return (sequence, objects)

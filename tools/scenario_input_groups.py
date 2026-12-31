@@ -217,7 +217,7 @@ def run(c):
     c.send("project.save")
     doc = json.load(open(path))
     saved = doc["inputChains"]["groups"]
-    check("D format 60, two groups", doc["version"] == 60 and [x["name"] for x in saved] == ["Batterie", "Keys"], saved)
+    check("D format 61, two groups", doc["version"] == 61 and [x["name"] for x in saved] == ["Batterie", "Keys"], saved)
     kept = [(x["name"], members(x), x["fx_count"], [i["fx_count"] for i in x["inputs"]], [i["instrument"] for i in x["inputs"]]) for x in groups()]
     c.send("project.new")
     check("D a new project has none", groups() == [])
