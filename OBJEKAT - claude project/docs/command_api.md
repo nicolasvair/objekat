@@ -4169,6 +4169,7 @@ would cost the sound. Here, the worst a script can do is die.
 |---|---|
 | `executable` | **relative to the script's folder**, must stay in it (`..` refused) and carry the execute bit |
 | `image_effect` | `{language, compiler, models?}`: a language of coded image effects, read by the app and run in a closed JavaScript world; `executable` may then be absent. The contract: `tools/scripts/hydra/README.md`. `extension.list` answers its `language` |
+| `tunings` | a file of the folder: the true height of the twelve degrees, drawn by the piano roll of an MPE clip; `executable` may then be absent. The contract: `tools/scripts/just-intervals/README.md`. `extension.list` answers them, `extension.tuning.set {script, tuning, root}` picks one and its reference note for the project (nothing = none) |
 | `requires` | the commands needed, checked against the registry **at load time**: an entry one of whose commands is missing is greyed out, with the reason in a tooltip |
 | `context` | `"app"` (the default, absent = `"app"`) or `"object"` — where the entry shows (see below). Set on the manifest (every entry) or on one `menu` entry (that entry alone, overriding the manifest's) |
 | `menu` | absent ⇒ a single entry, carrying the script's name (none when there is a `tool` or a `panel`) |

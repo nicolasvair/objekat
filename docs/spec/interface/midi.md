@@ -32,6 +32,9 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-28** À la main, la hauteur va par dixièmes de demi-ton, avec un cran sur les demi-tons entiers ; pression et timbre vont par 1 %. ⇧ est dix fois plus fin.
 - **I-MID-29** Là où plusieurs courbes se croisent, les notes sélectionnées répondent d'abord.
 - **I-MID-30** ⌘C copie les points sélectionnés ; ⌘V les pose sur les notes sélectionnées, depuis le début de chacune. ⌫ n'efface que des points, jamais une note.
+- **I-MID-31** Avec une extension d'accords (M-CTL-18), un clip MPE a un sélecteur de plus en bas de l'éditeur : l'accord, et la note de référence, prise dans la liste ou sur la note sélectionnée. Sans extension, rien n'apparaît.
+- **I-MID-32** Un trait fin par ligne montre la hauteur juste du degré, avec son rapport et son écart en centièmes de demi-ton si la ligne est assez haute ; celui de la note de référence est plein. Le son ne change pas.
+- **I-MID-33** À la main, le cran de la hauteur (I-MID-28) est alors sur les traits, au lieu des demi-tons entiers.
 
 ## Enregistrer
 

@@ -1,0 +1,6 @@
+{
+  "name": "Just intervals",
+  "description": "Draws the true height of each interval in the piano roll of an MPE clip, counted from a reference note.",
+  "version": "1.0",
+  "tunings": "tunings.json"
+}

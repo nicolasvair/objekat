@@ -1,7 +1,7 @@
 // The hand on the curves of the notes (`Timeline/MidiCurveGeometry.swift`): what is under it, what it sets, the frame.
 //
 //     swiftc -parse-as-library @sound_object.files ../objekat/Timeline/MidiCurveGeometry.swift \
-//         ../objekat/Timeline/AutomationSelection.swift ../objekat/Shared/FineAdjust.swift \
+//         ../objekat/Timeline/AutomationSelection.swift ../objekat/Shared/FineAdjust.swift ../objekat/Shared/Tuning.swift \
 //         test_midi_curve_geometry.swift -o /tmp/tmcg && /tmp/tmcg
 import CoreGraphics
 import Foundation
@@ -47,6 +47,9 @@ import Foundation
         print("what the hand sets")
         check("a tenth, held at the whole ones", near(Double(G.rounded(1.43, .bend, fine: false)), 1.4) && G.rounded(1.88, .bend, fine: false) == 2)
         check("⇧: a hundredth, not held", near(Double(G.rounded(1.884, .bend, fine: true)), 1.88))
+        let third = Double(G.rounded(-0.05, .bend, fine: false, held: -0.137))
+        check("held at a true height, no longer at the whole one", near(third, -0.137) && near(Double(G.rounded(0.02, .bend, fine: false, held: -0.137)), 0)
+              && near(Double(G.rounded(-0.05, .bend, fine: true, held: -0.137)), -0.05))
         check("within the range", G.rounded(60, .bend, fine: false) == 48 && G.rounded(-1, .pressure, fine: true) == 0)
         let origs = [a: pa]
         let m = G.moved(origs, [.init(noteID: a, index: 1)], dt: 1.5, dv: 1, .bend)

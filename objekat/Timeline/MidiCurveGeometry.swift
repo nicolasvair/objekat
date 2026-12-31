@@ -20,6 +20,7 @@ struct MidiCurveGeometry {
         let points: [AutomationPoint]
         /// The y of the value 0.
         let y0: Double
+        var pitch = 60
 
         /// A point behind an edge of the note is kept, neither drawn nor taken.
         func shows(_ i: Int) -> Bool { points[i].t >= -1e-9 && points[i].t <= length + 1e-9 }
@@ -45,6 +46,8 @@ struct MidiCurveGeometry {
     /// One semitone, or the whole 0…1.
     let pxPerUnit: Double
     let traces: [Trace]
+    /// The true heights shown: the bend holds there instead of the whole semitones.
+    var tuning: TuningGrid? = nil
 
     static let pointGrab = 8.0
     static let lineGrab = 6.0
@@ -129,11 +132,17 @@ struct MidiCurveGeometry {
 
     // MARK: What the hand sets
 
-    /// A tenth of a semitone, held at the whole ones; a hundredth of the pressure and the timbre. ⇧: ten times finer.
-    static func rounded(_ v: Double, _ kind: MidiNoteCurveKind, fine: Bool) -> Float {
+    /// What the hand sets on this note.
+    func rounded(_ tr: Trace, _ v: Double, fine: Bool) -> Float {
+        Self.rounded(v, kind, fine: fine, held: tuning?.nearest(pitch: tr.pitch, bend: v))
+    }
+
+    /// A tenth of a semitone, held at the whole ones, or at `held`; a hundredth of the pressure and the timbre. ⇧: ten times finer.
+    static func rounded(_ v: Double, _ kind: MidiNoteCurveKind, fine: Bool, held: Double? = nil) -> Float {
         let range = Double(kind.range.lowerBound)...Double(kind.range.upperBound)
         let v = min(max(v, range.lowerBound), range.upperBound)
-        if kind == .bend, !fine, abs(v - v.rounded()) < 0.15 { return Float(v.rounded()) }
+        let held = held ?? v.rounded()
+        if kind == .bend, !fine, abs(v - held) < 0.15 { return Float(min(max(held, range.lowerBound), range.upperBound)) }
         let per = (kind == .bend ? 10.0 : 100.0) * (fine ? 10 : 1)
         return Float((v * per).rounded() / per)
     }

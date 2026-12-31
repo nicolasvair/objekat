@@ -10720,6 +10720,29 @@
         }
       }
     },
+    "extension.error.tunings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "its tunings cannot be read: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no se pueden leer sus afinaciones: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ses accords ne se lisent pas : %@"
+          }
+        }
+      }
+    },
     "extension.key.app": {
       "extractionState": "manual",
       "localizations": {
@@ -22216,6 +22239,98 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voir une octave plus haut"
+          }
+        }
+      }
+    },
+    "pianoRoll.tuning": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intervals"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intervalos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intervalles"
+          }
+        }
+      }
+    },
+    "pianoRoll.tuning.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draws the true height of each interval, counted from a reference note. The sound does not change: bend the notes onto the lines."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dibuja la altura justa de cada intervalo, contada desde una nota de referencia. El sonido no cambia: lleva las notas a las líneas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dessine la hauteur juste de chaque intervalle, comptée depuis une note de référence. Le son ne change pas : amène les notes sur les lignes."
+          }
+        }
+      }
+    },
+    "pianoRoll.tuning.root": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reference note"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota de referencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note de référence"
+          }
+        }
+      }
+    },
+    "pianoRoll.tuning.root.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected note"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La nota seleccionada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La note sélectionnée"
           }
         }
       }

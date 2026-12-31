@@ -21,7 +21,7 @@ struct ExtensionManifest: Codable, Sendable {
 
     /// The executable to launch, a path RELATIVE to the script's folder. An absolute path, or one
     /// that climbs back up (`..`), is refused: the manifest describes its own folder, it has no
-    /// business naming a binary elsewhere on the machine. Absent only when `image_effect` is there.
+    /// business naming a binary elsewhere on the machine. Absent only when `image_effect` or `tunings` is there.
     var executable: String?
 
     /// Arguments common to every menu entry.
@@ -50,6 +50,9 @@ struct ExtensionManifest: Codable, Sendable {
 
     /// A language of coded image effects.
     var image_effect: ImageEffect?
+
+    /// A file of the folder: the true heights of the twelve degrees, drawn by the piano roll (M-CTL-18). No program needed.
+    var tunings: String?
 
     struct ImageEffect: Codable, Sendable {
         /// What the projects call it: never changes once published.
@@ -94,6 +97,9 @@ struct AppExtension: Identifiable, Sendable {
     var unavailableReason: String?
 
     var isAvailable: Bool { unavailableReason == nil }
+
+    /// Read once, with the manifest.
+    var tunings: [Tuning] = []
 
     var entries: [ExtensionManifest.MenuEntry] {
         if manifest.executable == nil { return [] }
@@ -261,7 +267,7 @@ final class ExtensionRegistry {
         var plugin = AppExtension(folder: folder, manifest: manifest)
         let fm = FileManager.default
 
-        guard manifest.executable != nil || manifest.image_effect != nil else {
+        guard manifest.executable != nil || manifest.image_effect != nil || manifest.tunings != nil else {
             plugin.unavailableReason = L("extension.error.nothing")
             return plugin
         }
@@ -290,6 +296,17 @@ final class ExtensionRegistry {
             plugin.unavailableReason =
                 L("extension.error.missingCommands", missing.joined(separator: ", "))
             return plugin
+        }
+        if let path = manifest.tunings {
+            do {
+                guard let url = file(path, in: folder) else { throw Tuning.Failure.unreadable(path) }
+                plugin.tunings = try Tuning.read(Data(contentsOf: url))
+            } catch {
+                var why = error.localizedDescription
+                if case .unreadable(let said)? = error as? Tuning.Failure { why = said }
+                plugin.unavailableReason = L("extension.error.tunings", why)
+                return plugin
+            }
         }
         if let effect = manifest.image_effect {
             if languages.contains(where: { $0.id == effect.language }) {

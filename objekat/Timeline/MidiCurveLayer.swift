@@ -244,7 +244,7 @@ struct MidiCurveLayer: View {
         if target == nil, let near = geo.nearestLine(at: p), kind != .bend || near.distance <= Self.bendReach * geo.pxPerUnit { target = near.trace }
         guard let tr = target else { return }
         let t = min(max(0, snapped(tr.start + geo.t(tr, atX: p.x)) - tr.start), tr.length)
-        let v = onLine ? geo.value(tr, at: t) : MidiCurveGeometry.rounded(geo.value(tr, atY: p.y), kind, fine: false)
+        let v = onLine ? geo.value(tr, at: t) : geo.rounded(tr, geo.value(tr, atY: p.y), fine: false)
         // A line cut by a point laid on it keeps its shape.
         var pts = tr.points, c: Float = 0
         if onLine, let cut = AutomationCurveMath.cutCurvatures(at: t, in: pts) { pts[cut.leftIndex].c = cut.left; c = cut.right }
@@ -318,15 +318,17 @@ struct MidiCurveLayer: View {
 
         switch d.mode {
         case .move(let value, let time, let note):
-            let v = MidiCurveGeometry.rounded(Double(value) - dy / geo.pxPerUnit, kind, fine: fine)
+            guard let held = geo.trace(note) else { return }
+            let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, fine: fine)
             var dt = 0.0
             // A hand that has not gone sideways leaves the time alone.
             if abs(rawDx) >= Self.timeDeadZone, let tr = geo.trace(note), let start = d.starts[note] {
                 dt = min(max(0, snapped(start + time + dx / geo.pxPerBeat) - start), tr.length) - time
             }
             carry(d, dt: dt, dv: abs(dy) < 1 ? 0 : v - value, from: value, at: g.location)
-        case .shift(let value, _):
-            let v = MidiCurveGeometry.rounded(Double(value) - dy / geo.pxPerUnit, kind, fine: fine)
+        case .shift(let value, let note):
+            guard let held = geo.trace(note) else { return }
+            let v = geo.rounded(held, Double(value) - dy / geo.pxPerUnit, fine: fine)
             carry(d, dt: 0, dv: abs(dy) < 1 ? 0 : v - value, from: value, at: g.location)
         case .curve(let r, let rising):
             guard var pts = d.origs[r.noteID] else { return }

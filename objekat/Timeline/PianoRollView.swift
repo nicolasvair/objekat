@@ -268,6 +268,10 @@ struct PianoRollView: View {
                 }
             } }
 
+            if let grid = tuningGrid {
+                PerceivedCanvas { ctx, size in drawTuning(grid, ctx, size: size) }.allowsHitTesting(false)
+            }
+
             if editsBend {
                 MidiCurveLayer(viewModel: viewModel, object: object, geo: bendCurves, secPerBeat: secPerBeat,
                                width: width, height: noteAreaHeight, noteAt: { note(at: $0)?.id }, onSeekToTime: onSeekToTime)
@@ -294,7 +298,8 @@ struct PianoRollView: View {
     /// The bends lie on the notes: a semitone is a row.
     private var bendCurves: MidiCurveGeometry {
         MidiCurveGeometry(kind: .bend, pxPerBeat: secPerBeat * pixelsPerSecond, pxPerUnit: rowHeight,
-                          traces: object.midiNotes.compactMap { n in rect(for: n).map { trace(n, .bend, y0: $0.midY) } })
+                          traces: object.midiNotes.compactMap { n in rect(for: n).map { trace(n, .bend, y0: $0.midY) } },
+                          tuning: tuningGrid)
     }
 
     private func bandCurves(_ kind: MidiNoteCurveKind) -> MidiCurveGeometry {
@@ -303,7 +308,49 @@ struct PianoRollView: View {
     }
 
     private func trace(_ n: MidiNote, _ kind: MidiNoteCurveKind, y0: Double) -> MidiCurveGeometry.Trace {
-        .init(noteID: n.id, start: n.startBeat, length: n.lengthBeats, points: n.curves[kind], y0: y0)
+        .init(noteID: n.id, start: n.startBeat, length: n.lengthBeats, points: n.curves[kind], y0: y0, pitch: n.pitch)
+    }
+
+    /// The true heights, for the notes that can be bent there.
+    private var tuningGrid: TuningGrid? { object.mpe ? viewModel.tuningGrid : nil }
+
+    /// A thin line per row, where the degree sounds true with the reference note; its ratio and its cents at the left, where
+    /// the row is tall enough to read them.
+    private func drawTuning(_ grid: TuningGrid, _ ctx: GraphicsContext, size: CGSize) {
+        for (row, p) in rowPitches.enumerated() {
+            let degree = grid.degree(ofPitch: p), isRoot = (p - grid.root) % 12 == 0
+            let middle = (Double(row) + 0.5) * rowHeight, y = middle - degree.deviation * rowHeight
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: y))
+            line.addLine(to: CGPoint(x: size.width, y: y))
+            ctx.stroke(line, with: .color(.primary.opacity(isRoot ? 0.7 : 0.4)), style: StrokeStyle(lineWidth: isRoot ? 1 : 0.75, dash: isRoot ? [] : [4, 3]))
+            guard rowHeight >= 11 else { continue }
+            let cents = Int((degree.deviation * 100).rounded())
+            ctx.draw(Text(verbatim: cents == 0 ? degree.ratio : degree.ratio + String(format: "  %+d ¢", cents)).font(.system(size: 8))
+                        .foregroundColor(.primary.opacity(0.75)), at: CGPoint(x: 28, y: middle), anchor: .leading)
+        }
+    }
+
+    /// The tuning and its reference note.
+    private var tuningControl: some View {
+        let grid = viewModel.tuningGrid
+        let title = grid.map { "\($0.tuning.name.shown(in: Localization.current)) · \(EditViewModel.noteNames[$0.root])" }
+        return SelectorChip(title: title ?? L("pianoRoll.tuning"), height: 16) { [viewModel, object] in
+            let grid = viewModel.tuningGrid, all = viewModel.tunings, root = grid?.root ?? 0
+            let current = all.first { $0.tuning == grid?.tuning }
+            @MainActor func choose(_ root: Int) { if let current { viewModel.setTuning((current.folder, current.tuning.id), root: root) } }
+            let picked = object.midiNotes.filter { viewModel.selectedMidiNoteIDs.contains($0.id) }
+            var list: [SelectorEntry] = [.choice(L("pianoRoll.expression.hide"), isOn: false, isEnabled: grid != nil) { viewModel.setTuning(nil, root: 0) }, .divider]
+            list += all.map { t in
+                .choice(t.tuning.name.shown(in: Localization.current), isOn: t.tuning == grid?.tuning) { viewModel.setTuning((t.folder, t.tuning.id), root: root) }
+            }
+            list += [.divider, .header(L("pianoRoll.tuning.root")),
+                     .choice(L("pianoRoll.tuning.root.note"), isOn: false, isEnabled: grid != nil && picked.count == 1) { if let n = picked.first { choose(n.pitch % 12) } }]
+            list += (0..<12).map { pc in .choice(EditViewModel.noteNames[pc], isOn: grid?.root == pc, isEnabled: grid != nil) { choose(pc) } }
+            return list
+        }
+        .fixedSize()
+        .environment(\.colorScheme, .dark)
     }
 
     /// The frame of the notes selected, and the hand on the notes.
@@ -419,6 +466,8 @@ struct PianoRollView: View {
             }
 
             expressionControls
+
+            if object.mpe, !viewModel.tunings.isEmpty { tuningControl.help(L("pianoRoll.tuning.help")) }
 
             Spacer(minLength: 0)
         }
