@@ -432,12 +432,16 @@ extension CommandAdapters {
     // MARK: MIDI
 
     static func notePayload(_ note: MidiNote) -> JSONValue {
-        .object(["id": .string(note.id.uuidString),
-                 "pitch": .int(note.pitch),
-                 "start_beat": .number(note.startBeat),
-                 "length_beats": .number(note.lengthBeats),
-                 "velocity": .int(note.velocity),
-                 "disabled": .bool(note.disabled)])
+        var out: [String: JSONValue] = ["id": .string(note.id.uuidString),
+                                        "pitch": .int(note.pitch),
+                                        "start_beat": .number(note.startBeat),
+                                        "length_beats": .number(note.lengthBeats),
+                                        "velocity": .int(note.velocity),
+                                        "disabled": .bool(note.disabled)]
+        for kind in MidiNoteCurveKind.allCases where !note.curves[kind].isEmpty {
+            out[kind.rawValue] = .array(note.curves[kind].map { .array([.number($0.t), .number(Double($0.v)), .number(Double($0.c))]) })
+        }
+        return .object(out)
     }
 
     static func expressionPayload(_ lane: MidiExpressionLane) -> JSONValue {

@@ -339,6 +339,28 @@ static int addNode (Plan& p, OPNode n) {
     }
     p.nodes.push_back (n); p.fx.push_back ({}); p.names.push_back ({}); return (int) p.nodes.size() - 1; }
 
+// La courbe d'une note MPE : bend en demi-tons, pression et timbre de 0 à 1 ; [t, v, c, ...], temps en beats depuis le début de la note, mêmes points et même
+// courbure qu'une automation. Rend ses valeurs entre `a` et `b` : celle de l'attaque, puis chaque valeur nouvelle, un pas au plus toutes les `step`.
+template <typename Q, typename F> static void noteCurve (const juce::var& q, double a, double b, double step, double rest, Q&& quantised, F&& put) {
+    std::vector<OPPoint> v; for (int j = 0; j + 2 < q.size(); j += 3) v.push_back ({ (double) q[j], (float) (double) q[j + 1], (float) (double) q[j + 2] });
+    std::stable_sort (v.begin(), v.end(), [] (auto& x, auto& y) { return x.t < y.t; });
+    size_t k = 0; int last = -1;
+    auto at = [&] (double t) {
+        while (k < v.size() && v[k].t <= t) ++k;
+        double y = rest; if (! v.empty()) {
+            if (k == 0) y = v[0].v; else if (k == v.size()) y = v.back().v;
+            else { const auto &p = v[k - 1], &n = v[k]; const double u = (t - p.t) / (n.t - p.t), c = p.c; y = p.v + ((double) n.v - p.v) * (c >= 1 ? 0 : c <= -1 ? (u > 0 ? 1 : 0) : bendAt (u, c)); }
+        }
+        if (const int x = quantised (y); x != last) { last = x; put (t, x); }
+    };
+    at (a); if (v.size() < 2) return;
+    double t = a; for (size_t j = 0; j < v.size(); ++j) {
+        const double end = std::min (b, v[j].t); if (end <= t) continue;
+        if (j > 0 && v[j].v != v[j - 1].v) for (double u = std::max (t, v[j - 1].t) + step; u < end - step * 0.5; u += step) at (u);
+        if (v[j].t < b) at (v[j].t); t = end;
+    }
+}
+
 // Un clip MIDI, réduit à ce qu'il JOUE. Les règles sont celles de l'app (syncMidiNotes, MidiContentWindow, MidiExpressions.played) : une note
 // commencée avant le bord gauche est masquée, une note à cheval sur IN part de IN ; une expression entre avec sa valeur en cours et sort au repos.
 static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
@@ -358,18 +380,37 @@ static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
         if (const double end = std::max (from, to - 0.002); rest >= 0 && v.back().second != rest) { while (! v.empty() && v.back().first >= end) v.pop_back(); v.push_back ({ end, rest }); }
         for (auto& [b, x] : v) if (status == 0xe0) add (b, status, x & 127, x >> 7); else if (status == 0xd0) add (b, status, x, 0); else add (b, status, number, x);
     }
-    struct N { double a, b; int pitch, vel; }; std::vector<N> l;
+    const bool mpe = (bool) it["mpe"]; if (mpe) m.source = it["id"].toString().hashCode() | 1;
+    struct N { double a, b; int pitch, vel, index; double origin; int ch; }; std::vector<N> l;
     for (int i = 0; i < kind["notes"].size(); ++i) {
-        const auto& q = kind["notes"][i]; if ((bool) q["disabled"]) continue; double a = num (q, "startBeat"); const double b = a + num (q, "lengthBeats");
+        const auto& q = kind["notes"][i]; if ((bool) q["disabled"]) continue; double a = num (q, "startBeat"); const double origin = a, b = a + num (q, "lengthBeats");
         if (loop ? a >= out - eps || b <= in + eps : a < 0 || a >= to - 1e-6) continue;
         if (loop) a = std::max (a, in);
-        if (b - a > 1e-5) l.push_back ({ a, b, juce::jlimit (0, 127, (int) num (q, "pitch")), juce::jlimit (0, 127, (int) num (q, "velocity")) });
+        if (b - a > 1e-5) l.push_back ({ a, b, juce::jlimit (0, 127, (int) num (q, "pitch")), juce::jlimit (0, 127, (int) num (q, "velocity")), i, origin, 0 });
     }
     std::stable_sort (l.begin(), l.end(), [] (auto& x, auto& y) { return x.a < y.a; });
     // Une note que la suivante, à la même hauteur, vient recouvrir ne s'éteint pas elle-même. Tracktion éteint les autres 0,1 ms trop tôt
     // (MidiNote::getPlaybackTime) : inaudible, mais un synthé qui range ses messages par bloc le montre.
     const double early = p.compat ? 0.0001 / beat : 0;
-    for (size_t i = 0; i < l.size(); ++i) {
+    // MPE : chaque note sur le canal qui se tait depuis le plus longtemps, sa fin n'est pas tordue par la suivante ; à quinze notes, la plus ancienne s'arrête.
+    if (mpe) {
+        struct Seat { double free = -1e300; int note = -1; } seats[16];
+        for (size_t i = 0; i < l.size(); ++i) {
+            int c = 1; for (int k = 2; k < 16; ++k) if (seats[k].free < seats[c].free) c = k;
+            if (seats[c].free > l[i].a + eps) { c = 1; for (int k = 2; k < 16; ++k) if (l[(size_t) seats[k].note].a < l[(size_t) seats[c].note].a) c = k; auto& was = l[(size_t) seats[c].note]; was.b = l[i].a; }
+            l[i].ch = c; seats[c] = { std::min (l[i].b, to), (int) i };
+        }
+        for (auto& x : l) {
+            const auto& q = kind["notes"][x.index]; const double end = std::min (x.b, to); if (end <= x.a) continue;
+            const double a = x.a - x.origin, b = end - x.origin, step = 0.003 / beat; const int c = x.ch;
+            noteCurve (q["bend"], a, b, step, 0, [] (double y) { return juce::jlimit (0, 16383, (int) std::lround (8192 + y / 48 * 8192)); }, [&] (double t, int v) { add (x.origin + t, 0xe0 | c, v & 127, v >> 7); });
+            const auto seven = [] (double y) { return juce::jlimit (0, 127, (int) std::lround (y * 127)); };
+            noteCurve (q["pressure"], a, b, step * 2, 0, seven, [&] (double t, int v) { add (x.origin + t, 0xd0 | c, v, 0); });
+            noteCurve (q["timbre"], a, b, step * 2, 0.5, seven, [&] (double t, int v) { add (x.origin + t, 0xb0 | c, 74, v); });
+            add (x.a, 0x90 | c, x.pitch, x.vel); if (! loop || end < out) add (end, 0x80 | c, x.pitch, 0);
+        }
+    }
+    else for (size_t i = 0; i < l.size(); ++i) {
         bool covered = false; for (size_t j = i + 1; j < l.size() && l[j].a < l[i].b && ! covered; ++j) covered = l[j].pitch == l[i].pitch;
         const double off = std::min (l[i].b, to) - early; if (! covered && off <= l[i].a) continue;
         add (l[i].a, 0x90, l[i].pitch, l[i].vel); if (! covered && (! loop || off < out)) add (off, 0x80, l[i].pitch, 0);
@@ -380,7 +421,8 @@ static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
         for (int k = 0; k < (int) std::ceil (n.duration / per); ++k) for (auto x : *ev) { const bool note = (x.b[0] & 0xe0) == 0x80; x.t += k * per; if (! note) x.t = std::max (0.0, x.t - in * beat); all.push_back (x); }
         *ev = std::move (all); m.loop_out = 0;
     }
-    auto rank = [] (const OPNote& x) { const int k = x.b[0] & 0xf0; return k == 0x80 ? 1 : k == 0x90 ? 2 : 0; };
+    // MPE : l'extinction d'abord, les valeurs de la note suivante ne touchent pas celle qui finit.
+    auto rank = [mpe] (const OPNote& x) { const int k = x.b[0] & 0xf0; return k == 0x80 ? (mpe ? 0 : 1) : k == 0x90 ? 2 : mpe ? 1 : 0; };
     std::stable_sort (ev->begin(), ev->end(), [&] (auto& a, auto& b) { return a.t != b.t ? a.t < b.t : rank (a) < rank (b); });
     m.midi = ev->data(); m.num_midi = (int) ev->size(); p.notes.push_back (std::move (ev)); return m;
 }
@@ -798,14 +840,14 @@ static void threadStop (void* c, int32_t) {
     if (tlJoined) { os_workgroup_leave (((Ctx*) c)->wg, &tlToken); tlJoined = false; }
 }
 // Les notes qui sonnent dans chaque instrument, vues d'ici : à la fin il ne doit en rester aucune.
-struct Tally { std::bitset<128> on; std::atomic<int> now { 0 }; }; static Tally gTally[256]; static std::atomic<int> gHeld { 0 }, gHeldMax { 0 };
+struct Tally { std::bitset<2048> on; std::atomic<int> now { 0 }; }; static Tally gTally[256]; static std::atomic<int> gHeld { 0 }, gHeldMax { 0 };
 static void letGo (int serial) { if (serial >= 256) return; auto& t = gTally[serial]; gHeld.fetch_sub (t.now.exchange (0)); t.on.reset(); }      // une instance s'en va avec les notes qu'elle tenait
 static FILE* gMidiLog = nullptr; static int64_t gClock = 0;      // --midi-log : chaque message donné à un instrument, à son horloge
 static void fillMidi (int32_t id, const OPMidi* ev, int32_t nev) {
     tlMidi->clear();
     for (int i = 0; i < nev; ++i) {
         const auto* b = ev[i].b; const int hi = b[0] & 0xf0; if (gMidiLog) fprintf (gMidiLog, "%lld %d %02x %d %d\n", (long long) (gClock + ev[i].at), id, b[0], b[1], b[2]); tlMidi->addEvent (b, hi == 0xc0 || hi == 0xd0 ? 2 : 3, (int) ev[i].at);
-        if ((hi == 0x90 || hi == 0x80) && id < 256) { auto& t = gTally[id]; const bool on = hi == 0x90 && b[2] > 0; if (t.on[b[1]] != on) { t.on[b[1]] = on; t.now += on ? 1 : -1; const int h = gHeld.fetch_add (on ? 1 : -1) + (on ? 1 : -1); if (h > gHeldMax.load()) gHeldMax.store (h); } }
+        if ((hi == 0x90 || hi == 0x80) && id < 256) { auto& t = gTally[id]; const bool on = hi == 0x90 && b[2] > 0; const size_t k = (size_t) (b[0] & 15) << 7 | b[1]; if (t.on[k] != on) { t.on[k] = on; t.now += on ? 1 : -1; const int h = gHeld.fetch_add (on ? 1 : -1) + (on ? 1 : -1); if (h > gHeldMax.load()) gHeldMax.store (h); } }
     }
 }
 static void processCb (void* c, int32_t id, float* const* ch, const float* const* key, int32_t n, const OPMidi* ev, int32_t nev, const OPTick* ticks, int32_t nticks, int64_t time, int32_t playing) {

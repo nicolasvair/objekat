@@ -299,7 +299,7 @@ def file():
     check("locked: a change is refused", refused(a, "audio.set_complex_latency", on=False) == "invalid_state")
     path = a("app.info").get("project_path") or os.path.join(WORK, "file", "file.objekat"); path = path if os.path.isfile(path) else next(os.path.join(WORK, "file", f) for f in os.listdir(os.path.join(WORK, "file")) if f.startswith("file.objekat"))
     d = json.load(open(path)); m, t = d["stems"][0], d["stems"][1]
-    check("in the file", d["version"] == 59 and m["outputPair"] == 1 and m["latency"] == 2048 and t["outputPair"] == 1 and t["latency"] == 128 and not t["routeToMain"]
+    check("in the file", d["version"] == 60 and m["outputPair"] == 1 and m["latency"] == 2048 and t["outputPair"] == 1 and t["latency"] == 128 and not t["routeToMain"]
           and d["audioLocks"]["other"] == {"complexLatency": True, "inputLatency": 256}, (m, t, d.get("audioLocks")))
     first = a("tab.list"); one = first.get("active") or first.get("current"); a("tab.new"); check("another tab, no lock: the machine's", other() == (True, 256) or other() == (False, 0), other()); free = other()
     if one: a("tab.select", id=one); check("back on the first: the project's", other() == (True, 256), other())

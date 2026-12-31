@@ -41,6 +41,13 @@ Interface : [../interface/midi.md](../interface/midi.md) · Son : [../moteur/mid
 - **M-MID-20** Une prise MIDI devient un clip, même sans note.
 - **M-MID-21** Carte débranchée ou erreur : ce qui a été enregistré est gardé.
 
+## MPE
+
+- **M-MID-31** Un clip MIDI peut être MPE : chaque note a alors ses propres courbes de bend (±48 demi-tons), de pression et de timbre, avec les points et la courbure des automations. MPE éteint, les courbes restent dans les notes, muettes.
+- **M-MID-32** Les courbes suivent leur note quand on la déplace ou la copie. Tirer un bord de la note les masque ou les découvre ; le cadre de plusieurs notes (I-MID-22) les étire.
+- **M-MID-33** Quinze notes MPE à la fois par instrument, tous clips réunis ; au-delà, la plus ancienne s'arrête. Deux clips MPE sur un même instrument ne se mélangent pas.
+- **M-MID-34** L'instrument doit être en mode MPE. Objekat lui annonce l'étendue de ±48 demi-tons ; un instrument qui l'ignore se règle à la main. Les expressions du clip entier restent communes à toutes ses notes.
+
 ## Fichiers MIDI
 
 - **M-MID-24** Fichiers lus : `.mid`, `.midi`, `.smf`, `.kar` et `.rmi`, de type 0, 1 et 2, calés en temps musical ou en timecode. Un fichier abîmé donne ce qui a pu en être lu ; un fichier illisible ou sans aucune note est refusé, avec la raison.

@@ -542,7 +542,7 @@ struct PianoRollView: View {
         let abs = object.startTime + edge * secPerBeat + (value.location.x - value.startLocation.x) / pixelsPerSecond
         let request = PianoRollStretch.request(s.handle, extent: s.extent, target: (snapAbs(abs) - object.startTime) / secPerBeat,
                                                fine: NSEvent.modifierFlags.contains(.shift), travel: &s.travel)
-        viewModel.setMidiNoteSpans(PianoRollStretch.apply(request, to: s.origs), inObject: object.id)
+        viewModel.setMidiNoteSpans(PianoRollStretch.apply(request, to: s.origs), stretching: true, inObject: object.id)
         if case .scale(_, let k) = request.time { s.readout = (value.location, k) }
         stretch = s
     }

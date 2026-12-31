@@ -53,6 +53,7 @@
 ../objekat/SoundObject/LegacyGainMigration.swift
 ../objekat/SoundObject/Marker.swift
 ../objekat/SoundObject/MidiExpressions.swift
+../objekat/SoundObject/MidiNoteCurves.swift
 ../objekat/SoundObject/MidiSequenceWindow.swift
 ../objekat/SoundObject/RecordInputs.swift
 ../objekat/SoundObject/SendMarkerAudit.swift

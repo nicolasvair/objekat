@@ -13,7 +13,7 @@ import Foundation
         check("25 to the current one open", v(25) == .current && v(59) == .current)
         check("above, a warning", v(59) == .newer(59))
         func read(_ s: String) -> Int? { SessionFormatGate.version(of: Data(s.utf8)) }
-        check("the number is read without decoding the rest", read(#"{"version": 59, "items": "not a list"}"#) == 59)
+        check("the number is read without decoding the rest", read(#"{"version": 60, "items": "not a list"}"#) == 60)
         check("no number, or no JSON: nil", read("{}") == nil && read("hello") == nil)
         check("the reason names the number", "\(SessionFormatError.tooOld(12))".contains("12"))
         exit(bad == 0 ? 0 : 1)

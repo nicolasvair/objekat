@@ -430,6 +430,7 @@ extension EditViewModel {
         probe.pianoRollOpen = new.pianoRollOpen
         // Read with the notes.
         probe.midiExpressions = new.midiExpressions
+        probe.mpe             = new.mpe
         // `automationOpen` is purely visual (like `pianoRollOpen`): opening/closing a band
         // must not rebuild the object on the engine side. `automation` (the points) has become
         // so too: the engine reads a curve WHOLESALE, so an

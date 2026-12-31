@@ -33,13 +33,15 @@ extension CommandRegistry {
         }
 
         register("midi.list_notes",
-                 summary: "The notes of a MIDI clip.",
+                 summary: "The notes of a MIDI clip, and its MPE box. A note's own curves are given when it has some: `bend`, "
+                        + "`pressure`, `timbre`, as `midi.set_note_curve` takes them.",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
             let clip = try CommandAdapters.requireMIDI(id, in: vm)
             return .object(["id": .string(id.uuidString),
                             "length_beats": .number(clip.midiLengthBeats),
+                            "mpe": .bool(clip.mpe),
                             "notes": .array(clip.midiNotes.map(CommandAdapters.notePayload)),
                             "count": .int(clip.midiNotes.count)])
         }
@@ -159,7 +161,7 @@ extension CommandRegistry {
             }
             var travel = AutomationTransform.FineTravel()
             let request = PianoRollStretch.request(handle, extent: extent, target: to, fine: false, travel: &travel)
-            vm.setMidiNoteSpans(PianoRollStretch.apply(request, to: origs), inObject: id)
+            vm.setMidiNoteSpans(PianoRollStretch.apply(request, to: origs), stretching: true, inObject: id)
             let edgeNow = AutomationTransform.movedT(request, handle == .left ? extent.t0 : extent.t1)
             CommandQuestion.noteLimit("to", asked: to, kept: edgeNow)
             var factor = 1.0
@@ -210,6 +212,58 @@ extension CommandRegistry {
             vm.transposeSelectedMidiNotes(bySemitones: delta,
                                           followWindow: try p.bool("follow_window", or: false))
             return .object(["transposed": .int(count), "semitones": .int(delta)])
+        }
+
+        // MARK: MPE (a note's own curves, @see MidiNoteCurves)
+
+        register("midi.set_mpe",
+                 summary: "The MPE box of a MIDI clip: on, each note plays on a channel of its own with its curves; off, "
+                        + "everything is on channel 1 and the curves are kept, silent. One undo.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("enabled", "bool", "true = MPE.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            _ = try CommandAdapters.requireMIDI(id, in: vm)
+            let changed = vm.setMPE(try p.bool("enabled"), clip: id)
+            return .object(["id": .string(id.uuidString), "mpe": .bool(vm.find(id: id)?.mpe ?? false), "changed": .bool(changed)])
+        }
+
+        register("midi.set_note_curve",
+                 summary: "Replaces one curve of one note (empty = removes it). `bend` in semitones (-48…48), `pressure` and "
+                        + "`timbre` 0…1. Heard when the clip is MPE (`midi.set_mpe`). Answers the note. One undo.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("note_id", "uuid", "Target note."),
+                          ParamSpec("kind", "string", "bend | pressure | timbre."),
+                          ParamSpec("points", "array<array>", "[[beat, value, curvature?], …]: beats from the start of the NOTE, "
+                                  + "curvature -1…1 of the segment that leaves the point (default 0).")],
+                 undo: .bus) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), noteID = try p.uuid("note_id")
+            guard try CommandAdapters.requireMIDI(id, in: vm).midiNotes.contains(where: { $0.id == noteID }) else {
+                throw CommandError(code: .not_found, message: "unknown note: \(noteID.uuidString)")
+            }
+            guard let kind = MidiNoteCurveKind(rawValue: try p.string("kind")) else {
+                throw CommandError(code: .bad_params, message: "'kind' is bend, pressure or timbre")
+            }
+            guard let raw = p.raw["points"]?.arrayValue else {
+                throw CommandError(code: .bad_params, message: "'points' is an array")
+            }
+            var brought = 0
+            let points = try raw.map { e -> AutomationPoint in
+                let a = (e.arrayValue ?? []).compactMap(\.doubleValue)
+                guard a.count == e.arrayValue?.count, a.count == 2 || a.count == 3, a.allSatisfy(\.isFinite) else {
+                    throw CommandError(code: .bad_params, message: "each point is [beat, value] or [beat, value, curvature]")
+                }
+                if !kind.range.contains(Float(a[1])) { brought += 1 }
+                return AutomationPoint(t: a[0], v: Float(a[1]), c: a.count == 3 ? Float(a[2]) : 0)
+            }
+            CommandQuestion.noteLimited("points", count: brought)
+            vm.setMidiNoteCurve(points, kind: kind, noteID: noteID, inObject: id)
+            guard let after = vm.find(id: id)?.midiNotes.first(where: { $0.id == noteID }) else {
+                throw CommandError(code: .not_found, message: "note lost")
+            }
+            return .object(["id": .string(id.uuidString), "note": CommandAdapters.notePayload(after)])
         }
 
         // MARK: expressions (controllers, pitch bend, pressures, @see MidiExpressions)

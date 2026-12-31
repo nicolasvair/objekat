@@ -121,7 +121,10 @@ extension MidiSequenceWindow {
         for n in sequence.notes {
             let start = n.startBeat - ref.offsetBeats
             if held[n.pitch]?.contains(where: { abs($0 - start) < 1e-6 }) == true { continue }
-            out.append(MidiNote(pitch: n.pitch, startBeat: start, lengthBeats: n.lengthBeats, velocity: n.velocity))
+            var m = n
+            m.id = UUID()
+            m.startBeat = start
+            out.append(m)
         }
         return out
     }

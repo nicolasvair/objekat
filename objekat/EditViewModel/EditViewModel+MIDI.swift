@@ -75,8 +75,9 @@ extension EditViewModel {
     /// right-hand half of a cut (@see midiPiece).
     static func freshNoteIDs(_ notes: [MidiNote]) -> [MidiNote] {
         notes.map { n in
-            MidiNote(pitch: n.pitch, startBeat: n.startBeat,
-                     lengthBeats: n.lengthBeats, velocity: n.velocity, disabled: n.disabled)
+            var m = n
+            m.id = UUID()
+            return m
         }
     }
 
@@ -182,11 +183,14 @@ extension EditViewModel {
     }
 
     /// Writes the starts and lengths a gesture computed, live and in ONE pass (one engine resync for the whole selection; no
-    /// undo point: the gesture has pushed its own).
-    func setMidiNoteSpans(_ spans: [UUID: PianoRollResize.Span], inObject id: UUID) {
+    /// undo point: the gesture has pushed its own). A note's own curves: `stretching` stretches them with it (the frame);
+    /// otherwise an edge moved over them, which only masks.
+    func setMidiNoteSpans(_ spans: [UUID: PianoRollResize.Span], stretching: Bool = false, inObject id: UUID) {
         updateMidiNotes(inObject: id) { notes in
             for i in notes.indices {
                 guard let span = spans[notes[i].id] else { continue }
+                if stretching { notes[i].curves.scale(by: max(0.01, span.length) / notes[i].lengthBeats) }
+                else { notes[i].curves.rebase(by: span.start - notes[i].startBeat) }
                 notes[i].startBeat = span.start
                 notes[i].lengthBeats = span.length
             }

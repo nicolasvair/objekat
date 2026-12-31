@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 59
+    static let formatVersion = 60
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -419,6 +419,10 @@ enum SessionSchema {
         "  a negative beat, or one past the end, lies behind an edge (kept; the last value before 0 is in force). The sustain pedal is \"cc64\"",
         "  since this format: before, a take had it folded into the length of its notes. `midiSequences` carry the",
         "  capture's under `expressions`, same shape. A build that does not know them plays the notes alone.",
+        "mpe (format 60, optional; absent = false) — on a `midiClip` object: each note plays on a channel of its own, with its",
+        "  curves. They are on the NOTES, optional: bend (semitones, -48…48), pressure and timbre (0…1), each FLAT:",
+        "  [ beat, value, curvature, … ], beats from the start of the NOTE, curvature as in `automation`; a point before the note",
+        "  or past its end is masked. Kept but silent while mpe is off. No channel is written: 15 notes at once per instrument.",
         "osc (format 46, optional) — the project's OSC: { enabled, listenPort, replyPort }. Listening on UDP listenPort",
         "  while enabled; the LEDs / values sent back go to the last sender, on replyPort. Absent = off, 8000 / 9000.",
         "editorLocks (format 52, optional) — the LOCKED editor windows (Esc and f + H pass over them), by the id of the",

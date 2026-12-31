@@ -2276,6 +2276,11 @@ not open on screen. The three answer like `selection.get`, which now carries **`
 or more: starts and lengths follow in proportion, the other edge stands still, the left one stops at the clip's start.
 One undo; answers `notes` and `factor`.
 
+`midi.set_mpe` (`id`, `enabled`) is a clip's MPE box: on, each note plays on a channel of its own with its curves; off, the
+curves are kept, silent. `midi.set_note_curve` (`id`, `note_id`, `kind`, `points`) replaces one of them: `bend` in semitones
+(-48…48), `pressure` and `timbre` 0…1, points `[beat, value, curvature?]` from the start of the NOTE; empty = none. One undo
+each. `midi.list_notes` answers `mpe` and, on each note, the curves it has. Scenario: `tools/scenario_mpe.py`.
+
 ### Control mapping (`mapping.*`)
 
 A **mapping** ties a control (a MIDI CC, a MIDI note, a key of the computer keyboard) to a FIXED target of the project:
