@@ -13,7 +13,7 @@ extension EditViewModel {
 
     // MARK: Source
 
-    private static let noteNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+    static let noteNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
 
     /// A MIDI note number as the piano roll names it: 60 is C4, 0 is C-1.
     static func midiNoteName(_ note: Int) -> String {

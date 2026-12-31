@@ -5,14 +5,23 @@
 // `MidiNote` is stood in for here (the real one lives in SoundObject.swift, which drags the model along): same
 // fields, same initialiser.
 //
-//     swiftc -parse-as-library ../objekat/SoundObject/MidiTakePlanner.swift test_midi_take_planner.swift \
+//     swiftc -parse-as-library ../objekat/SoundObject/MidiTakePlanner.swift ../objekat/Shared/MpeDecoder.swift test_midi_take_planner.swift \
 //         -o /tmp/tmtp && /tmp/tmtp
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
 
 import Foundation
 
+/// The curves of a note, as far as the planner goes: what it was given, and the factor.
+struct MidiNoteCurves: Equatable {
+    var bend: [Mpe.Point] = []
+    init() {}
+    @discardableResult mutating func settle(_ pitch: inout Int) -> Bool { false }   // tools/test_midi_note_curves.swift
+    init(_ c: Mpe.Curves, scale: Double) { bend = c.bend.map { .init(t: $0.t * scale, v: $0.v) } }
+}
+
 struct MidiNote: Equatable {
+    var curves = MidiNoteCurves()
     var id = UUID()
     var pitch: Int
     var startBeat: Double

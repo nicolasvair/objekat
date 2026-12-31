@@ -34,7 +34,7 @@ typedef struct OPFx {
     void *ear_in, *ear_out; float ear_gain; int32_t pad;     // nuls, ou donnés à OPConfig.ear avant et après lui ; ear_gain : le gain que l'oreille doit défaire
 } OPFx;
 
-typedef struct OPMidi { int64_t at; uint8_t b[3], live; } OPMidi;     // un message dans un bloc
+typedef struct OPMidi { int64_t at; uint8_t b[3], live; uint32_t src; } OPMidi;     // un message dans un bloc ; src : interne au moteur (le clip MPE d'où il vient)
 typedef struct OPNote { double t; uint8_t b[3], pad[5]; } OPNote;    // un message d'un clip : secondes depuis son bord gauche (bouclé : depuis IN)
 enum { OP_POST = 2048 };                                            // messages par bloc vers un hôte
 
@@ -44,7 +44,7 @@ typedef struct OPFold { double start, end, loop_in, loop_out; } OPFold;
 typedef struct OPNode {
     int32_t kind, parent;        // parent : indice du groupe, du stem ou du master
     double  start, duration;
-    int32_t source, muted;      // muted : 1 = muet ; 2 = entendu par ses seuls envois
+    int32_t source, muted;      // source : OP_MIDI, ce qui distingue un clip MPE des autres (0 = pas MPE : tout sur le canal 1) ; muted : 1 = muet ; 2 = entendu par ses seuls envois
     double  offset, speed;       // offset : secondes de SOURCE
     double  loop_in, loop_out;   // secondes de source (groupe : du temps de son contenu), vides = pas de boucle
     double  fade_in, fade_out;

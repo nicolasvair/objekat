@@ -499,8 +499,17 @@ struct MidiNote: Identifiable, Codable, Equatable {
     /// so it is silent in playback, export and consolidation alike (the document's reading is the one
     /// door to the engine). Written only when true.
     var disabled: Bool = false
+    /// Its own bend, pressure and timbre (MPE, format 60), heard when the clip's `mpe` is on. Written when not empty.
+    var curves = MidiNoteCurves()
 
-    enum CodingKeys: String, CodingKey { case id, pitch, startBeat, lengthBeats, velocity, disabled }
+    enum CodingKeys: String, CodingKey { case id, pitch, startBeat, lengthBeats, velocity, disabled, bend, pressure, timbre }
+    private static func key(_ kind: MidiNoteCurveKind) -> CodingKeys {
+        switch kind {
+        case .bend: return .bend
+        case .pressure: return .pressure
+        case .timbre: return .timbre
+        }
+    }
     init(id: UUID = UUID(), pitch: Int, startBeat: Double, lengthBeats: Double, velocity: Int = 100,
          disabled: Bool = false) {
         self.id = id; self.pitch = pitch; self.startBeat = startBeat
@@ -514,6 +523,10 @@ struct MidiNote: Identifiable, Codable, Equatable {
         lengthBeats = try c.decode(Double.self, forKey: .lengthBeats)
         velocity    = try c.decodeIfPresent(Int.self, forKey: .velocity) ?? 100
         disabled    = try c.decodeIfPresent(Bool.self, forKey: .disabled) ?? false
+        for kind in MidiNoteCurveKind.allCases {
+            guard let flat = try c.decodeIfPresent([Double].self, forKey: Self.key(kind)) else { continue }
+            curves[kind] = MidiNoteCurves.points(flat: flat, kind)
+        }
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -523,6 +536,9 @@ struct MidiNote: Identifiable, Codable, Equatable {
         try c.encode(lengthBeats, forKey: .lengthBeats)
         try c.encode(velocity, forKey: .velocity)
         if disabled { try c.encode(true, forKey: .disabled) }
+        for kind in MidiNoteCurveKind.allCases where !curves[kind].isEmpty {
+            try c.encode(MidiNoteCurves.flat(curves[kind]), forKey: Self.key(kind))
+        }
     }
 }
 
@@ -693,6 +709,10 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// its notes does. Empty on everything else.
     var midiExpressions: [MidiExpressionLane] = []
 
+    /// A MIDI clip whose notes play their own curves, each on its channel — session format 60 (@see `MidiNoteCurves`).
+    /// Off, everything goes out on channel 1 and the curves stay in the notes, silent.
+    var mpe: Bool = false
+
     /// An EDIT of the expressions: a take of a recording through a loop becomes a classic clip.
     mutating func setMidiExpressions(_ lanes: [MidiExpressionLane]) {
         guard isMIDI else { return }
@@ -813,7 +833,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// (@see EditViewModel.recountMidiBeats). Masked notes and expressions follow like the others.
     mutating func scaleMidiBeats(by ratio: Double) {
         guard case .midiClip(var notes, let length) = kind else { return }
-        for i in notes.indices { notes[i].startBeat *= ratio; notes[i].lengthBeats *= ratio }
+        for i in notes.indices { notes[i].startBeat *= ratio; notes[i].lengthBeats *= ratio; notes[i].curves.scale(by: ratio) }
         kind = .midiClip(notes: notes, lengthBeats: length * ratio)
         midiExpressions = midiExpressions.map { lane in
             var l = lane
@@ -1583,7 +1603,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         derived.recordMidiInput = recordMidiInput
         derived.recordTakeMode = recordTakeMode
         // The expressions travel with the clip; a caller that cuts it gives each piece its own (@see MidiExpressions.split).
-        if case .midiClip = kind { derived.midiExpressions = midiExpressions }
+        if case .midiClip = kind { derived.midiExpressions = midiExpressions; derived.mpe = mpe }
         // A copy that holds the SAME notes keeps looking through the same window (a paste, a duplicate); one
         // whose notes the caller has cut or rebuilt does not — it is a classic clip unless the caller says
         // otherwise (@see `EditViewModel.midiPiece`).
@@ -1632,7 +1652,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         case isMuted, stemID, plugins, instruments, label, colorIndex, colorHex, sends, baseBPM, kind
         case chainInGainDb, chainOutGainDb, pianoRollOpen
         case isInfinite, automation, automationOpen, automationTouch, loopEnabled
-        case loopRangeStart, loopRangeEnd, heldLength, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, video, videoEffects
+        case loopRangeStart, loopRangeEnd, heldLength, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, mpe, video, videoEffects
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "definitionID" — a data contract, not a name a reader sees, and every session on disk
         // already carries it under that key (cas E7: rename the code, never the key).
@@ -1696,6 +1716,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         // sequences, is a classic clip in the file — which is why no migration is needed).
         try c.encodeIfPresent(liveMidiSequence, forKey: .midiSequence)
         if isMIDI, !midiExpressions.isEmpty { try c.encode(midiExpressions, forKey: .midiExpressions) }
+        if isMIDI, mpe { try c.encode(true, forKey: .mpe) }
         try c.encode(kind, forKey: .kind)
     }
 
@@ -1777,5 +1798,6 @@ struct SoundObject: Identifiable, Codable, Equatable {
         }
         // Expressions this build cannot read read as none: the notes are still there.
         midiExpressions = ((try? c.decodeIfPresent([MidiExpressionLane].self, forKey: .midiExpressions)) ?? nil) ?? []
+        mpe = try c.decodeIfPresent(Bool.self, forKey: .mpe) ?? false
     }
 }

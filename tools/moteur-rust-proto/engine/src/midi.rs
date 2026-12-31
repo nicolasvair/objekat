@@ -6,9 +6,10 @@ use crate::map::Run;
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::*};
 
+/// `src` : le clip MPE d'où il vient (0 = aucun) ; ses canaux 2 à 16 ne valent que chez lui, l'instrument les replace.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct OPMidi { pub at: i64, pub b: [u8; 3], pub live: u8 }
+pub struct OPMidi { pub at: i64, pub b: [u8; 3], pub live: u8, pub src: u32 }
 /// Un message d'un clip : secondes depuis son bord gauche (bouclé : depuis IN).
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -32,7 +33,7 @@ pub unsafe extern "C" fn op_midi_in_push(m: *const MidiIn, clock: i64, a: u8, b:
     let m = &*m;
     let w = m.w.load(Relaxed);
     if w - m.r.load(Acquire) >= LEN as u64 { return 0; }
-    *m.q[w as usize % LEN].get() = OPMidi { at: clock, b: [a, b, c], live: 1 };
+    *m.q[w as usize % LEN].get() = OPMidi { at: clock, b: [a, b, c], live: 1, src: 0 };
     m.w.store(w + 1, Release);
     1
 }
@@ -73,7 +74,7 @@ impl Follow {
 
 /// Un clip : ses messages, triés, en secondes : l'arrondi vient à la fin, sinon il se répéterait à chaque tour. `looped` : la période, et où
 /// elle en est au bord gauche. `cut` : où ses notes s'éteignent. `late` : le retard avec lequel Tracktion reprend ce qui était en cours, `grid`, `edge` : la taille et le bord de ses blocs (`compat`).
-pub struct MidiClip { pub ev: Vec<OPNote>, pub start: f64, pub sr: f64, pub looped: Option<(f64, f64)>, pub late: i64, pub grid: i64, pub edge: i64, pub cut: i64, pub follow: Follow, pub held: u128,
+pub struct MidiClip { pub ev: Vec<OPNote>, pub start: f64, pub sr: f64, pub looped: Option<(f64, f64)>, pub late: i64, pub grid: i64, pub edge: i64, pub cut: i64, pub follow: Follow, pub held: Held, pub src: u32,
     /// Après un raccord : jusqu'où les messages sont déjà partis. Une avance changée en laisse à rattraper, ou en ferait rejouer.
     pub sent: Option<i64> }
 fn bit(p: u8) -> u128 { 1u128 << (p & 127) }
@@ -81,25 +82,28 @@ fn bits(mut m: u128, mut f: impl FnMut(u8)) { while m != 0 { f(m.trailing_zeros(
 fn is_on(b: [u8; 3]) -> bool { b[0] & 0xf0 == 0x90 && b[2] > 0 }
 fn is_off(b: [u8; 3]) -> bool { b[0] & 0xf0 == 0x80 || b[0] & 0xf0 == 0x90 && b[2] == 0 }
 fn track(held: &mut u128, b: [u8; 3]) { if is_on(b) { *held |= bit(b[1]) } else if is_off(b) { *held &= !bit(b[1]) } }
-pub fn let_go(held: &mut u128, at: i64, live: u8, out: &mut Events) { bits(std::mem::take(held), |p| out.add(OPMidi { at, b: [0x80, p, 0], live })); }
+pub fn let_go(held: &mut Held, src: u32, at: i64, out: &mut Events) { held.let_go(|b| out.add(OPMidi { at, b, live: 0, src })); }
 
 /// Les notes tenues, canal par canal : un clavier joue sur le sien, un contrôleur MPE sur plusieurs, et une note ne s'éteint que sur le canal
-/// où elle a commencé. (Un clip, lui, est toujours sur le premier.)
+/// où elle a commencé. Un clip est sur le premier, sauf ses notes MPE, chacune sur le sien (2 à 16).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Held([u128; 16]);
 impl Held {
     fn track(&mut self, b: [u8; 3]) { track(&mut self.0[(b[0] & 15) as usize], b) }
+    pub fn or(&mut self, o: &Held) { for (a, b) in self.0.iter_mut().zip(&o.0) { *a |= b; } }
     fn has(&self, b: [u8; 3]) -> bool { self.0[(b[0] & 15) as usize] & bit(b[1]) != 0 }
     pub fn any(&self) -> bool { self.0.iter().any(|x| *x != 0) }
     fn let_go(&mut self, mut put: impl FnMut([u8; 3])) { for (c, m) in self.0.iter_mut().enumerate() { bits(std::mem::take(m), |p| put([0x80 | c as u8, p, 0])); } }
 }
 
-/// Ce que des messages ont laissé : la dernière valeur de chaque expression, la vélocité de chaque note en cours.
+/// Ce que des messages ont laissé sur un canal : la dernière valeur de chaque expression, la vélocité de chaque note en cours.
+#[derive(Clone, Copy)]
 struct Past { vel: [u8; 128], cc: [u8; 128], poly: [u8; 128], on: u128, ccs: u128, polys: u128, wide: [Option<[u8; 3]>; 3] }
 impl Past {
-    fn of(ev: &[OPNote]) -> Past {
-        let mut p = Past { vel: [0; 128], cc: [0; 128], poly: [0; 128], on: 0, ccs: 0, polys: 0, wide: [None; 3] };
+    fn of(ev: &[OPNote]) -> [Past; 16] {
+        let mut all = [Past { vel: [0; 128], cc: [0; 128], poly: [0; 128], on: 0, ccs: 0, polys: 0, wide: [None; 3] }; 16];
         for x in ev {
+            let p = &mut all[(x.b[0] & 15) as usize];
             let (k, v) = ((x.b[1] & 127) as usize, x.b[2]);
             track(&mut p.on, x.b);
             match x.b[0] & 0xf0 {
@@ -112,7 +116,7 @@ impl Past {
                 _ => {}
             }
         }
-        p
+        all
     }
 }
 
@@ -142,22 +146,27 @@ impl MidiClip {
         let (base, ..) = self.turn(t);
         let i = self.next(base, t, late > 0);
         let mut p = Past::of(&self.ev[..i]);
-        for x in self.ev[i..].iter().take_while(|x| self.at(base, x) <= t + late) { if is_off(x.b) { p.on &= !bit(x.b[1]); } }
+        for x in self.ev[i..].iter().take_while(|x| self.at(base, x) <= t + late) { if is_off(x.b) { p[(x.b[0] & 15) as usize].on &= !bit(x.b[1]); } }
         let at = (at + late).min(last);
-        let mut add = |b| out.add(OPMidi { at, b, live: 0 });
-        for b in p.wide.into_iter().flatten() { add(b); }
-        bits(p.ccs, |k| add([0xb0, k, p.cc[k as usize]]));
-        bits(p.polys, |k| add([0xa0, k, p.poly[k as usize]]));
-        bits(p.on, |k| add([0x90, k, p.vel[k as usize]]));
-        self.held |= p.on;
+        let mut add = |b| out.add(OPMidi { at, b, live: 0, src: self.src });
+        for (c, p) in p.iter().enumerate() {
+            // Un canal MPE dont la note est finie n'a rien à reprendre : la suivante apporte ses valeurs.
+            if self.src != 0 && c > 0 && p.on == 0 { continue; }
+            let c = c as u8;
+            for b in p.wide.into_iter().flatten() { add(b); }
+            bits(p.ccs, |k| add([0xb0 | c, k, p.cc[k as usize]]));
+            bits(p.polys, |k| add([0xa0 | c, k, p.poly[k as usize]]));
+            bits(p.on, |k| add([0x90 | c, k, p.vel[k as usize]]));
+            self.held.0[c as usize] |= p.on;
+        }
     }
     pub fn render(&mut self, u: &Run, e: &Envelope, out: &mut Events) {
         // Avant le bord d'un groupe, rien ne joue : à l'ouverture, ce qui est en cours sera repris.
-        if u.pre { self.follow = Follow::default(); self.held = 0; return; }
+        if u.pre { self.follow = Follow::default(); self.held = Held::default(); return; }
         // L'instrument a déjà tout éteint : ne rien éteindre deux fois.
         // `compat` : l'entrée dans un groupe bouclé est un saut, comme chacun de ses tours.
         let jump = self.follow.step(u).0 || self.late > 0 && u.split > 0 && u.split == u.off;
-        if jump { self.held = 0; }
+        if jump { self.held = Held::default(); }
         if !u.playing { return; }
         self.edge = u.t - u.off as i64;
         let split = if self.late > 0 { u.split as i64 } else { 0 };
@@ -171,7 +180,7 @@ impl MidiClip {
         match self.sent.take() {
             Some(s) if !jump && s < u.t => {
                 let (base, ..) = self.turn(u.t);
-                for x in &self.ev { let k = self.at(base, x); if k >= s.max(e.s_in) && k < u.t && k < e.s_out { track(&mut self.held, x.b); out.add(OPMidi { at: at(u.t), b: x.b, live: 0 }); } }
+                for x in &self.ev { let k = self.at(base, x); if k >= s.max(e.s_in) && k < u.t && k < e.s_out { self.held.track(x.b); out.add(OPMidi { at: at(u.t), b: x.b, live: 0, src: self.src }); } }
             }
             Some(s) if !jump && s > u.t => { low = s; if s > u.t + u.len as i64 { self.sent = Some(s); } }
             _ => {}
@@ -180,31 +189,36 @@ impl MidiClip {
             let (base, from, next) = self.turn(t);
             let mut turn = t == from && t > e.s_in;
             // Tracktion pose les expressions du nouveau tour avant d'éteindre l'ancien ; ici non : une pédale reprise le retiendrait.
-            if turn && self.late == 0 { let_go(&mut self.held, at(t), 0, out); }
+            if turn && self.late == 0 { let_go(&mut self.held, self.src, at(t), out); }
             let stop = end.min(next);
             let i = self.next(base, t, std::mem::take(&mut landed) && t == u.t);
             for x in &self.ev[i..] {
                 let k = self.at(base, x);
-                if turn && (k > t || is_on(x.b)) { let_go(&mut self.held, at(t), 0, out); turn = false; }
+                if turn && (k > t || is_on(x.b)) { let_go(&mut self.held, self.src, at(t), out); turn = false; }
                 if k >= stop { break; }
                 if k < low { continue; }
-                track(&mut self.held, x.b);
-                out.add(OPMidi { at: at(k), b: x.b, live: 0 });
+                self.held.track(x.b);
+                out.add(OPMidi { at: at(k), b: x.b, live: 0, src: self.src });
             }
-            if turn { let_go(&mut self.held, at(t), 0, out); }
+            if turn { let_go(&mut self.held, self.src, at(t), out); }
             t = stop;
         }
         let cut = self.cut.min(e.s_out);
-        if u.t < cut && u.t + u.len as i64 >= cut { let_go(&mut self.held, at(cut).min(last), 0, out); }
+        if u.t < cut && u.t + u.len as i64 >= cut { let_go(&mut self.held, self.src, at(cut).min(last), out); }
         // Une boucle de groupe ne se voit que d'ici, si l'instrument est plus haut.
-        if u.end { let_go(&mut self.held, last, 0, out); }
+        if u.end { let_go(&mut self.held, self.src, last, out); }
     }
 }
 
 /// Le nœud qui porte l'instrument : ce qui sonne, venu des clips et du clavier, et ce que les clips ont bougé (`ccs`, `polys`,
 /// `wide` : pression, bend) sans l'avoir remis au repos.
 #[derive(Clone, Copy, Default)]
-pub struct Player { pub follow: Follow, pub clips: u128, pub live: Held, down: Down, ccs: u128, polys: u128, wide: [bool; 2] }
+pub struct Player { pub follow: Follow, pub clips: Held, pub live: Held, down: Down, ccs: Held, polys: Held, wide: [u16; 2], seats: [Seat; 15], turn: u64 }
+/// Un canal MPE de l'instrument (2 à 16) : le clip et le canal du clip qui l'occupent, quand il a servi, et si son étendue de bend est dite.
+#[derive(Clone, Copy, Default)]
+struct Seat { src: u32, ch: u8, used: u64, told: bool }
+/// L'étendue du bend d'une note MPE, en demi-tons : celle de la norme.
+const REACH: u8 = 48;
 /// Les contrôleurs qui ont un repos : la molette et les pédales. Les autres (volume, filtre…) restent où ils sont, comme dans l'app.
 const RESTS: u128 = 1 << 1 | 0x3f << 64;
 fn at_rest(b: [u8; 3]) -> bool { match b[0] & 0xf0 { 0xb0 => RESTS & bit(b[1]) != 0 && b[2] == 0, 0xd0 => b[1] == 0, 0xe0 => b[1] == 0 && b[2] == 64, _ => false } }
@@ -231,26 +245,51 @@ impl Down {
     }
 }
 impl Player {
-    pub fn sounding(&self) -> bool { (self.clips | self.ccs | self.polys) != 0 || self.live.any() || self.down.any() || self.wide != [false; 2] }
+    pub fn sounding(&self) -> bool { self.clips.any() || self.ccs.any() || self.polys.any() || self.live.any() || self.down.any() || self.wide != [0; 2] }
     fn moved(&mut self, b: [u8; 3]) {
+        let c = (b[0] & 15) as usize;
         let set = |m: &mut u128, on: bool| if on { *m |= bit(b[1]) } else { *m &= !bit(b[1]) };
+        let wide = |m: &mut u16, on: bool| if on { *m |= 1 << c } else { *m &= !(1 << c) };
         match b[0] & 0xf0 {
-            0xa0 => set(&mut self.polys, b[2] > 0),
-            0xb0 if RESTS & bit(b[1]) != 0 => set(&mut self.ccs, b[2] > 0),
-            0xd0 => self.wide[0] = b[1] > 0,
-            0xe0 => self.wide[1] = b[1] != 0 || b[2] != 64,
+            0xa0 => set(&mut self.polys.0[c], b[2] > 0),
+            0xb0 if RESTS & bit(b[1]) != 0 => set(&mut self.ccs.0[c], b[2] > 0),
+            0xd0 => wide(&mut self.wide[0], b[1] > 0),
+            0xe0 => wide(&mut self.wide[1], b[1] != 0 || b[2] != 64),
             _ => {}
         }
     }
     /// Les notes de clip s'éteignent, l'instrument est rendu neutre.
     fn clear(&mut self, at: i64, out: &mut Events) {
-        let_go(&mut self.clips, at, 0, out);
-        let mut add = |b| out.add(OPMidi { at, b, live: 0 });
-        bits(std::mem::take(&mut self.ccs), |k| add([0xb0, k, 0]));
-        bits(std::mem::take(&mut self.polys), |k| add([0xa0, k, 0]));
-        let w = std::mem::take(&mut self.wide);
-        if w[0] { add([0xd0, 0, 0]); }
-        if w[1] { add([0xe0, 0, 64]); }
+        let_go(&mut self.clips, 0, at, out);
+        let mut add = |b| out.add(OPMidi { at, b, live: 0, src: 0 });
+        for c in 0..16u8 {
+            bits(std::mem::take(&mut self.ccs.0[c as usize]), |k| add([0xb0 | c, k, 0]));
+            bits(std::mem::take(&mut self.polys.0[c as usize]), |k| add([0xa0 | c, k, 0]));
+            if self.wide[0] >> c & 1 != 0 { add([0xd0 | c, 0, 0]); }
+            if self.wide[1] >> c & 1 != 0 { add([0xe0 | c, 0, 64]); }
+        }
+        self.wide = [0; 2];
+    }
+    /// Un message d'une note MPE, porté sur le canal que l'instrument donne à cette note : le sien s'il l'a déjà, sinon celui qui se tait depuis le
+    /// plus longtemps ; à quinze notes, la plus ancienne s'arrête. `rest` : la suite du bloc. Les valeurs d'une note arrivent juste avant elle, donc
+    /// seules celles qu'une note suit ouvrent un canal : une note qui a perdu le sien ne le reprend pas.
+    fn seat(&mut self, x: OPMidi, rest: &[OPMidi], out: &mut Events) -> Option<OPMidi> {
+        let ch = x.b[0] & 15;
+        let i = match self.seats.iter().position(|s| s.src == x.src && s.ch == ch) {
+            Some(i) => i,
+            None => {
+                let opens = |y: &OPMidi| y.src == x.src && y.b[0] == 0x90 | ch && is_on(y.b);
+                if !opens(&x) && !rest.iter().take_while(|y| y.at == x.at).any(opens) { return None; }
+                let i = (0..15).min_by_key(|i| (self.clips.0[i + 1] | self.live.0[i + 1] != 0, self.seats[*i].used)).unwrap();
+                bits(std::mem::take(&mut self.clips.0[i + 1]), |p| out.add(OPMidi { b: [0x81 + i as u8, p, 0], ..x }));
+                self.seats[i] = Seat { src: x.src, ch, ..self.seats[i] };
+                i
+            }
+        };
+        let (s, c) = (&mut self.seats[i], i as u8 + 1);
+        if !s.told { s.told = true; for (k, v) in [(101, 0), (100, 0), (6, REACH), (38, 0), (101, 127), (100, 127)] { out.add(OPMidi { b: [0xb0 | c, k, v], ..x }); } }
+        if is_on(x.b) || is_off(x.b) { self.turn += 1; s.used = self.turn; }
+        Some(OPMidi { b: [x.b[0] & 0xf0 | c, x.b[1], x.b[2]], ..x })
     }
     /// Filtre les messages du bloc et ajoute les extinctions. `env` : la fenêtre du nœud, s'il en a une.
     pub fn run(&mut self, runs: &[Run], env: Option<&Envelope>, input: &mut Events, out: &mut Events) {
@@ -262,20 +301,24 @@ impl Player {
             let (a, b) = env.map_or((0, u.len), |e| e.inside(u));
             let (off, last) = (u.off as i64, (u.off + u.len) as i64);
             if jump || a == b { self.clear(off, out); }
-            if cut || a == b { self.live.let_go(|b| out.add(OPMidi { at: off, b, live: 1 })); }
+            if cut { for s in &mut self.seats { s.told = false; } }
+            if cut || a == b { self.live.let_go(|b| out.add(OPMidi { at: off, b, live: 1, src: 0 })); }
             while k < input.v.len() && input.v[k].at < last {
-                let x = input.v[k];
+                let mut x = input.v[k];
                 k += 1;
                 // Le clavier se retire : personne ne lui relâchera sa pédale. À un saut ou un arrêt, le pied y est encore.
-                if x.b[0] == RELEASE { let mut put = |b| out.add(OPMidi { at: x.at, b, live: 1 }); self.live.let_go(&mut put); self.down.let_go(&mut put); continue; }
+                if x.b[0] == RELEASE { let mut put = |b| out.add(OPMidi { at: x.at, b, live: 1, src: 0 }); self.live.let_go(&mut put); self.down.let_go(&mut put); continue; }
                 let inside = x.at >= off + a as i64 && x.at < off + b as i64;
                 if !inside && !is_off(x.b) && !(x.live != 0 && at_rest(x.b)) { continue; }
                 // Rejouer une note qui sonne : elle s'éteint d'abord, comme dans Tracktion.
-                if is_on(x.b) && x.live == 0 && self.clips & bit(x.b[1]) != 0 { out.add(OPMidi { b: [0x80, x.b[1], 0], ..x }); }
-                if x.live != 0 { self.live.track(x.b); self.down.moved(x.b); } else { track(&mut self.clips, x.b); self.moved(x.b); }
+                let voice = x.live == 0 && x.src != 0 && x.b[0] & 15 != 0;
+                if voice { let Some(y) = self.seat(x, &input.v[k..], out) else { continue }; x = y; }
+                if is_on(x.b) && x.live == 0 && self.clips.has(x.b) { out.add(OPMidi { b: [0x80 | x.b[0] & 15, x.b[1], 0], ..x }); }
+                // Une note MPE garde son bend en s'éteignant : le remettre au repos ferait glisser sa fin.
+                if x.live != 0 { self.live.track(x.b); self.down.moved(x.b); } else { self.clips.track(x.b); if !voice { self.moved(x.b); } }
                 out.add(x);
             }
-            if b < u.len && b > a { self.clear(off + b as i64, out); let at = off + b as i64; self.live.let_go(|b| out.add(OPMidi { at, b, live: 1 })); }
+            if b < u.len && b > a { self.clear(off + b as i64, out); let at = off + b as i64; self.live.let_go(|b| out.add(OPMidi { at, b, live: 1, src: 0 })); }
         }
         input.v.clear();
         out.sort();
@@ -296,7 +339,7 @@ impl Post {
     pub fn send(&mut self, notes: &[OPMidi], to: &mut [OPMidi]) -> usize {
         let mut n = 0;
         let mut put = |x: OPMidi| if n < to.len() { to[n] = x; n += 1; };
-        if self.flood { self.sent.let_go(|b| put(OPMidi { at: 0, b, live: 0 })); self.owed.clear(); self.flood = false; self.want = Held::default(); }
+        if self.flood { self.sent.let_go(|b| put(OPMidi { at: 0, b, live: 0, src: 0 })); self.owed.clear(); self.flood = false; self.want = Held::default(); }
         for x in self.owed.drain(..) {
             // Une note commencée et finie pendant la panne n'est pas jouée.
             if is_on(x.b) && !self.want.has(x.b) || is_off(x.b) && !self.sent.has(x.b) { continue; }
@@ -314,7 +357,7 @@ impl MidiIn {
     pub unsafe fn pull(&self, pos: i64, n: usize, out: &mut Events) {
         let (mut r, w) = (self.r.load(Relaxed), self.w.load(Acquire));
         let off = self.off.load(Acquire);
-        if off { out.add(OPMidi { at: 0, b: [RELEASE, 0, 0], live: 1 }); }
+        if off { out.add(OPMidi { at: 0, b: [RELEASE, 0, 0], live: 1, src: 0 }); }
         // Son nœud n'a pas tourné (tête hors du groupe) : une note jouée pendant ce temps n'est pas rejouée en y entrant.
         let slept = self.next.swap(pos + n as i64, Relaxed) != pos;
         while r < w {
@@ -334,7 +377,7 @@ mod tests {
     use crate::map::local;
     const SR: f64 = 48000.0;
     fn n(t: f64, a: u8, b: u8, c: u8) -> OPNote { OPNote { t, b: [a, b, c], pad: [0; 5] } }
-    fn clip(ev: Vec<OPNote>, start: f64, looped: Option<(f64, f64)>) -> MidiClip { MidiClip { ev, start, sr: SR, looped, late: 0, grid: 0, edge: 0, cut: i64::MAX, follow: Default::default(), held: 0, sent: None } }
+    fn clip(ev: Vec<OPNote>, start: f64, looped: Option<(f64, f64)>) -> MidiClip { MidiClip { ev, start, sr: SR, looped, late: 0, grid: 0, edge: 0, cut: i64::MAX, follow: Default::default(), held: Held::default(), src: 0, sent: None } }
     /// Joue de `from` à `to`, et rend les messages à leur échantillon absolu.
     fn play(c: &mut MidiClip, e: &Envelope, from: i64, to: i64, block: usize) -> Vec<(i64, [u8; 3])> {
         let (mut v, mut t) = (vec![], from);
@@ -369,7 +412,7 @@ mod tests {
     }
     #[test]
     fn a_refused_block_leaves_nothing_hanging() {
-        let m = |b: [u8; 3]| OPMidi { at: 7, b, live: 0 };
+        let m = |b: [u8; 3]| OPMidi { at: 7, b, live: 0, src: 0 };
         let (mut p, mut to) = (Post::new(), [OPMidi::default(); 2048]);
         assert_eq!(p.send(&[m([0x90, 60, 1])], &mut to), 1);
         p.miss(&[m([0x80, 60, 0]), m([0x90, 62, 1]), m([0x80, 62, 0]), m([0x90, 64, 1])]);
@@ -385,19 +428,19 @@ mod tests {
         for how in ["saut", "arrêt", "coupure"] {
             let (mut p, mut i, mut o) = (Player::default(), Events::new(true), Events::new(true));
             p.run(&run(0, true), None, &mut i, &mut o);
-            for b in [[0x92, 60, 90], [0x95, 60, 90], [0x95, 62, 90]] { i.add(OPMidi { at: 3, b, live: 1 }); }
+            for b in [[0x92, 60, 90], [0x95, 60, 90], [0x95, 62, 90]] { i.add(OPMidi { at: 3, b, live: 1, src: 0 }); }
             p.run(&run(64, true), None, &mut i, &mut o);
-            i.add(OPMidi { at: 1, b: [0x85, 62, 0], live: 1 });
+            i.add(OPMidi { at: 1, b: [0x85, 62, 0], live: 1, src: 0 });
             p.run(&run(128, true), None, &mut i, &mut o);
-            if how == "coupure" { i.add(OPMidi { at: 0, b: [RELEASE, 0, 0], live: 1 }); }
+            if how == "coupure" { i.add(OPMidi { at: 0, b: [RELEASE, 0, 0], live: 1, src: 0 }); }
             p.run(&run(if how == "saut" { 9000 } else { 192 }, how != "arrêt"), None, &mut i, &mut o);
             assert_eq!(o.v.iter().map(|x| x.b).collect::<Vec<_>>(), [[0x82, 60, 0], [0x85, 60, 0]], "{how}");
             assert!(!p.sounding());
         }
         // Un hôte qui a manqué des blocs : même chose.
         let (mut p, mut to) = (Post::new(), [OPMidi::default(); 2048]);
-        p.send(&[OPMidi { at: 0, b: [0x93, 60, 1], live: 1 }], &mut to);
-        for i in 0..2000 { p.miss(&[OPMidi { at: 0, b: [0x90, (i % 128) as u8, 1], live: 0 }]); }
+        p.send(&[OPMidi { at: 0, b: [0x93, 60, 1], live: 1, src: 0 }], &mut to);
+        for i in 0..2000 { p.miss(&[OPMidi { at: 0, b: [0x90, (i % 128) as u8, 1], live: 0, src: 0 }]); }
         assert!(p.send(&[], &mut to) == 1 && to[0].b == [0x83, 60, 0]);
     }
     #[test]
@@ -406,17 +449,17 @@ mod tests {
         let e = Envelope::new(0.0, 0.004, SR, 0.0, 0.0, 0, 0, 0.0, 0.0);      // la fenêtre se ferme à l'échantillon 192
         let press = |p: &mut Player, i: &mut Events, o: &mut Events| {
             p.run(&run(0), Some(&e), i, o);
-            for b in [[0xb1, 64, 127], [0xe1, 0, 90]] { i.add(OPMidi { at: 3, b, live: 1 }); }
+            for b in [[0xb1, 64, 127], [0xe1, 0, 90]] { i.add(OPMidi { at: 3, b, live: 1, src: 0 }); }
             p.run(&run(64), Some(&e), i, o);
         };
         let (mut p, mut i, mut o) = (Player::default(), Events::new(true), Events::new(true));
         press(&mut p, &mut i, &mut o);
-        i.add(OPMidi { at: 0, b: [RELEASE, 0, 0], live: 1 });
+        i.add(OPMidi { at: 0, b: [RELEASE, 0, 0], live: 1, src: 0 });
         p.run(&run(128), Some(&e), &mut i, &mut o);
         assert_eq!(o.v.iter().map(|x| x.b).collect::<Vec<_>>(), [[0xb1, 64, 0], [0xe1, 0, 64]], "écoute coupée");
         let (mut p, mut i, mut o) = (Player::default(), Events::new(true), Events::new(true));
         press(&mut p, &mut i, &mut o);
-        i.add(OPMidi { at: 5, b: [0xb1, 64, 0], live: 1 });
+        i.add(OPMidi { at: 5, b: [0xb1, 64, 0], live: 1, src: 0 });
         p.run(&run(256), Some(&e), &mut i, &mut o);
         assert_eq!(o.v.iter().map(|x| x.b).collect::<Vec<_>>(), [[0xb1, 64, 0]], "relâchée hors du groupe");
     }
@@ -426,11 +469,37 @@ mod tests {
         let mut p = Player::default();
         let u = [Run { len: 512, playing: true, ..Run::default() }];
         let (mut i, mut o) = (Events::new(true), Events::new(true));
-        i.add(OPMidi { at: 0, b: [0x90, 61, 90], live: 0 });
-        for k in 0..600 { i.add(OPMidi { at: k / 2, b: [0x90, 60, 90], live: 0 }); }
-        i.add(OPMidi { at: 400, b: [0x80, 60, 0], live: 0 });
+        i.add(OPMidi { at: 0, b: [0x90, 61, 90], live: 0, src: 0 });
+        for k in 0..600 { i.add(OPMidi { at: k / 2, b: [0x90, 60, 90], live: 0, src: 0 }); }
+        i.add(OPMidi { at: 400, b: [0x80, 60, 0], live: 0, src: 0 });
         p.run(&u, None, &mut i, &mut o);
         let mut held = 0; for x in &o.v { track(&mut held, x.b); }
         assert!(o.lost > 0 && held == bit(61), "la note reste enfoncée");
+    }
+    /// Deux clips MPE qui parlent tous deux du canal 2 : l'instrument leur donne un canal à chacun, et rien ne se mélange.
+    #[test]
+    fn mpe_clips_do_not_share_a_channel() {
+        let run = |t: i64| [Run { len: 64, t, playing: true, ..Run::default() }];
+        let (mut p, mut i, mut o) = (Player::default(), Events::new(true), Events::new(true));
+        let mut step = |p: &mut Player, t: i64, m: &[(u32, [u8; 3])]| {
+            for &(src, b) in m { i.add(OPMidi { at: 0, b, live: 0, src }); }
+            p.run(&run(t), None, &mut i, &mut o);
+            o.v.iter().map(|x| x.b).filter(|b| b[0] & 0xf0 != 0xb0).collect::<Vec<_>>()
+        };
+        assert_eq!(step(&mut p, 0, &[(7, [0xe1, 0, 80]), (7, [0x91, 60, 9]), (8, [0xe1, 0, 30]), (8, [0x91, 60, 9])]), [[0xe1, 0, 80], [0x91, 60, 9], [0xe2, 0, 30], [0x92, 60, 9]]);
+        assert_eq!(step(&mut p, 64, &[(8, [0xe1, 0, 31]), (7, [0x81, 60, 0])]), [[0xe2, 0, 31], [0x81, 60, 0]]);
+        // Treize de plus remplissent les canaux restants, celui du clip 7 en dernier ; la suivante prend la place de la plus ancienne, qui ne revient pas.
+        for k in 0..14u8 { step(&mut p, 128 + k as i64 * 64, &[(9, [0x91 + k, 40 + k, 9])]); }
+        assert_eq!(step(&mut p, 1024, &[(10, [0xe1, 0, 9]), (10, [0x91, 90, 9])]), [[0x82, 60, 0], [0xe2, 0, 9], [0x92, 90, 9]]);
+        assert!(step(&mut p, 1088, &[(8, [0xe1, 0, 32]), (8, [0x81, 60, 0])]).is_empty());
+        assert_eq!(step(&mut p, 9000, &[]).len(), 15);
+        assert!(!p.sounding());
+    }
+    #[test]
+    fn mpe_resumes_only_the_notes_that_sound() {
+        let ev = vec![n(0.0, 0xe1, 0, 80), n(0.0, 0x91, 60, 77), n(0.0, 0xe2, 0, 20), n(0.0, 0x92, 60, 50), n(0.1, 0x82, 60, 0), n(0.2, 0xe1, 0, 90), n(1.0, 0x81, 60, 0)];
+        let e = Envelope::new(0.0, 2.0, SR, 0.0, 0.0, 0, 0, 0.0, 0.0);
+        let mut c = clip(ev, 0.0, None); c.src = 5;
+        assert_eq!(play(&mut c, &e, 14400, 60000, 256), vec![(14400, [0xe1, 0, 90]), (14400, [0x91, 60, 77]), (48000, [0x81, 60, 0])]);
     }
 }

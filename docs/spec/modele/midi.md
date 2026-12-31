@@ -41,12 +41,34 @@ Interface : [../interface/midi.md](../interface/midi.md) · Son : [../moteur/mid
 - **M-MID-20** Une prise MIDI devient un clip, même sans note.
 - **M-MID-21** Carte débranchée ou erreur : ce qui a été enregistré est gardé.
 
+## MPE
+
+- **M-MID-31** Un clip MIDI peut être MPE : chaque note a alors ses propres courbes de bend (±48 demi-tons), de pression et de timbre, avec les points et la courbure des automations. MPE éteint, les courbes restent dans les notes, muettes.
+- **M-MID-32** Les courbes suivent leur note quand on la déplace ou la copie. Tirer un bord de la note les masque ou les découvre ; le cadre de plusieurs notes (I-MID-22) les étire.
+- **M-MID-33** Quinze notes MPE à la fois par instrument, tous clips réunis ; au-delà, la plus ancienne s'arrête. Deux clips MPE sur un même instrument ne se mélangent pas.
+- **M-MID-34** L'instrument doit être en mode MPE. Objekat lui annonce l'étendue de ±48 demi-tons ; un instrument qui l'ignore se règle à la main. Les expressions du clip entier restent communes à toutes ses notes.
+
+- **M-MID-35** Une prise ou un fichier MPE devient un clip MPE : le bend, la pression et le timbre (contrôleur 74) de chaque canal vont à la note qui s'y joue ; ce qui vient du canal principal reste au clip entier. Sans annonce de l'étendue du bend, ±48 demi-tons.
+- **M-MID-36** Le MPE se reconnaît à son annonce (message de configuration), sinon à son jeu : au moins deux notes, une seule à la fois par canal, aucune sur le canal 1, au moins deux canaux ayant leur propre expression, et pas de réglage d'instrument par canal (programme, volume, panoramique). Une entrée reconnue l'est jusqu'à la fermeture de l'app. En cas d'erreur, la case MPE (I-MID-25) se décoche.
+- **M-MID-37** Les courbes reçues sont simplifiées à l'arrivée, sans écart audible, pour rester éditables point par point.
+- **M-MID-38** Dans un clip MPE, le numéro d'une note est le demi-ton le plus proche de la hauteur où elle commence : sa courbe part donc à un quart de ton au plus. Quand un geste, une prise ou un import l'en éloigne, le numéro change à la fin du geste et la courbe est décalée d'autant : la hauteur entendue reste la même. Un instrument à échantillons peut alors jouer un autre échantillon. Seule exception : si ce décalage sortait la courbe de ses ±48 demi-tons, le numéro reste. Les commandes de l'API, elles, posent exactement ce qu'on leur donne.
+
+## Accordage de référence
+
+- **M-MID-39** Un projet a au plus une référence : un ou plusieurs clips MPE qui dictent les hauteurs, réglées à la main ou calculées (M-MID-45). Muets, ils dictent encore ; leurs notes désactivées, non. Un clip de la référence ne suit rien. **[écart E-MID-11]**
+- **M-MID-40** Un clip MPE peut suivre la référence. Chacune de ses notes prend sa hauteur dans l'accord que la référence joue à cet instant de la timeline, et la garde jusqu'à sa fin même si l'accord change. L'accord est fait des notes tenues, à leur hauteur de départ ; un changement dans les 50 ms qui suivent le début de la note compte déjà. Dans un silence, le dernier accord vaut encore ; avant le premier, c'est le premier. **[écart E-MID-11]**
+- **M-MID-41** Une note qui est dans l'accord prend la même hauteur, à l'octave près ; si l'accord l'a à deux hauteurs, celle de la plus grave. Une note étrangère prend, à un quart de ton au plus de la sienne, la hauteur qui forme les rapports les plus simples avec l'ensemble de l'accord ; à égalité, la plus proche du piano. **[écart E-MID-11]**
+- **M-MID-42** Un clip qui suit ne change jamais la référence ni les autres : en ajouter un ne recalcule rien d'autre. Deux clips qui suivent sont justes avec la référence, pas forcément entre eux. Changer la référence ne réaccorde que les notes placées à cet endroit. **[écart E-MID-11]**
+- **M-MID-43** La correction s'ajoute à la courbe de la note sans l'écrire : un vibrato reste, et déplacer le clip le réaccorde. Régler à la main la hauteur de départ d'une note la détache : elle garde sa hauteur jusqu'à ce qu'on la rattache. **[écart E-MID-11]**
+- **M-MID-44** Figer écrit la correction dans les courbes et rend le clip libre. Consolider fige aussi, et coller dans un autre projet fige la copie : un clip dans un consolidé n'est ni référence ni suiveur. Repasser à « Libre » sans figer, ou retirer la référence, rend les hauteurs d'origine. En boucle, chaque tour suit l'accord de son endroit. **[écart E-MID-11]**
+- **M-MID-45** Accorder la référence cherche l'équilibre entre trois forces : chaque intervalle vers son rapport juste, chaque note vers le piano, chaque note commune à deux accords vers sa hauteur précédente. Il règle la hauteur de départ de chaque note, à un quart de ton au plus du piano, et garde la forme de sa courbe : relancer ne cumule rien. C'est un seul pas d'annulation, et rien n'est recalculé ensuite sans qu'on le demande. **[écart E-MID-12]**
+
 ## Fichiers MIDI
 
 - **M-MID-24** Fichiers lus : `.mid`, `.midi`, `.smf`, `.kar` et `.rmi`, de type 0, 1 et 2, calés en temps musical ou en timecode. Un fichier abîmé donne ce qui a pu en être lu ; un fichier illisible ou sans aucune note est refusé, avec la raison.
-- **M-MID-25** Une piste qui a des notes devient un clip vide (M-MID-06), à son nom. Plusieurs pistes : un groupe au nom du fichier, une ligne par piste, dans l'ordre du fichier. Une seule : un clip au nom du fichier. Si une seule piste porte des notes sur plusieurs canaux, comme dans un type 0, chaque canal compte pour une piste.
+- **M-MID-25** Une piste qui a des notes devient un clip vide (M-MID-06), à son nom. Plusieurs pistes : un groupe au nom du fichier, une ligne par piste, dans l'ordre du fichier. Une seule : un clip au nom du fichier. Si une seule piste porte des notes sur plusieurs canaux, comme dans un type 0, chaque canal compte pour une piste, sauf en MPE (M-MID-35) : tout reste dans un seul clip.
 - **M-MID-26** Un clip commence au début du fichier, silence compris, et finit à la fin de sa piste : les pistes restent calées entre elles.
-- **M-MID-27** Sont gardés : notes, vélocités, contrôleurs, pitch bend, pressions. Sont ignorés : choix de son (programme, banque), réglages RPN et NRPN, messages système, paroles, mesure, changements de tempo en cours de fichier.
+- **M-MID-27** Sont gardés : notes, vélocités, contrôleurs, pitch bend, pressions. Sont ignorés : choix de son (programme, banque), réglages RPN et NRPN (hors annonce MPE, M-MID-36), messages système, paroles, mesure, changements de tempo en cours de fichier.
 - **M-MID-28** Les notes gardent leurs mesures, au tempo du projet. Prendre le tempo du fichier (I-MID-19) le règle comme à la main (M-AUD-05), dans le même pas d'annulation que le dépôt. Un fichier en timecode garde ses durées en secondes.
 - **M-MID-29** Tout est copié dans le projet : le fichier MIDI n'est plus nécessaire ensuite.
 - **M-MID-30** Un dossier déposé ignore les fichiers MIDI qu'il contient.

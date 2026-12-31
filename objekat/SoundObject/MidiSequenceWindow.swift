@@ -86,9 +86,11 @@ enum MidiSequenceWindow {
         let hi = offsetBeats + lengthBeats - epsilon
         var out: [MidiNote] = []
         for n in sequence where n.startBeat >= lo && n.startBeat < hi {
-            out.append(MidiNote(id: noteID(clip: clipID, note: n.id), pitch: n.pitch,
-                                startBeat: max(0, n.startBeat - offsetBeats),
-                                lengthBeats: n.lengthBeats, velocity: n.velocity))
+            // Copied whole: whatever else a note comes to carry follows.
+            var m = n
+            m.id = noteID(clip: clipID, note: n.id)
+            m.startBeat = max(0, n.startBeat - offsetBeats)
+            out.append(m)
         }
         return out.sorted { a, b in a.startBeat != b.startBeat ? a.startBeat < b.startBeat : a.pitch < b.pitch }
     }

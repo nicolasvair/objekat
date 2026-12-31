@@ -31,6 +31,10 @@ extension CommandRegistry {
                     }),
                     "tool": plugin.manifest.tool.map { .object(["title": .string($0.title), "key": .stringOrNull($0.key)]) } ?? .null,
                     "panel": plugin.manifest.panel.map { .object(["title": .string($0.title)]) } ?? .null,
+                    "tunings": .array(plugin.tunings.map { t in
+                        .object(["id": .string(t.id), "name": .string(t.name.shown(in: Localization.current)),
+                                 "degrees": .array(t.degrees.map { .object(["ratio": .string($0.ratio), "cents": .number($0.deviation * 100)]) })])
+                    }),
                     "image_effect": plugin.manifest.image_effect.map { .object(["language": .string($0.language)]) } ?? .null,
                 ])
             })])
@@ -132,6 +136,30 @@ extension CommandRegistry {
             }
             vm.showExtensionPanel(folder, shown)
             return .object(["shown": .bool(vm.isExtensionPanelOpen(folder))])
+        }
+
+        register("extension.tuning.set",
+                 summary: "The true heights the piano roll draws in the MPE clips, as its selector does: a tuning an extension brings "
+                        + "(`extension.list`) and its reference note, for the whole project. Without `tuning`: none. One undo step. "
+                        + "Changes no sound. Answers `tuning` and `root` (null = none).",
+                 params: [ParamSpec("script", "string", required: false, "The extension's folder name."),
+                          ParamSpec("tuning", "string", required: false, "The id of one of its tunings."),
+                          ParamSpec("root", "int", required: false, "The reference note, 0 = C … 11 = B (default 0).")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let root = try p.int("root", or: 0)
+            guard (0...11).contains(root) else { throw CommandError(code: .bad_params, message: "root: 0 to 11") }
+            if let id = try p.optionalString("tuning") {
+                let folder = try p.string("script")
+                guard vm.tunings.contains(where: { $0.folder == folder && $0.tuning.id == id }) else {
+                    throw CommandError(code: .not_found, message: "no tuning '\(id)' in '\(folder)'")
+                }
+                vm.setTuning((folder, id), root: root)
+            } else {
+                vm.setTuning(nil, root: 0)
+            }
+            let now = vm.tuningGrid
+            return .object(["tuning": .stringOrNull(now?.tuning.id), "root": now.map { .int($0.root) } ?? .null])
         }
 
         register("extension.data.get",

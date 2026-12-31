@@ -254,11 +254,11 @@ enum VideoModelTest {
         check("silence: a direct solo below a muted group reopens the group's window", !r.g1 && !r.p1)
 
         // Format and notice
-        check("session format is 59", SessionSchema.formatVersion == 59)
+        check("session format is 59", SessionSchema.formatVersion == 60)
         check("the notice documents the `video` key",
               SessionSchema.note.contains { $0.hasPrefix("video (format 39)") }
               && SessionSchema.note.joined().contains("samples/video/"))
-        check("the notice names the current format", SessionSchema.note[0].contains("format 59"))
+        check("the notice names the current format", SessionSchema.note[0].contains("format 60"))
 
         // Folders
         check("samples/video is a project audio sub-folder", ConsolidateFolders.audioSubfolders.contains("samples/video"))

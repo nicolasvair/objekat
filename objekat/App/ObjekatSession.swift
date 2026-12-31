@@ -17,6 +17,8 @@ import Perception
 final class ObjekatSession {
 
     let engine: OBJEngineCore
+    /// The MIDI inputs a take recognised as MPE since the launch: one note is enough from then on.
+    @PerceptionIgnored private var mpeInputs: Set<String> = []
     let viewModel: EditViewModel
 
     // MARK: - Transport state
@@ -103,6 +105,7 @@ final class ObjekatSession {
         viewModel.installARAHooks()
         viewModel.installMidiHooks()
         installControlHooks()
+        viewModel.transportPosition = { [weak self] in self?.displayedPosition ?? 0 }
         viewModel.onRecordDiskFull = { [weak self] in self?.stopRecordingOnly() }
         // An ARA plugin (Melodyne's own play button, a click in its ruler) asks the HOST to move the
         // transport: the session stays master. Loop requests are ignored in v1.
@@ -135,6 +138,13 @@ final class ObjekatSession {
                     guard let zoneString = d["zone"] as? String, let zone = UUID(uuidString: zoneString),
                           let origin = d["origin"] as? Double, let length = d["length"] as? Double,
                           let raw = d["notes"] as? [[String: Any]] else { return nil }
+                    let device = d["device"] as? String ?? ""
+                    if let messages = d["messages"] as? Data,
+                       let mpe = RecordedMidi(mpe: messages, zone: zone, origin: origin, length: length,
+                                              known: self.mpeInputs.contains(device)) {
+                        self.mpeInputs.insert(device)
+                        return mpe
+                    }
                     let notes = raw.compactMap { n -> MidiTakePlanner.RawNote? in
                         guard let p = (n["pitch"] as? NSNumber)?.intValue, let s = (n["start"] as? NSNumber)?.doubleValue,
                               let e = (n["end"] as? NSNumber)?.doubleValue else { return nil }

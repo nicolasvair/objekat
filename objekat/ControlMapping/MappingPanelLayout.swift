@@ -1,4 +1,5 @@
 import SwiftUI
+import Perception
 
 // MARK: - The mapping panel at the bottom of the timeline: its height, and the grip above it
 //
@@ -57,4 +58,25 @@ struct MappingPanelDivider: View {
         if startHeight == nil { startHeight = start }
         return MappingPanelLayout.clampedHeight(start - (v.location.y - v.startLocation.y), containerHeight: containerHeight)
     }
+}
+
+/// The zone at the bottom of the timeline, its height set by the hand: the mapping list or the MIDI editor, one at a time.
+struct TimelineBottomPanel<Content: View>: View {
+    let containerHeight: Double
+    @ViewBuilder let content: () -> Content
+
+    /// The height under the hand; the app's own is written when it lets go.
+    @State private var held: Double? = nil
+
+    var body: some View { WithPerceptionTracking {
+        let height = held ?? ObjekatPreferences.shared.mappingPanelHeight ?? MappingPanelLayout.defaultHeight
+        VStack(spacing: 0) {
+            MappingPanelDivider(height: height, containerHeight: containerHeight,
+                                onDrag: { held = $0 },
+                                onEnd: { ObjekatPreferences.shared.mappingPanelHeight = $0; held = nil })
+            content()
+                .frame(height: MappingPanelLayout.clampedHeight(height, containerHeight: containerHeight))
+                .clipped()
+        }
+    } }
 }

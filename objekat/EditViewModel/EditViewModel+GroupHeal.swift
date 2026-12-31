@@ -639,7 +639,7 @@ extension EditViewModel {
 
     /// ONE MIDI clip out of `a` then `b`: if the instrument and the settings are the same.
     func healGlueMidi(_ a: SoundObject, _ b: SoundObject, map: [UUID: UUID]) -> SoundObject? {
-        guard a.isMIDI, b.isMIDI, a.lane == b.lane,
+        guard a.isMIDI, b.isMIDI, a.lane == b.lane, a.mpe == b.mpe,
               abs((a.startTime + a.duration) - b.startTime) <= Self.healEps,
               Self.healMixEquivalent(a, b, map),
               let auto = healStrictAutomation(a, b, map: map) else { return nil }
@@ -658,7 +658,7 @@ extension EditViewModel {
         var m = a
         healExtend(&m, by: b, automation: automation)
         // Two windows on ONE sequence that follow each other: one longer window on it.
-        if let ra = a.liveMidiSequence, let rb = b.liveMidiSequence, ra.id == rb.id,
+        if a.mpe == b.mpe, let ra = a.liveMidiSequence, let rb = b.liveMidiSequence, ra.id == rb.id,
            abs(offset - lengthA) < 1e-4, abs(ra.offsetBeats + offset - rb.offsetBeats) < 1e-4 {
             let notes = a.midiNotes.filter { $0.startBeat < lengthA - MidiContentWindow.epsilon }
                       + MidiContentWindow.rebased(b.midiNotes, by: -offset)
@@ -667,7 +667,14 @@ extension EditViewModel {
             m.midiExpressions = MidiExpressions.joined(a.midiExpressions, lengthA: lengthA, b.midiExpressions, atBeat: offset)
             return m
         }
-        let x = absorbingMidiSequence(a), y = absorbingMidiSequence(b)
+        // One MPE, the other not: the clip is MPE, and curves nobody heard do not come to light.
+        func heard(_ o: SoundObject) -> SoundObject {
+            var o = absorbingMidiSequence(o)
+            if a.mpe != b.mpe, !o.mpe { o.midiNotes = o.midiNotes.map { var n = $0; n.curves = MidiNoteCurves(); return n } }
+            return o
+        }
+        let x = heard(a), y = heard(b)
+        m.mpe = a.mpe || b.mpe
         m.kind = .midiClip(notes: MidiContentWindow.joined(x.midiNotes, lengthA: lengthA, y.midiNotes, offsetB: offset),
                            lengthBeats: max(a.midiLengthBeats, offset + b.midiLengthBeats))
         m.midiExpressions = MidiExpressions.joined(x.midiExpressions, lengthA: lengthA, y.midiExpressions, atBeat: offset)

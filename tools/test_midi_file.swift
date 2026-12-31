@@ -1,6 +1,6 @@
 // Reading a Standard MIDI File — the pure unit `MidiFile`.
 //
-//     swiftc -parse-as-library ../objekat/Shared/MidiFile.swift test_midi_file.swift -o /tmp/tmf && /tmp/tmf [file.mid…]
+//     swiftc -parse-as-library ../objekat/Shared/MidiFile.swift ../objekat/Shared/MpeDecoder.swift test_midi_file.swift -o /tmp/tmf && /tmp/tmf [file.mid…]
 //
 // With files given, also prints what each one holds. Exit: 0 if every assertion passes, 1 otherwise.
 
@@ -60,6 +60,18 @@ enum Run {
         check("expressions", f?.parts[0].controls.map(\.value) == [64, 8192, 33, 12]
               && f?.parts[0].controls.map(\.kind) == [.controller(1), .pitchBend, .channelPressure, .polyPressure(60)], f as Any)
         check("the note after them is read", f?.parts[0].notes.count == 1)
+
+        // MPE: one part whatever the channels, positions in beats, the master's own left to the clip.
+        let zone: [UInt8] = [0, 0xB0, 101, 0, 0, 100, 6, 0, 6, 15]
+        let mpe: [UInt8] = [0, 0xE1, 0, 96, 0, 0x91, 60, 100, 48, 0x92, 64, 90, 0, 0xD2, 127, 0, 0xB0, 64, 127, 48, 0x81, 60, 0, 48, 0x82, 64, 0]
+        f = parse(smf(0, 96, [tempo90 + name(Array("Seaboard".utf8)) + zone + mpe + eot]))
+        check("MPE in a type 0: one part, named", f?.parts.count == 1 && f?.parts[0].mpe == true && f?.parts[0].name == "Seaboard", f as Any)
+        check("MPE: the notes, in beats", f?.parts[0].notes.map(\.start) == [0, 0.5] && f?.parts[0].notes.map(\.length) == [1, 1], f as Any)
+        check("MPE: their curves", f?.parts[0].notes[0].curves.bend.map { ($0.v * 10).rounded() } == [240]
+              && f?.parts[0].notes[1].curves.pressure == [.init(t: 0, v: 1)] && f?.parts[0].notes[1].curves.bend.isEmpty == true, f as Any)
+        check("MPE: the master's pedal, no setting", f?.parts[0].controls == [.init(kind: .controller(64), at: 0.5, value: 127)], f as Any)
+        f = parse(smf(1, 96, [zone + mpe + eot, a + eot]))
+        check("MPE: one track of two", f?.parts.map(\.mpe) == [true, false])
 
         // Awkward notes.
         f = parse(smf(1, 96, [[0, 0x90, 60, 1, 48, 60, 2, 48, 60, 0, 48, 60, 0] + eot]))

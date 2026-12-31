@@ -471,10 +471,13 @@ private struct LoopMarkerDragSurface: NSViewRepresentable {
 // without intercepting clicks (hitTest returns nil). A way round the SwiftUI bug where
 // .onContinuousHover on multiple .offset views only fires on entry, not continuously.
 struct HoverTracker: NSViewRepresentable {
+    /// Not the timeline's: a surface that borrows its cursors (@see TimelineCursorKeeper.guest).
+    var isGuest = false
     var onHover: (CGPoint?) -> Void
 
     func makeNSView(context: Context) -> NSView {
         let v = TrackerView()
+        v.isGuest = isGuest
         v.onHover = onHover
         return v
     }
@@ -486,6 +489,7 @@ struct HoverTracker: NSViewRepresentable {
 
     final class TrackerView: NSView, TimelineCursorClaiming {
         var onHover: ((CGPoint?) -> Void)?
+        var isGuest = false
         private var trackingArea: NSTrackingArea?
 
         override var isFlipped: Bool { true }  // SwiftUI-compatible coordinates (origin top-left)
@@ -515,7 +519,9 @@ struct HoverTracker: NSViewRepresentable {
             // to know that it really is the one with the cursor (several project windows can be
             // open). On leaving, it hands back.
             MainActor.assumeIsolated {
-                if window != nil {
+                if isGuest {
+                    if window == nil { leaveGuest() }
+                } else if window != nil {
                     TimelineCursorKeeper.host = self
                 } else if TimelineCursorKeeper.host === self {
                     TimelineCursorKeeper.relinquish()
@@ -524,12 +530,20 @@ struct HoverTracker: NSViewRepresentable {
             }
         }
 
+        private func leaveGuest() {
+            guard TimelineCursorKeeper.guest === self else { return }
+            TimelineCursorKeeper.relinquish()
+            TimelineCursorKeeper.guest = nil
+        }
+
         override func mouseMoved(with event: NSEvent) {
+            if isGuest { TimelineCursorKeeper.guest = self }
             lastLocation = event.locationInWindow
             onHover?(convert(event.locationInWindow, from: nil))
             syncCursorClaim()
         }
         override func mouseEntered(with event: NSEvent) {
+            if isGuest { TimelineCursorKeeper.guest = self }
             lastLocation = event.locationInWindow
             onHover?(convert(event.locationInWindow, from: nil))
             syncCursorClaim()
@@ -538,6 +552,7 @@ struct HoverTracker: NSViewRepresentable {
             lastLocation = nil
             onHover?(nil)
             dropCursorClaim()
+            if isGuest { leaveGuest() }
         }
 
         /// The test door of `input.hover` (@see InputSynth): what `mouseMoved` / `mouseExited` do,

@@ -365,7 +365,7 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
         if i.is_some_and(|i| d.shape[i].print == x.print) { continue; }
         let mut up = j;
         while up != usize::MAX && so(up).player.is_none() { up = s.parent[up]; }
-        if up != usize::MAX { if let Some(i) = to[up] { if nb(i).player.is_some() { orphans.push((j, i)); } } }
+        if up != usize::MAX { if let Some(i) = to[up] { if nb(i).player.is_some() { orphans.push((j, i)); nb(i).release.reserve(orphans.len()); } } }
     }
     let cold = (0..new.len()).any(|i| new[i] && holds(&nb(i).fx));
     let count = class.iter().filter(|c| **c == NEW || **c == SINGLE || **c == DEFER).count() + to.iter().filter(|t| t.is_none()).count();
@@ -403,7 +403,7 @@ pub unsafe extern "C" fn op_morph(dst: *mut Engine, src: *mut Engine, clock: i64
         if let (Some(x), Some(y)) = (&mut a.notes, &b.notes) { if d.shape[i].print == s.shape[j].print && y.follow.meets(&ub) { x.follow = Follow::at(&ua); x.held = y.held; x.sent = Some(ub.t); } }
         if let (Some(x), Some(y)) = (&mut a.player, &b.player) { let f = if y.follow.meets(&ub) { Follow::at(&ua) } else { Follow::default() }; *x = *y; x.follow = f; }
     };
-    let release = |m: &Morph, at: i64| for &(j, i) in m.orphans.iter().filter(|o| later(m, o.1) == at) { nb(i).release |= so(j).notes.as_ref().map_or(0, |x| x.held); };
+    let release = |m: &Morph, at: i64| for &(j, i) in m.orphans.iter().filter(|o| later(m, o.1) == at) { let Some(x) = &so(j).notes else { continue }; if !x.held.any() { continue; } let r = &mut nb(i).release; match r.iter_mut().find(|y| y.0 == x.src) { Some(y) => y.1.or(&x.held), None => r.push((x.src, x.held)) } };
     carry(m, clock);
     release(m, clock);
     // Ce que l'ancien anneau n'a pas encore, le neuf l'a.

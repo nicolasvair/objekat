@@ -2,7 +2,12 @@
 
 ## Écarts : décidés, pas encore dans le code
 
-Aucun pour le moment. Ceux du système de design : [ecarts_design.md](ecarts_design.md).
+Ceux du système de design : [ecarts_design.md](ecarts_design.md). Dans l'ordre où les faire :
+
+- **E-MID-09** Grille de hauteur : demi-tons, intervalles, fréquences, avec un vrai aimant (I-MID-28, 31, 33, 36, 37).
+- **E-MID-10** Intervalles justes de la note sélectionnée, en vert, avec aimant (I-MID-38, 39, I-SYS-19).
+- **E-MID-11** Clip de référence et clips qui le suivent (I-MID-40, 41, M-MID-39 à 44, S-MID-10).
+- **E-MID-12** Accorder la référence par les ressorts, dans l'extension « Intervalles justes » (I-MID-42, M-MID-45, M-CTL-18).
 
 ## Questions : à trancher
 
@@ -12,6 +17,7 @@ Aucune pour le moment.
 
 Voulu, à étudier avant de décider :
 
+- Accorder à la référence ce qu'on joue en direct au clavier (S-MID-10). Possible, puisque les accords sont connus d'avance ; demande de corriger la note dans le moteur, à l'attaque.
 - Boucles jugées sur le trajet réel du son (M-MIX-19, M-MIX-20) : deux groupes pourraient s'envoyer l'un à l'autre, et un aux envoyer dans un groupe voisin. Demande de changer l'ordre de calcul du moteur ; des envois muets d'anciens projets se mettraient à sonner.
 - Effets audio ajoutés par une extension. Un programme à part est trop lent pour le son ; pistes : un petit langage audio exécuté par Objekat, ou un assemblage des plugins internes.
 - Images dans les stems : un stem pourrait recevoir des images en plus du son, pour exporter la vidéo par couches (change M-MIX-07). Pas prioritaire.

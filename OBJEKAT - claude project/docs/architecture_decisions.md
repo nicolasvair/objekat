@@ -1319,6 +1319,18 @@ goes down and comes back up in a few milliseconds, tails cut. A pair is opened t
 again: opening a card's every output for the sake of one would cost the many-channel cards of those who never use it. A stem out of
 the Main stays in an export, as before.
 
+## MPE: the curves are on the notes, the channels nowhere (31 December 2026, session format 60)
+
+Asked by the user (rules M-MID-31 to 34). Built in, not an extension: an extension is a process apart, too slow for the sound,
+and cannot add to a note. A note carries its bend, pressure and timbre as `AutomationPoint`s, in beats from its own start, and a
+clip an on/off flag. **No channel is written**: it is a means of transport, not something the user decides. They are handed out
+twice, as Tracktion does: within a clip when the document is read (`midiNode`: the channel silent for longest, so that the tail
+of a note is not bent by the next), then at the instrument (`Player::seat`), which alone knows that two clips sound together.
+Beyond fifteen notes the oldest stops, where Tracktion makes two share a channel: a note cut short is better than two that bend
+each other. Objekat sends the bend range (RPN 0, 48 semitones) on each channel at its first use after a start, but NOT the MPE
+zone message: a synth that receives it lets go of every note, tails and live playing included. So the instrument has to be in
+MPE mode by itself. The curves are sampled when the document is read, 3 ms at the closest for the bend, 6 for the other two.
+
 ## The phases to come — decisions to take
 
 *The three entries that stood here are settled and were removed on 2026-08-31: fades and automation

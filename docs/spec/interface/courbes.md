@@ -10,6 +10,7 @@ Modèle : [../modele/courbes.md](../modele/courbes.md) · Son : [../moteur/courb
 - **I-CRB-04** Glisser un segment le monte ou le descend en entier. ⌥ glisser ou ⌥ molette le courbe ; ⌥ double-clic le redresse. Un segment plat ne se courbe pas. La molette seule sur une ligne la monte ou la descend. ⌘ inverse l'aimant à la grille.
 - **I-CRB-05** Le crayon écrit pendant la lecture ce que fait la main. À l'arrêt, il est grisé.
 - **I-CRB-06** Une zone tracée dans la bande sélectionne les points : les déplacer, copier, coller, effacer. Coller remplace ce qui était dans la zone. Vers un autre paramètre, les valeurs sont gardées en proportion : un volume au maximum devient un pan à fond.
+- **I-CRB-17** Dès que deux points, ou une zone, sont sélectionnés, un cadre à huit poignées les entoure ; elles paraissent au survol. Haut et bas changent les valeurs en proportion, gauche et droite étirent le temps, les coins changent les valeurs progressivement.
 - **I-CRB-07** Dans une ligne d'automation, ⌫ n'efface que des points, jamais l'objet.
 - **I-CRB-08** Un paramètre qui a une courbe est grisé dans l'inspecteur et montre la valeur jouée.
 - **I-CRB-09** Une seule ligne vide est proposée, celle du dernier paramètre touché. Les autres s'ouvrent au clic droit.

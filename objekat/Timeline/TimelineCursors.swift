@@ -46,6 +46,10 @@ enum TimelineCursorKeeper {
     ///
     static weak var host: NSView?
 
+    /// The tracking view the pointer is in, when it is not the timeline's (the detached MIDI editor's): it carries the claim.
+    static weak var guest: NSView?
+    private static var surface: NSView? { guest ?? host }
+
     static func set(_ cursor: NSCursor) {
         owned = true
         installLateGuard()
@@ -55,7 +59,7 @@ enum TimelineCursorKeeper {
         // bands decide their cursor from their own SwiftUI hover, hence AFTER the tracking view has
         // handled the movement — without this reminder, entering a note and then stopping would
         // leave the point without a claimant, and the arrow would come back.
-        (host as? TimelineCursorClaiming)?.syncCursorClaim()
+        (surface as? TimelineCursorClaiming)?.syncCursorClaim()
     }
 
     /// Where a mouse event landed, in the timeline's CANVAS coordinates — the space the hover, the
@@ -77,7 +81,7 @@ enum TimelineCursorKeeper {
     /// zoom handles…) go back into service.
     static func relinquish() {
         owned = false
-        (host as? TimelineCursorClaiming)?.dropCursorClaim()
+        (surface as? TimelineCursorClaiming)?.dropCursorClaim()
     }
 
     /// A net: an end-of-runloop observer, which puts the wanted cursor back if it was overridden
@@ -92,9 +96,9 @@ enum TimelineCursorKeeper {
     /// movement.
     private static var lateGuard: CFRunLoopObserver?
 
-    /// Is the pointer over the timeline's visible canvas, in its window, with no other window above it?
+    /// Is the pointer over the visible part of the surface that has the cursor, in its window, with no other window above it?
     private static var pointerIsOverHost: Bool {
-        guard let host, let window = host.window else { return false }
+        guard let host = surface, let window = host.window else { return false }
         let screen = NSEvent.mouseLocation
         guard NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == window.windowNumber else { return false }
         let p = host.convert(window.convertPoint(fromScreen: screen), from: nil)

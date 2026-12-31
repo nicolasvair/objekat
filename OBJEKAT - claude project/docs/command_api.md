@@ -2261,14 +2261,32 @@ ONE undo point. A click in the timeline (or `caret.set`) leaves the piano-roll c
 selected: ⌘V pastes objects again. With the piano roll closed, folded away (its group folded) or under the
 automation band, there is no piano-roll context.
 
-`midi.piano_roll` (`id`, `open`) opens or closes a MIDI clip's piano roll (view state, no undo; any change lets go
-of the notes selected). `midi.select_notes` (`id`, `note_ids`) is a click on notes: it REPLACES the note selection
+`midi.piano_roll` (`id`, `open`, optional `place` clip | dock | window) opens or closes a MIDI clip's piano roll (view
+state, no undo; opening another one or closing lets go of the notes selected). `dock` is the zone at the bottom of the
+timeline, shared with the MIDI mapping list: opening one closes the other. `window` answers `invalid_state` under
+`--headless`. It answers `place`, `null` when closed. Without `place`, one already open stays where it is. `midi.select_notes` (`id`, `note_ids`) is a click on notes: it REPLACES the note selection
 (`[]` = none), selects the clip and, when its piano roll is open, makes it the piano-roll context. `midi.focus`
 (`id`, optional `time`) is a click on the BACKGROUND of the open piano roll: notes let go of, the clip selected and
 in context, the time selection dropped, and with `time` the cursor goes there; `invalid_state` when the piano roll is
 not open on screen. The three answer like `selection.get`, which now carries **`selected_note_ids`** (sorted) and
 **`focused_midi_clip`** (the clip whose open piano roll holds the keyboard, or `null`). In a headless session
 `edit.paste` on the `midi_notes` branch moves the cursor itself (no window drains the request).
+
+`midi.stretch_notes` (`id`, `note_ids`, `edge` left | right, `to` in beats) pulls an edge of the frame round two notes
+or more: starts and lengths follow in proportion, the other edge stands still, the left one stops at the clip's start.
+One undo; answers `notes` and `factor`.
+
+`midi.set_mpe` (`id`, `enabled`) is a clip's MPE box: on, each note plays on a channel of its own with its curves; off, the
+curves are kept, silent. `midi.set_note_curve` (`id`, `note_id`, `kind`, `points`) replaces one of them: `bend` in semitones
+(-48…48), `pressure` and `timbre` 0…1, points `[beat, value, curvature?]` from the start of the NOTE; empty = none. One undo
+each. `midi.list_notes` answers `mpe` and, on each note, the curves it has. Scenario: `tools/scenario_mpe.py`.
+
+`midi.select_curve_points` (`id`, `kind`, optional `points` `[[note_id, index], …]`) shows that curve in the open piano roll and
+selects points of it (all, without `points`): `edit.copy`, `edit.cut` and `edit.paste` act on them, a paste going to the notes
+selected. `invalid_state` when MPE is off or the piano roll closed.
+
+A take (`rec.stop`) and a MIDI file recognised as MPE (`Shared/MpeDecoder.swift`, spec M-MID-35 to 37) give a clip with `mpe` on,
+each note with its curves. `midi.virtual.send` with a `channel` per event plays such a controller.
 
 ### Control mapping (`mapping.*`)
 
@@ -4151,6 +4169,7 @@ would cost the sound. Here, the worst a script can do is die.
 |---|---|
 | `executable` | **relative to the script's folder**, must stay in it (`..` refused) and carry the execute bit |
 | `image_effect` | `{language, compiler, models?}`: a language of coded image effects, read by the app and run in a closed JavaScript world; `executable` may then be absent. The contract: `tools/scripts/hydra/README.md`. `extension.list` answers its `language` |
+| `tunings` | a file of the folder: the true height of the twelve degrees, drawn by the piano roll of an MPE clip; `executable` may then be absent. The contract: `tools/scripts/just-intervals/README.md`. `extension.list` answers them, `extension.tuning.set {script, tuning, root}` picks one and its reference note for the project (nothing = none) |
 | `requires` | the commands needed, checked against the registry **at load time**: an entry one of whose commands is missing is greyed out, with the reason in a tooltip |
 | `context` | `"app"` (the default, absent = `"app"`) or `"object"` — where the entry shows (see below). Set on the manifest (every entry) or on one `menu` entry (that entry alone, overriding the manifest's) |
 | `menu` | absent ⇒ a single entry, carrying the script's name (none when there is a `tool` or a `panel`) |

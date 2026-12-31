@@ -240,6 +240,7 @@
     if (m.isNoteOn()) in.activity.noteOn(m.getNoteNumber(), m.getVelocity()); else if (m.isNoteOff()) in.activity.noteOff(m.getNoteNumber(), 0);
     const uint8_t x = n > 1 ? b[1] : 0, y = n > 2 ? b[2] : 0; const std::string id = in.id.toStdString();
     for (auto& [k, d] : _doors) if (k.first == id && d->open.load()) op_midi_in_push(d->q, clock - early, b[0], x, y);
+    if ((b[0] & 0xf0) == 0xb0 && n > 2) in.hear(b);
     if (_midiTaking) _midiTaken.push_back({ id, clock, { b[0], x, y } });
 }
 - (NSArray<NSDictionary<NSString*, id>*>*)midiInputDevices {
@@ -458,8 +459,15 @@ static NSArray* rustJournal(const std::vector<std::pair<double, double>>& j) { N
                 if (e) [expressions addObject:@{ @"kind": e, @"time": @(at(c)), @"value": @(v) }];
             }
             while (!held.empty()) close(held.begin()->first, c1);
+            // The same, as it came, for the MPE (@see RecordedMidi): what the controller had announced, then what was played. A value set
+            // before the first sample is kept, a note is not.
+            struct Raw { double t; uint8_t b[8]; }; std::vector<Raw> raw;
+            auto add = [&](double t, int a, int b, int c) { raw.push_back({ t, { (uint8_t) a, (uint8_t) b, (uint8_t) c } }); };
+            { std::lock_guard<std::mutex> g(_midiLock); if (auto it = _midi.find(device); it != _midi.end())
+                for (int number : { 6, 0 }) for (auto& [k, v] : it->second->said) if (k.first == number) { add(origin, 0xb0 | k.second, 101, 0); add(origin, 0xb0 | k.second, 100, number); add(origin, 0xb0 | k.second, 6, v); } }
+            for (auto& m : midi) if (const int64_t c = m.clock - _takeLatency; m.device == device && c < c1 && (c >= c0 || (m.b[0] & 0xf0) > 0x90)) add(at(c), m.b[0], m.b[1], m.b[2]);
             [notes sortUsingDescriptors:@[ [NSSortDescriptor sortDescriptorWithKey:@"start" ascending:YES] ]];
-            [takes addObject:@{ @"zone": rustNS(juce::String(zone)), @"device": rustNS(juce::String(device)), @"origin": @(origin), @"length": @((double) (c1 - c0) / sr), @"notes": notes, @"expressions": expressions }];
+            [takes addObject:@{ @"zone": rustNS(juce::String(zone)), @"device": rustNS(juce::String(device)), @"origin": @(origin), @"length": @((double) (c1 - c0) / sr), @"notes": notes, @"expressions": expressions, @"messages": [NSData dataWithBytes:raw.data() length:raw.size() * sizeof(Raw)] }];
         }
         NSMutableString* points = [NSMutableString string]; for (auto& p : journal) [points appendFormat:@" (%.6f,%.6f)", p.first, p.second];
         NSLog(@"[REC] +0.0 ms journal: %zu point(s), stock-clock rebases 0 (last 0 samples) (clock,timeline):%@", journal.size(), points);      // the scenarios read this line

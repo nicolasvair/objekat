@@ -33,13 +33,15 @@ extension CommandRegistry {
         }
 
         register("midi.list_notes",
-                 summary: "The notes of a MIDI clip.",
+                 summary: "The notes of a MIDI clip, and its MPE box. A note's own curves are given when it has some: `bend`, "
+                        + "`pressure`, `timbre`, as `midi.set_note_curve` takes them.",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
             let clip = try CommandAdapters.requireMIDI(id, in: vm)
             return .object(["id": .string(id.uuidString),
                             "length_beats": .number(clip.midiLengthBeats),
+                            "mpe": .bool(clip.mpe),
                             "notes": .array(clip.midiNotes.map(CommandAdapters.notePayload)),
                             "count": .int(clip.midiNotes.count)])
         }
@@ -131,6 +133,44 @@ extension CommandRegistry {
             return .object(["id": .string(id.uuidString), "note": CommandAdapters.notePayload(after)])
         }
 
+        register("midi.stretch_notes",
+                 summary: "Stretches the times of several notes of a MIDI clip, as pulling an edge of the frame round them does: "
+                        + "the edge goes to `to`, the other one stands still, starts and lengths follow in proportion. The left "
+                        + "edge stops at the clip's start. Answers `notes` and `factor`. One undo.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("note_ids", "array<uuid>", "Two notes or more."),
+                          ParamSpec("edge", "string", "left | right: the edge pulled."),
+                          ParamSpec("to", "number", "Where it goes, in beats from the clip's start.")],
+                 undo: .bus) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            let clip = try CommandAdapters.requireMIDI(id, in: vm)
+            let wanted = Set(try p.uuids("note_ids"))
+            let held = clip.midiNotes.filter { wanted.contains($0.id) }
+            if let unknown = wanted.subtracting(held.map(\.id)).first {
+                throw CommandError(code: .not_found, message: "unknown note: \(unknown.uuidString)")
+            }
+            let edge = try p.string("edge")
+            guard let handle: AutomationTransform.Handle = ["left": .left, "right": .right][edge] else {
+                throw CommandError(code: .bad_params, message: "'edge' must be left or right")
+            }
+            let to = try p.double("to")
+            let origs = Dictionary(uniqueKeysWithValues: held.map { ($0.id, PianoRollResize.Span(start: $0.startBeat, length: $0.lengthBeats)) })
+            guard to.isFinite, let extent = PianoRollStretch.extent(Array(origs.values)) else {
+                throw CommandError(code: .bad_params, message: "at least two notes, and a finite 'to'")
+            }
+            var travel = AutomationTransform.FineTravel()
+            let request = PianoRollStretch.request(handle, extent: extent, target: to, fine: false, travel: &travel)
+            vm.setMidiNoteSpans(PianoRollStretch.apply(request, to: origs), stretching: true, inObject: id)
+            let edgeNow = AutomationTransform.movedT(request, handle == .left ? extent.t0 : extent.t1)
+            CommandQuestion.noteLimit("to", asked: to, kept: edgeNow)
+            var factor = 1.0
+            if case .scale(_, let k) = request.time { factor = k }
+            let after = vm.find(id: id)?.midiNotes.filter { wanted.contains($0.id) } ?? []
+            return .object(["id": .string(id.uuidString), "factor": .number(factor),
+                            "notes": .array(after.map(CommandAdapters.notePayload))])
+        }
+
         register("midi.set_notes_enabled",
                  summary: "Disables or re-enables notes (kept, drawn greyed, never played nor rendered). One undo.",
                  params: [ParamSpec("enabled", "bool", "false = disable, true = re-enable."),
@@ -174,6 +214,58 @@ extension CommandRegistry {
             return .object(["transposed": .int(count), "semitones": .int(delta)])
         }
 
+        // MARK: MPE (a note's own curves, @see MidiNoteCurves)
+
+        register("midi.set_mpe",
+                 summary: "The MPE box of a MIDI clip: on, each note plays on a channel of its own with its curves; off, "
+                        + "everything is on channel 1 and the curves are kept, silent. One undo.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("enabled", "bool", "true = MPE.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            _ = try CommandAdapters.requireMIDI(id, in: vm)
+            let changed = vm.setMPE(try p.bool("enabled"), clip: id)
+            return .object(["id": .string(id.uuidString), "mpe": .bool(vm.find(id: id)?.mpe ?? false), "changed": .bool(changed)])
+        }
+
+        register("midi.set_note_curve",
+                 summary: "Replaces one curve of one note (empty = removes it). `bend` in semitones (-48…48), `pressure` and "
+                        + "`timbre` 0…1. Heard when the clip is MPE (`midi.set_mpe`). Answers the note. One undo.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("note_id", "uuid", "Target note."),
+                          ParamSpec("kind", "string", "bend | pressure | timbre."),
+                          ParamSpec("points", "array<array>", "[[beat, value, curvature?], …]: beats from the start of the NOTE, "
+                                  + "curvature -1…1 of the segment that leaves the point (default 0).")],
+                 undo: .bus) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id"), noteID = try p.uuid("note_id")
+            guard try CommandAdapters.requireMIDI(id, in: vm).midiNotes.contains(where: { $0.id == noteID }) else {
+                throw CommandError(code: .not_found, message: "unknown note: \(noteID.uuidString)")
+            }
+            guard let kind = MidiNoteCurveKind(rawValue: try p.string("kind")) else {
+                throw CommandError(code: .bad_params, message: "'kind' is bend, pressure or timbre")
+            }
+            guard let raw = p.raw["points"]?.arrayValue else {
+                throw CommandError(code: .bad_params, message: "'points' is an array")
+            }
+            var brought = 0
+            let points = try raw.map { e -> AutomationPoint in
+                let a = (e.arrayValue ?? []).compactMap(\.doubleValue)
+                guard a.count == e.arrayValue?.count, a.count == 2 || a.count == 3, a.allSatisfy(\.isFinite) else {
+                    throw CommandError(code: .bad_params, message: "each point is [beat, value] or [beat, value, curvature]")
+                }
+                if !kind.range.contains(Float(a[1])) { brought += 1 }
+                return AutomationPoint(t: a[0], v: Float(a[1]), c: a.count == 3 ? Float(a[2]) : 0)
+            }
+            CommandQuestion.noteLimited("points", count: brought)
+            vm.setMidiNoteCurve(points, kind: kind, noteID: noteID, inObject: id)
+            guard let after = vm.find(id: id)?.midiNotes.first(where: { $0.id == noteID }) else {
+                throw CommandError(code: .not_found, message: "note lost")
+            }
+            return .object(["id": .string(id.uuidString), "note": CommandAdapters.notePayload(after)])
+        }
+
         // MARK: expressions (controllers, pitch bend, pressures, @see MidiExpressions)
 
         func expressionKind(_ p: CommandParams) throws -> MidiExpressionKind {
@@ -188,12 +280,13 @@ extension CommandRegistry {
                  summary: "The expressions of a MIDI clip: `[{kind, points: [[beat, value], …]}]` — beats from the clip's "
                         + "start (negative = behind a trimmed edge), a value holds until the next point. `kind`: bend "
                         + "(0…16383, 8192 = centre), pressure, cc<n>, poly<pitch> (0…127). `shown` = the one the piano roll "
-                        + "shows under its notes (`velocity` = the notes' velocities), null = none.",
+                        + "shows under its notes (`velocity` = the notes' velocities, `note.bend` / `note.pressure` / `note.timbre` = the notes' own curves), null = none.",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let clip = try CommandAdapters.requireMIDI(try p.uuid("id"), in: vm)
             return .object(["id": .string(clip.id.uuidString),
-                            "shown": .stringOrNull(vm.showsMidiVelocities(of: clip) ? EditViewModel.velocityBandCode : vm.shownMidiExpression(of: clip)?.code),
+                            "shown": .stringOrNull(vm.showsMidiVelocities(of: clip) ? EditViewModel.velocityBandCode
+                                : vm.shownMidiCurve(of: clip).map(EditViewModel.midiCurveCode) ?? vm.shownMidiExpression(of: clip)?.code),
                             "expressions": .array(clip.midiExpressions.map(CommandAdapters.expressionPayload))])
         }
 
@@ -247,32 +340,77 @@ extension CommandRegistry {
             return CommandAdapters.selectionPayload(vm)
         }
 
-        // MARK: the piano roll as a surface of the keyboard (notes' clipboard, @see EditViewModel+MIDINotes)
-
-        register("midi.piano_roll",
-                 summary: "Opens or closes a MIDI clip's piano roll, as the clip's unfold button does (pure "
-                        + "view state, no undo). Opening also gives the band back to the notes if the "
-                        + "automation band held it. Any change lets go of the notes selected, and a "
-                        + "closed piano roll is no piano-roll context. Answers "
-                        + "`piano_roll_open` and `focused` (the piano roll is the keyboard's context).",
-                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
-                          ParamSpec("open", "bool", "true = open, false = close.")],
+        register("midi.select_curve_points",
+                 summary: "Selects points of the notes' own curves (MPE) in a MIDI clip's OPEN piano roll, as the hand does: the "
+                        + "piano roll shows that curve and `edit.copy` / `edit.cut` / `edit.paste` act on the points — a paste lays "
+                        + "them on the notes selected. Without `points`, all those shown, of the notes selected or of every note. "
+                        + "The notes selected stay. Answers `points`.",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip, its MPE on."),
+                          ParamSpec("kind", "string", "bend | pressure | timbre."),
+                          ParamSpec("points", "array<array>", required: false, "[[note_id, index], …]; empty = none.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
             let clip = try CommandAdapters.requireMIDI(id, in: vm)
-            let open = try p.bool("open")
-            // `togglePianoRoll` gives the content back instead of toggling while the band is open.
-            if open {
-                if clip.automationOpen { vm.setAutomationOpen(id: id, false) }
-                if vm.find(id: id)?.pianoRollOpen == false { vm.togglePianoRoll(id: id) }
-            } else if clip.pianoRollOpen {
-                if clip.automationOpen { vm.setAutomationOpen(id: id, false) }
-                vm.togglePianoRoll(id: id)
+            guard let kind = MidiNoteCurveKind(rawValue: try p.string("kind")) else {
+                throw CommandError(code: .bad_params, message: "kind: bend, pressure or timbre")
             }
-            let after = vm.find(id: id)
+            let asked = try p.raw["points"]?.arrayValue.map { try $0.map { e -> MidiCurvePointRef in
+                guard let a = e.arrayValue, a.count == 2, let n = a[0].stringValue.flatMap(UUID.init(uuidString:)), let i = a[1].doubleValue,
+                      let count = clip.midiNotes.first(where: { $0.id == n })?.curves[kind].count, i >= 0, i < Double(count) else {
+                    throw CommandError(code: .bad_params, message: "each point is [note_id, index] of a point there is")
+                }
+                return .init(noteID: n, index: Int(i))
+            } }
+            vm.select(id, additive: false)
+            if vm.shownMidiCurve(of: clip) != kind { vm.showMidiCurve(kind, inClip: id) }
+            vm.selectMidiCurvePoints(Set(asked ?? []), kind: kind, inClip: id)
+            if asked == nil { vm.selectAllMidiCurvePoints() }
+            guard let live = vm.liveMidiCurveSelection else {
+                vm.midiCurveSelection = nil
+                throw CommandError(code: .invalid_state, message: "MPE is off, or the piano roll of \(id.uuidString) is not open on screen")
+            }
             return .object(["id": .string(id.uuidString),
-                            "piano_roll_open": .bool(after?.pianoRollOpen ?? false),
+                            "points": .array(live.points.sorted { ($0.noteID.uuidString, $0.index) < ($1.noteID.uuidString, $1.index) }
+                                .map { .array([.string($0.noteID.uuidString), .int($0.index)]) })])
+        }
+
+        // MARK: the piano roll as a surface of the keyboard (notes' clipboard, @see EditViewModel+MIDINotes)
+
+        register("midi.piano_roll",
+                 summary: "Opens or closes a MIDI clip's editor (pure view state, no undo). `place` says where: `clip` = the "
+                        + "band under the clip, `dock` = the zone at the bottom of the timeline (it closes the MIDI mapping "
+                        + "list there), `window` = its own window (`invalid_state` under --headless). Without it, an editor "
+                        + "already open stays where it is and a closed one opens under its clip. One editor at a time in "
+                        + "`dock` or `window`. Under the clip, the band is given back to the notes if the automation band "
+                        + "held it. Opening another clip's and closing let go of the notes selected; a closed editor is no "
+                        + "piano-roll context. Answers `piano_roll_open`, `place` (null when closed) and `focused` (it is "
+                        + "the keyboard's context).",
+                 params: [ParamSpec("id", "uuid", "Target MIDI clip."),
+                          ParamSpec("open", "bool", "true = open, false = close."),
+                          ParamSpec("place", "string", required: false, "clip | dock | window.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            let clip = try CommandAdapters.requireMIDI(id, in: vm)
+            let asked = try p.optionalString("place")
+            let place = asked.flatMap(MidiEditorPlace.init)
+            guard asked == nil || place != nil else {
+                throw CommandError(code: .bad_params, message: "place: clip, dock or window")
+            }
+            if try p.bool("open") {
+                guard vm.showMidiEditor(id, at: place ?? vm.midiEditorPlace(of: clip) ?? .clip) else {
+                    throw CommandError(code: .invalid_state, message: "no interface (--headless): the MIDI editor's window cannot open")
+                }
+            } else {
+                // Under the automation band the roll is open but hidden: the content comes back first.
+                if clip.pianoRollOpen, clip.automationOpen { vm.setAutomationOpen(id: id, false) }
+                vm.closeMidiEditor(id)
+            }
+            let shown = vm.find(id: id).flatMap { vm.midiEditorPlace(of: $0) }
+            return .object(["id": .string(id.uuidString),
+                            "piano_roll_open": .bool(shown != nil),
+                            "place": shown.map { .string($0.rawValue) } ?? .null,
                             "focused": .bool(vm.focusedPianoRollClipID == id)])
         }
 
@@ -294,7 +432,7 @@ extension CommandRegistry {
             }
             vm.select(id, additive: false)
             vm.selectedMidiNoteIDs = wanted
-            if clip.showsPianoRollInline { vm.focusedMidiClipID = id }
+            if vm.midiEditorPlace(of: clip) != nil { vm.focusedMidiClipID = id }
             return CommandAdapters.selectionPayload(vm)
         }
 
@@ -311,8 +449,8 @@ extension CommandRegistry {
             let session = try CommandContext.shared.requireSession()
             let vm = session.viewModel
             let id = try p.uuid("id")
-            _ = try CommandAdapters.requireMIDI(id, in: vm)
-            guard vm.laneEntries.contains(where: { $0.item.id == id && $0.item.showsPianoRollInline }) else {
+            let place = vm.midiEditorPlace(of: try CommandAdapters.requireMIDI(id, in: vm))
+            guard let place, place != .clip || vm.laneEntries.contains(where: { $0.item.id == id }) else {
                 throw CommandError(code: .invalid_state,
                                    message: "the piano roll of \(id.uuidString) is not open on screen")
             }

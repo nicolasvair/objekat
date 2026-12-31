@@ -33,12 +33,16 @@ extension EditViewModel {
             let length = part.length * perUnit
             var o = SoundObject(id: UUID(), startTime: start, duration: length * secondsPerBeat, lane: lane, label: label,
                                 kind: .midiClip(notes: part.notes.map {
-                                    MidiNote(pitch: $0.pitch, startBeat: $0.start * perUnit,
-                                             lengthBeats: $0.length * perUnit, velocity: $0.velocity)
+                                    var n = MidiNote(pitch: $0.pitch, startBeat: $0.start * perUnit,
+                                                     lengthBeats: $0.length * perUnit, velocity: $0.velocity)
+                                    n.curves = MidiNoteCurves($0.curves, scale: perUnit)
+                                    n.curves.settle(&n.pitch)
+                                    return n
                                 }, lengthBeats: length))
             o.midiExpressions = MidiExpressions.lanes(part.controls.map {
                 .init(kind: expressionKind($0.kind), time: $0.at * perUnit * secondsPerBeat, value: $0.value)
             }, start: 0, bpm: entry.bpm)
+            o.mpe = part.mpe
             return o
         }
         if parts.count == 1 { return clip(parts[0], lane: lane, label: entry.name) }

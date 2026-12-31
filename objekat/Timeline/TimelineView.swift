@@ -38,7 +38,7 @@ private struct StickyToViewportTop<Content: View>: View {
 
 /// The red playhead line — the only view of the timeline that reads the playhead, so that a
 /// tick redraws this line and nothing else (@see TimelineView.playheadPosition).
-private struct PlayheadLine: View {
+struct PlayheadLine: View {
     let position: () -> Double
     let pixelsPerSecond: Double
     let isPlaying: Bool
@@ -879,7 +879,8 @@ struct TimelineView: View {
                             viewModel.timeSelection = nil
                             if !isPlaying { viewModel.seekEngineUnlessRecording(to: t) }
                             onMoveCursor(t)
-                        }
+                        },
+                        live: liveScroll
                     )
                     .offset(x: entry.absStart * pixelsPerSecond,
                             y: rulerHeight + Double(entry.displayLane + 1) * laneStep)

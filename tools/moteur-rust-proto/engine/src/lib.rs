@@ -348,7 +348,7 @@ struct Node {
     gate: Option<Envelope>,
     fade: Option<Box<morph::Fade>>,
     /// Notes à éteindre au prochain bloc : leur clip n'est plus là.
-    release: u128,
+    release: Vec<(u32, midi::Held)>,
     /// Le bloc de cette horloge est déjà dans ses sorties.
     replay: i64,
     /// Un plugin qu'on cesse d'appeler garde sa traîne et la rejouerait au retour : le nœud tourne encore jusqu'à ce qu'elle se taise.
@@ -540,7 +540,7 @@ impl Shared {
         if nd.kind == KEYS { nd.events.v.clear(); if !nd.keys.is_null() && mode != PRIME { (*nd.keys).pull(pos, n, &mut nd.events); } }
         if nd.notes.is_none() && nd.kind != KEYS {
             nd.events.v.clear();
-            if mode == NORMAL && nd.release != 0 { midi::let_go(&mut nd.release, 0, 0, &mut nd.events); }
+            if mode == NORMAL { for (src, mut held) in nd.release.drain(..) { midi::let_go(&mut held, src, 0, &mut nd.events); } }
             for e in nd.edges.iter().filter(|e| e.out == 0 && self.active[e.from].load(Relaxed)) {
                 let from = &*self.nodes[e.from].get();
                 if from.player.is_none() { for x in &from.events.v { nd.events.add(*x); } }
@@ -957,7 +957,7 @@ impl Shared {
                 on = r.covered() < span || r.iter().any(|u| if u.pre && !nd.taps.is_empty() { false } else if u.playing { u.t + u.len as i64 > e.s_in && u.t < e.s_out } else { nd.always && u.t >= e.s_in && u.t < e.s_out });
             }
             // Une note qui sonne se fait éteindre avant que le nœud ne s'arrête.
-            on |= nd.player.as_ref().is_some_and(|p| p.sounding()) || nd.release != 0;
+            on |= nd.player.as_ref().is_some_and(|p| p.sounding()) || !nd.release.is_empty();
             // Un raccord : ce qui jouait s'éteint, ce qui est déjà calculé se rejoue.
             on |= self.mode.load(Relaxed) == NORMAL && nd.fade.as_ref().is_some_and(|f| f.holds(pos) || nd.replay == pos);
             if self.mode.load(Relaxed) == NORMAL { if let Some(t) = &mut (*self.nodes[i].get()).tail {
@@ -1114,7 +1114,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             if let Some(a) = &mut taps.last_mut().unwrap().auto { a.phase = first.map_or(0, |p| p - behind(s, 0)); }
             outs.push(Out { buf: stereo(n), silent: true });
         }
-        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if c.compat != 0 { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if c.compat != 0 { n as i64 } else { 0 }, edge: 0, cut: if c.compat != 0 { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: 0, sent: None });
+        let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if c.compat != 0 { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if c.compat != 0 { n as i64 } else { 0 }, edge: 0, cut: if c.compat != 0 { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: Default::default(), src: x.source as u32, sent: None });
         let player = sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2).then(Player::default);
         let gate = (c.compat != 0 && player.is_some() && env.is_some()).then(|| { let mut e = Envelope::new(x.start, x.start + x.duration, sr, 0.0, 0.0, 0, 0, 0.0, 0.0); e.s_in = e.s_in.div_euclid(n as i64) * n as i64; e });
         let folds = sl(x.folds, x.num_folds).iter().map(|f| {
@@ -1125,7 +1125,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
             Fold { start, end, open: start.div_euclid(b) * b, close: (end + b - 1).div_euclid(b) * b, inn, len: if f.loop_out > f.loop_in { len.max(1) } else { 0 }, from, per: per.max(1.0 / sr), sr }
         }).collect();
         let tail = has_plugin(&fx).then_some(Tail { loud: i64::MIN / 2, until: i64::MIN / 2 });
-        built.push(Node { meter: x.meter, meter_pre: x.meter_pre != 0, tail, ran: i64::MIN / 2, folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, fade: None, release: 0, replay: i64::MIN, muted: x.muted == 1, dry_off: x.muted == 2, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
+        built.push(Node { meter: x.meter, meter_pre: x.meter_pre != 0, tail, ran: i64::MIN / 2, folds, notes, player, gate, keys: std::ptr::null(), events: Events::new(notey[i]), played: Events::new(notey[i]), kind: x.kind, lout: lout[i], lat: lat[i], slack: 0, fade: None, release: vec![], replay: i64::MIN, muted: x.muted == 1, dry_off: x.muted == 2, always: live[i] || x.duration >= 1e5, env, clip, edges: vec![], sides: side_keys.iter().map(|_| stereo(n)).collect(), fx,
                           gain: [Ramp::new(g.0), Ramp::new(g.1)], auto, taps, outs, lost: false, ring: std::ptr::null(),
                           input: (x.source.max(0) as usize, x.channels.max(1) as usize) });
     }

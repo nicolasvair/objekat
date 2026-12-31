@@ -272,11 +272,14 @@ final class EditViewModel {
             if !selectedMidiNoteIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
             // Whatever selects notes, or lets go of them, lets go of the passage of expression: one thing under ⌫.
             if midiExpressionRange != nil { midiExpressionRange = nil }
+            if midiCurveSelection != nil { midiCurveSelection = nil }
         }
     }
     /// The passage of an expression selected in a piano roll (@see EditViewModel+MidiExpressions). Read through
     /// `liveMidiExpressionRange`, written through `selectMidiExpression`.
     var midiExpressionRange: MidiExpressionRange? = nil
+    /// The points of the notes' curves selected (@see EditViewModel+MidiCurves). Read through `liveMidiCurveSelection`.
+    var midiCurveSelection: MidiCurveSelection? = nil
     /// The automation points selected in the open bands. EXCLUSIVE with `selectedMidiNoteIDs`: ⌫
     /// must have exactly one thing in front of it (@see setAutomationPointSelection).
     ///
@@ -300,6 +303,19 @@ final class EditViewModel {
     /// Lets ⌘A select every note of that clip even with no note selection
     /// active. Reset to nil as soon as a click lands elsewhere in the timeline. Pure UI.
     var focusedMidiClipID: UUID? = nil
+    /// The MIDI editor out of its clip: at the bottom of the timeline or in its window (@see EditViewModel+MidiEditor).
+    var midiEditor: MidiEditorSlot? = nil {
+        didSet { if midiEditor != oldValue { MidiEditorWindow.shared.follow(self) } }
+    }
+    /// The detached editor's own view, never the piano rolls' under their clips (I-MID-24): the height of a row, and the pitch at the
+    /// top of the view (in rows, a fraction counts), one with every semitone and one for the crop. Pure UI, not persisted.
+    var midiEditorRowHeight: Double = 10
+    var midiEditorTopByClip: [UUID: Double] = [:]
+    var midiEditorCropTopByClip: [UUID: Double] = [:]
+    /// R, T, ⌥R, ⌥T in the detached editor, given by its pane: true = in time, and the factor.
+    @PerceptionIgnored var midiEditorZoom: ((Bool, Double) -> Void)? = nil
+    /// The position the transport reads, for a view that is not handed the session (@see ObjekatSession.displayedPosition).
+    @PerceptionIgnored var transportPosition: () -> Double = { 0 }
     /// The plugin cards selected in the signal view (ids of `ObjectPlugin` LEAVES, at any depth
     /// of parallel branch). Its own slot rather than a place in `selectedIDs`, and for once NOT
     /// exclusive with it: the object selection is what SHOWS the signal view, so clearing it on
@@ -1956,7 +1972,10 @@ final class EditViewModel {
     }
     var snapGuide: SnapGuide? = nil
 
-    var gridLevels: [GridLevel] {
+    var gridLevels: [GridLevel] { gridLevels(at: pixelsPerSecond) }
+
+    /// The grid as a surface at its own zoom shows it (the detached MIDI editor).
+    func gridLevels(at pixelsPerSecond: Double) -> [GridLevel] {
         if gridMode == .bpm {
             let spb      = 60.0 / max(1.0, tempo)
             let spBar    = spb * Double(timeSigNumerator)
@@ -1997,7 +2016,8 @@ final class EditViewModel {
         }
     }
 
-    var effectiveSnapGrid: Double { gridLevels.last?.interval ?? 1.0 }
+    var effectiveSnapGrid: Double { snapGrid(at: pixelsPerSecond) }
+    func snapGrid(at pixelsPerSecond: Double) -> Double { gridLevels(at: pixelsPerSecond).last?.interval ?? 1.0 }
 
     /// Every instant a gesture can LAND on, the grid aside: the two edges of each top-level
     /// object, and the MARKS — a point marker's instant, a region's two bounds, and the marks an

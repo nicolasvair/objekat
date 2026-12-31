@@ -45,6 +45,7 @@ final class MidiMappingWindow: NSObject, NSWindowDelegate {
         guard !LaunchArguments.process.headless else { return false }
         guard ObjekatPreferences.shared.mappingDocked else { return show(vm) }
         viewModel = vm
+        vm.leaveMidiEditorDock()
         vm.controlLearn.panelOpen = true
         return true
     }
@@ -57,6 +58,11 @@ final class MidiMappingWindow: NSObject, NSWindowDelegate {
             releaseKeyboard()
         }
         close()
+    }
+
+    /// The MIDI editor takes the bottom of the timeline (@see EditViewModel+MidiEditor). A list in its window stays.
+    func leaveDock(_ vm: EditViewModel) {
+        if vm.controlLearn.panelOpen { closeList(vm) }
     }
 
     /// From the bottom of the timeline to a window. Mapping mode goes on.
@@ -74,6 +80,7 @@ final class MidiMappingWindow: NSObject, NSWindowDelegate {
         isMoving = true
         close()
         isMoving = false
+        vm.leaveMidiEditorDock()
         vm.controlLearn.panelOpen = true
     }
 

@@ -507,7 +507,7 @@ enum AutomationTransformTest {
         check("on a rectangle the drawn grips ARE the ones the hit test uses",
               drawn.count == 8
                 && zip(drawn, hit).allSatisfy { near($0.x, $1.x) && near($0.y, $1.y) },
-              "same order as AutomationBandGeometry.handleCenters")
+              "same order as AutomationBoxGrips.centers")
     }
 
     do {

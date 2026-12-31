@@ -28,6 +28,8 @@ extension EditViewModel {
         /// A passage of expression copied INSTEAD of notes (its points from beat 0), and how long it lasts.
         var expression: MidiExpressionLane? = nil
         var expressionLength: Double = 0
+        /// Points of the notes' curves copied INSTEAD of notes.
+        var curves: MidiCurvePassage? = nil
     }
 
     /// Every MIDI clip in the project (top-level + descendants of groups), flattened.
@@ -134,8 +136,8 @@ extension EditViewModel {
     /// roll (folding a group, opening the band, an undo, a delete): the paths are many, the test is
     /// one. nil = no piano-roll context, the notes' shortcuts only follow a note selection.
     var focusedPianoRollClipID: UUID? {
-        guard let id = focusedMidiClipID, let clip = find(id: id), clip.showsPianoRollInline,
-              laneEntries.contains(where: { $0.item.id == id }) else { return nil }
+        guard let id = focusedMidiClipID, let clip = find(id: id), let place = midiEditorPlace(of: clip),
+              place != .clip || laneEntries.contains(where: { $0.item.id == id }) else { return nil }
         return id
     }
 
@@ -163,7 +165,7 @@ extension EditViewModel {
     /// click on its background selects no note but is still "in the piano roll"), AND there is
     /// something to paste there. The notes' clipboard and the objects' stay two: the context decides.
     var pasteGoesToMidiNotes: Bool {
-        (!selectedMidiNoteIDs.isEmpty || focusedPianoRollClipID != nil) && canPasteMidiNotes
+        !midiEditorIsIdle && (!selectedMidiNoteIDs.isEmpty || focusedPianoRollClipID != nil) && canPasteMidiNotes
     }
 
     /// Pastes the clipboard's notes into the target clip, at the caret (the black cursor), snapped to
@@ -173,9 +175,11 @@ extension EditViewModel {
     /// goes to the end of what was pasted (`seekRequest`, like the objects' paste), so a second ⌘V
     /// chains onto the first.
     func pasteMidiNotes() {
-        guard let cb = midiNotesClipboard, !cb.notes.isEmpty || cb.expression != nil,
+        guard let cb = midiNotesClipboard, !cb.notes.isEmpty || cb.expression != nil || cb.curves != nil,
               let targetID = midiPasteTargetClipID(cb),
               let clip = find(id: targetID), clip.isMIDI else { return }
+
+        if let curves = cb.curves { pasteMidiCurves(curves, inClip: targetID); return }
 
         let secPerBeat = 60.0 / tempo
         let g = effectiveSnapGrid
@@ -236,7 +240,10 @@ extension EditViewModel {
                     obj.midiNotes[i].pitch = (obj.midiNotes[i].pitch + delta).clamped(to: 0...127)
                 }
             }
-            if followWindow {
+            if followWindow, midiEditor?.clipID == clipID {
+                // Out of its clip, the editor's own view follows.
+                if let top = midiEditorTopByClip[clipID] { midiEditorTopByClip[clipID] = top + Double(delta) }
+            } else if followWindow {
                 let base = pianoRollBasePitchByClip[clipID] ?? Self.pianoRollDefaultBasePitch
                 // The bound only has to keep the value sane — `basePitchOnC` is what keeps it on
                 // an octave. A transpose of anything but a whole octave therefore moves the notes

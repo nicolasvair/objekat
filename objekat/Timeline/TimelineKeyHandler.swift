@@ -86,6 +86,7 @@ extension TimelineView {
             if event.window is VideoPreviewPanel { return event }
             // The mapping window scrolls its own list: the stale hover would pan / zoom the timeline.
             if event.window is MidiMappingNSWindow { return event }
+            if event.window is MidiEditorNSWindow { return event }   // its own zoom (@see MidiEditorPane)
             InputProbe.shared.observe(event)   // what `input.*` sees (@see InputProbe) — a no-op at rest
             // The anti-reentrance guard (step 4): no zoom/value-scroll while a project load owns
             // the model.
@@ -482,6 +483,7 @@ extension TimelineView {
             if event.window is ExtensionCanvasPanel { return event }   // the canvas has its own pinch
             if event.window is VideoPreviewPanel { return event }   // nothing to pinch in a picture
             if event.window is MidiMappingNSWindow { return event } // nor in a list of mappings
+            if event.window is MidiEditorNSWindow { return event }  // its own pinch
             // The anti-reentrance guard (step 4): no pinch-zoom while a project load owns the model.
             if vm.isLoadingProject { return event }
             // Like the wheel: only a pinch over the timeline zooms it.
@@ -669,13 +671,20 @@ extension TimelineView {
                     DispatchQueue.main.async { vm.deleteSelectedAutomationPoints() }  // internal undo push
                 }
                 // The band under the notes: ⌫ takes the points of the passage traced, and is swallowed with none.
-                else if vm.liveMidiExpressionRange != nil {
+                else if vm.midiExpressionHasKeyboard {
                     DispatchQueue.main.async { vm.deleteSelectedMidiExpression() }  // internal undo push
+                }
+                // The notes' curves: ⌫ takes the points selected, never a note, and is swallowed with none.
+                else if vm.midiCurvesHaveKeyboard {
+                    DispatchQueue.main.async { vm.deleteSelectedMidiCurvePoints() }  // internal undo push
                 }
                 // The piano roll: if notes are selected, we delete them (NOT the clip).
                 // That is the 'we are in the piano roll' signal on the keyboard's side.
-                else if !vm.selectedMidiNoteIDs.isEmpty {
+                else if vm.midiNotesHaveKeyboard {
                     DispatchQueue.main.async { vm.deleteSelectedMidiNotes() }  // internal undo push
+                } else if vm.focusedMidiEditorClipID != nil {
+                    // The detached editor has the keys, with nothing taken in it: never the clip it shows.
+                    return nil
                 } else if !vm.selectedAnnotations.isEmpty && !vm.zoneOwnsDeleteKey {
                     // Markers, regions, comments: ⌫ takes the ANNOTATIONS and nothing else — all of
                     // them, in ONE undo. It can afford to come first because the selection is
@@ -742,6 +751,9 @@ extension TimelineView {
                     DispatchQueue.main.async { vm.askThenCancelConsolidateEdit() }
                     return nil
                 }
+                // The detached MIDI editor has the keys: Esc lets go of what is taken in it, and of nothing else.
+                // Plugin windows in the way go first, as everywhere.
+                if !vm.isAnyPluginWindowOpen, vm.escapeMidiEditor() { return nil }
                 // Read NOW: a panel in front closes itself on the very same key, and the deferred call would then
                 // find no window, hence deselect the object as well.
                 let windowsOpen = vm.isAnyPluginWindowOpen
@@ -785,13 +797,14 @@ extension TimelineView {
                 // already the finest step), ⌘↓ = an octave (the visible window follows the octave
                 // shift). ⇧ was the octave until 22 October 2026: ⇧ is the fine adjustment now, and
                 // ⌘ the big step, of every arrow.
-                if !vm.selectedMidiNoteIDs.isEmpty {
+                if vm.midiNotesHaveKeyboard {
                     DispatchQueue.main.async {
                         if flags.contains(.command) { vm.shiftSelectedMidiNotesByOctave(-1) }
                         else { vm.transposeSelectedMidiNotes(bySemitones: -1) }
                     }
                     return nil
                 }
+                if vm.focusedMidiEditorClipID != nil { return nil }   // the detached editor has the arrows
                 // Volume: ↓ = -1 dB, ⇧ = -0.5 dB (fine), ⌘ = -3 dB (big step).
                 if vm.activeTool == .toolVolume {
                     let db = Self.volumeArrowStep(flags)
@@ -833,13 +846,14 @@ extension TimelineView {
                     return nil
                 }
             case 126:  // ↑
-                if !vm.selectedMidiNoteIDs.isEmpty {
+                if vm.midiNotesHaveKeyboard {
                     DispatchQueue.main.async {
                         if flags.contains(.command) { vm.shiftSelectedMidiNotesByOctave(1) }
                         else { vm.transposeSelectedMidiNotes(bySemitones: 1) }
                     }
                     return nil
                 }
+                if vm.focusedMidiEditorClipID != nil { return nil }
                 if vm.activeTool == .toolVolume {
                     let db = Self.volumeArrowStep(flags)
                     DispatchQueue.main.async { vm.edit { vm.adjustVolumeDB(db) } }
@@ -937,7 +951,7 @@ extension TimelineView {
                     // Where ⌘D serves something else (cards, notes, expressions), ⌥ is ignored.
                     if flags.contains(.command), flags.contains(.option), !vm.pluginSurfaceHasKeyboard,
                        !vm.sendSurfaceHasKeyboard,
-                       vm.timeSelection != nil || (vm.liveMidiExpressionRange == nil && vm.selectedMidiNoteIDs.isEmpty) {
+                       vm.timeSelection != nil || (!vm.midiExpressionHasKeyboard && !vm.midiCurvesHaveKeyboard && !vm.midiNotesHaveKeyboard) {
                         DispatchQueue.main.async { vm.duplicateSelectedInserting() }  // internal undo step
                         return nil
                     }
@@ -1012,6 +1026,11 @@ extension TimelineView {
                         return nil
                     }
                     if !flags.contains(.command) {
+                        // The detached MIDI editor zooms itself while it has the keys (I-MID-43).
+                        if vm.focusedMidiEditorClipID != nil, let zoom = vm.midiEditorZoom {
+                            DispatchQueue.main.async { zoom(!flags.contains(.option), 1 / 1.5) }
+                            return nil
+                        }
                         // ⌥R / ⌥T = the VERTICAL zoom (⇧R / ⇧T until 22 October 2026: ⇧ is fine now).
                         if flags.contains(.option) {
                             DispatchQueue.main.async { self.applyVerticalZoom(self.blockHeight / 1.5) }
@@ -1022,6 +1041,10 @@ extension TimelineView {
                     }
                 case "t":
                     if !flags.contains(.command) {
+                        if vm.focusedMidiEditorClipID != nil, let zoom = vm.midiEditorZoom {
+                            DispatchQueue.main.async { zoom(!flags.contains(.option), 1.5) }
+                            return nil
+                        }
                         if flags.contains(.option) {
                             DispatchQueue.main.async { self.applyVerticalZoom(self.blockHeight * 1.5) }
                         } else {

@@ -155,6 +155,44 @@ extension EditViewModel {
         extensionData[job.folder] = kept
     }
 
+    // MARK: The tuning (@see Tuning)
+
+    /// The tunings the extensions bring, by folder.
+    var tunings: [(folder: String, tuning: Tuning)] {
+        ExtensionRegistry.shared.plugins.filter(\.isAvailable).flatMap { p in p.tunings.map { (p.key, $0) } }
+    }
+
+    /// The true heights the piano roll shows: one tuning and one reference note for the project, kept among the data of the
+    /// extension it comes from.
+    var tuningGrid: TuningGrid? {
+        guard !extensionData.isEmpty else { return nil }
+        for (folder, t) in tunings where extensionDataObject(folder)["tuning"]?.stringValue == t.id {
+            return TuningGrid(tuning: t, root: ((extensionDataObject(folder)["root"]?.intValue ?? 0) % 12 + 12) % 12)
+        }
+        return nil
+    }
+
+    /// nil = none. One undo step.
+    func setTuning(_ chosen: (folder: String, id: String)?, root: Int) {
+        var data = extensionData
+        for (folder, _) in tunings {
+            guard case .object(var own)? = data[folder] else { continue }
+            own.removeValue(forKey: "tuning")
+            own.removeValue(forKey: "root")
+            data[folder] = own.isEmpty ? nil : .object(own)
+        }
+        if let chosen {
+            var own = data[chosen.folder]?.objectValue ?? [:]
+            own["tuning"] = .string(chosen.id)
+            own["root"] = .int(root)
+            data[chosen.folder] = .object(own)
+        }
+        guard data != extensionData else { return }
+        pushUndo()
+        if let chosen { noteExtension(chosen.folder) }
+        extensionData = data
+    }
+
     /// A panel is woken by what it did not write itself: an undo, a redo, the extension's own tool.
     func extensionDataChanged(from old: [String: JSONValue]) {
         for folder in Set(old.keys).union(extensionData.keys) where old[folder] != extensionData[folder] {

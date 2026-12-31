@@ -37,6 +37,7 @@ extension EditViewModel {
     func showMidiVelocities(inClip id: UUID) {
         midiExpressionShownByClip[id] = Self.velocityBandCode
         midiExpressionRange = nil
+        midiCurveSelection = nil
     }
 
     /// Lays the velocities of these notes, live (no undo point: the gesture has pushed its own).
@@ -51,6 +52,7 @@ extension EditViewModel {
     func showMidiExpression(_ kind: MidiExpressionKind?, inClip id: UUID) {
         midiExpressionShownByClip[id] = kind?.code ?? ""
         midiExpressionRange = nil
+        midiCurveSelection = nil
     }
 
     /// The selected passage while it is what the keyboard acts on: its piano roll holds the keyboard and shows its kind.
