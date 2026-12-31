@@ -177,6 +177,7 @@ extension EditViewModel {
         switch pitchGridChoice {
         case .semitones?: return .semitones
         case .frequencies?: return .frequencies
+        case .reference?: return hasReference ? .reference : .semitones
         case .intervals?, nil: return tuningGrid == nil ? .semitones : .intervals
         }
     }

@@ -61,7 +61,7 @@ private struct MidiEditorPaneContent: View {
     } }
 
     private var roll: PianoRollView {
-        PianoRollView(viewModel: viewModel, object: clip, pixelsPerSecond: pixelsPerSecond,
+        PianoRollView(viewModel: viewModel, object: viewModel.heard(clip), pixelsPerSecond: pixelsPerSecond,
                       secPerBeat: 60.0 / viewModel.tempo, bandHeight: size.height,
                       onSeekToTime: { [viewModel] t in
                           viewModel.timeSelection = nil

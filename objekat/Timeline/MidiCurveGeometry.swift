@@ -21,6 +21,8 @@ struct MidiCurveGeometry {
         /// The y of the value 0.
         let y0: Double
         var pitch = 60
+        /// What an empty curve is worth, when it is not the kind's own (a note corrected by the reference).
+        var rest: Float? = nil
 
         /// A point behind an edge of the note is kept, neither drawn nor taken.
         func shows(_ i: Int) -> Bool { points[i].t >= -1e-9 && points[i].t <= length + 1e-9 }
@@ -79,7 +81,7 @@ struct MidiCurveGeometry {
     func value(_ tr: Trace, atY y: Double) -> Double { (tr.y0 - y) / pxPerUnit }
     func t(_ tr: Trace, atX x: Double) -> Double { x / pxPerBeat - tr.start }
     func center(_ tr: Trace, _ i: Int) -> CGPoint { CGPoint(x: x(tr, tr.points[i].t), y: y(tr, tr.points[i].v)) }
-    func value(_ tr: Trace, at t: Double) -> Float { AutomationCurveMath.value(at: t, in: tr.points, default: kind.rest) }
+    func value(_ tr: Trace, at t: Double) -> Float { AutomationCurveMath.value(at: t, in: tr.points, default: tr.rest ?? kind.rest) }
 
     // MARK: Drawing
 

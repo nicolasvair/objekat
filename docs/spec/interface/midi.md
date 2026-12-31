@@ -33,7 +33,7 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-28** À la main, la hauteur va au trait le plus proche de la grille de hauteur (I-MID-36), comme le temps sur la sienne ; sans aimant, par dixièmes de demi-ton. ⌘ inverse l'aimant (I-TIM-01) ; ⇧ est dix fois plus fin, sans aimant. Pression et timbre vont par 1 %.
 - **I-MID-29** Là où plusieurs courbes se croisent, les notes sélectionnées répondent d'abord.
 - **I-MID-30** ⌘C et ⌫ valent pour ce qu'on a pris en dernier : des points, ou des notes, jamais les deux. Cliquer une note hors de sa courbe lâche les points, et ⌫ efface alors la note ; cliquer un point le prend, et ⌫ n'efface que lui. Après avoir réglé une courbe sans prendre de point, ⌫ ne fait rien. ⌘V pose ce qui a été copié : des points, sur les notes sélectionnées, depuis le début de chacune ; des notes, comme en I-MID-05.
-- **I-MID-31** Avec une extension d'accords (M-CTL-18), le mode « Intervalles » de la grille de hauteur (I-MID-36) propose ses accords et la note de référence, prise dans la liste ou sur la note sélectionnée. Sans extension, il est grisé ; il ne restera que « Selon la référence » (I-MID-40) **[écart E-MID-11]**.
+- **I-MID-31** Avec une extension d'accords (M-CTL-18), le mode « Intervalles » de la grille de hauteur (I-MID-36) propose ses accords et la note de référence, prise dans la liste ou sur la note sélectionnée. Sans extension, il est grisé, ou n'a que « Selon la référence » si le projet a une référence (I-MID-40).
 - **I-MID-32** Un trait fin par ligne montre la hauteur juste du degré, avec son rapport et son écart en centièmes de demi-ton si la ligne est assez haute ; celui de la note de référence est plein. Le son ne change pas.
 - **I-MID-33** En mode « Intervalles », l'aimant de la hauteur est sur les traits, au lieu des demi-tons entiers.
 
@@ -54,8 +54,8 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 
 ### Accordage de référence
 
-- **I-MID-40** Un bouton « Accordage » dans la ligne d'options d'un clip MPE dit son rôle : « Libre », « Référence » ou « Suit la référence » (M-MID-39 à M-MID-44). Dès que le projet a une référence, le mode « Intervalles » propose « Selon la référence » : les traits changent alors avec ses accords, au fil du temps. Une note posée dans un clip qui suit est juste d'emblée. **[écart E-MID-11]**
-- **I-MID-41** Le même menu a « Figer l'accordage » (M-MID-44) et, clip en « Référence » avec l'extension « Intervalles justes », « Accorder… » (M-MID-45). Clic droit sur une note qui suit : la détacher ou la rattacher. Une note détachée a un contour pointillé. **[écart E-MID-11]**
+- **I-MID-40** Un bouton « Accordage » dans la ligne d'options d'un clip MPE dit son rôle : « Libre », « Référence » ou « Suit la référence » (M-MID-39 à M-MID-44). Dès que le projet a une référence, le mode « Intervalles » propose « Selon la référence » : les traits changent alors avec ses accords, au fil du temps ; un clip de la référence, lui, garde alors les demi-tons. Une note posée dans un clip qui suit est juste d'emblée.
+- **I-MID-41** Le même menu a « Figer l'accordage » (M-MID-44) et, clip en « Référence » avec l'extension « Intervalles justes », « Accorder… » (M-MID-45) **[écart E-MID-12]**. Clic droit sur une note qui suit : la détacher ou la rattacher. Une note détachée a un contour pointillé.
 - **I-MID-42** « Accorder… » ouvre un panneau : pureté (du piano aux accords purs), notes tenues (de libres à fixes), septième naturelle ou classique. Le résultat se voit et s'entend pendant le réglage ; Annuler rend tout. S'il y a des notes sélectionnées, elles seules bougent, les autres servent d'appui. **[écart E-MID-12]**
 
 ## Enregistrer

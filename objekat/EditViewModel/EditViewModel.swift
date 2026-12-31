@@ -91,6 +91,8 @@ final class EditViewModel {
     /// reads the document and never the engine calls made around the render. Taken by the render itself.
     @PerceptionIgnored var rustRenderContent: [UUID: SoundObject] = [:]
     @PerceptionIgnored var itemsWriteCount = 0
+    /// @see `referenceTuning`.
+    @PerceptionIgnored var referenceCache: (source: ReferenceSource, tuning: ReferenceTuning?)? = nil
     @PerceptionIgnored var enforcingOneOpenGroupPerLane = false
     /// The last `commitMoveDrop` was taken back because it would have overwritten an open stage (Q2).
     @PerceptionIgnored var lastDropRefusedBySession = false

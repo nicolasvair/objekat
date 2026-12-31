@@ -314,8 +314,8 @@ struct PianoRollView: View {
                         .fill(isSel ? Color.accentColor : noteColor(note))
                         .overlay(
                             RoundedRectangle(cornerRadius: 2)
-                                .stroke(isSel ? Color.white : Color.black.opacity(0.45),
-                                        lineWidth: isSel ? 1.5 : 0.5)
+                                .stroke(isSel || isDetached(note) ? Color.white : Color.black.opacity(0.45),
+                                        style: StrokeStyle(lineWidth: isSel ? 1.5 : isDetached(note) ? 1 : 0.5, dash: isDetached(note) ? [3, 2] : []))
                         )
                         .opacity(editsBend ? 0.55 : 1)
                         .frame(width: r.width, height: r.height)
@@ -324,6 +324,9 @@ struct PianoRollView: View {
                 }
             } }
 
+            if let grid = viewModel.referenceGrid(of: object) {
+                PerceivedCanvas { ctx, _ in drawReference(grid, ctx) }.allowsHitTesting(false)
+            }
             if let grid = tuningGrid {
                 PerceivedCanvas { ctx, size in drawTuning(grid, ctx, size: size) }.allowsHitTesting(false)
             }
@@ -368,13 +371,18 @@ struct PianoRollView: View {
         .allowsHitTesting(false)
     }
 
+    /// Its height was set by hand, away from the reference the clip follows.
+    private func isDetached(_ n: MidiNote) -> Bool { n.tuningDetached && object.mpe && object.tuningRole == .follows }
+
     /// The bends lie on the notes: a semitone is a row.
     private var bendCurves: MidiCurveGeometry {
-        MidiCurveGeometry(kind: .bend, pxPerBeat: secPerBeat * pixelsPerSecond, pxPerUnit: rowHeight,
+        let reference = viewModel.referenceGrid(of: object)
+        return MidiCurveGeometry(kind: .bend, pxPerBeat: secPerBeat * pixelsPerSecond, pxPerUnit: rowHeight,
                           traces: object.midiNotes.compactMap { n in 
                               // On its number's row, wherever the block is.
                               rect(for: n) == nil ? nil : rowTop(ofPitch: n.pitch).map { trace(n, .bend, y0: $0 + rowHeight / 2) } },
-                          line: tuningGrid.map { grid in { pitch, bend, _ in grid.nearest(pitch: pitch, bend: bend) } }, guide: guideID)
+                          line: reference.map { r in { r.tuning.nearest(pitch: $0, bend: $1, at: r.time($2)) } }
+                              ?? tuningGrid.map { grid in { pitch, bend, _ in grid.nearest(pitch: pitch, bend: bend) } }, guide: guideID)
     }
 
     private func bandCurves(_ kind: MidiNoteCurveKind) -> MidiCurveGeometry {
@@ -383,7 +391,9 @@ struct PianoRollView: View {
     }
 
     private func trace(_ n: MidiNote, _ kind: MidiNoteCurveKind, y0: Double) -> MidiCurveGeometry.Trace {
-        .init(noteID: n.id, start: n.startBeat, length: n.lengthBeats, points: n.curves[kind], y0: y0, pitch: n.pitch)
+        let lift = kind == .bend ? Float(n.curves.lift) : 0
+        let points = lift == 0 ? n.curves[kind] : n.curves[kind].map { AutomationPoint(t: $0.t, v: $0.v + lift, c: $0.c) }
+        return .init(noteID: n.id, start: n.startBeat, length: n.lengthBeats, points: points, y0: y0, pitch: n.pitch, rest: lift == 0 ? nil : lift)
     }
 
     /// The true heights, for the notes that can be bent there.
@@ -404,6 +414,21 @@ struct PianoRollView: View {
             ctx.draw(Text(verbatim: cents == 0 ? degree.ratio : degree.ratio + String(format: "  %+d ¢", cents)).font(.system(size: 8))
                         .foregroundColor(.primary.opacity(0.75)), at: CGPoint(x: 28, y: middle), anchor: .leading)
         }
+    }
+
+    /// The heights the reference gives, row by row, chord after chord (I-MID-40).
+    private func drawReference(_ grid: (tuning: ReferenceTuning, time: (Double) -> Double, changes: [Double]), _ ctx: GraphicsContext) {
+        let perBeat = secPerBeat * pixelsPerSecond
+        var lines = Path()
+        for (from, to) in zip(grid.changes, grid.changes.dropFirst()) where to * perBeat >= 0 && from * perBeat <= width {
+            let degrees = grid.tuning.degrees[grid.tuning.index(at: grid.time((from + to) / 2))]
+            for (row, p) in rowPitches.enumerated() {
+                let y = rowsY + (Double(row) + 0.5 - degrees[p % 12]) * rowHeight
+                lines.move(to: CGPoint(x: from * perBeat, y: y))
+                lines.addLine(to: CGPoint(x: max(from * perBeat + 1, to * perBeat - 1), y: y))
+            }
+        }
+        ctx.stroke(lines, with: .color(.primary.opacity(0.5)), lineWidth: 0.75)
     }
 
     // MARK: The true intervals of the note selected (I-MID-38)
@@ -484,6 +509,7 @@ struct PianoRollView: View {
         case .semitones: return L("pianoRoll.grid.semitones")
         case .intervals: return L("pianoRoll.tuning")
         case .frequencies: return L("pianoRoll.grid.frequencies")
+        case .reference: return L("pianoRoll.grid.reference")
         }
     }
 
@@ -526,8 +552,11 @@ struct PianoRollView: View {
             .choice(Self.name(m), isOn: m == mode) { vm.setPitchGrid(m) }
         }
         list.append(.divider)
-        guard !all.isEmpty else { return list + [.choice(Self.name(.intervals), isOn: false, isEnabled: false) {}] }
+        let reference = vm.hasReference
+        guard !all.isEmpty || reference else { return list + [.choice(Self.name(.intervals), isOn: false, isEnabled: false) {}] }
         list.append(.header(Self.name(.intervals)))
+        if reference { list.append(.choice(Self.name(.reference), isOn: mode == .reference) { vm.setPitchGrid(.reference) }) }
+        guard !all.isEmpty else { return list }
         list += all.map { t in
             .choice(t.tuning.name.shown(in: Localization.current), isOn: t.folder == current?.folder && t.tuning.id == current?.tuning.id) {
                 vm.setTuning((t.folder, t.tuning.id), root: root)
@@ -537,6 +566,34 @@ struct PianoRollView: View {
                  .choice(L("pianoRoll.tuning.root.note"), isOn: false, isEnabled: shown != nil && picked.count == 1) { if let n = picked.first { choose(n.pitch % 12) } }]
         list += (0..<12).map { pc in .choice(EditViewModel.noteNames[pc], isOn: shown?.root == pc, isEnabled: shown != nil) { choose(pc) } }
         return list
+    }
+
+    // MARK: The reference (I-MID-40, 41)
+
+    private static func name(_ role: TuningRole?) -> String {
+        switch role {
+        case nil: return L("midi.tuning.free")
+        case .reference: return L("midi.tuning.reference")
+        case .follows: return L("midi.tuning.follows")
+        }
+    }
+
+    private var tuningControl: some View {
+        HStack(spacing: 2) {
+            Text(L("midi.tuning")).font(.system(size: 9)).foregroundStyle(.white.opacity(0.55))
+            SelectorChip(title: Self.name(object.tuningRole), height: 16) { tuningEntries }
+                .fixedSize()
+                .environment(\.colorScheme, .dark)
+                .help(L("midi.tuning.help"))
+        }
+        .fixedSize()
+    }
+
+    private var tuningEntries: [SelectorEntry] {
+        let vm = viewModel, id = object.id, inside = vm.isInsideConsolidated(id)
+        return [nil, TuningRole.reference, .follows].map { role in
+            .choice(Self.name(role), isOn: object.tuningRole == role, isEnabled: !inside) { vm.setTuningRole(role, clip: id) }
+        } + [.divider, .choice(L("midi.tuning.freeze"), isOn: false, isEnabled: vm.isFollowing(object)) { vm.freezeTuning(clip: id) }]
     }
 
     /// The frame of the notes selected, and the rectangle being drawn.
@@ -661,7 +718,10 @@ struct PianoRollView: View {
 
             expressionControls
 
-            if object.mpe { gridControl }
+            if object.mpe {
+                gridControl
+                tuningControl
+            }
 
             Spacer(minLength: 0)
         }

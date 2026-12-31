@@ -431,7 +431,7 @@ extension CommandAdapters {
 
     // MARK: MIDI
 
-    static func notePayload(_ note: MidiNote) -> JSONValue {
+    static func notePayload(_ note: MidiNote, follows: Bool = false) -> JSONValue {
         var out: [String: JSONValue] = ["id": .string(note.id.uuidString),
                                         "pitch": .int(note.pitch),
                                         "start_beat": .number(note.startBeat),
@@ -440,6 +440,10 @@ extension CommandAdapters {
                                         "disabled": .bool(note.disabled)]
         for kind in MidiNoteCurveKind.allCases where !note.curves[kind].isEmpty {
             out[kind.rawValue] = .array(note.curves[kind].map { .array([.number($0.t), .number(Double($0.v)), .number(Double($0.c))]) })
+        }
+        if follows {
+            out["tuning_lift"] = .number(note.curves.lift)
+            out["tuning_detached"] = .bool(note.tuningDetached)
         }
         return .object(out)
     }

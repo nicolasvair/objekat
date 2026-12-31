@@ -2281,6 +2281,13 @@ curves are kept, silent. `midi.set_note_curve` (`id`, `note_id`, `kind`, `points
 (-48…48), `pressure` and `timbre` 0…1, points `[beat, value, curvature?]` from the start of the NOTE; empty = none. One undo
 each. `midi.list_notes` answers `mpe` and, on each note, the curves it has. Scenario: `tools/scenario_mpe.py`.
 
+**The reference** (M-MID-39 to 44). `midi.set_tuning_role {id, role}`: an MPE clip is `reference` (it dictates the heights), `follows` (each of
+its notes takes the height of the chord the reference plays where it starts) or `free`. Nothing is written: `midi.list_notes` answers
+`tuning_role` and, in a clip that follows, each note's `tuning_lift` (semitones added to its bend) and `tuning_detached`.
+`midi.set_notes_following {following, note_ids?}` detaches notes (they keep their height) or puts them back; `midi.freeze_tuning {id}`
+writes the heights and frees the clip. `midi.pitch_grid {mode: "reference"}` draws the chords. Tested by
+`tools/scenario_reference_tuning.py`, the rules alone by `tools/test_reference_tuning.swift`.
+
 `midi.select_curve_points` (`id`, `kind`, optional `points` `[[note_id, index], …]`) shows that curve in the open piano roll and
 selects points of it (all, without `points`): `edit.copy`, `edit.cut` and `edit.paste` act on them, a paste going to the notes
 selected. `invalid_state` when MPE is off or the piano roll closed.
@@ -4169,7 +4176,7 @@ would cost the sound. Here, the worst a script can do is die.
 |---|---|
 | `executable` | **relative to the script's folder**, must stay in it (`..` refused) and carry the execute bit |
 | `image_effect` | `{language, compiler, models?}`: a language of coded image effects, read by the app and run in a closed JavaScript world; `executable` may then be absent. The contract: `tools/scripts/hydra/README.md`. `extension.list` answers its `language` |
-| `tunings` | a file of the folder: the true height of the twelve degrees, drawn by the piano roll of an MPE clip; `executable` may then be absent. The contract: `tools/scripts/just-intervals/README.md`. `extension.list` answers them, `extension.tuning.set {script, tuning, root}` picks one and its reference note for the project (nothing = none) `midi.pitch_grid {mode?, snap?}` chooses what the piano roll shows and holds to (semitones, these intervals, frequencies). |
+| `tunings` | a file of the folder: the true height of the twelve degrees, drawn by the piano roll of an MPE clip; `executable` may then be absent. The contract: `tools/scripts/just-intervals/README.md`. `extension.list` answers them, `extension.tuning.set {script, tuning, root}` picks one and its reference note for the project (nothing = none) `midi.pitch_grid {mode?, snap?}` chooses what the piano roll shows and holds to (semitones, these intervals, the reference, frequencies). |
 | `requires` | the commands needed, checked against the registry **at load time**: an entry one of whose commands is missing is greyed out, with the reason in a tooltip |
 | `context` | `"app"` (the default, absent = `"app"`) or `"object"` — where the entry shows (see below). Set on the manifest (every entry) or on one `menu` entry (that entry alone, overriding the manifest's) |
 | `menu` | absent ⇒ a single entry, carrying the script's name (none when there is a `tool` or a `panel`) |

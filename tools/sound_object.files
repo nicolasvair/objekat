@@ -30,6 +30,8 @@
 ../objekat/Shared/MpeDecoder.swift
 ../objekat/Shared/ObjectColorChoice.swift
 ../objekat/Shared/ObjekatPalette.swift
+../objekat/Shared/ReferenceTuning.swift
+../objekat/Shared/Tuning.swift
 ../objekat/Shared/SendChain.swift
 ../objekat/Shared/SeriesLocation.swift
 ../objekat/Shared/VideoCurves.swift

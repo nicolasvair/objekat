@@ -11,4 +11,4 @@ Modèle : [../modele/midi.md](../modele/midi.md)
 - **S-MID-07** L'écoute d'un groupe ne s'entend que quand la tête de lecture est dans le groupe.
 - **S-MID-08** L'écoute n'entre jamais dans un export.
 - **S-MID-09** Un enregistrement en boucle n'a ni trou ni répétition au passage du point de boucle.
-- **S-MID-10** Une note qui suit la référence sonne à sa hauteur corrigée dès son attaque, en lecture comme à l'export. La jouer en direct, au clavier, ne la corrige pas. **[écart E-MID-11]**
+- **S-MID-10** Une note qui suit la référence sonne à sa hauteur corrigée dès son attaque, en lecture comme à l'export. La jouer en direct, au clavier, ne la corrige pas.

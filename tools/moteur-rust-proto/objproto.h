@@ -36,6 +36,7 @@ typedef struct OPFx {
 
 typedef struct OPMidi { int64_t at; uint8_t b[3], live; uint32_t src; } OPMidi;     // un message dans un bloc ; src : interne au moteur (le clip MPE d'où il vient)
 typedef struct OPNote { double t; uint8_t b[3], pad[5]; } OPNote;    // un message d'un clip : secondes depuis son bord gauche (bouclé : depuis IN)
+typedef struct OPPass { double at; const OPNote* midi; int32_t num, pad; } OPPass;   // les messages d'un clip à partir de `at`, secondes de la timeline du projet : aux mêmes instants, seules les hauteurs changent
 enum { OP_POST = 2048 };                                            // messages par bloc vers un hôte
 
 typedef struct OPKnot { double t, st; } OPKnot;    // vitesse : demi-tons, droite entre deux nœuds, `t` depuis le bord gauche, croissant
@@ -60,6 +61,7 @@ typedef struct OPNode {
     const struct OPFold* folds; int32_t num_folds, meter_pre;       // les groupes bornés qui contiennent ce nœud, du plus grand au plus petit
     uint64_t print;              // pour op_morph : deux nœuds de même clé et de même empreinte jouent la même chose, gain, pan, envois et effets mis à part
     const void* meter;           // nul, ou un op_meter : la crête de ce qui sort de lui, après son gain (`meter_pre` : avant, comme le vu-mètre du Main de l'app)
+    const OPPass* passes; int32_t num_passes, pad;             // OP_MIDI bouclé, ou dans un groupe bouclé : ses tours qui ne sonnent pas pareil, croissants, le premier = `midi` ; vide = tous pareils
 } OPNode;
 
 typedef struct OPSend { int32_t from, to, tap; float level_db; const OPCurve* curve; int32_t mark, bare, key, pad; uint64_t print; } OPSend;   // mark : l'effet MARK d'où il part ; bare : ni fenêtre ni niveau ; key > 0 : va à l'entrée latérale de l'effet qui porte ce numéro

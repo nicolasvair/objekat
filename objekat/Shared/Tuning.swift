@@ -74,6 +74,8 @@ nonisolated enum JustIntervals {
 /// What the rows of an MPE clip's piano roll are read against, and what the hand holds to (I-MID-36, 37).
 nonisolated enum PitchGridMode: String, CaseIterable, Sendable {
     case semitones, intervals
+    /// The chords of the project's reference, along time (I-MID-40).
+    case reference
     /// The rows and the notes say their frequency; the hand holds to the semitones.
     case frequencies
 

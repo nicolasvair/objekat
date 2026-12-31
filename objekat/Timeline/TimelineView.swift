@@ -871,7 +871,7 @@ struct TimelineView: View {
                     let bandH = Double(SoundObject.pianoRollLaneSpan) * laneStep
                     PianoRollView(
                         viewModel: viewModel,
-                        object: entry.item,
+                        object: viewModel.heard(entry.item),
                         pixelsPerSecond: pixelsPerSecond,
                         secPerBeat: 60.0 / viewModel.tempo,
                         bandHeight: bandH,
@@ -2753,7 +2753,7 @@ struct TimelineView: View {
         for e in viewModel.laneEntries where e.item.showsPianoRollInline {
             let x = e.absStart * pixelsPerSecond
             let y = rulerHeight + Double(e.displayLane + 1) * laneStep
-            let roll = PianoRollView(viewModel: viewModel, object: e.item,
+            let roll = PianoRollView(viewModel: viewModel, object: viewModel.heard(e.item),
                                      pixelsPerSecond: pixelsPerSecond,
                                      secPerBeat: 60.0 / viewModel.tempo,
                                      bandHeight: Double(SoundObject.pianoRollLaneSpan) * laneStep)

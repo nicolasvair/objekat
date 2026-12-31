@@ -39,7 +39,8 @@ extension EditViewModel {
     /// the document only. The rule stays the one of `AudibilitySnapshot`; here it is laid on a copy.
     /// `inFile`: an export, which ignores the solo (S-EXP-04).
     private func underListening(_ asked: ProjectDocument, inFile: Bool = false) -> ProjectDocument {
-        let doc = withoutLetGoFiles(withoutRefusedRoutes(asked))
+        var doc = withoutLetGoFiles(withoutRefusedRoutes(asked))
+        doc.tuning = tuningForEngine(doc.items)
         var inFile = inFile
         #if DEBUG
         if exportsKeepSolo { inFile = false }
@@ -139,6 +140,7 @@ extension EditViewModel {
             guard let id = UUID(uuidString: objectID), let root = rustRenderRoot(id, neutral: neutral) else { return nil }
             doc.items = [root]
             doc = withoutRefusedRoutes(doc)
+            doc.tuning = tuningForEngine(doc.items)
             // Nothing of the bus it goes through: the Main alone, bare.
             doc.stems = [Stem(id: mainStemID, name: "Main", colorIndex: 0, format: .stereo)]
         } else {

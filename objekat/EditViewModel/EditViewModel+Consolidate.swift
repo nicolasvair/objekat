@@ -554,7 +554,7 @@ extension EditViewModel {
         // SoundObject.contentRoot — the render below bypasses exactly these, so the wave is the one this
         // root renders). The group's own fader / window / fades / sends / curves go to the instance.
         let original = SoundObject.contentRoot(
-            fromSidecar: withCapturedPluginStates(find(id: groupID) ?? group),
+            fromSidecar: frozenTuning(withCapturedPluginStates(find(id: groupID) ?? group)),
             def: ConsolidateDefinition(id: defID, name: "", wave: "", rootIsContent: false))
         let base  = "\(bakeSafeName(group.displayName))_\(defID.uuidString.prefix(8))"
         let wav   = consolidateRenderURL(base: base, in: folder)
@@ -622,7 +622,7 @@ extension EditViewModel {
         // fader, no fade, no send — and the curves of the fader / sends removed (they are the instance's).
         let defID = UUID()
         let content = SoundObject.contentRoot(
-            fromSidecar: withCapturedPluginStates(clip),
+            fromSidecar: frozenTuning(withCapturedPluginStates(clip)),
             def: ConsolidateDefinition(id: defID, name: "", wave: "", rootIsContent: false))
         let base = "\(bakeSafeName(clip.displayName))_\(defID.uuidString.prefix(8))"
         let wav  = consolidateRenderURL(base: base, in: folder)
@@ -1118,7 +1118,7 @@ extension EditViewModel {
         // again in finishCloseConsolidate, once the official wave is written.
         teardownLiveMirroring()
 
-        let original = withCapturedPluginStates(content)
+        let original = frozenTuning(withCapturedPluginStates(content))
         // A variant is a NEW definition (fresh id, revision 1, its own wave): the old one is not touched.
         let variant: (id: UUID, name: String)? =
             effectiveCloseMode(requested: closeMode, defID: defID, placementID: placementID) == .variant

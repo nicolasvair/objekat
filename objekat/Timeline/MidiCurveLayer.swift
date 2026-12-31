@@ -51,6 +51,7 @@ struct MidiCurveLayer: View {
         let origs: MidiCurveGeometry.Curves
         let taken: Set<MidiCurvePointRef>
         let starts: [UUID: Double]
+        let heard: EditViewModel.HeardBends
         let fineX = FineAdjustTracker(fine: NSEvent.modifierFlags.contains(.shift))
         let fineY = FineAdjustTracker(fine: NSEvent.modifierFlags.contains(.shift))
         var grip = AutomationTransform.FineTravel(fine: NSEvent.modifierFlags.contains(.shift))
@@ -300,10 +301,16 @@ struct MidiCurveLayer: View {
         lay([tr.noteID: pts], [.init(noteID: tr.noteID, index: i)], notes: notes.contains(tr.noteID) ? notes : [tr.noteID])
     }
 
+    /// `heard`: how the notes sounded before the hand. The bends drawn hold what the reference adds, their curves do not (M-MID-43).
+    private func write(_ curves: MidiCurveGeometry.Curves, from heard: EditViewModel.HeardBends) {
+        guard kind == .bend, !heard.isEmpty else { return viewModel.setMidiNoteCurves(curves, kind: kind, inObject: object.id) }
+        viewModel.setHeardMidiNoteBends(curves, from: heard, inObject: object.id)
+    }
+
     /// One edit of a click: one undo.
     private func lay(_ curves: MidiCurveGeometry.Curves, _ points: Set<MidiCurvePointRef>, notes: Set<UUID>) {
         viewModel.beginMidiNoteEdit()
-        viewModel.setMidiNoteCurves(curves, kind: kind, inObject: object.id)
+        write(curves, from: viewModel.heardBends(of: object))
         if kind == .bend { viewModel.settleMidiPitches(Set(curves.keys), inClip: object.id) }
         viewModel.selectedMidiNoteIDs = notes
         take(points)
@@ -322,10 +329,10 @@ struct MidiCurveLayer: View {
         let flags = NSEvent.modifierFlags
         var origs = Dictionary(uniqueKeysWithValues: geo.traces.map { ($0.noteID, $0.points) })
         let starts = Dictionary(uniqueKeysWithValues: geo.traces.map { ($0.noteID, $0.start) })
-        let was = selected
+        let was = selected, heard = viewModel.heardBends(of: object)
         if let f = frame, let h = frameGrip(at: p) {
             viewModel.beginMidiNoteEdit()
-            return Drag(mode: .frame(h, box: f.box, span: f.span), origs: origs, taken: was, starts: starts)
+            return Drag(mode: .frame(h, box: f.box, span: f.span), origs: origs, taken: was, starts: starts, heard: heard)
         }
         switch hit(at: p, first: picked) {
         case .point(let r)?:
@@ -333,27 +340,28 @@ struct MidiCurveLayer: View {
             take(taken, note: selecting(r.noteID))
             viewModel.beginMidiNoteEdit()
             let o = origs[r.noteID]![r.index]
-            return Drag(mode: .move(value: o.v, time: o.t, note: r.noteID), origs: origs, taken: taken, starts: starts)
+            return Drag(mode: .move(value: o.v, time: o.t, note: r.noteID), origs: origs, taken: taken, starts: starts, heard: heard)
         case .line(let id, let pts, let owner)?:
             let orig = origs[id]!
             if flags.contains(.option), let owner {
                 take([], note: selecting(id))
                 viewModel.beginMidiNoteEdit()
                 return Drag(mode: .curve(.init(noteID: id, index: owner), rising: orig[owner + 1].v > orig[owner].v),
-                            origs: origs, taken: [], starts: starts)
+                            origs: origs, taken: [], starts: starts, heard: heard)
             }
             // A note with no curve: its line is a value it does not have yet, held from the start by one point.
-            if orig.isEmpty { origs[id] = [AutomationPoint(t: 0, v: kind.rest)] }
+            let rest = geo.trace(id)?.rest ?? kind.rest
+            if orig.isEmpty { origs[id] = [AutomationPoint(t: 0, v: rest)] }
             let held = Set((orig.isEmpty ? [0] : pts).map { MidiCurvePointRef(noteID: id, index: $0) })
             let carried = !orig.isEmpty && held.isSubset(of: was)
             take(carried ? was : [], note: selecting(id))
             viewModel.beginMidiNoteEdit()
-            let v = orig.isEmpty ? kind.rest : orig[pts[0]].v
-            return Drag(mode: .shift(value: v, note: id, beat: p.x / geo.pxPerBeat), origs: origs, taken: carried ? was : held, starts: starts)
+            let v = orig.isEmpty ? rest : orig[pts[0]].v
+            return Drag(mode: .shift(value: v, note: id, beat: p.x / geo.pxPerBeat), origs: origs, taken: carried ? was : held, starts: starts, heard: heard)
         case nil:
             let base = flags.contains(.shift) || flags.contains(.command) ? was : []
             viewModel.select(object.id, additive: false)
-            return Drag(mode: .trace(base: base), origs: origs, taken: [], starts: starts)
+            return Drag(mode: .trace(base: base), origs: origs, taken: [], starts: starts, heard: heard)
         }
     }
 
@@ -398,7 +406,7 @@ struct MidiCurveLayer: View {
             guard var pts = d.origs[r.noteID] else { return }
             pts[r.index].c = AutomationCurveShape.detented(pts[r.index].c, knobTravel: (rising ? 1 : -1) * dy * 2 / Self.curveTravel,
                                                            deadZone: AutomationCurveShape.knobDetentDrag)
-            viewModel.setMidiNoteCurves([r.noteID: pts], kind: kind, inObject: object.id)
+            write([r.noteID: pts], from: d.heard)
             readout = (g.location, String(format: L("automation.curveReadout"), AutomationCurveShape.knob(forCurvature: Double(pts[r.index].c))))
         case .frame(let handle, let box, let span):
             let pulled = handle.pullsTop ? box.minY : box.maxY, opposite = handle.pullsTop ? box.maxY : box.minY
@@ -411,7 +419,7 @@ struct MidiCurveLayer: View {
             d.live = r
             drag = d
             let out = MidiCurveGeometry.transformed(d.origs, d.taken, r, starts: d.starts, kind)
-            viewModel.setMidiNoteCurves(out.curves, kind: kind, inObject: object.id)
+            write(out.curves, from: d.heard)
             viewModel.selectMidiCurvePoints(out.taken, kind: kind, inClip: object.id)
             if case .scale(_, let k) = r.time { readout = (g.location, String(format: L("automation.timeStretchReadout"), k)) }
             else { readout = (g.location, String(format: "×%.2f", r.valueK)) }
@@ -433,7 +441,7 @@ struct MidiCurveLayer: View {
 
     private func carry(_ d: Drag, dt: Double, dv: Float, from value: Float, of note: UUID, at p: CGPoint) {
         let out = MidiCurveGeometry.moved(d.origs, d.taken, dt: dt, dv: dv, kind)
-        viewModel.setMidiNoteCurves(out.curves, kind: kind, inObject: object.id)
+        write(out.curves, from: d.heard)
         // A line held without its points selected stays that way.
         if !selected.isEmpty { viewModel.selectMidiCurvePoints(out.taken, kind: kind, inClip: object.id) }
         show(min(max(value + dv, kind.range.lowerBound), kind.range.upperBound), of: note, at: p)

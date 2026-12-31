@@ -176,6 +176,7 @@ extension EditViewModel {
                 notes[i].pitch       = notes[i].pitch.clamped(to: 0...127)
                 notes[i].velocity    = notes[i].velocity.clamped(to: 0...127)
                 notes[i].lengthBeats = max(0.01, notes[i].lengthBeats)
+                notes[i].curves.lift = 0      // the notes a piano roll holds may be the heard ones
             }
             obj.midiNotes = notes
         }

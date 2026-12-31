@@ -16,6 +16,9 @@ struct ProjectDocument: Codable {
     /// What the Rust engine is told under a solo (@see EditViewModel.underListening). NEVER in a file: nil in every
     /// document that is saved, parked or read.
     var listening: RustListening? = nil
+    /// What the Rust engine adds to the bends of the clips that follow the reference (@see EditViewModel.tuningForEngine). NEVER in a
+    /// file either.
+    var tuning: [String: [[Double]]]? = nil
     var stems: [Stem]?
     var tempo: Double?
     var timeSigNumerator: Int?
@@ -95,7 +98,7 @@ struct ProjectDocument: Codable {
 
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
-        case version, items, listening, stems, tempo, timeSigNumerator, timeSigDenominator
+        case version, items, listening, tuning, stems, tempo, timeSigNumerator, timeSigDenominator
         case gridMode, snapEnabled, timeLocked, pitchGrid, viewport, leftPanel, imageSynoptics, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, extensions, editorLocks, audioLocks
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that

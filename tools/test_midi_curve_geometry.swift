@@ -1,7 +1,7 @@
 // The hand on the curves of the notes (`Timeline/MidiCurveGeometry.swift`): what is under it, what it sets, the frame.
 //
 //     swiftc -parse-as-library @sound_object.files ../objekat/Timeline/MidiCurveGeometry.swift \
-//         ../objekat/Timeline/AutomationSelection.swift ../objekat/Shared/FineAdjust.swift ../objekat/Shared/Tuning.swift \
+//         ../objekat/Timeline/AutomationSelection.swift ../objekat/Shared/FineAdjust.swift \
 //         test_midi_curve_geometry.swift -o /tmp/tmcg && /tmp/tmcg
 import CoreGraphics
 import Foundation

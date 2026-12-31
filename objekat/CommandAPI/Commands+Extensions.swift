@@ -166,16 +166,19 @@ extension CommandRegistry {
                  summary: "The pitch grid of the MPE clips in the piano roll, as its selector and its snap button set it, for the "
                         + "project: what is drawn, and what a bend set by hand holds to. Changes no sound; outside the undo. A "
                         + "parameter left out stays as it is. Answers the mode in force and `snap`; 'intervals' needs a tuning "
-                        + "(`extension.tuning.set`).",
-                 params: [ParamSpec("mode", "string", required: false, "semitones | intervals | frequencies"),
+                        + "(`extension.tuning.set`), 'reference' a clip that is one (`midi.set_tuning_role`).",
+                 params: [ParamSpec("mode", "string", required: false, "semitones | intervals | reference | frequencies"),
                           ParamSpec("snap", "bool", required: false, "false = the hand is free.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let mode = try p.optionalString("mode").map { text in
                 guard let mode = PitchGridMode(rawValue: text) else {
-                    throw CommandError(code: .bad_params, message: "mode: semitones, intervals or frequencies")
+                    throw CommandError(code: .bad_params, message: "mode: semitones, intervals, reference or frequencies")
                 }
                 guard mode != .intervals || vm.tuningGrid != nil else {
                     throw CommandError(code: .invalid_state, message: "no tuning is chosen: extension.tuning.set")
+                }
+                guard mode != .reference || vm.hasReference else {
+                    throw CommandError(code: .invalid_state, message: "no clip is the reference: midi.set_tuning_role")
                 }
                 return mode
             }
