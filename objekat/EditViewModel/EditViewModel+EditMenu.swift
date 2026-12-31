@@ -37,9 +37,9 @@ extension EditViewModel {
         } else if sendSurfaceHasKeyboard {
             // The send cards hold the keyboard and have no ⌘D: a dead key, not a duplication of the
             // OBJECTS the hand is plainly not pointing at.
-        } else if liveMidiExpressionRange != nil || liveMidiCurveSelection != nil {
+        } else if midiExpressionHasKeyboard || midiCurvesHaveKeyboard {
             // A passage of expression, a note's curve, has no ⌘D: a dead key, not a duplication of the clip.
-        } else if !selectedMidiNoteIDs.isEmpty {
+        } else if midiNotesHaveKeyboard {
             duplicateSelectedMidiNotes()   // the piano-roll context (internal undo push)
         } else {
             edit { duplicateSelected() }
@@ -61,9 +61,9 @@ extension EditViewModel {
     func performSelectAllShortcut() {
         // A list that holds the keyboard and selects its own rows (the Inputs tab) takes it first.
         if KeyboardClaim.shared.performSelectAll() { return }
-        if liveMidiCurveSelection != nil {
+        if midiCurvesHaveKeyboard {
             selectAllMidiCurvePoints()
-        } else if let cid = focusedMidiClipID, let clip = find(id: cid), midiEditorPlace(of: clip) != nil {
+        } else if let cid = focusedMidiClipID, let clip = find(id: cid), midiEditorPlace(of: clip) != nil, !midiEditorIsIdle {
             selectedMidiNoteIDs = shownMidiNoteIDs(of: clip)   // never a note masked behind an edge
         } else {
             selectAll()
@@ -109,15 +109,17 @@ extension EditViewModel {
         if automationSurfaceHasKeyboard {
             cutAutomationSelection()       // the automation band (internal undo push)
             return .automation
-        } else if liveMidiExpressionRange != nil {
+        } else if midiExpressionHasKeyboard {
             cutSelectedMidiExpression()    // the band under the notes (internal undo push)
             return .midiNotes
-        } else if liveMidiCurveSelection != nil {
+        } else if midiCurvesHaveKeyboard {
             cutSelectedMidiCurvePoints()   // the notes' curves (internal undo push)
             return .midiNotes
-        } else if !selectedMidiNoteIDs.isEmpty {
+        } else if midiNotesHaveKeyboard {
             cutSelectedMidiNotes()         // the piano-roll context (internal undo push)
             return .midiNotes
+        } else if focusedMidiEditorClipID != nil {
+            return .none                   // the editor has the keys, with nothing taken: never the timeline's objects
         } else if timeSelection != nil {
             // The question to the mappings comes BEFORE `edit` pushes its point: a cancelled ⌘X leaves no trace at all.
             if let sel = timeSelection {
@@ -149,15 +151,17 @@ extension EditViewModel {
         } else if automationSurfaceHasKeyboard {
             copyAutomationSelection()          // the automation band
             return .automation
-        } else if liveMidiExpressionRange != nil {
+        } else if midiExpressionHasKeyboard {
             copySelectedMidiExpression()       // the band under the notes
             return .midiNotes
-        } else if liveMidiCurveSelection != nil {
+        } else if midiCurvesHaveKeyboard {
             copySelectedMidiCurvePoints()      // the notes' curves
             return .midiNotes
-        } else if !selectedMidiNoteIDs.isEmpty {
+        } else if midiNotesHaveKeyboard {
             copySelectedMidiNotes()            // the piano-roll context
             return .midiNotes
+        } else if focusedMidiEditorClipID != nil {
+            return .none                       // the editor has the keys, with nothing taken
         } else if timeSelection != nil {
             copyTimeSelection()
             return .timeSelection
@@ -217,6 +221,7 @@ extension EditViewModel {
             pasteMidiNotes()                   // internal undo push
             return .midiNotes
         }
+        if focusedMidiEditorClipID != nil { return .none }   // the editor has the keys, and no note to lay
         // A click in a band leaves a caret and nothing traced: with a passage of automation copied,
         // that is a place to lay it, and it wins over the objects' paste, which would land the
         // clipboard's objects on the band's lane instead (@see automationTarget, `forPaste`).

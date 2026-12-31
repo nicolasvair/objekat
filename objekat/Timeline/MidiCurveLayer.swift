@@ -4,9 +4,11 @@ import Perception
 
 /// The hand on the curves of a clip's notes (MPE): the bend on the notes, or the pressure or the timbre in the band under them.
 ///
+/// On the notes, the curves only have what is close to them: the rest of the gestures is the notes' (`Hands`, I-MID-34).
+///
 /// Gestures, the automations' own (@see AutomationBandView): a double click makes a point (on the line, exactly on it) or
 /// deletes the one there; dragging a point or a line moves it; ⌥ on a line bends it, ⌥ + double click straightens it; dragging the
-/// background takes points, that move together and, from two on, wear the frame with eight grips. ⇧ = fine, ⌘ inverts the grid.
+/// background (with ⌥ on the notes) takes points, that move together and, from two on, wear the frame with eight grips. ⇧ = fine, ⌘ inverts the grid.
 /// The notes selected answer first where several curves cross. The geometry and its rules are `MidiCurveGeometry`'s.
 struct MidiCurveLayer: View {
     var viewModel: EditViewModel
@@ -15,15 +17,25 @@ struct MidiCurveLayer: View {
     let secPerBeat: Double
     let width: Double
     let height: Double
-    /// The note whose body is under a point: the bend's layer lies on the notes, a click there selects.
-    var noteAt: (CGPoint) -> UUID? = { _ in nil }
+    /// The bend's layer lies on the notes: their own gestures, for all that is not a curve's. nil in the band under them.
+    var hands: Hands? = nil
     var onSeekToTime: (Double) -> Void = { _ in }
 
     /// Hand travel (px) from one end of a line's curvature to the other: the automations'.
     private static let curveTravel = 120.0
     private static let timeDeadZone = 4.0
-    /// How far from a bend's line, in rows, a double click still makes a point when no note is selected.
-    private static let bendReach = 2.0
+
+    /// The notes' hands (@see PianoRollView.curveHands). One gesture has one owner, chosen where it starts.
+    struct Hands {
+        let under: (CGPoint) -> MidiCurveGeometry.Under
+        /// A grip of the frame of the notes selected.
+        let grip: (CGPoint) -> Bool
+        let tap: (CGPoint) -> Void
+        let drag: (DragGesture.Value) -> Void
+        let end: () -> Void
+        /// The hover, and whether the notes choose the cursor.
+        let hover: (HoverPhaseCompat, Bool) -> Void
+    }
 
     private struct Drag {
         enum Mode {
@@ -45,6 +57,8 @@ struct MidiCurveLayer: View {
         var rect: CGRect? = nil
     }
     @State private var drag: Drag? = nil
+    /// The gesture under way is the notes'.
+    @State private var toNotes = false
     @State private var hover: (hit: MidiCurveGeometry.Hit?, frame: Bool, x: Double) = (nil, false, 0)
     @State private var readout: (p: CGPoint, text: String)? = nil
     /// The notes selected before the click, which may have been the first half of a double one.
@@ -80,12 +94,29 @@ struct MidiCurveLayer: View {
                 .highPriorityGesture(
                     DragGesture(minimumDistance: 4)
                         .onChanged { handleDrag($0) }
-                        .onEnded { _ in drag = nil; readout = nil }
+                        .onEnded { _ in endDrag() }
                 )
                 .onContinuousHoverCompat { handleHover($0) }
         }
         .frame(width: width, height: height, alignment: .topLeading)
         .clipped()
+    }
+
+    // MARK: Under the hand
+
+    private func hit(at p: CGPoint, first: Set<UUID>) -> MidiCurveGeometry.Hit? {
+        geo.hit(at: p, first: first, under: hands?.under(p) ?? .void)
+    }
+
+    private func frameGrip(at p: CGPoint) -> AutomationTransform.Handle? {
+        frame.flatMap { AutomationBoxGrips.hit(at: p, among: AutomationBoxGrips.centers(of: $0.box)) }
+    }
+
+    /// The notes' gesture: off the curves and off the points' frame. ⌥ in the void draws the points' rectangle.
+    private func isNotes(at p: CGPoint, option: Bool = false) -> Bool {
+        guard let hands, frameGrip(at: p) == nil else { return false }
+        if hands.grip(p) { return true }
+        return hit(at: p, first: picked) == nil && !(option && hands.under(p) == .void)
     }
 
     // MARK: Drawing
@@ -149,16 +180,19 @@ struct MidiCurveLayer: View {
     // MARK: Hover
 
     private func handleHover(_ phase: HoverPhaseCompat) {
-        guard drag == nil else { return }
+        guard drag == nil, !toNotes else { return }
         guard case .active(let p) = phase else {
+            hands?.hover(phase, false)
             if hover.hit != nil || hover.frame { hover = (nil, false, 0) }
             if readout != nil { readout = nil }
             return
         }
+        let notes = isNotes(at: p)
+        hands?.hover(phase, notes)
         let frame = self.frame
         let over = frame.map { $0.box.insetBy(dx: -AutomationBoxGrips.grab, dy: -AutomationBoxGrips.grab).contains(p) } ?? false
-        let grip = frame.flatMap { AutomationBoxGrips.hit(at: p, among: AutomationBoxGrips.centers(of: $0.box)) }
-        let hit = grip == nil ? geo.hit(at: p, first: picked) : nil
+        let grip = frameGrip(at: p)
+        let hit = grip == nil && !notes ? self.hit(at: p, first: picked) : nil
         if hover.hit != hit || hover.frame != over { hover = (hit, over, p.x) }
         switch hit {
         case .point(let r)?:
@@ -172,6 +206,7 @@ struct MidiCurveLayer: View {
             TimelineCursorKeeper.set(owner != nil && NSEvent.modifierFlags.contains(.option) ? .crosshair : .resizeUpDown)
         case nil:
             if readout != nil { readout = nil }
+            if notes { return }
             switch grip {
             case .left?, .right?: TimelineCursorKeeper.set(.resizeLeftRight)
             case .top?, .bottom?: TimelineCursorKeeper.set(.resizeUpDown)
@@ -191,6 +226,11 @@ struct MidiCurveLayer: View {
     }
 
     private func handleTap(at p: CGPoint) {
+        if let hands, isNotes(at: p) {
+            lastTap.time = .distantPast   // the notes count their own double clicks
+            hands.tap(p)
+            return
+        }
         let flags = NSEvent.modifierFlags, now = Date()
         let isDouble = now.timeIntervalSince(lastTap.time) < 0.35 && hypot(p.x - lastTap.loc.x, p.y - lastTap.loc.y) < 18
         let before = isDouble ? lastTap.notes : picked
@@ -198,7 +238,7 @@ struct MidiCurveLayer: View {
         if isDouble { doubleTap(at: p, notes: before, straighten: flags.contains(.option)); return }
 
         let adds = flags.contains(.command) || flags.contains(.shift)
-        switch geo.hit(at: p, first: picked) {
+        switch hit(at: p, first: picked) {
         case .point(let r)?:
             let was = selected
             if adds {
@@ -209,7 +249,6 @@ struct MidiCurveLayer: View {
             }
         case .line(let id, _, _)?: pickNote(id, adds: adds)
         case nil:
-            if let id = noteAt(p) { pickNote(id, adds: adds); return }
             guard !adds else { return }
             // The background: nothing selected, and the playback cursor goes there, as in the notes.
             viewModel.selectedMidiNoteIDs = []
@@ -220,11 +259,14 @@ struct MidiCurveLayer: View {
 
     private func pickNote(_ id: UUID, adds: Bool) {
         if adds { viewModel.selectedMidiNoteIDs.formSymmetricDifference([id]) } else { viewModel.selectedMidiNoteIDs = [id] }
-        take([])
+        guard hands != nil else { take([]); return }
+        // On the notes, the line clicked is a way to take its note: ⌫ is the note's.
+        viewModel.focusedMidiClipID = object.id
+        viewModel.select(object.id, additive: false)
     }
 
     private func doubleTap(at p: CGPoint, notes: Set<UUID>, straighten: Bool) {
-        let hit = geo.hit(at: p, first: notes)
+        let hit = hit(at: p, first: notes)
         if straighten, case .line(let id, _, let owner)? = hit {
             guard let owner, var pts = geo.trace(id)?.points else { return }
             pts[owner].c = 0
@@ -241,7 +283,7 @@ struct MidiCurveLayer: View {
         var target: MidiCurveGeometry.Trace? = nil, onLine = false
         if case .line(let id, _, _)? = hit { target = geo.trace(id); onLine = true }
         if target == nil, !notes.isEmpty { target = geo.nearestLine(at: p, among: geo.traces.filter { notes.contains($0.noteID) })?.trace }
-        if target == nil, let near = geo.nearestLine(at: p), kind != .bend || near.distance <= Self.bendReach * geo.pxPerUnit { target = near.trace }
+        if target == nil, let near = geo.nearestLine(at: p) { target = near.trace }
         guard let tr = target else { return }
         let t = min(max(0, snapped(tr.start + geo.t(tr, atX: p.x)) - tr.start), tr.length)
         let v = onLine ? geo.value(tr, at: t) : geo.rounded(tr, geo.value(tr, atY: p.y), fine: false)
@@ -257,6 +299,7 @@ struct MidiCurveLayer: View {
     private func lay(_ curves: MidiCurveGeometry.Curves, _ points: Set<MidiCurvePointRef>, notes: Set<UUID>) {
         viewModel.beginMidiNoteEdit()
         viewModel.setMidiNoteCurves(curves, kind: kind, inObject: object.id)
+        if kind == .bend { viewModel.settleMidiPitches(Set(curves.keys), inClip: object.id) }
         viewModel.selectedMidiNoteIDs = notes
         take(points)
     }
@@ -275,11 +318,11 @@ struct MidiCurveLayer: View {
         var origs = Dictionary(uniqueKeysWithValues: geo.traces.map { ($0.noteID, $0.points) })
         let starts = Dictionary(uniqueKeysWithValues: geo.traces.map { ($0.noteID, $0.start) })
         let was = selected
-        if let f = frame, let h = AutomationBoxGrips.hit(at: p, among: AutomationBoxGrips.centers(of: f.box)) {
+        if let f = frame, let h = frameGrip(at: p) {
             viewModel.beginMidiNoteEdit()
             return Drag(mode: .frame(h, box: f.box, span: f.span), origs: origs, taken: was, starts: starts)
         }
-        switch geo.hit(at: p, first: picked) {
+        switch hit(at: p, first: picked) {
         case .point(let r)?:
             let taken = was.contains(r) ? was : [r]
             take(taken, note: r.noteID)
@@ -309,7 +352,23 @@ struct MidiCurveLayer: View {
         }
     }
 
+    /// A note's number is settled once the hand lets go, never under it.
+    private func endDrag() {
+        if toNotes { toNotes = false; hands?.end() }
+        if let d = drag, kind == .bend {
+            var ids = Set(d.taken.map(\.noteID))
+            if case .curve(let r, _) = d.mode { ids.insert(r.noteID) }
+            viewModel.settleMidiPitches(ids, inClip: object.id)
+        }
+        drag = nil; readout = nil
+    }
+
     private func handleDrag(_ g: DragGesture.Value) {
+        if drag == nil, !toNotes, isNotes(at: g.startLocation, option: NSEvent.modifierFlags.contains(.option)) {
+            toNotes = true
+            hover = (nil, false, 0); readout = nil
+        }
+        if toNotes { hands?.drag(g); return }
         if drag == nil { drag = begin(at: g.startLocation) }
         guard var d = drag else { return }
         let fine = NSEvent.modifierFlags.contains(.shift)

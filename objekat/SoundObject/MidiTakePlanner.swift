@@ -41,6 +41,7 @@ enum MidiTakePlanner {
                      lengthBeats: max(0.01, (n.end - n.start) * perSecond),
                      velocity: min(127, max(1, n.velocity)))
             m.curves = MidiNoteCurves(n.curves, scale: perSecond)
+            m.curves.settle(&m.pitch)
             return m
         }
         return out.sorted { a, b in a.startBeat != b.startBeat ? a.startBeat < b.startBeat : a.pitch < b.pitch }

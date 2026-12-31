@@ -4,8 +4,6 @@
 
 Ceux du système de design : [ecarts_design.md](ecarts_design.md). Dans l'ordre où les faire :
 
-- **E-MID-08** Éditeur MPE : la note se manipule hors de sa courbe, et son bloc est là où elle commence à sonner (I-MID-26, 27, 30, 34, 35, M-MID-38).
-- **E-MID-13** Éditeur hors de son bloc : sa vue est indépendante de la timeline, et le focus décide qui reçoit les touches (I-MID-24, 43).
 - **E-MID-09** Grille de hauteur : demi-tons, intervalles, fréquences, avec un vrai aimant (I-MID-28, 31, 33, 36, 37).
 - **E-MID-10** Intervalles justes de la note sélectionnée, en vert, avec aimant (I-MID-38, 39, I-SYS-19).
 - **E-MID-11** Clip de référence et clips qui le suivent (I-MID-40, 41, M-MID-39 à 44, S-MID-10).

@@ -11,7 +11,7 @@ The synth's own reverb keeps the pitch it has just left for half a second: nothi
   D  started in the middle, trimmed, cut, joined, looped, duplicated, consolidated
   E  edges mask a curve, the frame stretches it; undo; the file (format 60) reopened; refusals; live playing survives edits
 
-  F  points selected, copied onto other notes, cut
+  F  points selected, copied onto other notes, cut; a note takes the number nearest to where it starts, the pitch heard stays (M-MID-38)
   G  recorded from a controller: recognised, each note with its curves, then heard; through a loop; a plain keyboard stays plain
 
     ./scenario_mpe.py /path/to/objekat.app
@@ -316,8 +316,17 @@ try:
         pick(points=[[a, 1]])
         c.send("edit.cut")
         check("F5 cut takes the point, the notes stay", near_pts(bend(0), [[0, 0], [3, -1]]) and len(notes(m)) == 3, bend(0))
+        c.send("edit.undo")
+        pick(points=[[b, 0]])
+        c.send("edit.cut")
+        check("F6 the start of the curve moves a semitone up: the number follows, the pitch heard stays",
+              notes(m)[1]["pitch"] == 65 and near_pts(bend(1), [[3.6, 0]]), notes(m)[1])
+        c.send("edit.undo")
+        check("F6 in the same undo step", notes(m)[1]["pitch"] == 64 and near_pts(bend(1), [[0.5, 5], [3.6, 1]]), notes(m)[1])
+        c.send("midi.set_note_curve", {"id": m, "note_id": d, "kind": "bend", "points": [[0, 3]]})
+        check("F6 the command stays exact", notes(m)[2]["pitch"] == 67 and near_pts(bend(2), [[0, 3]]), notes(m)[2])
         c.send("midi.set_mpe", {"id": m, "enabled": False})
-        check("F6 MPE off: the curve is no longer shown", c.send("midi.expressions", {"id": m})["shown"] is None)
+        check("F7 MPE off: the curve is no longer shown", c.send("midi.expressions", {"id": m})["shown"] is None)
 
         print("\n== G recorded")
         c.send("project.new")

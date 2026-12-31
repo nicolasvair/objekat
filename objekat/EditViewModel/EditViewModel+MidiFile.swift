@@ -36,6 +36,7 @@ extension EditViewModel {
                                     var n = MidiNote(pitch: $0.pitch, startBeat: $0.start * perUnit,
                                                      lengthBeats: $0.length * perUnit, velocity: $0.velocity)
                                     n.curves = MidiNoteCurves($0.curves, scale: perUnit)
+                                    n.curves.settle(&n.pitch)
                                     return n
                                 }, lengthBeats: length))
             o.midiExpressions = MidiExpressions.lanes(part.controls.map {

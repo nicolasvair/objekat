@@ -52,6 +52,24 @@ struct MidiCurveGeometry {
     static let pointGrab = 8.0
     static let lineGrab = 6.0
 
+    /// What lies under the hand besides the curves. On a note's body they answer only close by, the rest being the note's (I-MID-34).
+    enum Under: Equatable {
+        case void
+        /// `edge`: where the note is resized.
+        case body(edge: Bool)
+    }
+
+    /// Under this height of row, a note's body leaves nothing to its curve.
+    static let lowRow = 9.0
+
+    /// How far above or below the hand a line and a point still answer.
+    private func reach(_ under: Under) -> (line: Double, point: Double)? {
+        guard case .body(let edge) = under else { return (Self.lineGrab, Self.pointGrab) }
+        guard pxPerUnit >= Self.lowRow else { return nil }
+        let line = max(2, pxPerUnit / 6)
+        return edge ? (-1, max(2.5, line)) : (line, min(max(3, pxPerUnit / 3), Self.pointGrab))
+    }
+
     func trace(_ id: UUID) -> Trace? { traces.first { $0.noteID == id } }
     func x(_ tr: Trace, _ t: Double) -> Double { (tr.start + t) * pxPerBeat }
     func y(_ tr: Trace, _ v: Float) -> Double { tr.y0 - Double(v) * pxPerUnit }
@@ -89,21 +107,22 @@ struct MidiCurveGeometry {
     // MARK: Under the hand
 
     /// The nearest point, else the nearest line. `first`: the notes that answer before the others.
-    func hit(at p: CGPoint, first: Set<UUID> = []) -> Hit? {
-        if !first.isEmpty, let h = nearest(at: p, among: traces.filter { first.contains($0.noteID) }) { return h }
-        return nearest(at: p, among: traces)
+    func hit(at p: CGPoint, first: Set<UUID> = [], under: Under = .void) -> Hit? {
+        guard let reach = reach(under) else { return nil }
+        if !first.isEmpty, let h = nearest(at: p, among: traces.filter { first.contains($0.noteID) }, reach) { return h }
+        return nearest(at: p, among: traces, reach)
     }
 
-    private func nearest(at p: CGPoint, among traces: [Trace]) -> Hit? {
+    private func nearest(at p: CGPoint, among traces: [Trace], _ reach: (line: Double, point: Double)) -> Hit? {
         var best: (d: Double, ref: MidiCurvePointRef)? = nil
         for tr in traces {
             for i in tr.points.indices where tr.shows(i) {
                 let c = center(tr, i), d = Double(hypot(c.x - p.x, c.y - p.y))
-                if d <= Self.pointGrab, d < best?.d ?? .infinity { best = (d: d, ref: MidiCurvePointRef(noteID: tr.noteID, index: i)) }
+                if d <= Self.pointGrab, abs(c.y - p.y) <= reach.point, d < best?.d ?? .infinity { best = (d: d, ref: MidiCurvePointRef(noteID: tr.noteID, index: i)) }
             }
         }
         if let best { return .point(best.ref) }
-        guard let (tr, d) = nearestLine(at: p, among: traces), d <= Self.lineGrab else { return nil }
+        guard let (tr, d) = nearestLine(at: p, among: traces), d <= reach.line else { return nil }
         let t = self.t(tr, atX: p.x)
         let right = tr.points.firstIndex { $0.t > t }
         let left = right.map { $0 > 0 ? $0 - 1 : nil } ?? (tr.points.isEmpty ? nil : tr.points.count - 1)
@@ -163,14 +182,17 @@ struct MidiCurveGeometry {
         return mapped(origs, taken) { _, p in AutomationPoint(t: p.t + dt, v: p.v + dv, c: p.c) }
     }
 
-    /// Points put through a grip of their frame. Up and down: the bend grows round the note's own pitch, the pressure and the
+    /// Points put through a grip of their frame. Up and down: the bend grows round the pitch its note starts at, the pressure and the
     /// timbre from the bottom or the top of their range, as an automation does.
     static func transformed(_ origs: Curves, _ taken: Set<MidiCurvePointRef>, _ r: AutomationTransform.Request,
                             starts: [UUID: Double], _ kind: MidiNoteCurveKind) -> (curves: Curves, taken: Set<MidiCurvePointRef>) {
-        mapped(origs, taken) { id, p in
-            let start = starts[id] ?? 0
+        let rests = kind == .bend ? Dictionary(uniqueKeysWithValues: Set(taken.map(\.noteID)).map { id in
+            (id, Double(AutomationCurveMath.value(at: 0, in: origs[id] ?? [], default: 0)))
+        }) : [:]
+        return mapped(origs, taken) { id, p in
+            let start = starts[id] ?? 0, rest = rests[id] ?? 0
             let k = AutomationTransform.factor(r, atT: start + p.t), v = Double(p.v)
-            let out = kind != .bend && r.anchorHigh ? 1 - (1 - v) * k : v * k
+            let out = kind != .bend && r.anchorHigh ? 1 - (1 - v) * k : rest + (v - rest) * k
             return AutomationPoint(t: AutomationTransform.movedT(r, start + p.t) - start,
                                    v: Float(min(max(out, Double(kind.range.lowerBound)), Double(kind.range.upperBound))), c: p.c)
         }

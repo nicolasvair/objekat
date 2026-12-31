@@ -3,7 +3,8 @@ import Foundation
 // MARK: - Editing the curves of the notes in the piano roll (@see MidiCurveLayer for the hand, MidiCurveGeometry for the rules)
 //
 // The selector under the notes chooses which curve the hand edits: the bend, drawn on the notes themselves, the pressure or
-// the timbre, in the band under them. Once the hand has been in the curves they hold the keyboard: ⌫ takes points, never notes.
+// the timbre, in the band under them. Once the hand has set a curve, the curves hold the keyboard: ⌫ takes points, never notes. A
+// note clicked takes it back.
 
 /// The points selected; none = the hand is in the curves all the same. Dropped by any selection of notes.
 struct MidiCurveSelection: Equatable {
@@ -37,7 +38,22 @@ extension EditViewModel {
     /// The MPE box under the hand: ticked, the bend comes into view on the notes.
     func toggleMPE(clip id: UUID) {
         guard let clip = find(id: id) else { return }
-        if setMPE(!clip.mpe, clip: id), !clip.mpe, shownMidiCurve(of: find(id: id) ?? clip) == nil { showMidiCurve(.bend, inClip: id) }
+        guard setMPE(!clip.mpe, clip: id), !clip.mpe else { return }
+        settleMidiPitches(Set(clip.midiNotes.map(\.id)), inClip: id)
+        if shownMidiCurve(of: find(id: id) ?? clip) == nil { showMidiCurve(.bend, inClip: id) }
+    }
+
+    /// The end of a gesture on these notes: each takes the number nearest to where it starts (@see MidiNoteCurves.settle), in the
+    /// gesture's own undo step. The API's setters never come here: they stay exact.
+    func settleMidiPitches(_ ids: Set<UUID>, inClip id: UUID) {
+        guard let clip = find(id: id), clip.mpe,
+              clip.midiNotes.contains(where: { n in var c = n.curves, p = n.pitch; return ids.contains(n.id) && c.settle(&p) }) else { return }
+        updateMidiNotes(inObject: id) { notes in
+            for i in notes.indices where ids.contains(notes[i].id) {
+                var n = notes[i]
+                if n.curves.settle(&n.pitch) { notes[i] = n }
+            }
+        }
     }
 
     static func midiCurveName(_ kind: MidiNoteCurveKind) -> String {
@@ -94,6 +110,7 @@ extension EditViewModel {
         }
         pushUndo()
         setMidiNoteCurves(left, kind: s.kind, inObject: s.clipID)
+        if s.kind == .bend { settleMidiPitches(Set(left.keys), inClip: s.clipID) }
         selectMidiCurvePoints([], kind: s.kind, inClip: s.clipID)
     }
 
@@ -129,6 +146,7 @@ extension EditViewModel {
         }
         pushUndo()
         setMidiNoteCurves(curves, kind: passage.kind, inObject: id)
+        if passage.kind == .bend { settleMidiPitches(Set(curves.keys), inClip: id) }
         if clip.mpe {
             showMidiCurve(passage.kind, inClip: id)
             selectMidiCurvePoints(pasted, kind: passage.kind, inClip: id)

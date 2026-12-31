@@ -114,6 +114,17 @@ enum PianoRollFramingTest {
     check("twelve presses of oct + land on a C all the same", walk % 12 == 0, "\(walk)")
     check("and stop at the ceiling rather than past it", walk == 108, "\(walk)")
 
+    // The editor out of its clip scrolls freely (I-MID-24).
+    typealias S = PianoRollScroll
+    check("scrolled past either end of the keyboard, it stops there", S.clamped(200, shown: 20, count: 128) == 128 && S.clamped(-5, shown: 20, count: 128) == 20)
+    check("fewer rows than the view holds: they start at its top", S.clamped(0, shown: 200, count: 128) == 128 && S.clamped(9, shown: 20, count: 5) == 5)
+    let z = S.zoomed(70, atY: 100, from: 10, to: 25)
+    check("the row under the mouse stays there", abs((z - 100.0 / 25) - (70 - 100.0 / 10)) < 1e-9)
+    let whole = S.rows(top: 72, height: 100, rowHeight: 10)!, part = S.rows(top: 71.75, height: 100, rowHeight: 10)!
+    check("ten whole rows, from B down", whole.range == 62...71 && whole.y == 0, "\(whole)")
+    check("part of a row at either end", part.range == 61...71 && abs(part.y + 2.5) < 1e-9, "\(part)")
+    check("no row under the first pitch", S.rows(top: 5, height: 100, rowHeight: 10)!.range == 0...4)
+
     print(fails.isEmpty ? "\nALL PASS (\(total))"
                         : "\n\(fails.count) FAILURE(S) of \(total): \(fails.joined(separator: ", "))")
     exit(fails.isEmpty ? 0 : 1)

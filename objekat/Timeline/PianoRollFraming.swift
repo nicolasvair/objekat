@@ -56,3 +56,24 @@ func pianoRollAutoBase(pitches: [Int], rows: Int, fallback: Int) -> Int {
     }
     return seen(high) > seen(low) ? high : low
 }
+
+/// The view of an editor that scrolls freely over its rows (I-MID-24). Rows are counted from the bottom (a pitch, or its place in
+/// the crop); `top` is what the top of the view shows, in rows: 61 = the top edge of C3's row. A fraction shows part of a row.
+enum PianoRollScroll {
+    /// `shown`: how many rows the view holds, `count`: how many there are. Fewer than the view holds: they start at its top.
+    static func clamped(_ top: Double, shown: Double, count: Int) -> Double {
+        min(Double(count), max(top, min(Double(count), shown)))
+    }
+
+    /// The row under `y` stays under it.
+    static func zoomed(_ top: Double, atY y: Double, from old: Double, to new: Double) -> Double {
+        top - y / old + y / new
+    }
+
+    /// The rows drawn, from the first one down, and where that one starts (0 or above the view).
+    static func rows(top: Double, height: Double, rowHeight: Double) -> (range: ClosedRange<Int>, y: Double)? {
+        let first = Int(top.rounded(.up)) - 1, y = (top - top.rounded(.up)) * rowHeight
+        let last = max(0, first - Int(((height - y) / rowHeight).rounded(.up)) + 1)
+        return first >= last ? (last...first, y) : nil
+    }
+}

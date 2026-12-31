@@ -18,6 +18,7 @@ import Perception
 ///   note's travel on the same edge, @see PianoRollResize); ⌘+a vertical drag on the body =
 ///   velocity (⇧ on top = fine);
 ///   dragging the body = moving (pitch plus time).
+/// - MPE, with the bend shown: the curves take what is on them, everything above holds elsewhere (@see MidiCurveLayer.Hands).
 /// - Two notes selected or more: a frame round them, whose left and right edges stretch their times (@see PianoRollStretch).
 ///
 /// Gestures: a single (high-priority) `DragGesture` branching on the starting zone plus ⌘,
@@ -63,8 +64,9 @@ struct PianoRollView: View {
     // The height PER NOTE: a GLOBAL state set by zoom +/-, DECOUPLED from the band's height. The
     // number of visible rows follows from it (the taller the band through ⌥R/⌥T, the more
     // notes one sees; the height per note does not move).
+    // Out of its clip, the editor has a height of its own.
     private var rowHeight: Double {
-        viewModel.pianoRollRowHeight
+        (pane == nil ? viewModel.pianoRollRowHeight : viewModel.midiEditorRowHeight)
             .clamped(to: EditViewModel.pianoRollMinRowHeight...EditViewModel.pianoRollMaxRowHeight)
     }
     private var visibleRowCount: Int { max(1, Int((noteAreaHeight / rowHeight).rounded(.down))) }
@@ -109,6 +111,11 @@ struct PianoRollView: View {
     /// The pitches shown from TOP to BOTTOM (rowPitches[0] = the top row). In crop mode it holds
     /// only the pitches used (a scrollable window); in normal mode, a continuous range.
     private var rowPitches: [Int] {
+        if pane != nil {
+            let used = cropOn ? usedPitches : []
+            guard let rows = PianoRollScroll.rows(top: paneTop, height: noteAreaHeight, rowHeight: rowHeight)?.range else { return [] }
+            return rows.reversed().compactMap { used.isEmpty ? $0 : used.indices.contains($0) ? used[$0] : nil }
+        }
         if cropOn {
             let used = usedPitches
             if used.isEmpty { return normalRowPitches() }
@@ -119,6 +126,51 @@ struct PianoRollView: View {
         }
         return normalRowPitches()
     }
+    /// Where the first row shown starts: above the view when the pane is scrolled part of a row.
+    private var rowsY: Double {
+        pane == nil ? 0 : PianoRollScroll.rows(top: paneTop, height: noteAreaHeight, rowHeight: rowHeight)?.y ?? 0
+    }
+    /// Under the clip, whole rows only.
+    private var rowsBottom: Double { pane == nil ? Double(visibleRowCount) * rowHeight : noteAreaHeight }
+
+    // MARK: The pane's own view (@see PianoRollScroll)
+
+    private var rowCount: Int { cropOn && !usedPitches.isEmpty ? usedPitches.count : 128 }
+    private var paneTop: Double {
+        let shown = noteAreaHeight / rowHeight
+        let stored = cropOn ? viewModel.midiEditorCropTopByClip[object.id] ?? 0 : viewModel.midiEditorTopByClip[object.id] ?? Double(autoBasePitch) + shown
+        return PianoRollScroll.clamped(stored, shown: shown, count: rowCount)
+    }
+    private func setPaneTop(_ top: Double) {
+        let top = PianoRollScroll.clamped(top, shown: noteAreaHeight / rowHeight, count: rowCount)
+        if cropOn { viewModel.midiEditorCropTopByClip[object.id] = top } else { viewModel.midiEditorTopByClip[object.id] = top }
+    }
+
+    /// The hand pushes the rows down by `px`.
+    func scrollRows(by px: Double) {
+        let top = paneTop + px / rowHeight
+        if PianoRollScroll.clamped(top, shown: noteAreaHeight / rowHeight, count: rowCount) != paneTop { setPaneTop(top) }
+    }
+
+    /// The rows taller or thinner; the one at `y` (nil: the middle of the view) stays there.
+    func zoomRows(_ factor: Double, atY y: Double? = nil) {
+        let old = rowHeight
+        let new = (old * factor).clamped(to: EditViewModel.pianoRollMinRowHeight...EditViewModel.pianoRollMaxRowHeight)
+        guard new != old else { return }
+        let top = PianoRollScroll.zoomed(paneTop, atY: (y ?? noteAreaHeight / 2).clamped(to: 0...noteAreaHeight), from: old, to: new)
+        viewModel.midiEditorRowHeight = new
+        setPaneTop(top)
+    }
+
+    private func stripOctave(_ direction: Int) {
+        guard pane != nil else { return viewModel.shiftPianoRollView(clipID: object.id, direction: direction) }
+        setPaneTop(paneTop + Double(direction * (cropOn ? 1 : 12)))
+    }
+
+    private func stripZoom(_ direction: Int) {
+        if pane == nil { viewModel.pianoRollZoom(direction) } else { zoomRows(direction > 0 ? 1.2 : 1 / 1.2) }
+    }
+
     private func normalRowPitches() -> [Int] {
         let base = basePitch
         // The keyboard ENDS at 127, and the window is allowed to sit against that end: it starts
@@ -212,7 +264,10 @@ struct PianoRollView: View {
         // computed would have sent the first press back to C3 — a jump away from what one is
         // looking at, made by a button whose whole promise is one octave.
         .onAppear {
-            if viewModel.pianoRollBasePitchByClip[object.id] == nil {
+            if pane != nil {
+                // Written down as well: the view must not follow the notes being moved.
+                if viewModel.midiEditorTopByClip[object.id] == nil, !cropOn { setPaneTop(paneTop) }
+            } else if viewModel.pianoRollBasePitchByClip[object.id] == nil {
                 viewModel.pianoRollBasePitchByClip[object.id] = autoBasePitch
             }
         }
@@ -229,6 +284,7 @@ struct PianoRollView: View {
         VStack(spacing: 0) {
             noteArea
                 .frame(width: width, height: noteAreaHeight, alignment: .topLeading)
+                .clipped()
             if let kind = expressionKind {
                 MidiExpressionBand(viewModel: viewModel, object: object, kind: kind, pixelsPerSecond: pixelsPerSecond,
                                    secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
@@ -273,13 +329,26 @@ struct PianoRollView: View {
             }
 
             if editsBend {
+                noteMarks
                 MidiCurveLayer(viewModel: viewModel, object: object, geo: bendCurves, secPerBeat: secPerBeat,
-                               width: width, height: noteAreaHeight, noteAt: { note(at: $0)?.id }, onSeekToTime: onSeekToTime)
+                               width: width, height: noteAreaHeight, hands: curveHands, onSeekToTime: onSeekToTime)
             } else {
                 if object.mpe { bendLines }
+                noteMarks
                 noteHands
             }
         }
+    }
+
+    /// What the curves' layer leaves to the notes: it holds the one gesture of the area, and hands it over whole.
+    private var curveHands: MidiCurveLayer.Hands {
+        .init(under: { p in
+                  guard let zone = hitZone(at: p)?.zone else { return .void }
+                  return .body(edge: zone != .body)
+              },
+              grip: { frameGrip(at: $0) != nil },
+              tap: { handleTap(at: $0) }, drag: { handleDragChanged($0) }, end: { endDrag() },
+              hover: { phase, cursor in handleHover(phase, cursor: cursor) })
     }
 
     /// The bends of the notes, to be read only: the hand has the notes.
@@ -298,7 +367,9 @@ struct PianoRollView: View {
     /// The bends lie on the notes: a semitone is a row.
     private var bendCurves: MidiCurveGeometry {
         MidiCurveGeometry(kind: .bend, pxPerBeat: secPerBeat * pixelsPerSecond, pxPerUnit: rowHeight,
-                          traces: object.midiNotes.compactMap { n in rect(for: n).map { trace(n, .bend, y0: $0.midY) } },
+                          traces: object.midiNotes.compactMap { n in 
+                              // On its number's row, wherever the block is.
+                              rect(for: n) == nil ? nil : rowTop(ofPitch: n.pitch).map { trace(n, .bend, y0: $0 + rowHeight / 2) } },
                           tuning: tuningGrid)
     }
 
@@ -319,7 +390,7 @@ struct PianoRollView: View {
     private func drawTuning(_ grid: TuningGrid, _ ctx: GraphicsContext, size: CGSize) {
         for (row, p) in rowPitches.enumerated() {
             let degree = grid.degree(ofPitch: p), isRoot = (p - grid.root) % 12 == 0
-            let middle = (Double(row) + 0.5) * rowHeight, y = middle - degree.deviation * rowHeight
+            let middle = rowsY + (Double(row) + 0.5) * rowHeight, y = middle - degree.deviation * rowHeight
             var line = Path()
             line.move(to: CGPoint(x: 0, y: y))
             line.addLine(to: CGPoint(x: size.width, y: y))
@@ -353,8 +424,8 @@ struct PianoRollView: View {
         .environment(\.colorScheme, .dark)
     }
 
-    /// The frame of the notes selected, and the hand on the notes.
-    @ViewBuilder private var noteHands: some View {
+    /// The frame of the notes selected, and the rectangle being drawn.
+    @ViewBuilder private var noteMarks: some View {
 
             // The frame of the selected notes
             if let box = frameBox {
@@ -379,6 +450,10 @@ struct PianoRollView: View {
                     .allowsHitTesting(false)
             }
 
+    }
+
+    /// The hand on the notes.
+    private var noteHands: some View {
             // The interaction layer: it catches taps and drags over the note area.
             Color.clear
                 .contentShape(Rectangle())
@@ -386,11 +461,16 @@ struct PianoRollView: View {
                 .highPriorityGesture(
                     DragGesture(minimumDistance: 4)
                         .onChanged { handleDragChanged($0) }
-                        .onEnded   { _ in drag = nil; rubber = nil; stretch = nil }
+                        .onEnded   { _ in endDrag() }
                 )
-                .onContinuousHoverCompat { phase in
+                .onContinuousHoverCompat { handleHover($0) }
+    }
+
+    /// `cursor`: false when a curve is under the hand, and chooses it.
+    private func handleHover(_ phase: HoverPhaseCompat, cursor: Bool = true) {
                     guard drag == nil, rubber == nil, stretch == nil else { return }
                     noteHover(phase)
+                    guard cursor else { return }
                     switch phase {
                     // The cursors go through `TimelineCursorKeeper`: it is what has AppKit claim the
                     // point, without which the arrow would come back as soon as the mouse stopped
@@ -419,7 +499,6 @@ struct PianoRollView: View {
                         // away from it.
                         break
                     }
-                }
     }
 
     // MARK: - Control band (oct / crop / zoom)
@@ -429,9 +508,9 @@ struct PianoRollView: View {
             // Oct +/-: moves the view (no transposition). In crop, it scrolls the list of pitches.
             HStack(spacing: 2) {
                 Text(L("pianoRoll.octave")).font(.system(size: 9)).foregroundStyle(.white.opacity(0.55))
-                stripButton("chevron.up")   { viewModel.shiftPianoRollView(clipID: object.id, direction: +1) }
+                stripButton("chevron.up")   { stripOctave(+1) }
                     .help(L("pianoRoll.octave.up"))
-                stripButton("chevron.down") { viewModel.shiftPianoRollView(clipID: object.id, direction: -1) }
+                stripButton("chevron.down") { stripOctave(-1) }
                     .help(L("pianoRoll.octave.down"))
             }
 
@@ -459,9 +538,9 @@ struct PianoRollView: View {
             // Zoom +/-: the height per note (global), decoupled from the vertical zoom.
             HStack(spacing: 2) {
                 Text(L("pianoRoll.zoom")).font(.system(size: 9)).foregroundStyle(.white.opacity(0.55))
-                stripButton("minus") { viewModel.pianoRollZoom(-1) }
+                stripButton("minus") { stripZoom(-1) }
                     .help(L("pianoRoll.zoom.out"))
-                stripButton("plus")  { viewModel.pianoRollZoom(+1) }
+                stripButton("plus")  { stripZoom(+1) }
                     .help(L("pianoRoll.zoom.in"))
             }
 
@@ -566,26 +645,33 @@ struct PianoRollView: View {
 
     // MARK: - Geometry
 
-    /// The y (from the top) of a pitch's row, or nil if the pitch is not shown
-    /// (outside the window in normal mode, or an unused pitch in crop mode).
-    private func rowIndex(ofPitch p: Int) -> Int? { rowPitches.firstIndex(of: p) }
+    /// Where a pitch's row starts, shown or not; nil for one the crop has no row for.
+    private func rowTop(ofPitch p: Int) -> Double? {
+        guard let top = rowPitches.first else { return nil }
+        let used = cropOn ? usedPitches : []
+        return PianoRollStretch.rows(of: [p], top: top, used: used.isEmpty ? nil : used).map { rowsY + Double($0.lowerBound) * rowHeight }
+    }
+
+    /// Where a note's block is drawn: at the height it starts to sound (I-MID-35), between two rows if need be.
+    private func blockTop(_ n: MidiNote) -> Double? {
+        rowTop(ofPitch: n.pitch).map { $0 - (object.mpe ? n.curves.startBend : 0) * rowHeight }
+    }
 
     /// A note's rectangle, or nil if it is not in the visible window — vertically (a pitch outside
     /// the window / off the crop axis) as horizontally (an attack outside the clip's edges, see
     /// `visibleNotes`). A compulsory passage for the drawing AND for both hover tests (the click,
     /// the selection rectangle): filtering here covers them all.
     private func rect(for n: MidiNote) -> CGRect? {
-        guard let row = rowIndex(ofPitch: n.pitch) else { return nil }
+        guard let y = blockTop(n), y > -rowHeight + 1e-6, y < rowsBottom - 1e-6 else { return nil }
         let x = n.startBeat * secPerBeat * pixelsPerSecond
         guard x >= 0, x < width else { return nil }
         let w = max(3, n.lengthBeats * secPerBeat * pixelsPerSecond)
-        let y = Double(row) * rowHeight
         return CGRect(x: x, y: y, width: w, height: max(2, rowHeight - 1))
     }
 
     private func pitch(atY y: Double) -> Int {
         guard !rowPitches.isEmpty else { return basePitch }
-        let i = Int((y / rowHeight).rounded(.down)).clamped(to: 0...(rowPitches.count - 1))
+        let i = Int(((y - rowsY) / rowHeight).rounded(.down)).clamped(to: 0...(rowPitches.count - 1))
         return rowPitches[i]
     }
 
@@ -594,8 +680,8 @@ struct PianoRollView: View {
     /// axis of the pitches used (skipping the absent ones).
     private func movedPitch(from orig: Int, dRows: Int, axis: [Int]) -> Int {
         if axis.isEmpty {
-            let lo = rowPitches.min() ?? 0
-            let hi = rowPitches.max() ?? 127
+            let lo = min(orig, rowPitches.min() ?? 0)
+            let hi = max(orig, rowPitches.max() ?? 127)
             return (orig - dRows).clamped(to: lo...hi)
         }
         guard let idx = axis.firstIndex(of: orig) else { return orig }
@@ -628,17 +714,18 @@ struct PianoRollView: View {
     /// The frame, following ALL the notes selected: those above or below the rows shown take it out of the view. nil with
     /// fewer than two.
     private var frameBox: CGRect? {
-        guard selectedIDs.count >= 2 else { return nil }
+        // Points taken: the frame is theirs.
+        guard selectedIDs.count >= 2, !(editsBend && takenPoints) else { return nil }
         let notes = object.midiNotes.filter { selectedIDs.contains($0.id) }
         guard let extent = PianoRollStretch.extent(notes.map { .init(start: $0.startBeat, length: $0.lengthBeats) }) else { return nil }
-        let used = cropOn ? usedPitches : []
-        guard let top = rowPitches.first,
-              let rows = PianoRollStretch.rows(of: notes.map(\.pitch), top: top, used: used.isEmpty ? nil : used) else { return nil }
+        let tops = notes.compactMap(blockTop)
+        guard let top = tops.min(), let bottom = tops.max() else { return nil }
         let px = secPerBeat * pixelsPerSecond
-        return PianoRollStretch.box(x0: extent.t0 * px, x1: extent.t1 * px, top: Double(rows.lowerBound) * rowHeight,
-                                    bottom: Double(rows.upperBound + 1) * rowHeight,
+        return PianoRollStretch.box(x0: extent.t0 * px, x1: extent.t1 * px, top: top, bottom: bottom + rowHeight,
                                     margin: AutomationBoxGrips.grab, width: width)
     }
+
+    private var takenPoints: Bool { viewModel.liveMidiCurveSelection.map { $0.clipID == object.id && !$0.points.isEmpty } ?? false }
 
     private func frameGrip(at p: CGPoint) -> AutomationTransform.Handle? {
         frameBox.flatMap { AutomationBoxGrips.hit(at: p, among: PianoRollStretch.grips(of: $0, height: noteAreaHeight)) }
@@ -712,7 +799,7 @@ struct PianoRollView: View {
         // We iterate the SHOWN rows (continuous in normal mode, the pitches used in crop).
         let blackKeys: Set<Int> = [1, 3, 6, 8, 10]
         for (row, p) in rowPitches.enumerated() {
-            let y = Double(row) * rowHeight
+            let y = rowsY + Double(row) * rowHeight
             if blackKeys.contains(((p % 12) + 12) % 12) {
                 let rect = CGRect(x: 0, y: y, width: size.width, height: rowHeight)
                 ctx.fill(Path(rect), with: .color(.primary.opacity(0.07)))
@@ -758,7 +845,7 @@ struct PianoRollView: View {
     // MARK: - Taps (creating / deleting)
 
     private func handleTap(at p: CGPoint) {
-        viewModel.focusedMidiClipID = object.id   // enters this clip's piano-roll context
+        takeNotes()
         let now = Date()
         let isDouble = now.timeIntervalSince(lastTap.time) < 0.35
             && hypot(p.x - lastTap.loc.x, p.y - lastTap.loc.y) < 18
@@ -806,6 +893,12 @@ struct PianoRollView: View {
         }
     }
 
+    /// The hand is on the notes: this clip's piano-roll context, and the points of their curves let go (I-MID-30).
+    private func takeNotes() {
+        viewModel.focusedMidiClipID = object.id
+        if viewModel.midiCurveSelection != nil { viewModel.midiCurveSelection = nil }
+    }
+
     /// A ⇧ selection: it takes in every note inside the box (time × pitch) between the current
     /// selection and the note clicked (the counterpart of the shift extension on clips).
     private func selectRange(to hit: MidiNote) {
@@ -826,10 +919,16 @@ struct PianoRollView: View {
 
     // MARK: - Drag (resize / move / velocity)
 
+    private func endDrag() {
+        // The left edge pulled: the note starts elsewhere on its curve (I-MID-35).
+        if let d = drag, d.mode == .resizeL { viewModel.settleMidiPitches(Set(d.origs.keys), inClip: object.id) }
+        drag = nil; rubber = nil; stretch = nil
+    }
+
     private func handleDragChanged(_ value: DragGesture.Value) {
         // ── Initialisation ──────────────────────────────────────────────────────
         if drag == nil && rubber == nil && stretch == nil {
-            viewModel.focusedMidiClipID = object.id   // this clip's piano-roll context
+            takeNotes()
             // A grip of the frame first, as in the automations: every other selected note still offers its own edges.
             if let handle = frameGrip(at: value.startLocation), let extent = PianoRollStretch.extent(Array(selectedSpans.values)) {
                 stretch = StretchDrag(handle: handle, origs: selectedSpans, extent: extent)

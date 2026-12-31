@@ -16,6 +16,7 @@ import Foundation
 struct MidiNoteCurves: Equatable {
     var bend: [Mpe.Point] = []
     init() {}
+    @discardableResult mutating func settle(_ pitch: inout Int) -> Bool { false }   // tools/test_midi_note_curves.swift
     init(_ c: Mpe.Curves, scale: Double) { bend = c.bend.map { .init(t: $0.t * scale, v: $0.v) } }
 }
 

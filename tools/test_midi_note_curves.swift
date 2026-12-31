@@ -22,6 +22,17 @@ import Foundation
         check("... and back", m == n)
         m.curves.scale(by: 2)
         check("stretched, curvature kept", m.curves.bend.map(\.t) == [-1, 2] && m.curves.bend[0].c == 0.5)
+        func settled(_ pitch: Int, _ points: [AutomationPoint]) -> (Int, [Float], Bool) {
+            var p = pitch, c = MidiNoteCurves(bend: points)
+            let moved = c.settle(&p)
+            return (p, c.bend.map { ($0.v * 100).rounded() / 100 }, moved)
+        }
+        check("the number follows the start of the curve, the pitch heard stays", settled(60, [.init(t: 0, v: 2.2), .init(t: 1, v: -1)]) == (62, [0.2, -3], true))
+        check("a quarter tone away: nothing", settled(60, [.init(t: 0, v: 0.5), .init(t: 1, v: 7)]) == (60, [0.5, 7], false))
+        check("the start is read between two points", settled(60, [.init(t: -1, v: 0), .init(t: 1, v: -4)]) == (58, [2, -2], true))
+        check("out of the range of the bend: the number stays", settled(60, [.init(t: 0, v: 3), .init(t: 1, v: -47)]) == (60, [3, -47], false))
+        check("... or of the keyboard", settled(126, [.init(t: 0, v: 3)]) == (126, [3], false))
+        check("no curve, nothing", settled(60, []) == (60, [], false))
         let seq = MidiSequenceWindow.notes(of: [n], offsetBeats: 0.5, lengthBeats: 4, clipID: UUID())
         check("a take's window keeps the curves", seq.count == 1 && seq[0].curves == n.curves && seq[0].id != n.id && seq[0].startBeat == 0.5)
         var o = SoundObject(startTime: 0, duration: 1, lane: 0, label: "m", kind: .midiClip(notes: [n], lengthBeats: 4))

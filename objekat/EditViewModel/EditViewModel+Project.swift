@@ -800,6 +800,8 @@ extension EditViewModel {
         pianoRollBasePitchByClip = [:]
         pianoRollCropByClip = [:]
         pianoRollCropOffsetByClip = [:]
+        midiEditorTopByClip = [:]
+        midiEditorCropTopByClip = [:]
         midiExpressionShownByClip = [:]
         groupsFoldedFromAutomation = []
         exportRegionsDeselected = []   // the export panel's ticks belong to the session, not to the next project

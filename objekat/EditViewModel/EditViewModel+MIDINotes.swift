@@ -165,7 +165,7 @@ extension EditViewModel {
     /// click on its background selects no note but is still "in the piano roll"), AND there is
     /// something to paste there. The notes' clipboard and the objects' stay two: the context decides.
     var pasteGoesToMidiNotes: Bool {
-        (!selectedMidiNoteIDs.isEmpty || focusedPianoRollClipID != nil) && canPasteMidiNotes
+        !midiEditorIsIdle && (!selectedMidiNoteIDs.isEmpty || focusedPianoRollClipID != nil) && canPasteMidiNotes
     }
 
     /// Pastes the clipboard's notes into the target clip, at the caret (the black cursor), snapped to
@@ -240,7 +240,10 @@ extension EditViewModel {
                     obj.midiNotes[i].pitch = (obj.midiNotes[i].pitch + delta).clamped(to: 0...127)
                 }
             }
-            if followWindow {
+            if followWindow, midiEditor?.clipID == clipID {
+                // Out of its clip, the editor's own view follows.
+                if let top = midiEditorTopByClip[clipID] { midiEditorTopByClip[clipID] = top + Double(delta) }
+            } else if followWindow {
                 let base = pianoRollBasePitchByClip[clipID] ?? Self.pianoRollDefaultBasePitch
                 // The bound only has to keep the value sane — `basePitchOnC` is what keeps it on
                 // an octave. A transpose of anything but a whole octave therefore moves the notes

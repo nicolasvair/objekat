@@ -70,6 +70,22 @@ struct MidiNoteCurves: Equatable {
         if k.isFinite, k > 0, k != 1 { mapTimes { $0 * k } }
     }
 
+    /// How far from its number the note starts to sound, in semitones.
+    var startBend: Double { bend.isEmpty ? 0 : Double(AutomationCurveMath.value(at: 0, in: bend, default: 0)) }
+
+    /// The number of an MPE note is the semitone nearest to where it starts (M-MID-38): the number moves, the curve is shifted by
+    /// as much, the pitch heard is the same. Left alone when that would take the curve out of its range. True if it moved.
+    @discardableResult
+    mutating func settle(_ pitch: inout Int) -> Bool {
+        let from = startBend
+        guard abs(from) > 0.5 + 1e-4 else { return false }
+        let n = Int(from.rounded()), range = MidiNoteCurveKind.bend.range
+        guard (0...127).contains(pitch + n), bend.allSatisfy({ range.contains($0.v - Float(n)) }) else { return false }
+        pitch += n
+        for i in bend.indices { bend[i].v -= Float(n) }
+        return true
+    }
+
     /// Curves received (a file, a controller); `scale`: beats in their unit of time.
     init(_ c: Mpe.Curves, scale: Double) {
         func points(_ p: [Mpe.Point], _ kind: MidiNoteCurveKind) -> [AutomationPoint] {

@@ -37,11 +37,25 @@ import Foundation
         check("a rectangle, without the masked point", g.points(in: .init(x: -5, y: 0, width: 1000, height: 400)).count == 4
               && g.points(in: .init(x: -5, y: 0, width: 1000, height: 400), among: [b]).count == 1)
 
+        print("on a note's body (I-MID-34)")
+        // Rows of 24 px: a sixth is 4 px; `a` has its first point at (0, 200).
+        let h = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 24, traces: [.init(noteID: a, start: 0, length: 4, points: [P(t: 0, v: 0), P(t: 3, v: 0)], y0: 200)])
+        let line = G.Hit.line(a, points: [0, 1], owner: nil), start = G.Hit.point(.init(noteID: a, index: 0))
+        check("the line within a sixth of a row, the note beyond", h.hit(at: .init(x: 150, y: 204), under: .body(edge: false)) == line
+              && h.hit(at: .init(x: 150, y: 205), under: .body(edge: false)) == nil)
+        check("off the notes it reaches further", h.hit(at: .init(x: 150, y: 205)) == line)
+        check("the edge wins over the line", h.hit(at: .init(x: 20, y: 200), under: .body(edge: true)) == nil)
+        check("... not over a point, in the middle of its height", h.hit(at: .init(x: 2, y: 203), under: .body(edge: true)) == start
+              && h.hit(at: .init(x: 2, y: 206), under: .body(edge: true)) == nil)
+        let low = G(kind: .bend, pxPerBeat: 100, pxPerUnit: 8, traces: h.traces)
+        check("rows too low: the note's body is the note's", low.hit(at: .init(x: 150, y: 200), under: .body(edge: false)) == nil
+              && low.hit(at: .init(x: 150, y: 200)) == line)
+
         print("the line drawn")
-        let line = g.path(ta)
-        check("from the note's start to its end", near(line.first!.x, 0) && near(line.last!.x, 400) && near(line.last!.y, g.y(ta, g.value(ta, at: 4))))
-        check("through its points, never backwards", line.contains { near($0.x, 200) && near($0.y, 180) } && zip(line, line.dropFirst()).allSatisfy { $0.x <= $1.x })
-        check("curved: it follows the value played", line.allSatisfy { p in p.x == 0 || near(p.y, g.y(ta, g.value(ta, at: p.x / 100))) })
+        let drawn = g.path(ta)
+        check("from the note's start to its end", near(drawn.first!.x, 0) && near(drawn.last!.x, 400) && near(drawn.last!.y, g.y(ta, g.value(ta, at: 4))))
+        check("through its points, never backwards", drawn.contains { near($0.x, 200) && near($0.y, 180) } && zip(drawn, drawn.dropFirst()).allSatisfy { $0.x <= $1.x })
+        check("curved: it follows the value played", drawn.allSatisfy { p in p.x == 0 || near(p.y, g.y(ta, g.value(ta, at: p.x / 100))) })
         check("no curve: at rest", g.path(g.trace(e)!).map(\.y) == [100, 100])
 
         print("what the hand sets")
@@ -64,8 +78,10 @@ import Foundation
         check("round the points, no grip on one", f.span == .init(t0: 0, t1: 2) && f.box == CGRect(x: -10, y: 170, width: 220, height: 40))
         let wide = G.transformed(origs, two, .init(valueK: 2, time: .scale(anchor: 0, k: 0.5)), starts: [a: 0], .bend)
         check("the bend grows round the note's pitch, time stretches", wide.curves[a]![1] == P(t: 1, v: 4) && wide.curves[a]![0].v == 0 && wide.curves[a]![0].c == 0.6)
-        let low = G.transformed(origs, two, .init(valueK: 2, anchorHigh: true), starts: [a: 0], .bend)
-        check("pulled by the bottom: the same", low.curves[a]![1].v == 4)
+        let bottom = G.transformed(origs, two, .init(valueK: 2, anchorHigh: true), starts: [a: 0], .bend)
+        check("pulled by the bottom: the same", bottom.curves[a]![1].v == 4)
+        let off = G.transformed([a: [P(t: 0, v: 0.25), P(t: 1, v: 2.25)]], [.init(noteID: a, index: 0), .init(noteID: a, index: 1)], .init(valueK: 2), starts: [a: 0], .bend)
+        check("round the pitch the note starts at", off.curves[a]!.map(\.v) == [0.25, 4.25])
         let press = G.transformed([a: [P(t: 0, v: 0.5), P(t: 1, v: 1)]], two, .init(valueK: 0.5, anchorHigh: true), starts: [a: 0], .pressure)
         check("a pressure pulled by the bottom keeps its top", press.curves[a]!.map(\.v) == [0.75, 1])
         let late = G.transformed([b: [P(t: 1, v: 0)]], [.init(noteID: b, index: 0)], .init(time: .scale(anchor: 0, k: 2)), starts: [b: 1], .bend)

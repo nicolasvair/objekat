@@ -4,6 +4,8 @@
 
   P  the places (I-MID-23): under the clip, at the bottom of the timeline, its window refused with no interface, one
      detached editor at a time, the notes kept by a move, closed with its clip
+  K  who has the keys (I-MID-43): opening the detached editor gives them to it, closing it gives them back; with nothing taken in
+     it, copy, cut and paste never reach the timeline's objects
   F  the frame (I-MID-22): starts and lengths stretched in proportion, one undo step, the clip's start as the left
      edge's stop, refusals, and the notes the frame does not hold left alone
 
@@ -111,6 +113,21 @@ try:
     check("P7 a detached editor answers midi.focus", cmd("midi.focus", id=b)["focused_midi_clip"] == b)
     check("P8 closes", roll(b, open=False) == (None, False))
     check("P8 a closed editor is no context", refused("midi.focus", id=b) == "invalid_state")
+
+    # ── K ──
+    def focus():
+        return cmd("selection.get")["focused_midi_clip"]
+
+    roll(b, open=True, place="dock")
+    check("K1 opening it gives it the keys", focus() == b, focus())
+    count = len(cmd("object.list")["objects"])
+    cmd("selection.set", ids=[a])
+    check("K2 an object selected, nothing taken in the editor: copied, cut, pasted, nothing", 
+          [cmd("edit." + k).get("branch") for k in ("copy", "cut", "paste")] == ["none"] * 3 and len(cmd("object.list")["objects"]) == count)
+    roll(b, open=False)
+    check("K3 closing it gives them back", focus() is None, focus())
+    cmd("selection.set", ids=[a])
+    check("K3 ... to the objects", cmd("edit.copy").get("branch") == "objects")
     roll(b, open=True, place="dock")
     cmd("project.new")
     n, _ = clip(4, 4, 0, [(60, 0, 1)])

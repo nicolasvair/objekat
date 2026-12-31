@@ -307,6 +307,13 @@ final class EditViewModel {
     var midiEditor: MidiEditorSlot? = nil {
         didSet { if midiEditor != oldValue { MidiEditorWindow.shared.follow(self) } }
     }
+    /// The detached editor's own view, never the piano rolls' under their clips (I-MID-24): the height of a row, and the pitch at the
+    /// top of the view (in rows, a fraction counts), one with every semitone and one for the crop. Pure UI, not persisted.
+    var midiEditorRowHeight: Double = 10
+    var midiEditorTopByClip: [UUID: Double] = [:]
+    var midiEditorCropTopByClip: [UUID: Double] = [:]
+    /// R, T, ⌥R, ⌥T in the detached editor, given by its pane: true = in time, and the factor.
+    @PerceptionIgnored var midiEditorZoom: ((Bool, Double) -> Void)? = nil
     /// The position the transport reads, for a view that is not handed the session (@see ObjekatSession.displayedPosition).
     @PerceptionIgnored var transportPosition: () -> Double = { 0 }
     /// The plugin cards selected in the signal view (ids of `ObjectPlugin` LEAVES, at any depth
