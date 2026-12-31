@@ -1481,10 +1481,10 @@ final class EditViewModel {
     /// @see EditViewModel+Tempo
     @PerceptionIgnored var tempoGesture: TempoGesture?
     @PerceptionIgnored var tempoPlaces: [UUID: TempoPlace] = [:]
-    /// The map each fragment of the last zone taken was counted in: its id names no object.
+    /// The map each piece held apart from the model is counted in: its id names no object.
     @PerceptionIgnored var fragmentFrames: [UUID: TempoFrame] = [:]
-    /// Time is being opened or closed from the ruler: the map will move with the objects, which are then laid as they were.
-    @PerceptionIgnored var tempoMapFollows = false
+    /// Whose map will follow the time being opened or closed (nil: the project's): the objects are then laid as they were.
+    @PerceptionIgnored var tempoMapFollows: Set<UUID?> = []
 
     @PerceptionIgnored var applyHorizontalZoom: ((Double) -> Void)?
     /// Scrolls the timeline sideways by a fraction of the viewport (+ right, − left): the `nav.scroll*` actions. nil with no view.

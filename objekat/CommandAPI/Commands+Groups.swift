@@ -112,6 +112,62 @@ extension CommandRegistry {
                             "expanded": .bool(vm.isGroupExpanded(id))])
         }
 
+        func tempoAnswer(_ vm: EditViewModel, _ id: UUID, _ times: [Double] = []) -> JSONValue {
+            let own = vm.find(id: id)?.ownTempo, frame = vm.tempoFrame(inside: id)
+            var out = CommandAdapters.json(frame.map, reading: times.map { $0 - frame.origin })
+            out["own"] = .bool(own != nil)
+            out["origin"] = .number(frame.origin)
+            return .object(out)
+        }
+        func tempoGroup(_ p: CommandParams, _ vm: EditViewModel, changing: Bool = true) throws -> UUID {
+            let id = try p.uuid("id")
+            guard let g = vm.find(id: id), g.isGroup else { throw CommandError(code: .not_found, message: "unknown group: \(id.uuidString)") }
+            if changing, let why = vm.ownTempoRefusal(id) {
+                throw CommandError(code: .invalid_state, message: g.isInfiniteBus ? "an infinite group cannot have its own tempo" : why)
+            }
+            return id
+        }
+
+        register("group.tempo",
+                 summary: "The tempo map the content of a group follows: like project.tempo_map, plus `own` (false: it is that of the "
+                        + "nearest group above that has one, or the project's) and `origin`, the instant of its bar 1 (seconds). "
+                        + "`times` are instants of the timeline.",
+                 params: [ParamSpec("id", "uuid", "Target group."), ParamSpec("times", "array<number>", required: false, "Instants to read, in seconds.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try tempoGroup(p, vm, changing: false)
+            return tempoAnswer(vm, id, p.raw["times"] == nil ? [] : try p.array("times").compactMap(\.doubleValue))
+        }
+
+        register("group.set_own_tempo",
+                 summary: "Gives a group a tempo of its own (a copy of the map it followed, its bar 1 at its start: nothing moves), or "
+                        + "takes it away: in 'bpm' grid mode its content is laid again by the map above, in 'time' mode nothing moves. "
+                        + "`invalid_state` on an infinite group or an open consolidated object. Answers like group.tempo.",
+                 params: [ParamSpec("id", "uuid", "Target group."), ParamSpec("on", "bool", "Its own tempo, or not.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try tempoGroup(p, vm)
+            if try p.bool("on") { vm.giveOwnTempo(id) } else { vm.removeOwnTempo(id) }
+            return tempoAnswer(vm, id)
+        }
+
+        register("group.set_tempo_map",
+                 summary: "Replaces the points, the signatures, or both, of a group that has its own tempo, as project.set_tempo_map does "
+                        + "the project's: its content follows, its start does not move. `at` in crotchets from the group's bar 1.",
+                 params: [ParamSpec("id", "uuid", "Target group."),
+                          ParamSpec("points", "array<object>", required: false, "[{at, bpm}]."),
+                          ParamSpec("signatures", "array<object>", required: false, "[{at, numerator, denominator}]."),
+                          ParamSpec("continuing", "bool", required: false, "The next value of the same gesture: no new undo step. Default false.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try tempoGroup(p, vm)
+            guard let own = vm.find(id: id)?.ownTempo else {
+                throw CommandError(code: .invalid_state, message: "the group has no tempo of its own: group.set_own_tempo first")
+            }
+            vm.applyOwnTempo(id, try CommandAdapters.tempoMap(p, from: own.map), continuing: try p.bool("continuing", or: false))
+            return tempoAnswer(vm, id)
+        }
+
         register("group.reparent",
                  summary: "Moves objects into a group, at their current position.",
                  params: [ParamSpec("ids", "array<uuid>", "Objects to move in."),

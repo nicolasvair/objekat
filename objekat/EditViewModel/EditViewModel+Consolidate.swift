@@ -505,7 +505,7 @@ extension EditViewModel {
             NSLog("[OBJECT] headless rebake \(defID) → \(wav.lastPathComponent) (revision \(nextRevision))")
             completion(true)
         }
-        rustRenderContent[restored.id] = steady(restored, in: tempoFrame(of: restored.id))
+        rustRenderContent[restored.id] = steady(restored, in: restored.countedIn ?? projectFrame)
         engine.renderConsolidateContent(toFileAsync: restored.id.uuidString, filePath: wav.path,
                                         start: renderStart, end: renderEnd,
                                         faders: contentRenderFaders(of: restored),
@@ -553,9 +553,10 @@ extension EditViewModel {
         // as window, no send, and without the curves that stay on the instance (@see
         // SoundObject.contentRoot — the render below bypasses exactly these, so the wave is the one this
         // root renders). The group's own fader / window / fades / sends / curves go to the instance.
-        let original = SoundObject.contentRoot(
+        var original = SoundObject.contentRoot(
             fromSidecar: frozenTuning(withCapturedPluginStates(find(id: groupID) ?? group)),
             def: ConsolidateDefinition(id: defID, name: "", wave: "", rootIsContent: false))
+        original.countedIn = tempoFrame(of: groupID)      // M-TMP-18
         let base  = "\(bakeSafeName(group.displayName))_\(defID.uuidString.prefix(8))"
         let wav   = consolidateRenderURL(base: base, in: folder)
 
@@ -621,9 +622,10 @@ extension EditViewModel {
         // The content, as the sidecar will hold it: the clip with its states captured, a neutral
         // fader, no fade, no send — and the curves of the fader / sends removed (they are the instance's).
         let defID = UUID()
-        let content = SoundObject.contentRoot(
+        var content = SoundObject.contentRoot(
             fromSidecar: frozenTuning(withCapturedPluginStates(clip)),
             def: ConsolidateDefinition(id: defID, name: "", wave: "", rootIsContent: false))
+        content.countedIn = tempoFrame(of: clipID)
         let base = "\(bakeSafeName(clip.displayName))_\(defID.uuidString.prefix(8))"
         let wav  = consolidateRenderURL(base: base, in: folder)
         let renderStart = clip.startTime
@@ -1118,7 +1120,8 @@ extension EditViewModel {
         // again in finishCloseConsolidate, once the official wave is written.
         teardownLiveMirroring()
 
-        let original = frozenTuning(withCapturedPluginStates(content))
+        var original = frozenTuning(withCapturedPluginStates(content))
+        original.countedIn = tempoFrame(of: contentID)
         // A variant is a NEW definition (fresh id, revision 1, its own wave): the old one is not touched.
         let variant: (id: UUID, name: String)? =
             effectiveCloseMode(requested: closeMode, defID: defID, placementID: placementID) == .variant
@@ -1800,7 +1803,8 @@ extension EditViewModel {
                                  defID: UUID) {
         guard engine != nil else { return }
 
-        let content = refreshConsolidateReferences(in: deepFreshCopy(liveContent))
+        var content = refreshConsolidateReferences(in: deepFreshCopy(liveContent))
+        content.countedIn = editingContentRootID.map { tempoFrame(of: $0) }
         let waveZero = liveContent.startTime + (snapshot.consolidateWaveZero - oldWaveZero)
         var mirror = SoundObject.consolidateStage(placement: snapshot, content: content,
                                                   definitionID: defID, waveZero: waveZero)
@@ -1969,7 +1973,7 @@ extension EditViewModel {
         // A content root that is a mere frame (@see SoundObject.isNeutralContentRoot) is not carried
         // over as a second level of group: its children go straight under G. Only one level, and only
         // here — the model of an open session keeps the root.
-        group = group.withNeutralContentRootFlattened()
+        group = settledTempo(ofDetached: group.withNeutralContentRootFlattened(), wasGroup: content.isGroup, in: tempoFrame(of: placementID))
         if case .group(let kids, _) = group.kind { group.kind = .group(children: kids, isExpanded: false) }
 
         removeFromEngine(placement)

@@ -332,11 +332,11 @@ extension EditViewModel {
         for id in toShift {
             if let o = find(id: id) { syncPosition(o) }
         }
-        settleTempo(toShift)
+        followingOwnTempo(of: coversScope ? container : nil) { settleTempo(toShift) }
 
         // The window only comes back when EVERY lane of the container went through the ripple:
         // otherwise the lanes left alone still run to the old end.
-        if let container, coversScope { rippleShrinkContainer(container, lo: lo, hi: hi) }
+        if let container, coversScope { rippleShrinkContainer(container, lo: lo, hi: hi); ownTempoLoses(container, lo: lo, hi: hi) }
         return true
     }
 
@@ -449,8 +449,8 @@ extension EditViewModel {
         // band's marks and the loop live on the TIMELINE: a ripple scoped inside a group never moves them.
         let marksFollow = timeSelectionFromRuler && container == nil
         pushUndo()
-        tempoMapFollows = marksFollow
-        defer { tempoMapFollows = false }
+        if marksFollow { tempoMapFollows.insert(nil) }
+        defer { tempoMapFollows.remove(nil) }
         let rippled = rippleRemoveTimeRange(lo: lo, hi: hi, container: container, rows: rows,
                                             skipTimelineComments: marksFollow, joinGroups: join)
         // The marks move even when no object did (a ruler range over an empty stretch with only

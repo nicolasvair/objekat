@@ -16,10 +16,30 @@ extension EditViewModel {
     var projectFrame: TempoFrame { TempoFrame(map: tempoMap) }
 
     /// What the content of `group` follows, `above` being what the group itself follows.
-    func frame(inside group: SoundObject, above: TempoFrame) -> TempoFrame { above }
+    func frame(inside group: SoundObject, above: TempoFrame) -> TempoFrame { group.isGroup ? group.ownTempo ?? above : above }
 
     /// The map `id` follows: that of the nearest group above it that has one, failing that the project's.
-    func tempoFrame(of id: UUID) -> TempoFrame { projectFrame }
+    func tempoFrame(of id: UUID) -> TempoFrame {
+        if let f = fragmentFrames[id], find(id: id) == nil { return f }
+        return tempoCarrier(of: id)?.ownTempo ?? projectFrame
+    }
+
+    /// Says what `o` and what it holds are counted in while they are apart from the model.
+    func noteFrames(of o: SoundObject, _ f: TempoFrame) {
+        fragmentFrames[o.id] = f
+        if case .group(let children, _) = o.kind { for c in children { noteFrames(of: c, frame(inside: o, above: f)) } }
+    }
+
+    /// The group whose own tempo `id` follows; nil: it follows the project.
+    func tempoCarrier(of id: UUID) -> SoundObject? {
+        let parents = parentIDMap()
+        var cursor = parents[id]
+        while let p = cursor, let g = find(id: p) {
+            if g.ownTempo != nil { return g }
+            cursor = parents[p]
+        }
+        return nil
+    }
 
     /// What the content of the group `id` follows; nil: the project's.
     func tempoFrame(inside id: UUID?) -> TempoFrame {
@@ -48,6 +68,8 @@ extension EditViewModel {
         var comments: [TimelineComment]
         var loopRegion: ClosedRange<Double>?
         var timeSelection: TimeSelection?
+        /// The group whose own tempo is being set; nil: the project's.
+        var group: UUID?
         /// `itemsWriteCount` after the gesture's last write: anything else that touched the objects ends it.
         var written: Int
     }
@@ -62,7 +84,7 @@ extension EditViewModel {
         // The loop follows the tempo in bars: ⌘Z gives it back with the rest (M-AUD-05).
         if gridMode == .bpm { noteLoopInUndo() }
         let base: TempoGesture
-        if continuing, let g = tempoGesture, g.written == itemsWriteCount { base = g } else {
+        if continuing, let g = tempoGesture, g.group == nil, g.written == itemsWriteCount { base = g } else {
             base = TempoGesture(map: tempoMap, items: items, markerLanes: markerLanes, comments: comments,
                                 loopRegion: loopRegion, timeSelection: timeSelection, written: 0)
         }
@@ -145,6 +167,8 @@ extension EditViewModel {
         guard !o.isPicture else { r.startTime = picture(s); return r }
         let start = place(s)
         r.startTime = start
+        // A group with a tempo of its own moves in one piece (M-TMP-09).
+        if o.isGroup, o.ownTempo != nil { r.shiftContent(by: start - s); return r }
         var newEnd = place(end)
         switch o.kind {
         case .clip: return r
@@ -179,7 +203,7 @@ extension EditViewModel {
     /// already stands that much later than where it was counted. A loop take leaves its shared capture, which the others
     /// go on reading (@see absorbingMidiSequence).
     func recounted(_ o: SoundObject, from: TempoFrame, to: TempoFrame, moved: Double = 0) -> SoundObject {
-        guard !Self.sameTempo(from, to) else { return o }
+        guard !Self.sameTempo(from, to), from != to || moved != 0 else { return o }
         switch o.kind {
         case .midiClip:
             var r = absorbingMidiSequence(o)
@@ -187,6 +211,7 @@ extension EditViewModel {
             r.mapMidiBeats { to.beats(from: now, to: now + from.time(from: was, plus: $0) - was) }
             return r
         case .group(let children, let open):
+            guard o.ownTempo == nil else { return o }        // its map went with it
             var r = o
             r.kind = .group(children: children.map { recounted($0, from: from, to: to, moved: moved) }, isExpanded: open)
             return r
@@ -212,7 +237,7 @@ extension EditViewModel {
 
     /// The same for a copy just made: `source` is the object, or the fragment of a zone, it was made from.
     func rememberCopy(_ id: UUID, of source: SoundObject) {
-        tempoPlaces[id] = TempoPlace(frame: fragmentFrames[source.id] ?? tempoFrame(of: source.id), start: source.startTime)
+        tempoPlaces[id] = TempoPlace(frame: tempoFrame(of: source.id), start: source.startTime)
     }
 
     /// To be called once they are laid, before their overlaps are settled. Grid in bars: they keep their musical length
@@ -220,7 +245,7 @@ extension EditViewModel {
     /// the grid (a MIDI file is written in crotchets).
     func settleTempo<S: Sequence>(_ ids: S, musical: Bool? = nil) where S.Element == UUID {
         for id in ids {
-            guard let was = tempoPlaces.removeValue(forKey: id), !tempoMapFollows, let o = find(id: id), !o.isInfiniteBus else { continue }
+            guard let was = tempoPlaces.removeValue(forKey: id), !tempoMapFollows.contains(tempoCarrier(of: id)?.id), let o = find(id: id), !o.isInfiniteBus else { continue }
             let now = tempoFrame(of: id)
             guard !Self.sameTempo(was.frame, now), was.frame != now || abs(was.start - o.startTime) > 1e-9 else { continue }
             let settled: SoundObject
@@ -242,8 +267,8 @@ extension EditViewModel {
     func shiftPattern(of o: inout SoundObject, by delta: Double) {
         guard delta != 0 else { return }
         o.shiftContent(by: delta)
-        guard case .group(let children, let open) = o.kind else { return }
-        let f = frame(inside: o, above: tempoFrame(of: o.id))
+        guard case .group(let children, let open) = o.kind, o.ownTempo == nil else { return }
+        let f = tempoFrame(of: o.id)
         o.kind = .group(children: children.map { recounted($0, from: f, to: f, moved: delta) }, isExpanded: open)
     }
 
@@ -258,6 +283,7 @@ extension EditViewModel {
             var r = o
             let inside = frame(inside: o, above: f)
             r.kind = .group(children: children.map { steady($0, in: inside) }, isExpanded: open)
+            r.ownTempo = nil
             return r
         case .midiClip:
             if let bpm = f.map.constantBPM {

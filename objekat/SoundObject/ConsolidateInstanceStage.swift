@@ -29,6 +29,8 @@ extension SoundObject {
         guard dt != 0 else { return self }
         var o = self
         o.startTime += dt
+        o.ownTempo?.origin += dt
+        o.countedIn?.origin += dt
         if case .group(let children, let e) = kind {
             o.kind = .group(children: children.map { $0.movedInTime(by: dt) }, isExpanded: e)
         }
@@ -102,6 +104,9 @@ extension SoundObject {
 
         let spd = p.isClip ? max(p.speedRatio, 0.0001) : 1.0
         var s = p
+        // The content sounds as it was rendered, wherever it is opened (M-TMP-18).
+        s.ownTempo = a.countedIn
+        a.countedIn = nil
         s.duration       = p.duration * spd
         s.fadeIn         = p.fadeIn   * spd
         s.fadeOut        = p.fadeOut  * spd
@@ -153,6 +158,7 @@ extension SoundObject {
                                automationOpen: Bool,
                                instanceSpeed: Double = 1.0, instanceReversed: Bool = false) -> SoundObject {
         var c = s
+        c.ownTempo = nil
         let spd = max(instanceSpeed, 0.0001)
         if abs(spd - 1) > 1e-12 {
             c.duration       = s.duration / spd

@@ -1331,6 +1331,15 @@ each other. Objekat sends the bend range (RPN 0, 48 semitones) on each channel a
 zone message: a synth that receives it lets go of every note, tails and live playing included. So the instrument has to be in
 MPE mode by itself. The curves are sampled when the document is read, 3 ms at the closest for the bend, 6 for the other two.
 
+## Tempo: a map in the model, one tempo in the engine's copy (31 December 2026, session format 61)
+
+The project carries a `TempoMap`, a group may carry its own (`SoundObject.ownTempo`: the map and the absolute instant of its
+bar 1). A MIDI note stays in crotchets; what it is counted in is the frame of the nearest group above that has a tempo, or
+the project's (`tempoFrame(of:)`). The engine knows nothing of it: the document laid for it is counted at ONE tempo, each note at the
+instant its map gives, the turns of a looping MIDI clip written one by one. So plugins, the picture and Melodyne still receive
+the first tempo (S-TMP-03, 05 to 08 remain). A consolidated content keeps the map it was rendered with (`countedIn`, in its sidecar):
+opened elsewhere it gives the same sound. Proofs: `tools/scenario_tempo_map.py`, `tools/scenario_group_tempo.py`.
+
 ## The phases to come — decisions to take
 
 *The three entries that stood here are settled and were removed on 2026-08-31: fades and automation

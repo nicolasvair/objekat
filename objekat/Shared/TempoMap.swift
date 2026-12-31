@@ -268,7 +268,7 @@ nonisolated struct TempoMap: Codable, Equatable {
 }
 
 /// A map laid on the timeline: `origin` is the second its zero falls on. What an object reads its beats from.
-nonisolated struct TempoFrame: Equatable {
+nonisolated struct TempoFrame: Codable, Equatable {
     var map: TempoMap
     var origin: Double = 0
 
@@ -279,4 +279,19 @@ nonisolated struct TempoFrame: Equatable {
     /// The instant `beats` crotchets after `t`.
     func time(from t: Double, plus beats: Double) -> Double { time(at: beat(at: t) + beats) }
     func bpm(at t: Double) -> Double { map.bpm(atTime: t - origin) }
+    func shifted(by dt: Double) -> TempoFrame { TempoFrame(map: map, origin: origin + dt) }
+
+    /// This map told again with its bar 1 at `t`: every crotchet after it falls where it fell.
+    func rooted(at t: Double) -> TempoFrame {
+        let q = beat(at: t)
+        return TempoFrame(map: q > 0 ? map.removing(0..<q) : q < 0 ? map.inserting(-q, at: 0) : map, origin: t)
+    }
+
+    /// Between `lo` and `hi`, both give the same crotchets for the same seconds.
+    func counts(like other: TempoFrame, from lo: Double, to hi: Double) -> Bool {
+        (1...64).allSatisfy { k in
+            let t = lo + (hi - lo) * Double(k) / 64
+            return abs(beats(from: lo, to: t) - other.beats(from: lo, to: t)) < 1e-6
+        }
+    }
 }

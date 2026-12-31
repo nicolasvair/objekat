@@ -15159,6 +15159,29 @@
         }
       }
     },
+    "infinite.refused.ownTempo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A group with its own tempo can’t become infinite. Remove its tempo first."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un grupo que tiene su propio tempo no puede volverse infinito. Quítale antes su tempo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un groupe qui a son tempo ne peut pas devenir infini. Retire-lui d’abord son tempo."
+          }
+        }
+      }
+    },
     "infinite.row.taken": {
       "extractionState": "manual",
       "localizations": {
@@ -33900,6 +33923,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "Changement d'onglet refusé"
+          }
+        }
+      }
+    },
+    "tempo.own.refused.infinite": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An infinite bus can’t have its own tempo: it follows the project’s."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un infinito no puede tener su propio tempo: sigue el del proyecto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un infini ne peut pas avoir son propre tempo : il suit celui du projet."
+          }
+        }
+      }
+    },
+    "tempo.own.refused.kind": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only a group can have its own tempo."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo un grupo puede tener su propio tempo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seul un groupe peut avoir son propre tempo."
           }
         }
       }

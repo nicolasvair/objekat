@@ -119,7 +119,7 @@ extension EditViewModel {
         for id in movers {
             if let o = find(id: id) { syncPosition(o) }
         }
-        settleTempo(movers)
+        followingOwnTempo(of: coversScope ? container : nil) { settleTempo(movers) }
         outcome.shifted = movers.count
 
         // The FREE comments of the scope (the container's own, the timeline's, the groups' that no
@@ -154,6 +154,7 @@ extension EditViewModel {
         // alone are untouched and their extent is what the window still describes.
         if let container, coversScope {
             growContainer(container, at: lo, length: length, endIncluded: outcome.grown)
+            ownTempoTakes(container, at: lo, length: length, zoneStart: zoneStart)
         }
         return outcome
     }
@@ -312,8 +313,8 @@ extension EditViewModel {
 
         // While playing, the cut is HEARD at once and the graph rebuilt at the end (@see `cut`).
         pushUndo()
-        tempoMapFollows = marksFollow
-        defer { tempoMapFollows = false }
+        if marksFollow { tempoMapFollows.insert(nil) }
+        defer { tempoMapFollows.remove(nil) }
         let outcome = rippleInsertTime(at: lo, length: length, container: container, rows: rows,
                                        skipTimelineComments: marksFollow, joinGroups: join,
                                        zoneStart: zoneStart, roomAtEnd: roomAtEnd)

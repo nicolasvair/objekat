@@ -108,7 +108,7 @@ extension EditViewModel {
     /// says which gesture pushed the point (@see Diag).
     func pushUndo(_ function: StaticString = #function, _ file: StaticString = #fileID,
                   _ line: UInt = #line) {
-        tempoGesture = nil; tempoPlaces = [:]
+        tempoGesture = nil; tempoPlaces = [:]; fragmentFrames = [:]
         Diag.log(.edit, "\(function) \(Diag.fileName(file)):\(line)")
         // A new gesture: the previous one's promises are void — except inside a `singleUndoStep`,
         // where the whole run IS one gesture and the sources an early step registered (an

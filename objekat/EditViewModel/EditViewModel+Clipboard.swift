@@ -231,7 +231,7 @@ extension EditViewModel {
                 comments: item.copiedComments(shiftedBy: dt),
                 araSource: .some(copiedARASource(of: item)),
                 kind: .group(children: copiedChildren, isExpanded: isExpanded)
-            )
+            ).carryingTempo(by: dt)
         }
         idMap[item.id] = copy.id
         rememberCopy(copy.id, of: item)
@@ -626,6 +626,7 @@ extension EditViewModel {
                     kind: .group(children: fragChildren, isExpanded: isExpanded)
                 )
                 if let looped {
+                    frag.ownTempo = looped.tempo
                     frag.loopRangeStart = looped.loopStart
                     frag.loopRangeEnd   = looped.loopEnd
                 }

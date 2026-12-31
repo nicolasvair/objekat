@@ -2144,6 +2144,12 @@ TIME; two points at one place are a jump. Grid in bars, everything keeps its mus
 notes are counted again; a signature moves nothing. While the tempo varies `project.set_tempo` answers `invalid_state`. Not drawn yet:
 the ruler, the grid, the magnet and the piano roll still show the first tempo. Test: `tools/scenario_tempo_map.py`.
 
+`group.tempo` (`id`, `times`?) reads the map the content of a group follows, with `own` and `origin` (the instant of its bar 1).
+`group.set_own_tempo` (`id`, `on`) gives it one, a copy of the map it followed told from its start (nothing moves), or takes it away
+(grid in bars: its content is laid by the map above; in seconds: nothing moves). `group.set_tempo_map` (`id`, `points`?,
+`signatures`?, `continuing`?) sets it: the content follows, the start stays. `invalid_state` on an infinite group, an open
+consolidated object, or a group with no tempo of its own. Test: `tools/scenario_group_tempo.py`.
+
 What a tempo change does to an object's LOOP bounds (`object.get`: `loop_start` / `loop_end`, seconds local to the object):
 a looping **group** in `bpm` mode and a **MIDI clip** in both modes have them multiplied by the same ratio as their
 duration (the bounds name a place in musical content; without it the period handed to the engine stayed the old one on a

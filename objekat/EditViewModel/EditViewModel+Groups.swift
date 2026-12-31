@@ -576,8 +576,10 @@ extension EditViewModel {
 
         // Model: the children brought up. Their lane made absolute (+ group.lane), their startTime already absolute,
         // their stemID aligned on the group's (consistent with the engine: they inherit the parent folder's).
+        // Its tempo goes with it, and nothing moves: the notes are counted again (M-TMP-16).
+        let above = tempoFrame(of: id), inside = frame(inside: group, above: above)
         let restored: [SoundObject] = children.map {
-            var c = $0; c.lane += group.lane; c.stemID = group.stemID; return c
+            var c = recounted($0, from: inside, to: above); c.lane += group.lane; c.stemID = group.stemID; return c
         }
 
         // The comments the group held come up like its children: the row made the enclosing

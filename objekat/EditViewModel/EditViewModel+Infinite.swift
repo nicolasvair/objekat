@@ -32,6 +32,7 @@ extension EditViewModel {
             return
         }
         guard obj.isInfinite != on else { return }
+        if on, obj.ownTempo != nil { refuse(L("infinite.refused.ownTempo")); return }      // M-TMP-17
         pushUndo()
         update(id: id) {
             // The curves' zero moves with the flag (@see SoundObject.automationOrigin): from the start
@@ -66,6 +67,7 @@ extension EditViewModel {
         let targets = items.filter { ids.contains($0.id) && $0.isInfinite != on }
             .sorted { ($0.lane, $0.startTime) < ($1.lane, $1.startTime) }.map(\.id)
         guard !targets.isEmpty else { return }
+        if on, targets.contains(where: { find(id: $0)?.ownTempo != nil }) { refuse(L("infinite.refused.ownTempo")); return }
         singleUndoStep {
             syncingMovedRows { for id in targets { setObjectInfinite(id: id, on: on) } }
         }

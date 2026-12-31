@@ -87,6 +87,8 @@ extension EditViewModel {
     static func shiftingStarts(_ o: SoundObject, by dt: Double) -> SoundObject {
         var n = o
         n.startTime += dt
+        n.ownTempo?.origin += dt
+        n.countedIn?.origin += dt
         if case .group(let children, let e) = o.kind {
             n.kind = .group(children: children.map { shiftingStarts($0, by: dt) }, isExpanded: e)
         }

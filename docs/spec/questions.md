@@ -7,7 +7,7 @@ Ceux du système de design : [ecarts_design.md](ecarts_design.md).
 Tempo, dans l'ordre où les faire ; chaque étape sert seule :
 
 - **E-TMP-02** Courbe de tempo et changements de mesure du projet : le modèle et la place des notes sont faits (`project.set_tempo_map`), restent l'interface (I-TMP-01 à 05), le dessin de la grille et l'aimant (M-TMP-05), et ce que reçoivent les plugins, l'image et Melodyne (S-TMP-02 à 08).
-- **E-TMP-03** Tempo propre à un groupe (I-TMP-06 à 10, M-TMP-01, M-TMP-09, M-TMP-12 à 18, S-TMP-03, S-TMP-05 à 08).
+- **E-TMP-03** Tempo propre à un groupe : le modèle et la place des notes sont faits (`group.set_own_tempo`), restent l'interface (I-TMP-06 à 10) et ce que reçoivent les plugins, l'image et Melodyne (S-TMP-03, S-TMP-05 à 08).
 - **E-PRJ-09** Déposer un projet dans un autre (I-PRJ-09 à 11, M-PRJ-21 à 27). Demande E-TMP-03.
 
 ## Questions : à trancher

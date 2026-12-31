@@ -774,6 +774,11 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// 'sampler-style' loop point, past what is visible. @see [[loop-item-plan]]
     var loopRangeStart: Double? = nil
     var loopRangeEnd: Double? = nil
+    /// A GROUP's own tempo (M-TMP-13): what its content follows instead of the map above. `origin`, its bar 1, is in ABSOLUTE
+    /// time like the children: whatever carries the content carries it (@see shiftContent), and trimming the head leaves it.
+    var ownTempo: TempoFrame? = nil
+    /// Only on the content a consolidated object was rendered from: what it was counted in (M-TMP-18), absolute too.
+    var countedIn: TempoFrame? = nil
     /// The length a slowed-down clip gave up against its neighbour (@see HeldLength).
     var heldLength: HeldLength? = nil
 
@@ -1603,6 +1608,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
                     kind: kind)
         derived.araSource = inheritedARA
         derived.video = video
+        if case .group = kind { derived.ownTempo = ownTempo }      // a caller that carries the content elsewhere carries this too
         derived.heldLength = heldLength
         derived.videoEffects = videoEffects
         derived.recordInput = recordInput
@@ -1658,7 +1664,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         case isMuted, stemID, plugins, instruments, label, colorIndex, colorHex, sends, baseBPM, kind
         case chainInGainDb, chainOutGainDb, pianoRollOpen
         case isInfinite, automation, automationOpen, automationTouch, loopEnabled
-        case loopRangeStart, loopRangeEnd, heldLength, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, mpe, tuningRole, video, videoEffects
+        case loopRangeStart, loopRangeEnd, ownTempo, countedIn, heldLength, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, mpe, tuningRole, video, videoEffects
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "definitionID" — a data contract, not a name a reader sees, and every session on disk
         // already carries it under that key (cas E7: rename the code, never the key).
@@ -1706,6 +1712,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
         if loopEnabled { try c.encode(true, forKey: .loopEnabled) }
         try c.encodeIfPresent(loopRangeStart, forKey: .loopRangeStart)
         try c.encodeIfPresent(loopRangeEnd,   forKey: .loopRangeEnd)
+        if isGroup { try c.encodeIfPresent(ownTempo, forKey: .ownTempo) }
+        try c.encodeIfPresent(countedIn, forKey: .countedIn)
         try c.encodeIfPresent(heldLength,     forKey: .heldLength)
         if !markers.isEmpty { try c.encode(markers, forKey: .markers) }
         if !comments.isEmpty { try c.encode(comments, forKey: .comments) }
@@ -1774,6 +1782,9 @@ struct SoundObject: Identifiable, Codable, Equatable {
         loopEnabled    = try c.decodeIfPresent(Bool.self, forKey: .loopEnabled) ?? false
         loopRangeStart = try c.decodeIfPresent(Double.self, forKey: .loopRangeStart)
         loopRangeEnd   = try c.decodeIfPresent(Double.self, forKey: .loopRangeEnd)
+        // A map this build cannot read reads as absent: the group follows the one above.
+        ownTempo       = try? c.decodeIfPresent(TempoFrame.self, forKey: .ownTempo)
+        countedIn      = try? c.decodeIfPresent(TempoFrame.self, forKey: .countedIn)
         heldLength     = try c.decodeIfPresent(HeldLength.self, forKey: .heldLength)
         // A region an older file gave to an object becomes the marker of its start (M-EXP-09).
         markers        = (try c.decodeIfPresent([Marker].self, forKey: .markers) ?? [])

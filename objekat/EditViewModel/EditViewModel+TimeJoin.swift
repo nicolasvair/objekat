@@ -119,11 +119,12 @@ extension EditViewModel {
         }
         guard let g = find(id: gid), case .group(let children, _) = g.kind else { return [] }
         var joined: Set<UUID> = [gid]
-        insertInside(children, at: t, length: length, zoneStart: zoneStart, joined: &joined)
+        followingOwnTempo(of: gid) { insertInside(children, at: t, length: length, zoneStart: zoneStart, joined: &joined) }
         // The group's comments are absolute: one at or after `t` slides (the START rule).
         let notes = g.comments.insertingTime(at: t, length: length)
         if notes != g.comments { update(id: gid) { $0.comments = notes } }
         growContainer(gid, at: t, length: length, endIncluded: zoneStart != nil)
+        ownTempoTakes(gid, at: t, length: length, zoneStart: zoneStart)
         return joined
     }
 
@@ -176,7 +177,7 @@ extension EditViewModel {
         // The hollowing, at every depth — a sub-group covering the span keeps its window, with a
         // silent hole in it, which `closeHole` then closes.
         _cutGroupChildren(groupID: gid, cutLo: lo, cutHi: hi)
-        closeHole(group: gid, lo: lo, hi: hi)
+        followingOwnTempo(of: gid) { closeHole(group: gid, lo: lo, hi: hi) }
     }
 
     /// Slides back what follows the hole inside `gid`, recursively for the sub-groups spanning it,
@@ -194,7 +195,7 @@ extension EditViewModel {
             if s >= hi - eps {
                 movers.append(c.id)
             } else if c.isGroup, s < lo + eps, e > hi - eps {
-                closeHole(group: c.id, lo: lo, hi: hi)
+                followingOwnTempo(of: c.id) { closeHole(group: c.id, lo: lo, hi: hi) }
             } else if c.isAux, isJoinable(c), s < lo + eps, e > hi - eps {
                 // The hollowing leaves an aux spanning the hole whole (@see _cutGroupChildren):
                 // joined, its window closes up with the rest.
@@ -215,6 +216,7 @@ extension EditViewModel {
         let notes = g.comments.splicedInTime(removing: lo, to: hi)
         if notes != g.comments { update(id: gid) { $0.comments = notes } }
         rippleShrinkContainer(gid, lo: lo, hi: hi)
+        ownTempoLoses(gid, lo: lo, hi: hi)
         if let o = find(id: gid) { syncPosition(o) }
     }
 

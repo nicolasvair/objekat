@@ -31,8 +31,16 @@ extension SoundObject {
     mutating func shiftContent(by delta: Double) {
         guard delta != 0, case .group(var children, let expanded) = kind else { return }
         comments = comments.shiftedInTime(by: delta)
+        ownTempo?.origin += delta
         SoundObject.shiftingStartTimes(&children, by: delta)
         kind = .group(children: children, isExpanded: expanded)
+    }
+
+    /// A copy whose children the caller has already carried by `delta`: its own tempo goes with them.
+    func carryingTempo(by delta: Double) -> SoundObject {
+        var o = self
+        o.ownTempo?.origin += delta
+        return o
     }
 
     /// A deep copy of the COMMENTS of this sub-tree under fresh identities and moved by `dt` —

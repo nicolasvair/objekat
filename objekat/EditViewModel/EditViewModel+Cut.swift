@@ -349,6 +349,7 @@ extension EditViewModel {
                 kind: .midiClip(notes: rightPiece.notes, lengthBeats: rightPiece.lengthBeats))
             adopt(rightPiece, in: &rc)
             rightIDMap[child.id] = rc.id
+            fragmentFrames[rc.id] = tempoFrame(of: child.id)
             return (lc, rc)
 
         case .aux:
@@ -380,9 +381,11 @@ extension EditViewModel {
                     comments: looped.comments,
                     araSource: .some(copiedARASource(of: child)),
                     kind: .group(children: looped.children, isExpanded: isExpanded))
+                rg.ownTempo = looped.tempo
                 rg.loopRangeStart = looped.loopStart
                 rg.loopRangeEnd   = looped.loopEnd
                 rightIDMap[child.id] = rg.id
+                noteFrames(of: rg, tempoFrame(of: child.id))
                 return (lg, rg)
             }
 
@@ -420,6 +423,7 @@ extension EditViewModel {
                 araSource: .some(copiedARASource(of: child)),
                 kind: .group(children: innerRight, isExpanded: isExpanded))
             rightIDMap[child.id] = rg.id
+            fragmentFrames[rg.id] = tempoFrame(of: child.id)
             return (lg, rg)
         }
     }
@@ -480,17 +484,18 @@ extension EditViewModel {
     func loopedGroupRightHalf(_ group: SoundObject, children: [SoundObject],
                               at splitTime: Double,
                               idMap: inout [UUID: UUID])
-        -> (children: [SoundObject], comments: [TimelineComment], loopStart: Double, loopEnd: Double)? {
+        -> (children: [SoundObject], comments: [TimelineComment], tempo: TempoFrame?, loopStart: Double, loopEnd: Double)? {
 
         guard let p = portholeRebased(group, at: splitTime) else { return nil }
         // On another turn, the pattern sounds as it did (M-TMP-11).
-        let inside = frame(inside: group, above: tempoFrame(of: group.id))
+        let above = tempoFrame(of: group.id)
         let copies = children.map {
-            recounted(makeCopy($0, startTime: $0.startTime + p.shift, lane: $0.lane, idMap: &idMap), from: inside, to: inside, moved: p.shift)
+            let copy = makeCopy($0, startTime: $0.startTime + p.shift, lane: $0.lane, idMap: &idMap)
+            return group.ownTempo == nil ? recounted(copy, from: above, to: above, moved: p.shift) : copy      // its own map goes with it
         }
         // The group's own comments sit on its content like the children do: the right half gets a
         // COPY of them (fresh ids), carried with it, the originals staying left.
-        return (copies, group.comments.shiftedInTime(by: p.shift).withFreshIDs, p.loopStart, p.loopEnd)
+        return (copies, group.comments.shiftedInTime(by: p.shift).withFreshIDs, group.ownTempo?.shifted(by: p.shift), p.loopStart, p.loopEnd)
     }
 
     /// What keeps the phase of a looping group whose left edge comes to lie at `time`: how far its
@@ -885,6 +890,7 @@ extension EditViewModel {
                 return children
             }()
 
+            noteFrames(of: original, tempoFrame(of: id))      // out of the model, its notes are still counted in its tempo
             // Engine removal (removeFromEngine: descendants + folder, whatever the
             // nesting), THEN model removal.
             let parent = parentGroup(for: id)
@@ -983,6 +989,7 @@ extension EditViewModel {
             // IN/OUT bounds rebased on the new start: the loop resumes in phase
             // (@see loopedGroupRightHalf).
             if let looped {
+                right.ownTempo = looped.tempo
                 right.loopRangeStart = looped.loopStart
                 right.loopRangeEnd   = looped.loopEnd
             }

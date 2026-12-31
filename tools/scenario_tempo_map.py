@@ -221,10 +221,10 @@ def read24(path):
     v = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
     return np.where(v & 0x800000, v - 0x1000000, v).astype(np.float64).reshape(-1, ch).sum(1) / 8388608.0
 
-def onsets(a, end):
+def onsets(a, end, start=0.0):
     """The instants where a dry click starts, from the export."""
     path = os.path.join(WORK, "s%d.wav" % time.time_ns())
-    a("job.wait", id=a("export.run", path=path, format="wav", sample_rate=SR, bit_depth=24, dithering=False, start=0.0, end=end)["job_id"], timeout_ms=60000)
+    a("job.wait", id=a("export.run", path=path, format="wav", sample_rate=SR, bit_depth=24, dithering=False, start=start, end=end)["job_id"], timeout_ms=60000)
     h = 48; x = read24(path); e = np.array([np.sqrt(np.mean(x[k:k + h] ** 2)) for k in range(0, len(x) - h, h)])
     e = np.convolve(e, np.ones(10) / 10, "same"); out = []; rise = max(e.max() * .2, 1e-4)
     for k in range(25, len(e)):
@@ -241,6 +241,8 @@ def S(a):
     a.new(RAMP, "bpm"); i = a.midi(0.5, RAMP.time(12), []); b0 = RAMP.beat(.5)
     for k in range(9): a("midi.add_note", id=i, pitch=60, start_beat=k, length_beats=.25, velocity=127)
     heard("S nine crotchets on a ramp, each at its instant", [RAMP.time(b0 + k) for k in range(9)], 11)
+    got = [t + 3 for t in onsets(a, 11, start=3.0)]; want = [RAMP.time(b0 + k) for k in range(9)]; want = [t for t in want if t > 3]
+    check("S the same from the middle", near([t - (got[0] - want[0]) for t in got], want, .012) and 0 <= got[0] - want[0] < .06, (want, got))
     a.new(RAMP, "bpm"); i = a.midi(0.5, RAMP.time(b0 + 8), []); a("midi.add_note", id=i, pitch=60, start_beat=0, length_beats=.25, velocity=127)
     a("object.set_loop", id=i, enabled=True); a("object.set_loop_range", id=i, start=0.0, end=RAMP.time(b0 + 2) - .5)
     heard("S a looping clip counts its turns in crotchets", [RAMP.time(b0 + 2 * k) for k in range(4)], 9)
