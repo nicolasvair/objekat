@@ -58,3 +58,41 @@ jobs:
           name: fenetre-${{ matrix.os }}
           path: tools/proto-rust-ui/fenetre.png
           retention-days: 7
+
+  # L'éditeur d'un plugin à côté, puis à l'intérieur, d'une fenêtre egui (essai-plugin).
+  plugin:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/proto-rust-ui/essai-plugin
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - name: JUCE, et les chemins courts qu'il faut sous Windows
+        run: |
+          git -C ../../.. submodule update --init --depth 1 JUCE
+          if [ "$RUNNER_OS" = Windows ]; then echo 'CARGO_TARGET_DIR=D:\t' >> "$GITHUB_ENV"; fi
+      - name: Paquets (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb openbox mesa-vulkan-drivers libxkbcommon-x11-0 libasound2-dev libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libfreetype-dev libfontconfig1-dev
+      - run: cargo build --release --locked
+      - name: Plugin témoin (VST3)
+        timeout-minutes: 8
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1600x1000x24" bash -c 'openbox & sleep 1; cargo run --release --locked -- --essai'
+          else
+            cargo run --release --locked -- --essai
+          fi
+      - name: Un effet d'Apple (Audio Unit)
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: cargo run --release --locked -- --essai "AudioUnit:Effects/aufx,dely,appl"

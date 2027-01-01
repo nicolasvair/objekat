@@ -1,0 +1,16 @@
+[package]
+name = "objekat-essai-plugin"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "Essai jetable : l'éditeur d'un plugin, hébergé par JUCE, à côté et à l'intérieur d'une fenêtre egui"
+
+[workspace]
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
+libloading = "0.8"
+
+[build-dependencies]
+cmake = "0.1"
