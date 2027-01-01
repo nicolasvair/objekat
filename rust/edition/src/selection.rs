@@ -84,10 +84,13 @@ impl Selection {
     }
 
     /// ⌘A : le contenu du groupe où l'on est, commentaires compris ; sinon le premier niveau. Vrai si c'était dans un groupe.
-    pub fn tout_prendre(&mut self, doc: &Document) -> bool {
+    /// Sans objet sélectionné, `ligne` (celle du dernier clic) dit où l'on est.
+    pub fn tout_prendre(&mut self, doc: &Document, ligne: Option<i64>) -> bool {
         let vivants = self.objets(doc);
         let parent = |id: &Id| arbre::chemin(doc, *id).iter().rev().nth(1).map(|g| g.id);
         let cadre = vivants.first().and_then(parent).filter(|g| vivants.iter().all(|id| parent(id) == Some(*g)));
+        let clic = ligne.filter(|_| vivants.is_empty());
+        let cadre = cadre.or_else(|| montre::place_a_la_ligne(&montre::lignes(doc), doc, clic?, |_| false).0);
         let (objets, commentaires) = match cadre.and_then(|g| doc.trouver(g)) {
             Some(g) => (g.enfants(), &g.comments),
             None => (&doc.items[..], &doc.comments),

@@ -190,12 +190,18 @@ pub(crate) fn porter(a: &mut Atelier, id: Id, delta: f64) {
 /// Un objet qui vient de bouger dans un tempo qui varie, ou de changer de tempo : il garde sa place dans la musique, ou ses instants, selon
 /// la grille. `de`, `avant` : ce qu'il suivait, et son début d'alors.
 pub(crate) fn reposer(a: &mut Atelier, id: Id, de: &Cadre, avant: f64) {
+    let mesures = a.doc.grid_mode == Grille::Bpm;
+    reposer_en(a, id, de, avant, mesures);
+}
+
+/// La même chose ; `mesures` : il garde sa place dans la musique.
+pub(crate) fn reposer_en(a: &mut Atelier, id: Id, de: &Cadre, avant: f64, mesures: bool) {
     let (vers, Some(o)) = (tempo::cadre_de(&a.doc, id), a.doc.trouver(id)) else { return };
     let deplace = o.start_time - avant;
     if o.est_bus_infini() || de.meme_tempo(&vers) || (*de == vers && deplace.abs() <= ZERO) {
         return;
     }
-    let neuf = if a.doc.grid_mode == Grille::Bpm {
+    let neuf = if mesures {
         let ecart = vers.noire(o.start_time) - de.noire(avant);
         tempo::replacer(o, &|t| vers.seconde(de.noire(t - deplace) + ecart))
     } else {

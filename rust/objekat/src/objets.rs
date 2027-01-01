@@ -322,7 +322,7 @@ pub fn selection(s: &mut Session, _: &R, _: &Params) -> Answer {
 }
 
 fn tout_selectionner(s: &mut Session, r: &R, p: &Params) -> Answer {
-    if s.project.selection.tout_prendre(&s.project.doc) {
+    if s.project.selection.tout_prendre(&s.project.doc, s.project.reperes.ligne) {
         s.project.reperes.zone = None;
     }
     selection(s, r, p)

@@ -2,10 +2,10 @@
 //! Noms, textes et champs sont ceux de l'app Swift (`Commands+Core.swift`).
 
 use crate::contenu::{self, raison};
-use crate::language::Text;
-use crate::projet::{Echec, Projet, fichier_choisi};
+use crate::language::{Text, say};
+use crate::projet::{Chargement, Echec, Projet, fichier_choisi};
 use crate::session::Session;
-use crate::{gestes, groupes, lacher, objets, places, temps};
+use crate::{gestes, groupes, lacher, objets, onglets, places, presse, temps};
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
 use objekat_modele::document::{FORMAT, Grille};
 use objekat_modele::{Id, doublons, montre, notice};
@@ -179,6 +179,8 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(groupes::all());
     all.extend(temps::all());
     all.extend(lacher::all());
+    all.extend(presse::all());
+    all.extend(onglets::all());
     all
 }
 
@@ -191,8 +193,8 @@ fn info(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
         "has_document": true,
         "records_recent_projects": s.records_recent,
         "language": s.language,
-        "tab_count": 1,
-        "active_tab": s.tab,
+        "tab_count": s.tabs.len(),
+        "active_tab": s.tab().to_string(),
         "project_name": s.project.nom,
         "project_path": s.project.chemin,
         "dirty": s.project.modifie,
@@ -227,16 +229,34 @@ fn dialogs(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
 
 fn new_project(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
     s.project = Projet::vide(s.language);
+    // Ce qu'on avait copié dans cet onglet part avec son projet.
+    let here = s.tab();
+    s.clipboard.take_if(|c| c.origin == Some(here));
     done(json!({"ok": true}))
 }
 
-fn refuse<T>(message: String) -> Result<T, Error> {
+pub fn refuse<T>(message: String) -> Result<T, Error> {
     Err(Error::new(Code::InvalidState, message))
 }
 
 /// Un chemin donné, toujours absolu, et jamais nettoyé de ses liens.
 fn absolute(given: &str) -> Result<PathBuf, Error> {
     std::path::absolute(given).or_else(|e| refuse(format!("could not write: {given} ({e})")))
+}
+
+/// Un fichier où un identifiant de plugin sert deux fois ne s'ouvre pas sans réponse.
+pub fn verifier_les_doublons(s: &Session, load: &Chargement, repair: Option<bool>) -> Result<(), Error> {
+    let Some(seen) = load.resultat.as_ref().ok().filter(|o| !o.doublons.is_empty()) else { return Ok(()) };
+    if repair.is_none() && s.dialog_policy == "ask" {
+        return refuse(format!(
+            "{} plugin id(s) of this file are carried twice: pass repair_plugin_ids: true (repair) or false (open it as it is)",
+            seen.doublons.len()
+        ));
+    }
+    if repair == Some(true) {
+        return refuse("repair_plugin_ids: true is not available in this version yet".into()); // lot 4 (L1-8)
+    }
+    Ok(())
 }
 
 fn open(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
@@ -247,22 +267,16 @@ fn open(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
         Ok(path) if path.exists() => path,
         _ => return Err(Error::new(Code::NotFound, format!("file not found: {given}"))),
     };
-    let mut answer = match &s.project.chemin {
-        Some(here) if objekat_systeme::meme_fichier(here, &path) => json!({"already_open": true, "reloaded": true, "tab": s.tab}),
-        _ => json!({}),
+    let holder = s.tab_of(&path);
+    let mut answer = match holder {
+        Some(i) => json!({"already_open": true, "reloaded": true, "tab": s.tabs[i].id.to_string()}),
+        None => json!({}),
     };
     // Dit avant de remplacer le projet en cours : le fichier est lu une fois, et gardé.
     let read = s.read(&path);
-    if let (_, Some(seen)) = (&read.0, read.1.resultat.as_ref().ok().filter(|o| !o.doublons.is_empty())) {
-        if repair.is_none() && s.dialog_policy == "ask" {
-            return refuse(format!(
-                "{} plugin id(s) of this file are carried twice: pass repair_plugin_ids: true (repair) or false (open it as it is)",
-                seen.doublons.len()
-            ));
-        }
-        if repair == Some(true) {
-            return refuse("repair_plugin_ids: true is not available in this version yet".into()); // lot 4 (L1-8)
-        }
+    verifier_les_doublons(s, &read.1, repair)?;
+    if let Some(i) = holder {
+        s.select_tab(i);
     }
     let opened = s.adopt(read);
     answer["path"] = given.into();
@@ -339,7 +353,11 @@ fn save(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
 }
 
 fn save_as(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
-    let path = absolute(p.str("path")?)?;
+    let given = p.str("path")?;
+    let path = absolute(given)?;
+    if s.tab_of(&path).is_some_and(|i| i != s.active) {
+        return refuse(format!("already open in another tab: {given}"));
+    }
     match s.project.enregistrer_sous(&path) {
         Ok(()) => done(json!({"path": path, "name": s.project.nom})),
         Err(why) => not_written(&path, &why),
@@ -351,6 +369,10 @@ fn save_menu(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
     let saved = match p.opt_str("path")? {
         Some(given) => {
             let path = fichier_choisi(&absolute(given)?);
+            if s.tab_of(&path).is_some_and(|i| i != s.active) {
+                s.notify(Text::AlreadyOpen, say(s.language, Text::AlreadyOpenInfo, &[]));
+                return done(json!({"saved": !s.project.modifie}));
+            }
             s.project.enregistrer_sous(&path)
         }
         None if s.project.chemin.is_none() || s.project.plus_recent.is_some() => {

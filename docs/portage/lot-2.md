@@ -1,6 +1,6 @@
 # Lot 2 : éditer et annuler
 
-1er janvier 2027. **Acceptée en entier le 1er janvier 2027.** Étapes A à D faites, et E sauf « réunir ». Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+1er janvier 2027. **Acceptée en entier le 1er janvier 2027.** Étapes A à F faites. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 Décidé d'avance : le **format 61** (carte de tempo) se porte en premier.
 
 **Fini quand** les scénarios du point 6 sont verts sur macOS, Linux et Windows ; qu'une même suite de gestes donne le même projet dans les
@@ -124,6 +124,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | E, première moitié (zones, curseur, boucle, insérer, refermer, dupliquer) | `memes_gestes.py` : 96 suites et 3048 gestes de plus, dont 2060 au hasard, pareil hors écarts ci-dessous. Les gestes de zone entrent dans les mille gestes au hasard. `test_insert_time` et `test_comment_carve` traduits. `duplicate_time` vert. |
 | E, réunir et éclater | `memes_gestes.py` : 58 suites et 1550 gestes de plus, dont 1155 au hasard, pareil. Réunir et éclater entrent dans les mille gestes au hasard. Parties « réunir » de `test_midi_content_window`, `test_midi_expressions` et `test_group_comments` traduites. |
 | E, le lâcher d'un glisser (`debug.move_drop`, `move_infinite_block`, `move_snap`, `trim_drop`, `snap_time`) | `memes_gestes.py` : 84 suites et 4114 commandes de plus, dont 3465 au hasard, pareil hors écarts ci-dessous. Le lâcher entre dans les mille gestes au hasard. `test_lane_insertion`, `test_nested_drop_target` et la part « déplacer » de `test_zero_floor` traduits. `time_lock`, `time_signature`, `group_move_snap` et `caret_move_snap` verts. |
+| F (copier, couper, coller, onglets) | `memes_gestes.py` : 168 suites et 6821 commandes de plus, dont 4854 au hasard, pareil hors écarts ci-dessous ; essayé aussi sur 1300 suites de collages au hasard. Copier et coller entrent dans les mille gestes au hasard. `test_cross_project_import` traduit, sauf ce qui regarde les fichiers des consolidés (lot 7). `PART=1/4` joue une part des suites, pour en lancer plusieurs à la fois. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
 
@@ -188,6 +189,26 @@ dans le code, elle est maintenant dans la spec (I-GRP-04).
 - **Un son recouvert en son milieu, dont un côté est trop court pour rester** : le bord gardé est sans fondu, comme à une coupe (M-CRB-14). Les
   deux apps le font ; l'app Rust gardait l'ancien fondu.
 
+Écarts de l'étape F. Dans l'app Swift, **à corriger dans `main`** :
+
+- **Coller ailleurs, puis annuler** : des **commentaires collés seuls** n'ont pas leur pas ; annuler défait aussi le geste d'avant.
+- **Un collage refusé** pose un pas d'annulation vide.
+- **Coller après avoir annulé** : si le FX link du presse-papiers a disparu du projet, la copie nomme un bac absent. L'app Rust le remet, comme
+  une définition de consolidé ou une séquence MIDI disparue.
+- **Changer d'onglet après une coupe, puis annuler** : l'objet revient sans son côté Image, sa fenêtre d'éditeur ou sa séquence MIDI (I-PRJ-02).
+- **Changer d'onglet** lâche les commentaires sélectionnés ; les objets, non (I-PRJ-02).
+- **Coller plus bas que le clic, dans un groupe dont un enfant montre ses courbes** : la copie tombe deux lignes trop bas.
+- **Un envoi collé avec son aux** vise la copie (M-EDI-25) ; quelques cas gardent l'original pour cible.
+- **Copier des objets disparus** mais restés sélectionnés vide le presse-papiers.
+- **Couper une zone** lâche les commentaires sélectionnés ailleurs, si un objet sélectionné part avec elle.
+- **Par l'API** : le point d'insertion arrive en retard ; `project.open` vide le presse-papiers, l'interface le garde (l'app Rust aussi) ; un
+  projet jamais enregistré rend ses chemins sans leur « / ».
+
+Un clip MIDI coupé par une zone, dans un groupe, arrive fermé dans un autre projet ; l'app Swift l'y ouvre. Corrigé au passage dans l'app Rust :
+une zone qui coupe le début d'une prise en boucle relisait la séquence au lieu de garder ce que le clip montrait.
+
+À trancher plus tard : au-delà de **512 lignes**, les deux apps posent tout sur la même.
+
 À trancher plus tard : M-CRB-20 dit que chaque objet garde **50 ms** à lui hors d'un crossfade ; les deux apps en gardent 10, comme pour un
 reste recouvert (M-EDI-10).
 
@@ -201,6 +222,10 @@ de `test_lane_insertion` au lot 5 ; `debug.file_drop` au lot 3 ; `selection_snap
 Repoussés au lot 5, avec les menus : `selection.context_action`, `context_click`, `click`, donc le scénario `group_heal`, qui demande le menu. À
 l'étape G : `time_join_aux` (`aux.create`) et les cas
 7 à 11 de `test_speed_warp.swift` (points d'une courbe de vitesse).
+
+Repoussés depuis l'étape F : `cross_paste` demande les plugins, `cross_paste_group_offset` la lecture et un export, `tab_work` les consolidés. Un
+consolidé collé ailleurs attend le lot 7 pour savoir où sont ses fichiers ; un clip MPE qui suit la référence, le lot 5 (refusé d'ici là). Un
+dossier déplacé entre la copie et le collage n'est pas suivi par le presse-papiers.
 
 Coût, API comprise, 2 501 objets (L2-6) :
 
@@ -222,6 +247,10 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Annuler | 0,06 ms au plus ; une zone, 0,08 ms | |
 | Réunir | 0,5 ms | 0,7 Mo |
 | Éclater | 0,33 ms | 0,4 Mo |
+| Copier un objet | 0,10 ms | |
+| Coller, couper un objet | 0,22 et 0,39 ms | 0,9 Mo au plus |
+| Tout copier, tout coller (1 043 objets en haut) | 7 et 85 ms ; 47 ms ailleurs | |
+| Changer d'onglet | 0,13 ms | |
 | Lâcher : ailleurs dans le temps, sur une autre ligne, en copie | 0,20 à 0,37 ms | 1,0 Mo au plus |
 | Insérer une ligne tout en haut | 0,57 ms | 41 Mo (tout descend) |
 | Zone d'une ligne : effacer, répéter, glisser | 0,6 à 0,9 ms | 1,5 Mo au plus |

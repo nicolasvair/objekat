@@ -7,8 +7,8 @@ use objekat_edition::historique::{Historique, PAS, meme};
 use objekat_edition::objets::{self, Place};
 use objekat_edition::zone::Zone;
 use objekat_edition::{
-    Atelier, Refus, Selection, allure, arbre, coupe, eclate, groupes, lacher, midi, place, recouvre, reglages, reunir, tempo,
-    temps, zone,
+    Atelier, Refus, Selection, allure, arbre, coupe, eclate, groupes, lacher, midi, place, presse, recouvre, reglages, reunir,
+    tempo, temps, zone,
 };
 use objekat_modele::document::Grille;
 use objekat_modele::montre::{self, Mots};
@@ -324,10 +324,10 @@ fn select_all_takes_the_group_one_is_in() {
     let d = projet(json!([son(1, 0, 0.0, 1.0), g]));
     let mut s = Selection::default();
     s.prendre(&[id(3)]);
-    s.tout_prendre(&d);
+    s.tout_prendre(&d, None);
     assert_eq!(s.objets(&d), [id(3), id(4)]);
     s.prendre(&[id(1), id(3)]);
-    s.tout_prendre(&d);
+    s.tout_prendre(&d, None);
     assert_eq!(s.objets(&d), [id(1), id(9)]);
     s.prendre(&[id(9), id(3)]);
     assert_eq!((s.objets(&d).len(), s.effectifs(&d)), (2, vec![id(9)]));
@@ -667,6 +667,9 @@ fn verifier(d: &Document, geste: &str) {
         }
     });
     d.parcourir(&mut |o| assert!(o.sends.iter().all(|s| aux.contains(&s.aux_id)), "{geste} : un envoi dans le vide"));
+    let bacs: HashSet<Id> = d.fx_links.iter().map(|l| l.id).collect();
+    let connu = |p: &Plugin| p.fx_block.as_ref().is_none_or(|b| bacs.contains(&b.link_id));
+    d.parcourir(&mut |o| Plugin::parcourir(&o.plugins, &mut |p| assert!(connu(p), "{geste} : un bac que le projet n'a pas")));
 }
 
 /// Mille gestes au hasard, graine fixe : toujours vrai après chacun, et tout annuler rend le départ.
@@ -685,6 +688,8 @@ fn a_thousand_gestures_keep_the_project_sound() {
         (graine >> 33) % n
     };
     let modele = lu(0, 0.0, 1.0, 1.0);
+    // Le presse-papiers passe d'un tour à l'autre, donc d'un projet à l'autre.
+    let mut copie: Option<presse::Presse> = None;
     for _ in 0..25 {
         let (mut d, mut h) = (depart.clone(), Historique::default());
         for _ in 0..40 {
@@ -692,7 +697,7 @@ fn a_thousand_gestures_keep_the_project_sound() {
             d.parcourir(&mut |o| tous.push(o.id));
             let Some(qui) = (!tous.is_empty()).then(|| tous[hasard(tous.len() as u64) as usize]) else { break };
             let (t, ligne, duree) = (hasard(14000) as f64 / 1000.0 - 1.0, hasard(5) as i64, 0.02 + hasard(5000) as f64 / 1000.0);
-            let (geste, mut suite) = (hasard(25), vec![qui]);
+            let (geste, mut suite) = (hasard(28), vec![qui]);
             let (debut, mut lignes) = (t.max(0.0), std::collections::BTreeSet::from([ligne]));
             lignes.extend((0..hasard(4) as i64).map(|i| ligne + i));
             let zone = Zone { debut, fin: debut + duree, lignes, regle: hasard(4) == 0 };
@@ -772,6 +777,23 @@ fn a_thousand_gestures_keep_the_project_sound() {
                     let autre = tous[hasard(tous.len() as u64) as usize];
                     _ = lacher::lacher_un_bord(&mut a, &[qui], &[], hasard(2) == 0, t - 5.0);
                     _ = lacher::porter_un_bloc(&mut a, autre, &[qui], &[], ligne - 2, hasard(2) == 0);
+                }
+                24 => {
+                    let prise = match hasard(3) {
+                        0 => presse::Presse::copier_la_zone(&d, &zone, a.ids, &mots),
+                        _ => presse::Presse::copier(&d, &[qui], &[]),
+                    };
+                    copie = prise.or(copie);
+                    suite.clear();
+                }
+                25 | 26 => {
+                    suite.clear();
+                    let ou = presse::Point { temps: debut, ligne: Some(ligne * 2), d_ailleurs: hasard(3) == 0 };
+                    if let Some(c) = &copie
+                        && let Ok(colle) = presse::coller(&mut a, c, ou)
+                    {
+                        suite = colle.objets;
+                    }
                 }
                 _ => {
                     let son: Value =

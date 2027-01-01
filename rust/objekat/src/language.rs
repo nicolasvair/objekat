@@ -30,6 +30,11 @@ pub enum Text {
     StemInfo,
     JoinTitle,
     JoinInfo,
+    DroppedSends,
+    DroppedSend,
+    DroppedSendsInfo,
+    AlreadyOpen,
+    AlreadyOpenInfo,
 }
 
 /// Le texte, ses `%1`, `%2`… remplacés.
@@ -81,6 +86,23 @@ pub fn say(language: &str, text: Text, values: &[&str]) -> String {
             "La zone traverse : %1.\n\nRéunir : les groupes et les aux ne sont pas coupés, l’opération se fait dedans et ils s’allongent ou raccourcissent.\nGarder coupés : chacun est coupé en morceaux.",
             "The zone crosses: %1.\n\nJoin: the groups and auxes are not cut, the edit happens inside them and they get longer or shorter.\nKeep cut: each one is split into pieces.",
             "La zona atraviesa: %1.\n\nUnir: los grupos y los aux no se cortan, la edición se hace dentro y se alargan o acortan.\nMantener cortados: cada uno se divide en trozos.",
+        ],
+        Text::DroppedSends => ["Envois retirés", "Sends removed", "Envíos quitados"],
+        Text::DroppedSend => [
+            "Un envoi visait un aux qui n'est pas dans la copie : il a été retiré, avec ses plugins et sa courbe.",
+            "One send aimed at an aux that is not in the copy: it was removed, with its plugins and its curve.",
+            "Un envío apuntaba a un aux que no está en la copia: se quitó, con sus plugins y su curva.",
+        ],
+        Text::DroppedSendsInfo => [
+            "%1 envois visaient un aux qui n'est pas dans la copie : ils ont été retirés, avec leurs plugins et leurs courbes.",
+            "%1 sends aimed at an aux that is not in the copy: they were removed, with their plugins and their curves.",
+            "%1 envíos apuntaban a un aux que no está en la copia: se quitaron, con sus plugins y sus curvas.",
+        ],
+        Text::AlreadyOpen => ["Fichier déjà ouvert", "File Already Open", "Archivo ya abierto"],
+        Text::AlreadyOpenInfo => [
+            "Ce fichier est déjà ouvert dans un autre onglet.",
+            "This file is already open in another tab.",
+            "Este archivo ya está abierto en otra pestaña.",
         ],
     };
     let text = match language {

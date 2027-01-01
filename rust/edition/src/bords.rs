@@ -48,11 +48,12 @@ fn commencer_a(o: &mut Objet, debut: f64, duree: f64, cadre: &Cadre, sequences: 
     } else if duree < o.fade_in + o.fade_out {
         o.fade_in = duree - o.fade_out;
     }
-    avancer(o, debut, duree, cadre, sequences, ids);
+    avancer(o, debut, duree, true, cadre, sequences, ids);
 }
 
-/// La même chose sans toucher aux fondus ; notes et motif gardent leurs instants.
-pub(crate) fn avancer(o: &mut Objet, debut: f64, duree: f64, cadre: &Cadre, sequences: &[Sequence], ids: Ids) {
+/// La même chose sans toucher aux fondus ; notes et motif gardent leurs instants. `relire` : une prise en boucle montre ce que sa séquence
+/// a là ; sinon, comme à une coupe, elle garde ce qui lui reste.
+pub(crate) fn avancer(o: &mut Objet, debut: f64, duree: f64, relire: bool, cadre: &Cadre, sequences: &[Sequence], ids: Ids) {
     let avant = o.start_time;
     let delta = debut - avant;
     let hublot = if delta.abs() > 1e-12 { o.hublot(debut, true) } else { None };
@@ -61,7 +62,7 @@ pub(crate) fn avancer(o: &mut Objet, debut: f64, duree: f64, cadre: &Cadre, sequ
         decaler_le_motif(o, h.deplace, cadre, sequences, ids);
         (o.loop_range_start, o.loop_range_end) = (Some(h.debut), Some(h.fin));
     }
-    if o.est_midi() && !midi::regarder(o, cadre.noires(avant, avant + delta), cadre, sequences, ids) {
+    if o.est_midi() && !(relire && midi::regarder(o, cadre.noires(avant, avant + delta), cadre, sequences, ids)) {
         midi::morceau(o, avant, delta, None, cadre, sequences, ids);
     }
 }

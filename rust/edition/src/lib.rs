@@ -16,6 +16,7 @@ pub mod midi;
 pub mod notes;
 pub mod objets;
 pub mod place;
+pub mod presse;
 pub mod recouvre;
 pub mod reglages;
 pub mod reunir;
@@ -73,6 +74,8 @@ pub enum Refus {
     ReunirImpossible,
     /// Il faudrait écrire dans les notes la hauteur que la référence leur donne (lot 5).
     ReunirAccord,
+    /// La même chose en collant dans un autre projet (M-MID-44).
+    CollerAccord,
     EclaterBoucle,
     EclaterCoupes,
     EclaterLignes,
@@ -142,6 +145,7 @@ impl fmt::Display for Refus {
             Self::ReunirSons => f.write_str("audio clips join only when they are one source, continuous and touching"),
             Self::ReunirImpossible => f.write_str("a looping object, an infinite bus, a consolidated group, an open session, an ARA source or a render under way prevents the join"),
             Self::ReunirAccord => f.write_str("an MPE clip that follows the tuning reference cannot be joined to one that does not yet"),
+            Self::CollerAccord => f.write_str("an MPE clip that follows the tuning reference cannot be pasted into another project yet"),
             Self::EclaterBoucle => f.write_str("a looping object cannot be exploded"),
             Self::EclaterCoupes => f.write_str("'cuts' must be strictly increasing and strictly inside the object"),
             Self::EclaterLignes => {

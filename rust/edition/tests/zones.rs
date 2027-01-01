@@ -223,3 +223,22 @@ fn a_dragged_zone_moves_what_it_covers_unless_an_infinite_bus_is_there() {
     faire(&mut d, |a| zone::glisser(a, &zone(1.0, 2.0, &[0]), 5.0, 0, false)).unwrap().unwrap();
     assert_eq!(places(&d.items)[..3], [(0, 0.0, 1.0), (0, 2.0, 4.0), (0, 6.0, 7.0)]);
 }
+
+/// Une zone qui coupe le début d'une prise en boucle masque ses notes ; elle ne relit pas la séquence, comme le ferait un bord tiré.
+#[test]
+fn cutting_the_start_of_a_loop_take_keeps_what_it_holds() {
+    let note =
+        |n: u8, debut: f64| json!({"id": id(n).to_string(), "pitch": 60, "startBeat": debut, "lengthBeats": 0.2, "velocity": 9});
+    let mut o = son(1, 0, 0.0, 4.0);
+    o["kind"] = json!({"type": "midiClip", "lengthBeats": 8, "notes": [note(20, 0.0), note(21, 7.75)]});
+    o["midiSequence"] = json!({"id": id(5).to_string(), "offsetBeats": 2});
+    let suite = json!({"version": 61, "tempo": 120, "gridMode": "TIME", "items": [o],
+        "midiSequences": [{"id": id(5).to_string(), "notes": [note(30, 2.0), note(31, 9.75)]}]});
+    let mut d = Document::lire(suite.to_string().as_bytes()).unwrap();
+    faire(&mut d, |a| zone::effacer(a, &zone(0.0, 3.8, &[0])));
+    let o = d.trouver(id(1)).unwrap();
+    let objekat_modele::Genre::Midi(m) = &o.kind else { panic!() };
+    let notes: Vec<_> = m.notes.iter().map(|n| (n.id.unwrap(), (n.start_beat * 1e6).round() / 1e6)).collect();
+    let longueur = (m.length_beats * 1e6).round() / 1e6;
+    assert_eq!((longueur, notes, o.midi_sequence.as_ref().unwrap().offset_beats), (0.4, vec![(id(21), 0.15)], 9.6));
+}

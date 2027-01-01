@@ -8,6 +8,7 @@ use crate::notes::{self, Montre, montres};
 use crate::recouvre::{MIETTE, creuser};
 use crate::{Refus, croises, midi, objets, recouvre, tempo};
 use objekat_modele::courbes::Commentaire;
+use objekat_modele::document::Grille;
 use objekat_modele::montre::{lignes, montre_ses_enfants, place_a_la_ligne};
 use objekat_modele::tempo::Cadre;
 use objekat_modele::{Document, Genre, Id, Objet};
@@ -150,7 +151,7 @@ fn percer(a: &mut Atelier, id: Id, temps: &Range<f64>) -> Option<Id> {
         // La matière retirée emporte sa part du fondu (M-EDI-13).
         a.avec(id, |o, cadre, sequences, ids| {
             o.fade_in = (o.fade_in - (jusqu - debut)).max(0.0);
-            bords::avancer(o, jusqu, fin - jusqu, cadre, sequences, ids);
+            bords::avancer(o, jusqu, fin - jusqu, false, cadre, sequences, ids);
             serrer_les_fondus(o);
         });
         if !hublot {
@@ -402,6 +403,12 @@ pub(crate) fn copier(a: &mut Atelier, modeles: Vec<Morceau>, delta: f64) -> Vec<
 
 /// Pose ces copies ; elles prennent le tempo de l'endroit, et ce qu'elles recouvrent leur laisse la place.
 pub(crate) fn poser(a: &mut Atelier, arrivants: Vec<Arrivant>) -> Vec<Id> {
+    let mesures = a.doc.grid_mode == Grille::Bpm;
+    poser_en(a, arrivants, mesures)
+}
+
+/// La même chose ; `mesures` : elles gardent leur place dans la musique.
+pub(crate) fn poser_en(a: &mut Atelier, arrivants: Vec<Arrivant>, mesures: bool) -> Vec<Id> {
     let ids: Vec<Id> = arrivants.iter().map(|n| n.objet.id).collect();
     let suites: Vec<(Id, Cadre, f64)> = arrivants.iter().map(|n| (n.objet.id, n.cadre.clone(), n.avant)).collect();
     for n in arrivants {
@@ -409,7 +416,7 @@ pub(crate) fn poser(a: &mut Atelier, arrivants: Vec<Arrivant>) -> Vec<Id> {
     }
     for (id, cadre, avant) in &suites {
         crate::groupes::donner_une_ligne(&mut a.doc, *id);
-        crate::place::reposer(a, *id, cadre, *avant);
+        crate::place::reposer_en(a, *id, cadre, *avant, mesures);
     }
     ids.iter().for_each(|id| recouvre::regler(a, *id));
     ids
@@ -430,16 +437,16 @@ fn a_la_ligne(doc: &Document, affichee: i64, sauf: &HashSet<Id>) -> (Option<Id>,
     place_a_la_ligne(&lignes(doc), doc, affichee, |g| sauf.contains(&g.id))
 }
 
-/// Ces places acceptent ces objets.
-fn acceptent<'o>(doc: &Document, places: impl Iterator<Item = (&'o Objet, (Option<Id>, i64))>) -> Result<(), Refus> {
+/// Ces places acceptent ces objets. Un groupe instrument refuse avant la ligne d'un infini.
+pub(crate) fn acceptent<'o>(doc: &Document, places: impl Iterator<Item = (&'o Objet, (Option<Id>, i64))>) -> Result<(), Refus> {
+    let mut ligne_prise = false;
     for (o, (groupe, ligne)) in places {
         match groupe {
             Some(g) => objets::accepte(doc, g, std::iter::once(o))?,
-            None if doc.items.iter().any(|b| b.est_bus_infini() && b.lane == ligne) => return Err(Refus::LigneInfinie),
-            _ => {}
+            None => ligne_prise |= doc.items.iter().any(|b| b.est_bus_infini() && b.lane == ligne),
         }
     }
-    Ok(())
+    if ligne_prise { Err(Refus::LigneInfinie) } else { Ok(()) }
 }
 
 /// Le chemin permis : ce qui commence après zéro n'y passe pas.

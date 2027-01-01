@@ -20,13 +20,13 @@ use std::collections::{BTreeSet, HashSet};
 
 type R = Registry<Session>;
 
-const SUR_COUPE: Param = Param {
+pub const SUR_COUPE: Param = Param {
     name: "mapping_on_cut",
     kind: "string",
     required: false,
     doc: "What becomes of the MAPPINGS aimed at an object this cut leaves in two pieces: 'left' (they stay on the left piece), 'right' (they move to the right one), 'both' (they stay AND an independent copy aims at the right piece) or 'remove'. Absent = the session's policy (`mapping.set_cut_policy`, default 'left' — the interface would ask). A cut that keeps one side asks nothing: the mappings follow the survivor. The answer says what was done (`mapping_*`).",
 };
-const PLUGINS: Param = Param {
+pub const PLUGINS: Param = Param {
     name: "copied_plugins",
     kind: "string",
     required: false,
@@ -305,7 +305,7 @@ fn oter_la_zone(s: &mut Session, r: &R, p: &Params) -> Answer {
     selection(s, r, p)
 }
 
-fn la_zone(s: &Session) -> Result<Zone, Error> {
+pub fn la_zone(s: &Session) -> Result<Zone, Error> {
     s.project.reperes.zone.clone().ok_or_else(|| impossible("no time selection"))
 }
 

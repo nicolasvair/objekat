@@ -6,7 +6,7 @@
 Sur Mac. Ni fenêtre, ni son, ni vraie carte ; dossier d'utilisateur jetable. Chaque suite part d'un projet d'essai. Les différences voulues sont
 celles d'aller_retour.py. Dans un geste, « <ici> » est le dossier de l'app (les sons d'essai y sont) et « $1 » le premier objet que la suite a posé.
 """
-import json, os, random, re, shutil, subprocess, sys, wave
+import json, os, random, re, shutil, subprocess, sys, unicodedata, wave
 import aller_retour
 from aller_retour import App, FIX, diff, normal
 
@@ -253,6 +253,35 @@ def lachers():
         yield "lâcher au hasard %d" % graine, "complet", [(c, json.loads(json.dumps(p))) for c, p in gestes]
 
 
+def collages():
+    """Copier, couper, coller, dans le même projet et d'un onglet à l'autre."""
+    S, MIDI, KICK, AUX, INST, IMAGE, B, VIDE = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("64", "66", "68", "05", "69", "6A", "6D", "6B")); N0, N1 = ("000000A%d-0000-4000-8000-0000000000A%d" % (n, n) for n in (0, 1))
+    tous = [S, MIDI, KICK, AUX, INST, IMAGE, B, G, VIDE, INFINI]; lu, sel, tete = ("object.list", {}), ("selection.get", {}), ("transport.state", {}); copie, coupe = ("clipboard.copy", {}), ("clipboard.cut", {}); colle = lambda **p: ("clipboard.paste", p); zcopie, zcoupe = ("timesel.copy", {}), ("timesel.cut", {})
+    add = lambda l, s=0, d=1.5, **p: ("object.add", dict(path="<ici>/stereo.wav", lane=l, start=s, duration=d, **p)); ouvre = lambda i, o=True: ("group.expand", dict(id=i, expanded=o)); pris = lambda *i, **p: ("selection.set", dict(ids=list(i), **p)); ici = lambda l, t: ("caret.set", dict(lane=l, time=t)); z = lambda a, b, *l: ("timesel.set", dict(start=a, end=b, lanes=list(l)))
+    neuf = [("tab.new", {})]; va = lambda n: ("tab.select", dict(index=n)); onglets, vide = ("tab.list", {}), ("selection.clear", {}); annuler = [("edit.undo", {})] * 4 + [("edit.redo", {})] * 4; note = lambda i: ("debug.move_drop", dict(comment=i, dt=0, dl=0)); grille = lambda m: ("project.set_grid_mode", dict(mode=m))
+    yield "coller", "format-59", [("selection.clear", {}), copie, coupe, zcopie, zcoupe, colle(copied_plugins="x"), add(0, 1), add(1, 2), pris("$1", "$2"), copie, sel, ici(3, 5), colle(), sel, tete, ici(3, 7.5), colle(), tete, ici(0, 1.5), colle(copied_plugins="none"), pris("$1"), coupe, sel, ici(1, 4), colle(copied_plugins="copy"), sel, lu] + annuler
+    for p in ({}, dict(copied_plugins="copy"), dict(copied_plugins="none")):
+        for i in tous:
+            yield "coller %s %s" % (i[6:8], p), "complet", [pris(i), copie, ici(20, 30), colle(**p), sel, tete, lu, ici(20, 40), colle(**p), ("edit.undo", {}), pris(i), coupe, ici(18, 40), colle(**p), sel, lu] + annuler
+        yield "coller tout %s" % p, "complet", [("selection.all", {}), copie, ici(0, 40), colle(**p), sel, tete, lu, ici(3, 2), colle(**p), lu] + annuler
+        yield "coller une zone %s" % p, "complet", [z(1, 3, 0, 1, 2, 3, 4, 5, 6), zcopie, colle(**p), tete, ("timesel.clear", {}), ici(12, 20), colle(**p), sel, z(30, 31, 14, 15), colle(**p), tete, lu, z(.5, 2.5, 0, 1, 2), zcoupe, ici(3, 6), colle(**p), lu] + annuler
+        for m in ("bpm", "time"):
+            yield "coller ailleurs %s %s" % (m, p), "complet", [grille(m), ("selection.all", {}), copie] + neuf + [ici(0, 1), colle(**p), sel, tete, lu, onglets, ici(20, 10), colle(**p), lu, ("edit.undo", {}), va(1), vide, sel, lu, ici(20, 30), colle(**p), lu, onglets]
+            for i in tous:
+                yield "coller ailleurs %s %s %s" % (i[6:8], m, p), "complet", [grille(m), pris(i), copie] + neuf + [("project.set_tempo", dict(bpm=75)), grille(m), ici(2, 3), colle(**p), sel, tete, ici(5, 9), colle(**p), lu]
+    yield "coller zone ailleurs", "complet", [z(1, 3, 0, 1, 2, 3, 4, 5, 6), zcopie] + neuf + [colle(), sel, tete, ici(4, 9), ("timesel.clear", {}), ici(4, 9), colle(), tete, lu, va(1), ici(4, 9), colle(), lu]
+    yield "coller dans un groupe", "complet", [ouvre(G), add(40, 0), add(41, 1), pris("$1", "$2"), copie, lu] + [x for l in range(14) for x in (ici(l, 2), colle(), sel, lu, ("edit.undo", {}))]
+    yield "coller des commentaires", "complet", [ouvre(G)] + [x for n in (N0, N1, None) for x in (*([note(n)] if n else [("selection.all", {})]), sel, copie, ici(6, 9), colle(), sel, lu, ici(1, 2), colle(), coupe, sel, ("edit.undo", {}))] + neuf + [ici(0, 1), colle(), sel, lu]
+    yield "coller après un autre projet", "complet", [pris(S), copie, ("tab.open", dict(path="<fichier>", discard=True)), ici(20, 5), colle(), sel, ("tab.open", dict(path="<fichier>")), ("tab.open", dict(path="<fichier>", discard=True)), onglets, ici(20, 5), colle(), lu]
+    yield "onglets", "format-59", [onglets] + neuf + [onglets] + neuf + [("project.set_tempo", dict(bpm=90)), ("tab.move", dict(index=3, to=1)), ("tab.move", dict(index=3, to=4)), ("tab.move", dict(index=3)), ("tab.select", {}), ("tab.select", dict(index=9)), ("tab.select", dict(id="x")), ("tab.close", dict(index=1)), va(2), ("tab.close", dict(index=1)), ("tab.close", dict(index=1, discard=True)), onglets, ("tab.open", dict(path="/rien")), ("tab.open", {}), ("tab.open", dict(path="<fichier>")), ("project.open", dict(path="<fichier>")), onglets, ("tab.close", {}), ("tab.close", {}), onglets, ("app.set_dialog_policy", dict(policy="ask"))]
+    for graine in range(int(os.environ.get("TIRAGES", 60))):
+        r = random.Random(4100 + graine); un = lambda: r.choice(tous + ["$1", "$2", "$3", SON]); choix = lambda: r.choice([{}, {}, dict(copied_plugins="copy"), dict(copied_plugins="none")]); gestes = ([("project.set_tempo_map", dict(points=VITE))] if graine % 3 == 0 else []) + [grille(r.choice(["bpm", "time"])), add(40, 0), add(41, 1), add(42, 2), ouvre(G), pris(S), copie] + (neuf + [("project.set_tempo", dict(bpm=97)), va(1)] if graine % 2 else [])
+        for _ in range(16):
+            gestes += r.choice([lambda: [pris(un(), un(), un()), r.choice([copie, copie, coupe])], lambda: [z(a := round(r.uniform(0, 9), 2), a + round(r.uniform(.1, 5), 2), *r.sample(range(14), r.randint(1, 6))), r.choice([zcopie, zcopie, zcoupe])], lambda: [note(r.choice([N0, N1])), copie], lambda: [("selection.all", {}), copie],
+                *[lambda: [("timesel.clear", {}), ici(r.randint(0, 16), round(r.uniform(0, 12), 2)), colle(**choix())]] * 3, lambda: [ouvre(r.choice([G, VIDE]), r.random() < .7)], lambda: [("edit.undo", {})] * 2, lambda: [("edit.redo", {})], lambda: [("object.set_infinite", dict(id=r.choice([AUX, VIDE]), on=r.random() < .7))], *([lambda: [va(r.choice([1, 2])), vide]] * 2 if graine % 2 else [])])()
+        yield "coller au hasard %d" % graine, "complet", [(c, json.loads(json.dumps(p))) for g in gestes for c, p in (g, sel)]
+
+
 def suites():
     temps = [-1, 0, 2.25, 8.5, 30]
     un_tempo = [("project.set_tempo", dict(bpm=b)) for b in (90, 90, 97.123456, 5, 900, 0, "x")]
@@ -287,7 +316,7 @@ def suites():
     yield from reglages()
     yield from coupes()
     yield from groupes()
-    yield from zones(); yield from reunions(); yield from lachers()
+    yield from zones(); yield from reunions(); yield from lachers(); yield from collages()
 
 
 def ranger(x):
@@ -295,6 +324,17 @@ def ranger(x):
     for v in x.values() if isinstance(x, dict) else x if isinstance(x, list) else (): ranger(v)
     for k in {"items", "children", "comments"} & set(x) if isinstance(x, dict) else ():
         if isinstance(x[k], list): x[k].sort(key=lambda o: (o.get("lane", 0), o["startTime"], o["duration"], o.get("text", "")))
+
+
+def sans_reperes(x):
+    """Un collage de l'app Swift laisse au repère d'un envoi l'aux d'origine, ou le refait sans le nom que le fichier d'essai lui donne."""
+    for v in x.values() if isinstance(x, dict) else x if isinstance(x, list) else (): sans_reperes(v)
+    if isinstance(x, list): x[:] = [p for p in x if not (isinstance(p, dict) and p.get("sendMarker"))]
+
+
+def bac_perdu(projet):
+    """Un plugin nomme un bac que le projet n'a pas."""
+    texte = json.dumps(projet["items"]); return bool(set(re.findall(r'"linkID": "([^"]+)"', texte)) - {b["id"] for b in projet.get("fxLinks", [])})
 
 
 def trop_long(objets): return any(max(o.get("fadeIn", 0), o.get("fadeOut", 0)) > o["duration"] + 1e-9 or trop_long(o["kind"].get("children") or []) for o in objets)
@@ -305,6 +345,7 @@ def main():
     try:
         vues = set(); sons(swift.home); sons(rust.home)
         a_jouer = [(s, 0) for s in suites() if not sys.argv[3:] or any(x in s[0] for x in sys.argv[3:])]; n = 0
+        k, sur = map(int, os.environ.get("PART", "0/1").split("/")); a_jouer = a_jouer[k::sur]                   # PART=1/4 : la deuxième part sur quatre, pour en lancer plusieurs à la fois
         while a_jouer:
             (nom, projet, suite), essai = a_jouer.pop(0); n += 1
             for cmd in sorted({c for c, _ in suite if not c.startswith("debug.")} - vues):
@@ -312,19 +353,21 @@ def main():
                 bad += bool(d); [print("help %s  %s" % (cmd, x)) for x in d]
             connus = open("%s/%s.objekat" % (FIX, projet), encoding="utf-8").read().upper()
             for app in (swift, rust):
+                for _ in range(app.ask("tab.list")["count"] - 1): app.ask("tab.close", discard=True)
                 ici = "%s/s%d" % (app.home, n); os.makedirs(ici); shutil.copy("%s/%s.objekat" % (FIX, projet), ici + "/a.objekat")
                 app.ask("project.new"); app.ask("project.open", path=ici + "/a.objekat", repair_plugin_ids=False); app.ask("selection.clear")       # l'app Swift garde la zone et le point d'insertion du projet d'avant
-            faux = 0; rien = False; poses = {swift: [], rust: []}
-            garde = False
+            faux = 0; rien = seuls = False; poses = {swift: [], rust: []}
+            garde = False; perdu = {}
             for i, (cmd, p) in enumerate(suite):
-                garde |= "keep" in p or cmd == "timesel.group"
+                garde |= "keep" in p or cmd in ("timesel.group", "timesel.copy", "timesel.cut")
                 def vu(app):
-                    vrai = re.sub(r"\$(\d+)", lambda m: (poses[app][int(m[1]) - 1:] or ["000000EE-0000-4000-8000-0000000000EE"])[0], json.dumps(p).replace("<ici>", app.home)); r = app.ask(cmd, **json.loads(vrai))
+                    vrai = re.sub(r"\$(\d+)", lambda m: (poses[app][int(m[1]) - 1:] or ["000000EE-0000-4000-8000-0000000000EE"])[0], json.dumps(p).replace("<ici>", app.home).replace("<fichier>", "%s/s%d/a.objekat" % (app.home, n))); r = app.ask(cmd, **json.loads(vrai))
                     if cmd in ("object.add", "group.create", "midi.create_clip") and "id" in r: poses[app].append(r["id"])
-                    if cmd.startswith(("selection.", "object.split", "crossfade.sel", "timesel.", "caret.", "object.dup", "debug.timesel", "debug.trim_drop")): r = {k: sorted(v, key=str) if isinstance(v, list) else v for k, v in r.items()}          # l'app Swift les rend au hasard
+                    if cmd.startswith(("selection.", "object.split", "crossfade.sel", "timesel.", "caret.", "object.dup", "debug.timesel", "debug.trim_drop", "clipboard.")): r = {k: sorted(v, key=str) if isinstance(v, list) else v for k, v in r.items()}          # l'app Swift les rend au hasard
                     fait = app.ask("project.get_state"); la = json.dumps(fait)
                     for k in {"ids", "inspector_ids", "effective_ids", "comment_ids"} & set(r) if not cmd.startswith("selection.set") else (): r[k] = [x for x in r[k] if x in la]; r["count"] = len(r.get("ids", ()))
-                    if cmd == "transport.state": [r.pop(k) for k in ("playhead", *(("cursor", "displayed", "position") if "hasard" in nom else ()))]      # elle oublie d'amener la tête au curseur après un blanc inséré, et déplace le curseur en retard
+                    if cmd == "transport.state": [r.pop(k) for k in ("playhead", *(("cursor", "displayed", "position") if "hasard" in nom or "coller" in nom else ()))]      # elle oublie d'amener la tête au curseur après un blanc inséré, et déplace le curseur en retard
+                    if "coller" in nom and isinstance(r.get("caret"), dict): r["caret"].pop("time", None)          # le même retard
                     r.pop("engine_loop", None)
                     if "selection" in r: r["selection"] = [x for x in r["selection"] if x in la]                 # l'app Swift garde ceux qu'une annulation a enlevés
                     if cmd == "group.create" and "no group created" in r.get("error", ""):                       # fait, mais caché dans un groupe fermé : elle ne le retrouve pas
@@ -333,17 +376,22 @@ def main():
                     if cmd == "midi.add_note" and NOTES in vrai: r = {}                                           # elle rend une autre note d'une prise partagée
                     if cmd in ("timesel.heal", "debug.move_drop") and "hasard" in nom and "error" in r: r["error"] = r["error"].split(":")[0]      # à plusieurs, elle donne la raison de l'un d'eux, tiré au hasard
                     if any(x in nom for x in ("zone", "lâcher", "insérer", "bloc", "bord", "verrou")): ranger(fait)
-                    return normal(json.loads(json.dumps([r, fait]).replace(app.home, "<ici>")), connus)
+                    if "coller" in nom:
+                        sans_reperes(fait); perdu[app] = bac_perdu(fait)
+                        if suite[i - 1][0] == "tab.select": r.pop("comment_ids", None)                            # au retour dans un onglet, elle a lâché les commentaires (I-PRJ-02)
+                    return normal(json.loads(unicodedata.normalize("NFC", re.sub(r'"(?=(%s|sons)/)' % re.escape(app.home[1:]), '"/', json.dumps([r, fait], ensure_ascii=False)).replace(app.home, "<ici>"))), connus)
                 a, b = vu(swift), vu(rust)
                 if cmd == "debug.trim_drop" and p.get("edge") == "end" and b[0].get("dt") == 0: rien = True      # un bord droit qui ne bouge pas : l'app Swift pose un pas vide, et relit les notes
+                if cmd == "clipboard.paste" and not a[0].get("ids", 1): seuls = True           # des commentaires seuls : pas de pas à eux, annuler défait aussi le geste d'avant
+                if cmd == "clipboard.paste" and "error" in a[0] and "error" in b[0]: rien = True                # refusé : elle pose un pas vide
                 if cmd == "group.eject" and "row of an infinite" in b[0].get("error", "") and "error" not in a[0]: break      # M-GRP-14 : l'app Swift l'y pose
                 d = [x for x in diff(a, b) if "/fileSize: '(rien)'" not in x and not (garde and x.endswith("isExpanded: False | True"))]; gestes += 1     # l'app Swift l'oublie sur une copie, et replie un groupe pour un morceau qu'elle retire
-                # Huit écarts voulus, où la suite s'arrête : ce pas vide ; un objet recouvert, puis rendu par l'annulation, qu'elle ne sélectionne plus ; une insertion qui replie au passage un groupe seul sur sa ligne ; un commentaire porté qu'elle perd avec son groupe recouvert ; l'envoi entre deux copies d'un glisser vise encore l'original (M-EDI-25) ; « copier » laisse liés les plugins d'une zone coupée en bout (M-EDI-24) ; une copie posée après celle d'un groupe ouvert change de
+                # Seize écarts voulus, où la suite s'arrête : ce pas vide ; ce collage de commentaires seuls ; un clip MIDI coupé par la zone, dans un groupe, qui arrive ouvert dans l'autre projet ; les commentaires sélectionnés, qu'elle lâche si un objet sélectionné part avec la zone coupée ; le côté Image, l'éditeur ou la séquence d'un objet coupé, qu'elle oublie si l'on change d'onglet avant d'annuler ; un collage plus bas que le clic, dans un groupe dont un enfant montre ses courbes ; un collage qui nomme un bac que l'annulation a retiré ; une copie d'objets disparus ; un groupe copié ouvert qu'elle replie ; un objet recouvert, puis rendu par l'annulation, qu'elle ne sélectionne plus ; une insertion qui replie au passage un groupe seul sur sa ligne ; un commentaire porté qu'elle perd avec son groupe recouvert ; l'envoi entre deux copies d'un glisser vise encore l'original (M-EDI-25) ; « copier » laisse liés les plugins d'une zone coupée en bout (M-EDI-24) ; une copie posée après celle d'un groupe ouvert change de
                 # ligne ; le reste d'un objet recouvert garde un fondu plus long que lui (M-CRB-14).
                 if cmd == "timesel.duplicate_time" and "nothing to duplicate" in b[0].get("error", "") and a[0].get("ids") and all(x.strip().startswith("/0/") for x in d): d = []      # rien ne s'est copié : elle répond l'original
                 double = cmd in ("object.duplicate", "timesel.duplicate_time")
-                if d and (rien or p.get("alt") and all("/auxID: " in x or "/fade" in x and trop_long(a[1]["items"]) for x in d) or double and p.get("copied_plugins") == "copy" and all("/plugins/" in x or "/fxLinks" in x for x in d) or double and all(re.search(r"/items/\d+/lane: ", x) for x in d)
-                          or cmd == "selection.get" and suite[i - 1][0] in ("edit.undo", "edit.redo") and all(set(a[0][k]) <= set(b[0][k]) for k in ("ids", "comment_ids"))
+                if d and (rien or cmd == "clipboard.paste" and all("/auxID: " in x or re.search(r"/children/\d+/(lane|pianoRollOpen): ", x) for x in d) or perdu.get(swift) and not perdu.get(rust) or any(c == "tab.select" for c, _ in suite[:i]) and all(re.search("/(imageSynoptics|editorLocks|midiSequences)", x) for x in d) or seuls and cmd in ("edit.undo", "edit.redo") or cmd.startswith("clipboard.") and "nothing selected" in b[0].get("error", "") or garde and cmd == "object.list" and len(a[0]["objects"]) < len(b[0]["objects"]) or p.get("alt") and all("/auxID: " in x or "/fade" in x and trop_long(a[1]["items"]) for x in d) or double and p.get("copied_plugins") == "copy" and all("/plugins/" in x or "/fxLinks" in x for x in d) or double and all(re.search(r"/items/\d+/lane: ", x) for x in d)
+                          or cmd == "selection.get" and suite[i - 1][0] in ("edit.undo", "edit.redo", "timesel.cut") and all(set(a[0][k]) <= set(b[0][k]) for k in ("ids", "comment_ids"))
                           or p.get("insert_row") is not None and all(x.endswith("isExpanded: False | True") for x in d) or p.get("comments") and not a[0].get("comment_ids", 1) and b[0].get("comment_ids")
                           or all(re.search(r"/fade(In|Out): ", x) for x in d) and trop_long(a[1]["items"])):
                     voulus += 1; break

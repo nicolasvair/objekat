@@ -3,6 +3,7 @@
 use crate::Refus;
 use crate::arbre::{chaque, modifier};
 use objekat_modele::courbes::{Cible, FormeFondu, Parametre};
+use objekat_modele::document::Stem;
 use objekat_modele::montre::Mots;
 use objekat_modele::objet::{Canaux, Couleur, Plugin};
 use objekat_modele::{Document, Genre, Id, Objet};
@@ -230,7 +231,7 @@ fn suivre_le_nom(doc: &mut Document, sources: &[Id], nom: &str) {
     if nom.is_empty() || !doc.fx_links.iter().any(suit) {
         return;
     }
-    let utiles = liens_utiles(doc);
+    let utiles = liens_du_projet(doc);
     let mut pris: HashSet<String> =
         doc.fx_links.iter().filter(|l| utiles.contains(&l.id) && !suit(l)).map(|l| l.name.clone()).collect();
     for l in doc.fx_links.iter_mut().filter(|l| suit(l)) {
@@ -243,15 +244,21 @@ fn suivre_le_nom(doc: &mut Document, sources: &[Id], nom: &str) {
 }
 
 /// Les FX links que quelque chose porte encore.
-pub fn liens_utiles(doc: &Document) -> HashSet<Id> {
+pub fn liens_du_projet(doc: &Document) -> HashSet<Id> {
+    liens_utiles(doc.items.iter().map(|o| &**o), &doc.stems)
+}
+
+pub(crate) fn liens_utiles<'o>(objets: impl Iterator<Item = &'o Objet>, stems: &[Stem]) -> HashSet<Id> {
     let mut utiles = HashSet::new();
     let mut voir = |p: &Plugin| utiles.extend(p.fx_block.as_ref().map(|b| b.link_id));
-    doc.parcourir(&mut |o| {
-        let chaines =
-            [&o.plugins, &o.instruments_clip, &o.instruments_groupe].into_iter().chain(o.sends.iter().map(|s| &s.plugins));
-        chaines.for_each(|c| Plugin::parcourir(c, &mut |p| voir(p)));
+    objets.for_each(|o| {
+        o.parcourir(&mut |o| {
+            let chaines =
+                [&o.plugins, &o.instruments_clip, &o.instruments_groupe].into_iter().chain(o.sends.iter().map(|s| &s.plugins));
+            chaines.for_each(|c| Plugin::parcourir(c, &mut |p| voir(p)));
+        });
     });
-    doc.stems.iter().for_each(|s| Plugin::parcourir(&s.plugins, &mut |p| voir(p)));
+    stems.iter().for_each(|s| Plugin::parcourir(&s.plugins, &mut |p| voir(p)));
     utiles
 }
 

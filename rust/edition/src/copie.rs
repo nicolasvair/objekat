@@ -25,6 +25,8 @@ pub enum Choix {
     Copier,
     /// Aucun ; les étages de gain restent, c'est son niveau.
     Rien,
+    /// Les plugins de l'original eux-mêmes : la copie attend d'être posée, et les renouvellera (presse-papiers).
+    Garder,
 }
 
 /// Un geste en cours : le document qu'il change, et ce qu'il doit encore à ses originaux.
@@ -151,6 +153,9 @@ impl<'a> Atelier<'a> {
     /// Le bac que porte la copie d'une série ; son FX link naît à la première copie du geste.
     fn lier(&mut self, serie: &[Plugin], hote: &Objet, paires: &mut Paires) -> Plugin {
         let tete: Vec<Id> = serie.iter().map(|p| p.id).collect();
+        // Un morceau qu'on colle porte encore les plugins de l'original : c'est lui qui entre dans le FX link, s'il est toujours là.
+        let original = self.doc.trouver(hote.id).is_none().then(|| qui_porte(&self.doc, tete[0])).flatten();
+        let hote = original.as_ref().unwrap_or(hote);
         let rang = self.attente.iter().position(|a| a.objet == hote.id && a.serie == tete).unwrap_or_else(|| {
             let mut definitions = Paires::new();
             let plugins: Vec<Plugin> = serie.iter().map(|p| self.definir(p, &mut definitions)).collect();
@@ -180,7 +185,7 @@ impl<'a> Atelier<'a> {
     }
 
     fn noms_pris(&self) -> std::collections::HashSet<String> {
-        let mut utiles = reglages::liens_utiles(&self.doc);
+        let mut utiles = reglages::liens_du_projet(&self.doc);
         utiles.extend(self.attente.iter().map(|a| a.lien));
         self.doc.fx_links.iter().filter(|l| utiles.contains(&l.id)).map(|l| l.name.clone()).collect()
     }
@@ -210,10 +215,13 @@ impl<'a> Atelier<'a> {
     /// `o`, ses plugins copiés selon le choix, ses courbes sur les copies. Il garde son identifiant ; un groupe, son contenu.
     pub fn chaines_neuves(&mut self, o: &Objet) -> Objet {
         let mut r = o.clone();
+        if self.choix == Choix::Garder {
+            return r;
+        }
         let mut paires = Paires::new();
         r.plugins = match self.choix {
             Choix::Lier => self.chaine(&o.plugins, Some(o), &mut paires),
-            Choix::Copier => self.chaine(&o.plugins, None, &mut paires),
+            Choix::Copier | Choix::Garder => self.chaine(&o.plugins, None, &mut paires),
             Choix::Rien => {
                 let mut nue = o.plugins.clone();
                 nue.garder(|p| p.send_marker.is_some() || p.visage_gain().is_some());
@@ -319,6 +327,16 @@ impl<'a> Atelier<'a> {
             });
         }
     }
+}
+
+fn qui_porte(doc: &Document, plugin: Id) -> Option<Objet> {
+    let mut qui = None;
+    doc.parcourir(&mut |o| {
+        if o.plugins.iter().any(|p| p.id == plugin) {
+            qui = Some(o.clone());
+        }
+    });
+    qui
 }
 
 /// Un plugin seul, ou un bloc parallèle qui n'en contient pas d'autre sorte : ce qui peut entrer dans un FX link.

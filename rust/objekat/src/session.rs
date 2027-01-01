@@ -1,13 +1,27 @@
 use crate::language::{Text, say};
 use crate::projet::{Chargement, Projet, charger, id};
 use objekat_api::{Host, Jobs};
+use objekat_edition::presse::Presse;
+use objekat_modele::Id;
 use objekat_modele::montre::Mots;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::time::SystemTime;
 
-/// Ce que les commandes pilotent. Un seul onglet jusqu'au lot 2.
+/// Un onglet ; celui qu'on montre a son projet dans la session.
+pub struct Tab {
+    pub id: Id,
+    parked: Option<Projet>,
+}
+
+/// Ce qui a été copié, et l'onglet d'où il vient tant que son projet y est encore.
+pub struct Clipboard {
+    pub content: Presse,
+    pub origin: Option<Id>,
+}
+
+/// Ce que les commandes pilotent.
 pub struct Session {
     pub language: &'static str,
     pub words: Mots,
@@ -17,9 +31,14 @@ pub struct Session {
     /// Ce qui a été dit sans fenêtre pour le montrer (`app.dialogs`), le plus récent à la fin.
     pub dialogs: VecDeque<Value>,
     pub jobs: Jobs,
-    pub tab: String,
+    /// Jamais vide.
+    pub tabs: Vec<Tab>,
+    pub active: usize,
+    /// Le projet de l'onglet montré.
     pub project: Projet,
     pub last_load: Option<Chargement>,
+    pub clipboard: Option<Clipboard>,
+    in_batch: bool,
 }
 
 impl Host for Session {
@@ -29,10 +48,12 @@ impl Host for Session {
     }
 
     fn batch_begins(&mut self) {
+        self.in_batch = true;
         self.project.historique.ouvrir(&self.project.doc);
     }
 
     fn batch_ends(&mut self) {
+        self.in_batch = false;
         self.project.historique.fermer(&self.project.doc);
     }
 }
@@ -47,9 +68,12 @@ impl Session {
             dialog_policy: "ask",
             dialogs: VecDeque::new(),
             jobs: Jobs::default(),
-            tab: id().to_string(),
+            tabs: vec![Tab { id: id(), parked: None }],
+            active: 0,
             project: Projet::vide(language),
             last_load: None,
+            clipboard: None,
+            in_batch: false,
         }
     }
 
@@ -70,6 +94,62 @@ impl Session {
         self.dialogs.push_back(json!({"title": say(self.language, title, &[]), "info": info, "answer": answer, "at": at}));
     }
 
+    /// L'onglet montré.
+    pub fn tab(&self) -> Id {
+        self.tabs[self.active].id
+    }
+
+    pub fn tab_project(&self, i: usize) -> &Projet {
+        self.tabs[i].parked.as_ref().unwrap_or(&self.project)
+    }
+
+    /// L'onglet qui tient ce fichier, même si son dossier a changé de place.
+    pub fn tab_of(&mut self, path: &Path) -> Option<usize> {
+        for p in self.tabs.iter_mut().filter_map(|t| t.parked.as_mut()).chain([&mut self.project]) {
+            let _ = p.suivre_le_dossier(); // parti : son ancien chemin ne sera le même fichier que personne
+        }
+        let holds = |i: &usize| self.tab_project(*i).chemin.as_ref().is_some_and(|c| objekat_systeme::meme_fichier(c, path));
+        (0..self.tabs.len()).find(holds)
+    }
+
+    /// Un projet vide dans un onglet neuf, montré.
+    pub fn new_tab(&mut self) {
+        self.tabs.push(Tab { id: id(), parked: Some(Projet::vide(self.language)) });
+        self.select_tab(self.tabs.len() - 1);
+    }
+
+    pub fn select_tab(&mut self, i: usize) {
+        let Some(mut shown) = self.tabs[i].parked.take() else { return };
+        // Un lot qui change d'onglet laisse un pas dans chacun.
+        if self.in_batch {
+            self.project.historique.fermer(&self.project.doc);
+            shown.historique.ouvrir(&shown.doc);
+        }
+        let left = std::mem::replace(&mut self.project, shown);
+        self.tabs[self.active].parked = Some(left);
+        self.active = i;
+    }
+
+    pub fn move_tab(&mut self, from: usize, to: usize) {
+        let shown = self.tab();
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.active = self.tabs.iter().position(|t| t.id == shown).expect("the tab shown is still there");
+    }
+
+    /// Ferme un onglet, jamais le dernier ; celui qu'on montrait laisse la place au suivant, sinon au précédent.
+    pub fn close_tab(&mut self, i: usize) {
+        if i == self.active {
+            self.select_tab(if i + 1 < self.tabs.len() { i + 1 } else { i - 1 });
+        }
+        self.tabs.remove(i);
+        self.active -= usize::from(self.active > i);
+    }
+
+    pub fn keep_copy(&mut self, content: Presse) {
+        self.clipboard = Some(Clipboard { content, origin: Some(self.tab()) });
+    }
+
     /// Lit un projet sans toucher à celui qui est ouvert.
     pub fn read(&self, path: &Path) -> (Option<Projet>, Chargement) {
         charger(path, &self.words)
@@ -81,6 +161,14 @@ impl Session {
         self.last_load = Some(load);
         let sends = result?;
         self.project = project.expect("an opening that succeeds gives a project");
+        if self.in_batch {
+            self.project.historique.ouvrir(&self.project.doc);
+        }
+        // Cet onglet tient un autre projet : ce qu'on y avait copié vient d'ailleurs.
+        let here = self.tab();
+        if let Some(c) = self.clipboard.as_mut().filter(|c| c.origin == Some(here)) {
+            c.origin = None;
+        }
         if self.project.plus_recent.is_some() {
             self.notify(Text::NewerTitle, say(self.language, Text::NewerInfo, &[&self.project.nom]));
         }
