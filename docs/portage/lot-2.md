@@ -121,7 +121,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | B | `memes_gestes.py` : 16 suites et 416 gestes de plus (poser, sélectionner, régler, enlever, dont 240 au hasard), pareil après chacun. |
 | C | `memes_gestes.py` : 84 suites et 1907 gestes de plus (déplacer, rogner, couper, recouvrir, croiser, dont 1462 au hasard), pareil. Mille gestes au hasard en `cargo test` : toujours vrai après chacun, tout annulé, tout refait. `crossfade_grab` vert. |
 | D | `memes_gestes.py` : 53 suites et 1567 gestes de plus (grouper, dissoudre, entrer, sortir, boucler, infini, vitesse, clip MIDI, dont 1151 au hasard), pareil hors écarts ci-dessous. Les mille gestes au hasard en font autant. `object_add_group` et `object_loop_tempo` verts. |
-| E, première moitié (zones, curseur, boucle, insérer, refermer, dupliquer) | `memes_gestes.py` : 96 suites et 2916 gestes de plus, dont 2010 au hasard, pareil hors écarts ci-dessous. Les gestes de zone entrent dans les mille gestes au hasard. `test_insert_time` et `test_comment_carve` traduits. `duplicate_time` vert. |
+| E, première moitié (zones, curseur, boucle, insérer, refermer, dupliquer) | `memes_gestes.py` : 96 suites et 3048 gestes de plus, dont 2060 au hasard, pareil hors écarts ci-dessous. Les gestes de zone entrent dans les mille gestes au hasard. `test_insert_time` et `test_comment_carve` traduits. `duplicate_time` vert. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
 
@@ -188,7 +188,7 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Boucler | 0,06 ms | trop peu pour se voir |
 | Vitesse | 0,10 ms | 0,3 Mo |
 | Rendre infini, tout en haut | 0,30 ms | 38 Mo |
-| Annuler | 0,06 ms au plus | |
+| Annuler | 0,06 ms au plus ; une zone, 0,08 ms | |
 | Zone d'une ligne : effacer, répéter, glisser | 0,6 à 0,9 ms | 1,5 Mo au plus |
 | Zone d'une ligne : refermer, insérer, dupliquer | 1,5 à 1,9 ms | 1,2 Mo au plus |
 | Zone de toutes les lignes | 8 à 30 ms | 60 Mo au plus (refermer : tout se déplace) |
