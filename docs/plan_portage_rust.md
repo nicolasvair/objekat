@@ -7,6 +7,9 @@ Volumes et dépendances relevés dans le code ; les avis et l'ordre sont des pro
 
 - L'interface passe de SwiftUI à Rust avec **egui**, pour macOS, Windows et Linux.
 - Le rendu de la timeline reste **celui d'aujourd'hui**.
+- **Priorité : légèreté, frugalité, performances.** Entre deux solutions, la plus légère l'emporte ; chaque lot se mesure
+  (mémoire, processeur au repos et en lecture, temps d'ouverture, taille de l'app).
+- **Dans la branche du portage, l'app Rust remplace directement l'app Swift** : pas de double version à faire vivre (P-01, P-10).
 
 ## 2. La règle du portage
 
@@ -70,12 +73,11 @@ Les prototypes restent jetables : on en reprend les idées et les tests, pas le 
 
 ## 6. À décider
 
-Avec ma proposition à chaque fois. Les trois premières bloquent le reste.
+Avec une proposition à chaque fois.
 
 | N° | Question | Proposition |
 |---|---|---|
-| P-01 | Remplacer l'app d'un coup, ou faire vivre les deux ? | Les deux : l'app Swift reste celle qu'on utilise jusqu'à ce que la Rust la vaille sur Mac. |
-| P-02 | Que devient l'app Swift pendant ce temps ? | Corrections seulement. Toute nouveauté ferait deux fois le travail. |
+| P-02 | Que devient `main`, l'app Swift, pendant ce temps ? | Corrections seulement. Toute nouveauté serait à refaire. |
 | P-03 | Par où commencer ? | La logique sans interface, jugée par les scénarios ; l'interface vient sur une base prouvée. |
 | P-04 | Mac d'abord, ou les trois ensemble ? | Mac d'abord pour juger contre l'existant ; les trois compilent et passent les tests dès le début. |
 | P-05 | Qu'est-ce que la première version utilisable ? | Ouvrir, éditer, écouter, exporter un projet audio avec ses plugins. Sans vidéo, Melodyne ni scripts. |
@@ -83,7 +85,6 @@ Avec ma proposition à chaque fois. Les trois premières bloquent le reste.
 | P-07 | macOS 12 et Intel restent-ils visés (M-APP-01) ? | Oui si egui et wgpu le permettent : à mesurer tôt. |
 | P-08 | Versions minimales de Windows et de Linux ? | Windows 10 et Ubuntu LTS ; X11, et Wayland par XWayland au début. |
 | P-09 | Jusqu'où « le même rendu » hors du Mac ? | Mêmes mesures et couleurs ; autre police et symboles redessinés, la licence de SF l'impose. |
-| P-10 | Même dépôt ? | Oui, à côté de l'app Swift : la spec, le moteur et les scénarios servent aux deux. |
 
 ## 7. L'ordre proposé
 
@@ -115,7 +116,7 @@ Une séance par domaine, dans l'ordre des lots. Une fiche courte `docs/portage/<
 4. **Preuves** : scénarios et tests qui disent que c'est fini.
 5. **Questions** : numérotées, avec une proposition.
 
-**Première séance : trancher P-01 à P-10, puis la fiche du lot 0.**
+**Première séance : trancher les questions P restantes, puis la fiche du lot 0.**
 
 ## 9. À vérifier avant de s'engager
 
