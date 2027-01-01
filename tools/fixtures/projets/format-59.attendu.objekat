@@ -75,7 +75,7 @@
  "tempo": 120,
  "timeSigDenominator": 4,
  "timeSigNumerator": 4,
- "version": 60,
+ "version": 61,
  "viewport": {
   "blockHeight": 40,
   "pixelsPerSecond": 120.5,

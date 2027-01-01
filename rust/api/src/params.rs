@@ -32,12 +32,21 @@ impl Params {
             v.as_i64().or_else(|| v.as_f64().filter(|d| d.fract() == 0.0 && d.abs() < 9e15).map(|d| d as i64))
         })
     }
+    pub fn opt_num(&self, key: &str) -> Result<Option<f64>, Error> {
+        self.get(key, "number", Value::as_f64)
+    }
     pub fn opt_bool(&self, key: &str) -> Result<Option<bool>, Error> {
         self.get(key, "bool", Value::as_bool)
     }
 
     pub fn str(&self, key: &str) -> Result<&str, Error> {
         self.opt_str(key)?.ok_or_else(|| missing(key, "string"))
+    }
+    pub fn int(&self, key: &str) -> Result<i64, Error> {
+        self.opt_int(key)?.ok_or_else(|| missing(key, "int"))
+    }
+    pub fn num(&self, key: &str) -> Result<f64, Error> {
+        self.opt_num(key)?.ok_or_else(|| missing(key, "number"))
     }
     pub fn bool(&self, key: &str) -> Result<bool, Error> {
         self.opt_bool(key)?.ok_or_else(|| missing(key, "bool"))

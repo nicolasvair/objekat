@@ -7,6 +7,9 @@ use std::time::Instant;
 pub trait Host: Sized + 'static {
     /// Ce qui est encore en cours, en clair : `wait_idle` attend que ce soit vide.
     fn in_flight(&self) -> Vec<String>;
+    /// Un `batch` commence, puis finit : tout ce qu'il a fait ne demande qu'un pas d'annulation.
+    fn batch_begins(&mut self) {}
+    fn batch_ends(&mut self) {}
 }
 
 /// Qui pose le pas d'annulation. Publié par `help` ; `Bus` prend effet avec l'annulation, au lot 2.

@@ -67,7 +67,7 @@ try:
         cmd("project.open", path=path, repair_plugin_ids=False); cmd("project.save")
         return path, read(path)
 
-    # 1. Chaque champ du format 60, puis un champ inconnu à chaque niveau.
+    # 1. Chaque champ du format 61, puis un champ inconnu à chaque niveau.
     whole = read(FIX + "/complet.objekat")
     path, back = through("complet", whole); note = back.pop("_readme")
     check("complete: nothing lost", same(whole, back) == [], same(whole, back)[:5])
@@ -82,13 +82,13 @@ try:
     # 2. Les vieux formats : la conversion est comparée à celle de l'app Swift par `cargo test` ; ici, elle est stable.
     for n in (25, 31, 42, 56, 59):
         old = read("%s/format-%d.objekat" % (FIX, n)); _, one = through("v%d" % n, old); _, two = through("v%db" % n, one)
-        check("format %d: opens, becomes format 60, then stays as it is" % n, one["version"] == 60 and same(one, two) == [], same(one, two)[:5])
+        check("format %d: opens, becomes format 61, then stays as it is" % n, one["version"] == 61 and same(one, two) == [], same(one, two)[:5])
     old["version"] = 24; f = os.path.join(R, "v24", "a.objekat"); write(f, old); before = cmd("app.info")["project_path"]
     check("format 24: refused with its reason", "format 24 is too old" in refused("project.open", path=f))
     check("refused: the open project stays", cmd("app.info")["project_path"] == before)
 
     # 3. Un projet plus récent, avec un objet d'un type inconnu : ouvert, jamais écrasé.
-    newer = read(FIX + "/complet.objekat"); newer["version"] = 61
+    newer = read(FIX + "/complet.objekat"); newer["version"] = 99
     newer["items"].append(dict(newer["items"][0], id="000000F0-0000-4000-8000-0000000000F0", kind={"type": "hologram", "x": 1}, stemID=newer["stems"][0]["id"]))
     f = os.path.join(R, "newer", "a.objekat"); write(f, newer); cmd("app.dialogs", clear=True); cmd("project.open", path=f, repair_plugin_ids=False)
     check("newer: told once", [d["title"] for d in cmd("app.dialogs")["dialogs"]] == ["Project from a newer version"])
@@ -98,12 +98,12 @@ try:
     check("newer: saved elsewhere, whole, and under its own number", same(newer, back) == [], same(newer, back)[:5])
 
     # 4. Un fichier abîmé.
-    f = os.path.join(R, "bad.objekat"); open(f, "w").write('{"version": 60, "items": [')
+    f = os.path.join(R, "bad.objekat"); open(f, "w").write('{"version": 61, "items": [')
     check("damaged: refused", refused("project.open", path=f).count("could not read the project") == 1 and not cmd("project.load_status")["last_load"]["success"])
 
     # 5. Le dossier est déplacé pendant que le projet est ouvert (M-PRJ-01).
     d = os.path.join(R, "ici"); sound = os.path.join(d, "samples", "rec", "a.wav"); os.makedirs(os.path.dirname(sound)); open(sound, "wb").close()
-    doc = {"version": 60, "items": [{"id": "00000064-0000-4000-8000-000000000064", "startTime": 0, "duration": 1, "lane": 0, "volume": 0, "pan": 0,
+    doc = {"version": 61, "items": [{"id": "00000064-0000-4000-8000-000000000064", "startTime": 0, "duration": 1, "lane": 0, "volume": 0, "pan": 0,
            "kind": {"type": "clip", "filePath": p}} for p in ("samples/rec/a.wav", os.path.join(R, "gone.wav"))]}
     doc["items"][1]["id"] = "00000065-0000-4000-8000-000000000065"
     write(os.path.join(d, "P.objekat"), doc); cmd("project.open", path=os.path.join(d, "P.objekat"))

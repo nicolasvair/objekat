@@ -10,10 +10,13 @@ pub mod doublons;
 mod id;
 pub mod image;
 pub mod json;
+pub mod lecture;
 pub mod midi;
 pub mod montre;
 pub mod notice;
 pub mod objet;
+pub mod tempo;
+pub mod vitesse;
 
 pub use document::{Document, Stem};
 pub use id::Id;

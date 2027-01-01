@@ -41,6 +41,7 @@ Une règle n'est écrite qu'à un endroit ; les autres parties y renvoient par s
 | FX link, canaux, Melodyne | [interface](interface/liens.md) | [modele](modele/liens.md) | [moteur](moteur/liens.md) |
 | MIDI et enregistrement | [interface](interface/midi.md) | [modele](modele/midi.md) | [moteur](moteur/midi.md) |
 | Cartes son et transport | [interface](interface/audio.md) | [modele](modele/audio.md) | [moteur](moteur/audio.md) |
+| Tempo et mesures | [interface](interface/tempo.md) | [modele](modele/tempo.md) | [moteur](moteur/tempo.md) |
 | Projet et fichiers | [interface](interface/projet.md) | [modele](modele/projet.md) | – |
 | Export et marqueurs | [interface](interface/export.md) | [modele](modele/export.md) | [moteur](moteur/export.md) |
 | Vidéo | [interface](interface/video.md) | [modele](modele/video.md) | [moteur](moteur/video.md) |

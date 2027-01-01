@@ -1,6 +1,6 @@
 # Lot 2 : éditer et annuler
 
-1er janvier 2027. **Proposition, à accepter avant de coder.** Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+1er janvier 2027. **Acceptée en entier le 1er janvier 2027.** Étape A faite. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 Décidé d'avance : le **format 61** (carte de tempo) se porte en premier.
 
 **Fini quand** les scénarios du point 6 sont verts sur macOS, Linux et Windows ; qu'une même suite de gestes donne le même projet dans les
@@ -39,6 +39,12 @@ scénarios. Sauf : `object.render_isolated`, `stem.latency` et `set_latency` (lo
 | E | Zones de temps, insérer, refermer, dupliquer, réunir |
 | F | Copier, coller, onglets |
 | G | Courbes, marqueurs, commentaires, stems, aux, envois |
+
+Ce qui glisse d'une étape à l'autre :
+
+- **A → C** : après un tempo de groupe donné, réglé ou retiré, régler ce que le groupe chevauche alors.
+- **A → C et E** : la boucle et la zone de temps suivent le tempo (M-AUD-05).
+- **A → B à F** : `time_signature`, `tempo_map` et `group_tempo` créent des objets ; leur part de l'étape A est dans `memes_gestes.py`.
 
 ## 3. Le point central : un geste, un document
 
@@ -105,3 +111,11 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | L2-5 | Une courbe ou un envoi vers un plugin : sans le plugin, son nom et ses unités manquent. | Éditer les points de 0 à 1 ; le nom et l'unité valent `null` jusqu'au lot 4. |
 | L2-6 | Plafonds du coût ? | Ceux du point 5, posés avant toute mesure : à corriger si la première les contredit. |
 | L2-7 | Si l'app Swift enfreint la spec ? | La spec gagne dans l'app Rust. L'écart est noté dans la fiche, et je te le signale pour `main`. |
+
+## 8. Résultats
+
+| Étape | Preuve, sur le Mac, contre l'app Swift de `main` |
+|---|---|
+| A | `memes_gestes.py` : 22 suites, 320 gestes de tempo, pareil après chacun. `aller_retour.py` : pareil sur les sept projets d'essai. |
+
+Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).

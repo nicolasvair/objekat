@@ -1,0 +1,14 @@
+[package]
+name = "objekat-edition"
+description = "Les gestes : un document et des paramètres donnent un nouveau document, ou un refus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+objekat-modele = { path = "../modele" }
+
+[dev-dependencies]
+serde_json.workspace = true

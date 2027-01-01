@@ -214,7 +214,10 @@ fn montre_ses_enfants(o: &Objet) -> bool {
 
 fn ouvre(o: &Objet) -> i64 {
     if o.automation_open {
-        return courbes_montrees(o).len().max(1) as i64;
+        // Une bande vierge propose le volume ; la carte d'un groupe a sa rangée, sous ses courbes.
+        let vierge = o.automation.is_empty() && o.automation_touch.is_empty();
+        let tempo = o.est_groupe() && o.own_tempo.is_some();
+        return (courbes_montrees(o).len() + usize::from(vierge) + usize::from(tempo)).max(1) as i64;
     }
     match &o.kind {
         Genre::Groupe(g) if g.is_expanded => {

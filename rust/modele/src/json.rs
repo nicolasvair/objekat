@@ -239,6 +239,14 @@ impl Reste {
         }
         self.0.take_if(|v| v.is_empty());
     }
+
+    /// Ces clés redeviennent ce qu'elles étaient dans `avant`.
+    pub fn reprendre(&mut self, avant: &Self, cles: &[&str]) {
+        cles.iter().for_each(|cle| self.oublier(cle));
+        for (cle, brut) in avant.iter().filter(|(k, _)| cles.contains(&&**k)) {
+            self.0.get_or_insert_default().push((cle.clone(), brut.clone()));
+        }
+    }
 }
 
 /// Un objet en cours d'écriture.

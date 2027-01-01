@@ -1,7 +1,7 @@
 //! L'aller-retour (docs/portage/lot-1.md, points 3 et 5) : rien ne se perd, et un vieux projet devient ce que l'app Swift en fait.
 
 use objekat_modele::anciens::{Gain, Rapport, convertir};
-use objekat_modele::document::{Refus, ReglagesExport};
+use objekat_modele::document::{FORMAT, Refus, ReglagesExport};
 use objekat_modele::image::{EffetImage, Lut, RackImage};
 use objekat_modele::objet::*;
 use objekat_modele::{Document, Id, Stem, courbes, midi, notice};
@@ -144,7 +144,7 @@ fn an_unreadable_value_is_kept_and_the_default_plays() {
 #[test]
 fn an_unknown_type_does_not_close_the_project() {
     let mut v = projet("complet");
-    v["version"] = json!(61);
+    v["version"] = json!(FORMAT + 1);
     v["_readme"] = json!(["la notice de demain"]);
     v["items"][7]["kind"] = json!({"type": "futur", "x": 1});
     v["items"][1]["kind"]["children"][1]["kind"] = json!({"type": "clip", "sansFichier": true});
@@ -230,7 +230,7 @@ fn the_formats_we_open() {
     assert_eq!(lire(r#"{"version":25,"items":[]}"#), Ok(25));
     assert_eq!(lire(r#"{"version":99,"items":[]}"#), Ok(99));
     assert_eq!(lire(r#"{"version":99}"#), Err(Refus::PlusRecent(99)));
-    for casse in ["", "{", "[]", "{}", r#"{"version":60}"#, r#"{"items":[]}"#, "\u{1}"] {
+    for casse in ["", "{", "[]", "{}", r#"{"version":61}"#, r#"{"items":[]}"#, "\u{1}"] {
         assert!(matches!(lire(casse), Err(Refus::Illisible(_))), "{casse}");
     }
 }
@@ -240,7 +240,7 @@ fn an_empty_project_is_readable_and_explained() {
     let doc = Document::vide(Id::v4([7; 16]));
     let v: Value = serde_json::from_str(&doc.texte()).unwrap();
     assert_eq!(v["_readme"].as_array().unwrap().len(), notice::lignes().len());
-    assert_eq!((&v["version"], &v["stems"][0]["name"], &v["items"]), (&json!(60), &json!("Main"), &json!([])));
+    assert_eq!((&v["version"], &v["stems"][0]["name"], &v["items"]), (&json!(FORMAT), &json!("Main"), &json!([])));
 }
 
 /// Cent groupes l'un dans l'autre : ni la lecture ni l'écriture ne débordent de la pile d'un fil ordinaire (2 Mo).
@@ -251,7 +251,7 @@ fn deep_groups_fit_in_the_stack() {
     for _ in 0..100 {
         o = json!({"type": "group", "children": [objet(o)], "isExpanded": true});
     }
-    let v = json!({"version": 60, "items": [objet(o)], "tempo": 120, "timeSigNumerator": 4, "timeSigDenominator": 4, "gridMode": "Time", "snapEnabled": true,
+    let v = json!({"version": FORMAT, "items": [objet(o)], "tempo": 120, "timeSigNumerator": 4, "timeSigDenominator": 4, "gridMode": "Time", "snapEnabled": true,
         "stems": [{"id": "00000002-0000-4000-8000-000000000001", "name": "Main", "colorIndex": 0, "format": "stereo", "plugins": [], "routeToMain": true, "muted": false}]});
     pareils(&v, &aller_retour(&v));
     let doc = ouvrir(&v).0;
@@ -383,7 +383,7 @@ fn rows_open_under_an_open_group() {
             objet(1, 0, json!({"type": "group", "children": enfants, "isExpanded": ouvert})),
             objet(4, 1, json!({"type": "aux"}))
         ]);
-        let doc = ouvrir(&json!({"version": 60, "items": items})).0;
+        let doc = ouvrir(&json!({"version": FORMAT, "items": items})).0;
         objekat_modele::montre::lignes(&doc)
             .iter()
             .map(|l| (l.objet.id.to_string()[6..8].to_owned(), l.affichee, l.ouvre, l.profondeur))
@@ -443,8 +443,11 @@ fn every_key_of_the_swift_app_is_known_here() {
         ("SoundObject/InputChains.swift", "struct MidiInputChain", 0, &[midi::ChaineMidi::CLES]),
         ("Shared/VideoTimeMap.swift", "struct VideoEffect", 0, &[EffetImage::CLES, EffetImage::GARDEES]),
     ];
+    // Le format 61 vient de `main` ; le Swift de cette branche est resté au 60 (lot 2, L2-1).
+    let d_apres = ["tempoMap", "ownTempo", "countedIn"];
     for (fichier, genre, rang, ici) in toutes {
-        let ici: BTreeSet<String> = ici.iter().flat_map(|l| l.iter()).map(|c| c.to_string()).collect();
+        let ici = ici.iter().flat_map(|l| l.iter()).filter(|c| !d_apres.contains(c));
+        let ici: BTreeSet<String> = ici.map(|c| c.to_string()).collect();
         assert_eq!(cles_swift(fichier, genre, rang), ici, "{genre}");
     }
 }

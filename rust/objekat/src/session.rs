@@ -27,6 +27,14 @@ impl Host for Session {
         let jobs = self.jobs.running();
         if jobs.is_empty() { vec![] } else { vec![format!("jobs running: {}", jobs.join(", "))] }
     }
+
+    fn batch_begins(&mut self) {
+        self.project.historique.ouvrir(&self.project.doc);
+    }
+
+    fn batch_ends(&mut self) {
+        self.project.historique.fermer(&self.project.doc);
+    }
 }
 
 impl Session {

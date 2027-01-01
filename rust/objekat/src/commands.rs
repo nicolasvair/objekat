@@ -2,16 +2,27 @@
 //! Noms, textes et champs sont ceux de l'app Swift (`Commands+Core.swift`).
 
 use crate::contenu::{self, raison};
+use crate::gestes;
 use crate::language::Text;
 use crate::projet::{Echec, Projet, fichier_choisi};
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
 use objekat_modele::document::{FORMAT, Grille};
-use objekat_modele::{doublons, montre, notice};
+use objekat_modele::{Id, doublons, montre, notice};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 pub type Answer = Result<Step<Session>, Error>;
+
+pub fn opt_identifiant(p: &Params, cle: &str) -> Result<Option<Id>, Error> {
+    let lu = |t| Id::parse(t).ok_or_else(|| Error::new(Code::BadParams, format!("parameter '{cle}': invalid UUID ('{t}')")));
+    p.opt_str(cle)?.map(lu).transpose()
+}
+
+pub fn identifiant(p: &Params, cle: &str) -> Result<Id, Error> {
+    p.str(cle)?;
+    Ok(opt_identifiant(p, cle)?.expect("lu juste au-dessus"))
+}
 
 pub fn done(value: Value) -> Answer {
     Ok(Step::Done(value))
@@ -162,6 +173,7 @@ pub fn all() -> Vec<Command<Session>> {
         },
     ];
     all.extend(contenu::all());
+    all.extend(gestes::all());
     all
 }
 
@@ -366,15 +378,13 @@ fn schema(_: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
 
 fn set_snap(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
     let on = p.bool("enabled")?;
-    s.project.doc.regler_aimant(on);
-    s.project.modifie = true;
+    s.project.regler(|d| d.regler_aimant(on));
     done(json!({"snap": on}))
 }
 
 fn set_time_lock(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
     let locked = p.bool("locked")?;
-    s.project.doc.regler_verrou_du_temps(locked);
-    s.project.modifie = true;
+    s.project.regler(|d| d.regler_verrou_du_temps(locked));
     done(json!({"locked": locked}))
 }
 
@@ -382,8 +392,8 @@ fn set_grid_mode(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
     let given = p.str("mode")?;
     let mode = Grille::TOUS.iter().copied().find(|m| m.mot().eq_ignore_ascii_case(given));
     let mode = mode.ok_or_else(|| Error::new(Code::BadParams, format!("mode must be 'time' or 'bpm', got '{given}'")))?;
-    if s.project.doc.regler_grille(mode) {
-        s.project.modifie = true;
+    if s.project.doc.grid_mode != mode {
+        s.project.regler(|d| _ = d.regler_grille(mode));
     }
     done(json!({"grid_mode": mode.mot()}))
 }
@@ -407,6 +417,7 @@ fn rescan_missing(s: &mut Session, r: &Registry<Session>, p: &Params) -> Answer 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use objekat_api::Progress;
 
     fn ask(s: &mut Session, name: &str, params: Value) -> Result<Value, Error> {
         match Registry::new(all()).execute(s, name, &Params::of(&json!({"params": params})))? {
@@ -440,6 +451,25 @@ mod tests {
         ask(s, "app.set_dialog_policy", json!({"policy": "assume_no"})).unwrap();
         assert_eq!(ask(s, "app.dialogs", json!({})).unwrap(), json!({"dialogs": [], "count": 0, "policy": "assume_no"}));
         assert_eq!(ask(s, "app.dialogs", json!({"clear": 1})).unwrap_err().code, Code::BadParams);
+    }
+
+    #[test]
+    fn a_batch_is_one_undo_step_and_a_limit_is_said() {
+        let s = &mut Session::new("en", false, Path::new(""));
+        let r = ask(s, "project.set_tempo", json!({"bpm": 900})).unwrap();
+        assert_eq!((&r["tempo"], &r["changed"], &r["limited"]), (&json!(300.0), &json!(true), &json!({"bpm": 300.0})));
+        ask(s, "edit.undo", json!({})).unwrap();
+
+        let registry = Registry::new(all());
+        let gestes = [90, 100].map(|b| json!({"cmd": "project.set_tempo", "params": {"bpm": b}}));
+        let p = Params::of(&json!({"params": {"commands": gestes}}));
+        let Ok(Step::Wait(mut lot)) = registry.execute(s, "batch", &p) else { panic!("batch waits") };
+        let Progress::Done(Ok(r)) = lot.advance(s, &registry, std::time::Instant::now()) else { panic!("batch ends") };
+        assert_eq!((&r["count"], &r["failed"]), (&json!(2), &json!(0)));
+        assert_eq!(ask(s, "edit.undo", json!({})).unwrap(), json!({"can_undo": false, "can_redo": true}));
+        assert_eq!(s.project.doc.carte().bpm_constant(), Some(120.0));
+        assert_eq!(ask(s, "edit.undo", json!({})).unwrap_err().message, "nothing to undo");
+        assert!(ask(s, "app.info", json!({})).unwrap()["dirty"] == true);
     }
 
     #[test]

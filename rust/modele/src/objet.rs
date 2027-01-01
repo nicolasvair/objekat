@@ -3,7 +3,10 @@
 use crate::courbes::{Cible, Commentaire, Courbe, FormeFondu, Marqueur, Parametre};
 use crate::image::EffetImage;
 use crate::json::{Brut, Curseur, Json, Liste};
+use crate::lecture::Lecture;
 use crate::midi::{Entree, EntreeMidi, Expression, Note, RefSequence};
+use crate::tempo::Cadre;
+use crate::vitesse::Vitesse;
 use crate::{Id, mots, objet};
 use std::sync::Arc;
 
@@ -46,6 +49,10 @@ objet! {
         loop_enabled: bool = "loopEnabled" sauf(false);
         loop_range_start: Option<f64> = "loopRangeStart" sauf(None);
         loop_range_end: Option<f64> = "loopRangeEnd" sauf(None);
+        /// Sur un groupe : ce que suit son contenu, au lieu de la carte du dessus. `origin`, sa mesure 1, est absolu (M-TMP-13).
+        own_tempo: Option<Arc<Cadre>> = "ownTempo" sauf(None);
+        /// Sur le contenu d'un consolidé : ce avec quoi il a été rendu (M-TMP-18).
+        counted_in: Option<Arc<Cadre>> = "countedIn" sauf(None);
         held_length: Option<Box<Longueur>> = "heldLength" sauf(None);
         markers: Liste<Marqueur> = "markers" sauf(Liste::VIDE);
         comments: Liste<Commentaire> = "comments" sauf(Liste::VIDE);
@@ -67,6 +74,9 @@ objet! {
         kind: Genre = "kind" requis;
     }
 }
+
+/// Un nombre du fichier est toujours fini : l'égalité est entière, et deux objets partagés sont égaux sans être lus.
+impl Eq for Objet {}
 
 /// Ce qu'est l'objet.
 #[derive(Clone, Debug, PartialEq)]
@@ -161,6 +171,47 @@ impl Objet {
     /// Un bus sans début ni fin : sa fenêtre écrite ne veut rien dire.
     pub fn est_bus_infini(&self) -> bool {
         self.is_infinite && (self.est_aux() || self.est_groupe())
+    }
+
+    /// L'image d'une vidéo importée : pas de son, et elle ne suit pas le tempo.
+    pub fn est_image(&self) -> bool {
+        self.video.is_some() && self.definition_id.is_none()
+    }
+
+    /// D'où comptent ses courbes : l'instant 0 pour un bus infini, son début sinon.
+    pub fn origine_des_courbes(&self) -> f64 {
+        if self.est_bus_infini() { 0.0 } else { self.start_time }
+    }
+
+    pub fn vitesse(&self) -> Vitesse {
+        let fixe = self.clip().map_or(1.0, |c| c.speed_ratio);
+        let courbe = self.automation.iter().find(|c| c.param.parametre() == Parametre::Vitesse);
+        courbe.map_or_else(|| Vitesse::fixe(fixe), |c| Vitesse::courbe(&c.points, fixe))
+    }
+
+    /// Ce qu'un clip lit de son fichier.
+    pub fn lecture(&self) -> Option<Lecture> {
+        let c = self.clip()?;
+        let debut = self.loop_range_start.filter(|_| self.loop_enabled);
+        Some(Lecture {
+            decalage: c.source_offset,
+            duree: self.duration,
+            fichier: c.file_duration,
+            vitesse: self.vitesse(),
+            inverse: c.is_reversed,
+            boucle: debut.map(|a| (a, self.loop_range_end.unwrap_or(self.duration))),
+        })
+    }
+
+    /// Fait de ce clip le morceau de `tout` qui s'ouvre `delta` après son bord gauche. Sa durée et ses courbes sont déjà les siennes.
+    pub fn prendre_la_matiere(&mut self, tout: &Lecture, delta: f64) {
+        let (duree, vitesse) = (self.duration, self.vitesse());
+        let Genre::Clip(c) = &mut self.kind else { return };
+        let w = tout.fenetre(delta, duree, vitesse);
+        c.source_offset = w.decalage;
+        if let Some((a, b)) = w.boucle {
+            (self.loop_range_start, self.loop_range_end) = (Some(a), Some(b));
+        }
     }
 
     pub fn instruments(&self) -> &Liste<Plugin> {

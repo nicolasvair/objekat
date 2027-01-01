@@ -36,6 +36,7 @@ def diff(a, b, at=""):
         if 'type="vst"' in a[:200] and 'type="vst"' in b[:200]: return []                         # un plugin chargé rend son état à lui : lot 4
         a, b = (re.sub(r"^<\?xml.*?\?>\s*", "", x).strip().replace("&#233;", "é") for x in (a, b))
     if isinstance(a, float) and re.search(r"/(pressure|bend|timbre)/", at): a, b = (struct.pack("f", x) for x in (a, b))   # un `Float` de Swift
+    if isinstance(a, (int, float)) and "/midiExpressions/" in at: b = round(b, 5)           # l'app Swift arrondit en écrivant, pas l'app Rust
     if isinstance(a, int) and isinstance(b, int) and a > 2 ** 53 - 1: a, b = float(a), float(b)                              # un nombre JSON de Swift
     return [] if a == b and isinstance(a, bool) == isinstance(b, bool) else ["%s: %.90r | %.90r" % (at, a, b)]
 
@@ -115,4 +116,4 @@ def main():
     print("TOUT PAREIL" if not bad else "%d comparaisons différentes" % bad); sys.exit(bool(bad))
 
 
-main()
+if __name__ == "__main__": main()

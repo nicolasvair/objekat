@@ -1,6 +1,7 @@
 //! Le projet ouvert : son document, son fichier, son dossier (docs/portage/lot-1.md, `objekat::projet`).
 
 use crate::language::{Text, say};
+use objekat_edition::Historique;
 use objekat_modele::document::{FORMAT, Refus};
 use objekat_modele::montre::Mots;
 use objekat_modele::{Document, Id, anciens, chemins, doublons};
@@ -23,6 +24,7 @@ pub struct Projet {
     /// Les sons absents au dernier regard : chemin, et si c'est le disque entier qui manque (M-PRJ-11).
     pub absents: BTreeMap<String, bool>,
     ancre: Option<Ancre>,
+    pub historique: Historique,
 }
 
 /// Ce qu'a donné la dernière ouverture (`project.load_status`).
@@ -105,6 +107,7 @@ impl Projet {
             plus_recent: None,
             absents: BTreeMap::new(),
             ancre: None,
+            historique: Historique::default(),
         }
     }
 
@@ -118,9 +121,45 @@ impl Projet {
             plus_recent,
             absents: BTreeMap::new(),
             ancre: Ancre::nouvelle(dossier(fichier)).ok(),
+            historique: Historique::default(),
         };
         p.chercher_les_absents();
         Ok((p, vu))
+    }
+
+    /// Un geste : un pas d'annulation, aucun s'il ne change rien.
+    pub fn faire<E>(&mut self, geste: impl FnOnce(&Document) -> Result<Document, E>) -> Result<(), E> {
+        let nouveau = geste(&self.doc)?;
+        self.modifie |= self.historique.faire(&mut self.doc, nouveau);
+        Ok(())
+    }
+
+    /// Une valeur d'un geste qui peut durer ; `suite` : celle d'après, sans nouveau pas.
+    pub fn suivre<E>(&mut self, cle: &str, suite: bool, geste: impl FnOnce(&Document) -> Result<Document, E>) -> Result<(), E> {
+        if !suite {
+            self.historique.finir();
+        }
+        self.modifie |= self.historique.suivre(cle, &mut self.doc, geste)?;
+        Ok(())
+    }
+
+    /// Un réglage du projet : il s'enregistre, mais ne s'annule pas (M-EDI-27).
+    pub fn regler(&mut self, reglage: impl FnOnce(&mut Document)) {
+        self.historique.finir();
+        reglage(&mut self.doc);
+        self.modifie = true;
+    }
+
+    pub fn annuler(&mut self) -> bool {
+        let fait = self.historique.annuler(&mut self.doc);
+        self.modifie |= fait;
+        fait
+    }
+
+    pub fn refaire(&mut self) -> bool {
+        let fait = self.historique.refaire(&mut self.doc);
+        self.modifie |= fait;
+        fait
     }
 
     /// Le texte du fichier, comme il serait écrit dans `ou` ; jamais enregistré, les chemins restent absolus.
@@ -326,7 +365,7 @@ mod tests {
         p.enregistrer_sous(&path).unwrap(); // par-dessus lui-même
         p.enregistrer().unwrap();
         let doc = relire(&path);
-        assert_eq!((&doc["version"], &doc["stems"][0]["name"], p.nom.as_str()), (&json!(60), &json!("Main"), "One"));
+        assert_eq!((&doc["version"], &doc["stems"][0]["name"], p.nom.as_str()), (&json!(FORMAT), &json!("Main"), "One"));
         let mut names: Vec<_> = fs::read_dir(root.join("new")).unwrap().map(|e| e.unwrap().file_name()).collect();
         names.sort();
         assert_eq!(names, ["One.objekat", "samples", "waveforms"]);
@@ -371,7 +410,7 @@ mod tests {
         let root = racine();
         fs::create_dir_all(&root).unwrap();
         let (f, g) = (root.join("a.objekat"), root.join("b.objekat"));
-        let texte = avec_un_son(61, "/nulle/part.wav");
+        let texte = avec_un_son(FORMAT + 1, "/nulle/part.wav");
         fs::write(&f, &texte).unwrap();
         let (mut p, _) = Projet::ouvrir(&f, &Mots::de("fr")).unwrap();
         assert_eq!(p.absents.len(), 1);
@@ -380,11 +419,11 @@ mod tests {
             p.enregistrer_sous(&f),
             p.enregistrer_sous(&root.join("../").join(root.file_name().unwrap()).join("a.objekat")),
         ] {
-            assert_eq!(r, Err(Echec::PlusRecent(61)));
+            assert_eq!(r, Err(Echec::PlusRecent(FORMAT + 1)));
         }
         assert_eq!(fs::read_to_string(&f).unwrap(), texte);
         p.enregistrer_sous(&g).unwrap();
-        assert_eq!(relire(&g)["version"], 61); // son contenu est resté le sien (L1-3)
+        assert_eq!(relire(&g)["version"], FORMAT + 1); // son contenu est resté le sien (L1-3)
         p.enregistrer().unwrap();
         fs::remove_dir_all(root).unwrap();
     }

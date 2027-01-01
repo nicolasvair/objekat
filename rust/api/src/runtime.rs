@@ -130,13 +130,14 @@ struct Batch<H> {
     first_error: Option<Error>,
 }
 
-fn batch<H: Host>(_: &mut H, _: &Registry<H>, p: &Params) -> Result<Step<H>, Error> {
+fn batch<H: Host>(host: &mut H, _: &Registry<H>, p: &Params) -> Result<Step<H>, Error> {
     let entries = p.array("commands")?.clone();
     if entries.is_empty() {
         return Err(Error::new(Code::BadParams, "'commands' cannot be empty"));
     }
     let stop_on_error = p.opt_bool("stop_on_error")?.unwrap_or(true);
     p.opt_bool("coalesce")?; // rien à regrouper tant qu'aucune commande n'écrit d'objet (lot 2)
+    host.batch_begins();
     Ok(Step::Wait(Box::new(Batch { entries, stop_on_error, next: 0, current: None, results: vec![], first_error: None })))
 }
 
@@ -187,6 +188,7 @@ impl<H: Host> Task<H> for Batch<H> {
                 }
             }
         }
+        host.batch_ends();
         let results = std::mem::take(&mut self.results);
         Progress::Done(match self.first_error.take() {
             Some(error) if self.stop_on_error => Err(Error { details: Some(json!({"results": results})), ..error }),

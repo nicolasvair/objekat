@@ -1,0 +1,186 @@
+//! Annuler et refaire (M-EDI-26 à 28). Un pas est le document d'avant : il ne coûte que ce que le geste a changé, le reste est partagé.
+
+use objekat_modele::Document;
+use std::collections::VecDeque;
+use std::mem::take;
+
+pub const PAS: usize = 50;
+
+#[derive(Default)]
+pub struct Historique {
+    faits: VecDeque<Document>,
+    refaits: Vec<Document>,
+    /// Le geste en cours, tant que la même main continue.
+    geste: Option<Geste>,
+    /// Plusieurs commandes pour un seul pas (`batch`).
+    lot: Option<Lot>,
+}
+
+struct Geste {
+    cle: String,
+    depart: Document,
+    /// Son pas est posé : il a changé quelque chose.
+    pose: bool,
+    /// Ce qui pouvait être refait avant lui, rendu s'il revient à son départ.
+    refaits: Vec<Document>,
+}
+
+struct Lot {
+    depart: Document,
+    refaits: Vec<Document>,
+    pose: bool,
+}
+
+impl Historique {
+    pub fn peut_annuler(&self) -> bool {
+        !self.faits.is_empty()
+    }
+
+    pub fn peut_refaire(&self) -> bool {
+        !self.refaits.is_empty()
+    }
+
+    pub fn profondeur(&self) -> usize {
+        self.faits.len()
+    }
+
+    fn poser(&mut self, depart: &Document) {
+        if let Some(lot) = &mut self.lot
+            && std::mem::replace(&mut lot.pose, true)
+        {
+            return;
+        }
+        if self.faits.len() == PAS {
+            self.faits.pop_front();
+        }
+        self.faits.push_back(depart.clone());
+        self.refaits.clear();
+    }
+
+    /// Un geste fini. Rend faux, et ne pose aucun pas, s'il ne change rien.
+    pub fn faire(&mut self, doc: &mut Document, nouveau: Document) -> bool {
+        self.geste = None;
+        if meme(doc, &nouveau) {
+            return false;
+        }
+        self.poser(doc);
+        *doc = nouveau;
+        true
+    }
+
+    /// La valeur suivante d'un geste qui continue. `f` part toujours du document de son début : rien ne s'accumule, et il n'a qu'un pas.
+    pub fn suivre<E>(
+        &mut self,
+        cle: &str,
+        doc: &mut Document,
+        f: impl FnOnce(&Document) -> Result<Document, E>,
+    ) -> Result<bool, E> {
+        if self.geste.as_ref().is_none_or(|g| g.cle != cle) {
+            self.geste = Some(Geste { cle: cle.into(), depart: doc.clone(), pose: false, refaits: vec![] });
+        }
+        let mut geste = self.geste.take().expect("posé juste au-dessus");
+        let nouveau = f(&geste.depart)?;
+        let revenu = meme(&geste.depart, &nouveau);
+        if !revenu && !geste.pose {
+            geste.refaits = self.refaits.clone();
+            self.poser(&geste.depart);
+        } else if revenu && geste.pose && self.lot.is_none() {
+            self.faits.pop_back();
+            self.refaits = take(&mut geste.refaits);
+        }
+        geste.pose = !revenu;
+        self.geste = Some(geste);
+        let change = !meme(doc, &nouveau);
+        *doc = nouveau;
+        Ok(change)
+    }
+
+    /// Un réglage hors de l'annulation a touché le document : le geste en cours ne peut plus repartir de son début.
+    pub fn finir(&mut self) {
+        self.geste = None;
+    }
+
+    /// Ce qui suit, jusqu'à [`Self::fermer`], ne fait qu'un pas.
+    pub fn ouvrir(&mut self, doc: &Document) {
+        self.geste = None;
+        self.lot = Some(Lot { depart: doc.clone(), refaits: self.refaits.clone(), pose: false });
+    }
+
+    pub fn fermer(&mut self, doc: &Document) {
+        self.geste = None;
+        if let Some(lot) = self.lot.take().filter(|l| l.pose && meme(&l.depart, doc)) {
+            self.faits.pop_back();
+            self.refaits = lot.refaits;
+        }
+    }
+
+    pub fn annuler(&mut self, doc: &mut Document) -> bool {
+        let pas = self.faits.pop_back();
+        self.aller(doc, pas, |h, d| h.refaits.push(d))
+    }
+
+    pub fn refaire(&mut self, doc: &mut Document) -> bool {
+        let pas = self.refaits.pop();
+        self.aller(doc, pas, |h, d| h.faits.push_back(d))
+    }
+
+    fn aller(&mut self, doc: &mut Document, pas: Option<Document>, ranger: impl FnOnce(&mut Self, Document)) -> bool {
+        self.geste = None;
+        let Some(pas) = pas else { return false };
+        let la = restaurer(doc, pas);
+        ranger(self, std::mem::replace(doc, la));
+        if let Some(lot) = &mut self.lot {
+            (lot.depart, lot.pose) = (doc.clone(), false);
+        }
+        true
+    }
+}
+
+/// Les deux documents disent le même projet, à ce qui ne s'annule pas près. Ce qui est partagé n'est pas lu.
+pub fn meme(a: &Document, b: &Document) -> bool {
+    a.items == b.items
+        && a.stems == b.stems
+        && a.marker_lanes == b.marker_lanes
+        && a.comments == b.comments
+        && a.object_definitions == b.object_definitions
+        && a.fx_links == b.fx_links
+        && a.input_chains == b.input_chains
+        && a.extensions == b.extensions
+        && a.carte() == b.carte()
+}
+
+/// Les clés que [`restaurer`] ramène ; les autres sont des réglages, qui restent ce qu'ils sont (M-EDI-27).
+const ANNULABLES: [&str; 12] = [
+    "items",
+    "stems",
+    "markerLanes",
+    "comments",
+    "objectDefinitions",
+    "fxLinks",
+    "inputChains",
+    "extensions",
+    "tempo",
+    "timeSigNumerator",
+    "timeSigDenominator",
+    "tempoMap",
+];
+
+fn restaurer(ici: &Document, pas: Document) -> Document {
+    let mut doc = ici.clone();
+    doc.reste.reprendre(&pas.reste, &ANNULABLES);
+    Document {
+        items: pas.items,
+        stems: pas.stems,
+        marker_lanes: pas.marker_lanes,
+        comments: pas.comments,
+        object_definitions: pas.object_definitions,
+        fx_links: pas.fx_links,
+        input_chains: pas.input_chains,
+        extensions: pas.extensions,
+        tempo: pas.tempo,
+        time_sig_numerator: pas.time_sig_numerator,
+        time_sig_denominator: pas.time_sig_denominator,
+        tempo_map: pas.tempo_map,
+        ..doc
+    }
+}

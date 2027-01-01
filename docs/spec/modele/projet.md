@@ -34,4 +34,4 @@ Interface : [../interface/projet.md](../interface/projet.md)
 - **M-PRJ-16** Un seul projet joue à la fois.
 - **M-PRJ-17** Changer d'onglet est refusé pendant : export direct, préparation d'un export en arrière-plan, enregistrement, chargement.
 - **M-PRJ-20** Un travail en cours continue dans son onglet et s'y applique, même si on est ailleurs. Un consolidé en cours d'édition est retrouvé ouvert.
-- **M-PRJ-18** Copier-coller marche entre onglets : envois, clés et bacs suivent quand ils font partie de la copie. Un envoi dont la destination n'est pas copiée est retiré, avec ses plugins et sa courbe, et un message dit combien. Tout arrive sur le Main. Les notes MIDI gardent leurs mesures, pas leur durée en secondes.
+- **M-PRJ-18** Copier-coller marche entre onglets : envois, clés et bacs suivent quand ils font partie de la copie. Un envoi dont la destination n'est pas copiée est retiré, avec ses plugins et sa courbe, et un message dit combien. Tout arrive sur le Main. Les notes MIDI gardent leurs mesures, pas leur durée en secondes. Exception : un groupe qui a son tempo le garde (M-TMP-15).

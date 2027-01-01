@@ -19,6 +19,7 @@ name = "objekat"
 version = "0.4.0"
 dependencies = [
  "objekat-api",
+ "objekat-edition",
  "objekat-modele",
  "objekat-systeme",
  "serde",
@@ -29,6 +30,14 @@ dependencies = [
 name = "objekat-api"
 version = "0.4.0"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "objekat-edition"
+version = "0.4.0"
+dependencies = [
+ "objekat-modele",
  "serde_json",
 ]
 

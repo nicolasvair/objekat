@@ -1,6 +1,6 @@
 //! Lire le contenu du projet : objets, stems, marqueurs, commentaires. Noms, textes et champs sont ceux de l'app Swift.
 
-use crate::commands::{Answer, done};
+use crate::commands::{Answer, done, identifiant};
 use crate::projet::Projet;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
@@ -66,11 +66,6 @@ fn list(s: &mut Session, _: &R, _: &Params) -> Answer {
 
 fn inconnu(id: Id) -> Error {
     Error::new(Code::NotFound, format!("unknown object: {id}"))
-}
-
-fn identifiant(p: &Params, cle: &str) -> Result<Id, Error> {
-    let texte = p.str(cle)?;
-    Id::parse(texte).ok_or_else(|| Error::new(Code::BadParams, format!("parameter '{cle}': invalid UUID ('{texte}')")))
 }
 
 /// `absent` ou `volumeOffline`.

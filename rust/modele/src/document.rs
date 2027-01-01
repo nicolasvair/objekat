@@ -4,12 +4,13 @@ use crate::courbes::{Commentaire, Rangee};
 use crate::json::{Brut, Json, Liste, mettre_en_page};
 use crate::midi::{ChainesEntrees, ReglagesEntrees, Sequence};
 use crate::objet::{Consolide, Lien, Objet, Plugin};
+use crate::tempo::{Carte, Mesure, Point};
 use crate::{Id, mots, notice, objet};
 use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Le format écrit ; celui de `SessionSchema.swift`.
-pub const FORMAT: i64 = 60;
+pub const FORMAT: i64 = 61;
 /// Le plus ancien qui s'ouvre (M-PRJ-08).
 pub const PLUS_ANCIEN: i64 = 25;
 
@@ -24,6 +25,8 @@ objet! {
         tempo: f64 = "tempo" toujours(120.0);
         time_sig_numerator: i64 = "timeSigNumerator" toujours(4);
         time_sig_denominator: i64 = "timeSigDenominator" toujours(4);
+        /// Écrite quand le tempo ou la mesure varie ; les trois champs d'avant disent alors comment elle s'ouvre. Voir [`Document::carte`].
+        tempo_map: Option<Carte> = "tempoMap" sauf(None);
         grid_mode: Grille = "gridMode" toujours(Grille::Temps);
         snap_enabled: bool = "snapEnabled" toujours(true);
         time_locked: bool = "timeLocked" sauf(false);
@@ -132,7 +135,7 @@ pub enum Refus {
 
 impl Document {
     pub fn vide(main: Id) -> Self {
-        let mut doc: Self = crate::json::lire("{\"version\":60,\"items\":[]}").expect("un document vide se lit");
+        let mut doc: Self = crate::json::lire("{\"version\":61,\"items\":[]}").expect("un document vide se lit");
         doc.stems.push(Stem::main(main));
         doc
     }
@@ -184,6 +187,7 @@ impl Document {
         if let Some(chaines) = &mut self.input_chains {
             chaines.menage();
         }
+        self.tempo_map.take_if(|c| c.est_simple() && !c.a_garder());
         self.input_chains.take_if(|c| c.audio.rien() && c.midi.rien() && c.groups.rien() && c.reste.is_empty());
         self.record_inputs.take_if(|r| r.device_name.is_none() && r.pairs.is_empty() && r.names.rien() && r.reste.is_empty());
         self.menage_des_registres();
@@ -237,6 +241,25 @@ impl Document {
     pub fn regler_grille(&mut self, grille: Grille) -> bool {
         self.reste.oublier("gridMode");
         std::mem::replace(&mut self.grid_mode, grille) != grille
+    }
+
+    /// Où tombent les temps du projet (M-TMP-01).
+    /// Points par seconde à l'écran : ce que la vue enregistrée en dit.
+    pub fn zoom(&self) -> f64 {
+        let vue = self.viewport.as_ref().and_then(|v| serde_json::from_str::<serde_json::Value>(&v.0).ok());
+        vue.and_then(|v| v["pixelsPerSecond"].as_f64()).map_or(100.0, |z| z.max(1e-4))
+    }
+
+    pub fn carte(&self) -> Carte {
+        let une = || Carte::simple(self.tempo, self.time_sig_numerator, self.time_sig_denominator);
+        self.tempo_map.clone().unwrap_or_else(une)
+    }
+
+    pub fn regler_carte(&mut self, carte: Carte) {
+        let (Point { bpm, .. }, Mesure { numerator, denominator, .. }) = (&carte.points()[0], &carte.mesures()[0]);
+        (self.tempo, self.time_sig_numerator, self.time_sig_denominator) = (*bpm, *numerator, *denominator);
+        ["tempo", "timeSigNumerator", "timeSigDenominator", "tempoMap"].into_iter().for_each(|cle| self.reste.oublier(cle));
+        self.tempo_map = Some(carte);
     }
 
     /// Tous les objets, dans l'ordre du fichier.

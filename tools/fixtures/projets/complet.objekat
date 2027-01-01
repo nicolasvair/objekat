@@ -705,6 +705,28 @@
     "type": "group"
    },
    "lane": 1,
+   "ownTempo": {
+    "map": {
+     "points": [
+      {
+       "at": 0,
+       "bpm": 90
+      },
+      {
+       "at": 4,
+       "bpm": 110
+      }
+     ],
+     "signatures": [
+      {
+       "at": 0,
+       "denominator": 4,
+       "numerator": 4
+      }
+     ]
+    },
+    "origin": 2.5
+   },
    "pan": 0,
    "plugins": [
     {
@@ -808,6 +830,24 @@
    "volume": 0
   },
   {
+   "countedIn": {
+    "map": {
+     "points": [
+      {
+       "at": 0,
+       "bpm": 90
+      }
+     ],
+     "signatures": [
+      {
+       "at": 0,
+       "denominator": 4,
+       "numerator": 4
+      }
+     ]
+    },
+    "origin": -1
+   },
    "duration": 1,
    "fadeIn": 0,
    "fadeOut": 0,
@@ -1025,6 +1065,38 @@
   }
  ],
  "tempo": 98.5,
+ "tempoMap": {
+  "points": [
+   {
+    "at": 0,
+    "bpm": 98.5
+   },
+   {
+    "at": 8,
+    "bpm": 98.5
+   },
+   {
+    "at": 8,
+    "bpm": 120
+   },
+   {
+    "at": 16,
+    "bpm": 60.25
+   }
+  ],
+  "signatures": [
+   {
+    "at": 0,
+    "denominator": 4,
+    "numerator": 3
+   },
+   {
+    "at": 9,
+    "denominator": 8,
+    "numerator": 6
+   }
+  ]
+ },
  "timeLocked": true,
  "timeSigDenominator": 4,
  "timeSigNumerator": 3,
@@ -1036,11 +1108,12 @@
    ]
   ]
  },
- "version": 60,
+ "version": 61,
  "viewport": {
   "blockHeight": 40,
   "pixelsPerSecond": 120.5,
   "scrollX": -12,
-  "scrollY": 3
+  "scrollY": 3,
+  "tempoBand": true
  }
 }
