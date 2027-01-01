@@ -76,7 +76,7 @@ Les prototypes restent jetables : on en reprend les idées et les tests, pas le 
 | N° | Décision |
 |---|---|
 | P-01 | Dans la branche du portage, l'app Rust remplace l'app Swift ; les deux n'y vivent pas ensemble. |
-| P-02 | **`main` continue d'évoluer**, nouveautés comprises. Ce que cela impose : voir ci-dessous. |
+| P-02 | `main` continue d'évoluer, par petites touches. **On rattrape tout d'un coup à la fin**, sans l'intégrer en route. |
 | P-03 | On commence par la logique sans écran, vérifiée par les scénarios. |
 | P-04 | Mac d'abord ; macOS, Windows et Linux compilent et passent les tests dès le début. |
 | P-05 | Première version utilisable : ouvrir, éditer, écouter, mixer et exporter avec des plugins. Rien de plus. |
@@ -89,14 +89,11 @@ Les prototypes restent jetables : on en reprend les idées et les tests, pas le 
 | P-14 | Un détail du rendu qui coûte cher est simplifié pendant le défilement et le zoom seulement ; à l'arrêt, le rendu est complet. |
 | P-15 | Aucune fonction n'est abandonnée pour alléger ; vidéo, Hydra, scripts, extensions et OSC ne se chargent qu'à l'usage. |
 
-### Suivre `main` (conséquence de P-02)
+### Rattraper `main` (P-02)
 
-- `main` est intégré régulièrement dans la branche, au moins à la fin de chaque lot : plus on attend, plus c'est cher.
-- Une nouveauté de `main` arrive par sa **règle de spec** et son **scénario**, dans le même commit que son code, comme le demande déjà
-  la spec. C'est cette liste qu'on porte, pas le code Swift.
-- Un fichier Swift modifié dans `main` et déjà supprimé dans la branche fait un conflit : il signale un changement à porter. On garde
-  la suppression et on note le changement dans la fiche du domaine.
-- Un changement du format de projet dans `main` se porte tout de suite : c'est la condition de P-06.
+- Point de départ : `143e9c52` (1er janvier 2027). À la fin, la liste à porter est `git log 143e9c52..main`, lue d'abord dans `docs/spec` et
+  les scénarios.
+- Seule exception à surveiller : si `main` change le **format de projet** (60), les deux apps ne se lisent plus. À signaler à ce moment-là.
 
 ### Encore ouvert
 
@@ -123,6 +120,7 @@ Un lot est fini quand ses scénarios passent sur l'app Rust et que ses règles s
 | 8 | MIDI, piano-roll, enregistrement | MIDI | scénarios, puis vraie carte |
 | 9 | Contrôle externe, scripts, extensions | contrôle | scénarios |
 | 10 | Vidéo, Hydra, Melodyne | vidéo, liens | à définir |
+| 11 | Rattraper ce que `main` a changé depuis le départ | toutes | tous les scénarios de `main` |
 
 Les lots 0 à 4 n'ont pas d'écran : ils se vérifient seuls. L'écran et l'écoute reviennent à l'utilisateur, aux lots 3, 5 et 6.
 
