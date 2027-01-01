@@ -32,6 +32,9 @@ jobs:
       - name: App Swift (Release, cette machine seulement)
         if: steps.garde.outputs.cache-hit != 'true'
         run: |
+          ls -d /Applications/Xcode*.app
+          # La version avec laquelle le projet est compilé (INSTALL.md) : la 26.6 renonce sur une expression SwiftUI.
+          export DEVELOPER_DIR=$(ls -d /Applications/Xcode_26.2*.app | head -1)/Contents/Developer
           xcodebuild -version
           git submodule update --init --depth 1 --recursive --jobs 4
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -40,6 +43,7 @@ jobs:
             || { grep -E 'error|FAILED' xcode.log | head -40; tail -40 xcode.log; exit 1; }
           mkdir -p swift-app; ditto "$RUNNER_TEMP/dd/Build/Products/Release/objekat.app" "$SWIFT"
       - if: steps.garde.outputs.cache-hit != 'true'
+        id: swift
         uses: actions/cache/save@v4
         with:
           path: swift-app
@@ -48,17 +52,17 @@ jobs:
       - name: Mêmes réponses, même projet vide, même langue
         run: python3 tools/portage/verif_mac.py "$RUST" "$SWIFT"
       - name: App Swift, adresses
-        if: always()
+        if: ${{ !cancelled() && (steps.garde.outputs.cache-hit == 'true' || steps.swift.outcome == 'success') }}
         run: python3 tools/scenario_api_addresses.py "$SWIFT"
       # Les outils retouchés, sur des scénarios déjà écrits.
       - name: App Swift, run_scenarios.py
-        if: always()
+        if: ${{ !cancelled() && (steps.garde.outputs.cache-hit == 'true' || steps.swift.outcome == 'success') }}
         run: python3 tools/run_scenarios.py --app "$SWIFT" --work "$RUNNER_TEMP/s" --jobs 2 --limit 400 api_addresses empty_undo spec_mix
       - name: Journaux
         if: failure()
         run: tail -n 60 "$RUNNER_TEMP"/s/logs/*.log || true
       - name: App Swift, mesure_app.py (indicatif)
-        if: always()
+        if: ${{ !cancelled() && (steps.garde.outputs.cache-hit == 'true' || steps.swift.outcome == 'success') }}
         continue-on-error: true
         run: |
           python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install numpy
