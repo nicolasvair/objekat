@@ -33,9 +33,12 @@ images d'egui pendant ce temps.
 |---|---|---|---|
 | Linux (X11) | témoin VST3 | oui | oui |
 | Windows | témoin VST3 | oui | oui |
-| macOS | témoin VST3, effet d'Apple (Audio Unit) | en cours | en cours |
+| macOS | témoin VST3, AUDelay d'Apple (Audio Unit) | oui | oui |
 
 Vu à l'écran et essayé à la souris et au clavier (événements simulés) : Linux seulement.
+Sur macOS et Windows, le script dit que l'éditeur existe, qu'il est à l'écran et que ses réglages répondent ; personne
+ne l'a regardé, et aucun plugin du commerce n'a été essayé. Sur la machine macOS, quelques images d'egui ont pris du retard à
+l'ouverture (jusqu'à 826 ms une fois, en général moins de 100 ms).
 
 Comment c'est fait : JUCE est une bibliothèque à part (`hote/`), chargée derrière une interface C. Sur Mac et Windows, la
 boucle d'événements de winit fait vivre JUCE sans rien ajouter. Sous Linux il faut servir JUCE à la main, à chaque image.

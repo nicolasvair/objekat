@@ -120,16 +120,17 @@ le meilleur résultat du prototype. Mais ce n'est pas là que SwiftUI est diffic
 |---|---|
 | **Texte** | Accents, touches mortes et ligatures : bien. Pas d'écriture de droite à gauche trouvée dans le moteur de texte. Ni correcteur, ni services macOS, ni la police du système par défaut. Des symboles manquent (⏵) : les icônes sont à dessiner. |
 | **Menus** | Corrects dans la fenêtre. La vraie barre macOS demande une autre bibliothèque (`muda`), et de tenir à jour deux menus. Non essayé. |
-| **Fenêtres multiples** | De vraies fenêtres du système, simples à ouvrir. Une fenêtre « immédiate » redessine aussi sa fenêtre mère. Les éditeurs de plugins (vues natives JUCE) sont **le vrai risque**, non essayé : egui 0.38 a de quoi réserver la place d'une vue native (`EmbeddedView`), l'intégration reste à écrire. |
+| **Fenêtres multiples** | De vraies fenêtres du système, simples à ouvrir. Une fenêtre « immédiate » redessine aussi sa fenêtre mère. Les éditeurs de plugins, hébergés par JUCE, s'ouvrent à côté d'egui ou incrustés dedans, sur les trois systèmes : voir [`essai-plugin`](essai-plugin/README.md). Pas encore essayé avec des plugins du commerce. |
 | **Accessibilité** | AccessKit couvre les boutons, menus et champs. La timeline dessinée n'est qu'**un seul élément** pour VoiceOver ; exposer chaque objet est à faire à la main. |
 | **Couleurs** | egui ne connaît que le sRGB. Le Display P3 d'Objekat est obtenu en réglant la surface Metal à la main (`ui/mac.rs`), à refaire à chaque image : wgpu l'annule au redimensionnement. |
 | **Énergie** | Rien n'est redessiné au repos, mais la moindre image refait toute la fenêtre. Des VU-mètres animés coûteraient une image complète à chaque fois. |
 | **Stabilité** | egui change vite : plusieurs fonctions courantes ont été renommées récemment. Compter une mise à niveau régulière. |
 
-**Recommandation.** Ne pas décider le portage sur ce prototype seul. S'il convainc à l'écran, la suite utile est courte : ouvrir
-l'éditeur d'un plugin JUCE depuis une fenêtre egui, sur Mac et Windows. Si cela échoue, le reste ne compte pas. Si cela
-marche, il reste un gros travail d'interface (inspecteur, mixage, piano-roll, menus), à faire en gardant la même
-séparation logique / dessin qu'ici. egui n'a rien eu de bloquant : pas de raison d'en changer avant cet essai.
+**Recommandation.** L'obstacle qui pouvait arrêter le portage, l'éditeur d'un plugin à côté d'egui, est levé en principe.
+Avant de décider, deux essais sur un vrai Mac : ce prototype sur un vrai projet, et `essai-plugin` avec les plugins
+réellement utilisés. S'ils convainquent, il reste surtout un gros travail d'interface (inspecteur, mixage, piano-roll, menus), à
+faire en gardant la même séparation logique / dessin qu'ici. Garder les éditeurs dans leur propre fenêtre, comme
+aujourd'hui : incrustés, ils couvrent les menus d'egui.
 
 ## Le code
 
