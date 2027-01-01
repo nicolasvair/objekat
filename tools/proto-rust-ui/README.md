@@ -79,16 +79,15 @@ Gros projet (2 501 objets, 87 lignes affichées), second tour, tous parcours ré
 |---|---|---|---|---|---|
 | Linux, conteneur | **logiciel** (llvmpipe) | 849 | 0,8 / 2,8 / 3,2 | 4,4 / 10,7 / 14,8 | 16,5 / 52,5 / 62,0 |
 | Linux, même, échelle 2 | **logiciel** | 849 | 1,2 / 3,7 / 5,0 | 14,7 / 22,3 / 30,9 | 49,3 / 85,3 / 101,6 |
-| macOS, CI | Metal **virtualisé** | 177 * | 0,7 / 2,0 / 6,8 | 2,2 / 4,0 / 7,7 | 3,1 / 7,7 / 31,0 |
-| Windows, CI | **logiciel** (Direct3D 12, WARP) | 210 * | 0,9 / 1,8 / 2,5 | 1,8 / 3,0 / 4,5 | 226 / 360 / 411 |
+| macOS, CI | Metal **virtualisé** | 776 | 0,5 / 1,4 / 6,7 | 1,3 / 3,6 / 19,2 | 2,5 / 6,6 / 40,1 |
+| Windows, CI (parcours court) | **logiciel** (Direct3D 12, WARP) | 833 | 1,0 / 2,7 / 13,7 | 1,9 / 7,2 / 18,2 | 324 / 1010 / 1061 |
 
-\* Première version du banc, moins chargée : elle ne montrait pas toutes les lignes à la fois.
+La fenêtre est plus petite en CI (1024 points de large) que dans le conteneur (1400).
 
 - « Interface » : notre code (gestes, géométrie, dessin des formes). « Image » y ajoute la tessellation et l'envoi au GPU.
 - **Aucun de ces chiffres ne vient d'un vrai GPU.** « Entre deux images » mesure surtout le rendu logiciel ; c'est la colonne à
-  refaire sur un vrai Mac. Seule « interface » dit quelque chose du code : au plus 5 ms ici avec 849 blocs à l'écran.
-- Le premier tour, pendant la lecture des sons, a les mêmes temps que le second sous Linux ; un à-coup de 18 ms côté
-  interface sur la machine macOS.
+  refaire sur un vrai Mac. Seule « interface » dit quelque chose du code : p95 sous 4 ms partout, avec environ 800 blocs à l'écran au plus chargé.
+- Lire les sons en même temps (premier tour) ne change pas les temps de façon visible.
 
 ## Avis : egui pour Objekat
 
