@@ -1,6 +1,6 @@
 # Lot 0 : squelette, API, `--headless`, intégration continue
 
-1er janvier 2027. **Accepté par l'utilisateur le 1er janvier 2027** : plafonds et choix L0-1 à L0-4, tels que proposés. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+1er janvier 2027. **Fait, à vérifier sur le Mac (point 8).** **Accepté par l'utilisateur le 1er janvier 2027** : plafonds et choix L0-1 à L0-4, tels que proposés. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 
 **Fini quand** `scenario_api_addresses.py` est vert (13/13) sur l'app Rust, lancé par la CI sous macOS et Linux, et que l'app
 compile et répond à `app.info` sous Windows.
@@ -110,3 +110,83 @@ s'ajoutent avant le lot 5.
 | L0-2 | Les plafonds du point 5 ? | Ceux du tableau. Un dépassement se discute, il ne passe pas en silence. |
 | L0-3 | Où vit le code ? | `rust/`, à la racine. |
 | L0-4 | Scénarios sous Windows dès ce lot ? | Non : compiler, tests et `app.info`. Les scénarios y viennent au lot 1. |
+
+## 7. Fait (1er janvier 2027)
+
+Code : [`rust/`](../../rust/README.md). CI : `.github/workflows/portage-rust.yml`, verte sur les trois systèmes.
+
+| Point | État | Vérifié par |
+|---|---|---|
+| `scenario_api_addresses.py` | **13/13** sur macOS et Linux ; 13/13 aussi sous Windows, lancé à titre indicatif (L0-4) | CI |
+| `app.info` | répond sur les trois systèmes, et sur la moitié Intel de l'app Mac (par Rosetta) | CI |
+| Les 8 commandes et les arguments du point 1 | mêmes champs, textes et codes d'erreur que le code Swift, **par lecture** : les deux apps n'ont pas été comparées en marche | 30 tests unitaires |
+| Adresse par système, port et jeton (L0-1) | règles M-APP-05, 15 et 16 ; `objekat_cli.py` s'y connecte ; sans le jeton, refusé | tests, et CI sous Windows |
+| App Mac universelle, macOS 12, signée ad hoc | `tools/portage/app_mac.sh` ; à télécharger dans la CI (« Objekat-mac », 30 jours) | CI ; jamais lancée sous macOS 12 ni sur un vrai Intel |
+
+**Ce qui diffère de l'app Swift**
+- À l'arrêt demandé, l'app retire son adresse ; l'app Swift la laisse à la suivante (M-APP-16).
+- `--socket=` vers un fichier qui n'est pas une adresse : refusé. L'app Swift l'efface.
+- Un argument connu mais pas encore porté (`--project`, `--exec`, `--virtual-midi`, `--diag-*`) est refusé au lancement, code 2. Sans `--headless`, pareil : il n'y a pas de fenêtre.
+- Deux apps lancées au même instant ne peuvent plus prendre la même adresse (un verrou, `objekat.lock`, dans le dossier de l'app).
+
+**Ce qui manque**
+- `project.save_as` écrit un projet vide au format 60, sans la notice `_readme` (facultative à la lecture). Relu par l'app Swift : pas essayé. La notice vient au lot 1.
+- Les travaux (`job.*`) existent et sont testés, mais aucune commande n'en ouvre : `job.status` répond `unknown_command`.
+- `build` vaut `?` dans l'app de la CI, qui n'a pas l'historique ; `app_mac.sh` le remplit sur un dépôt complet.
+
+**Mesures**, app vide, machines virtuelles de la CI. Aucune n'a été faite sur un vrai Mac, et l'app ne contient encore ni modèle, ni moteur, ni écran : à ne pas comparer à l'app actuelle.
+
+| | macOS (arm64) | Linux | Plafond | En CI |
+|---|---|---|---|---|
+| Lancement | 0,04 s | 0,01 s | 0,5 s | indicatif |
+| Mémoire, projet vide | 1,5 Mo | 2,5 Mo | 30 Mo | indicatif |
+| Processeur au repos | 0,00 % | 0,00 % | 1 % | **bloquant** |
+| Taille | 1,2 Mo (universelle) | 0,6 Mo | 80 Mo | **bloquant** |
+
+Sous Windows : 0,5 Mo ; lancement, mémoire et repos ne sont pas mesurés (`mesure_app.py` ne sait pas encore le faire).
+
+**Outils retouchés.** Un seul scénario : `scenario_api_addresses.py`, pour le rendre portable (dossiers, lancement et arrêt passent par
+`tools/app_launch.py`) ; ses 13 vérifications sont les mêmes. Aussi `objekat_cli.py`, dont tous les scénarios dépendent, `run_scenarios.py`
+(exécutable seul, `--liste`) et `mesure_app.py` (`--vide`, `--plafonds` ; sans eux, la mesure est la même). Aucun n'a été relancé sur l'app Swift.
+Les `/tmp` et `~/Library` en dur des autres scénarios sont laissés tels quels : chacun se retouche quand son lot le fait entrer dans la liste.
+
+**À trancher**
+
+| N° | Question | Proposition |
+|---|---|---|
+| L0-5 | Identifiant de l'app Mac en Rust ? | `org.labelpeche.objekat.rust`, déjà en place, pour ne pas se confondre avec l'app installée ; l'identifiant actuel au moment du remplacement. |
+
+## 8. À vérifier sur le Mac
+
+Aucune de ces commandes n'ouvre de fenêtre ni n'écrit dans les projets récents. `SWIFT` est l'app Swift compilée, `RUST` celle que fabrique la première ligne.
+
+```sh
+tools/portage/app_mac.sh /tmp/rust-app                      # demande rustup et les outils Xcode
+RUST=/tmp/rust-app/Objekat.app
+SWIFT=/chemin/vers/objekat.app
+
+# 1. L'app Rust sur un vrai Mac : 13/13, puis les plafonds (aucun DÉPASSÉ)
+python3 tools/scenario_api_addresses.py "$RUST"
+python3 tools/portage/mesure_app.py "$RUST" --work /tmp/mesure-rust --vide --plafonds
+
+# 2. L'app Swift avec les outils retouchés : 13/13, 0 rouge, et des mesures proches du point 5
+python3 tools/scenario_api_addresses.py "$SWIFT"
+python3 tools/run_scenarios.py --app "$SWIFT" --work /tmp/scenarios api_addresses empty_undo spec_mix
+python3 tools/portage/mesure_app.py "$SWIFT" --work /tmp/mesure-swift
+
+# 3. La langue du système, sans --language : elle doit être la même des deux côtés
+for app in "$RUST" "$SWIFT"; do
+  "$app/Contents/MacOS/objekat" --headless --api --no-audio --no-recent --socket=/tmp/o.sock & pid=$!
+  for i in $(seq 60); do python3 tools/objekat_cli.py --socket /tmp/o.sock app.info 2>/dev/null && break; sleep 0.5; done
+  kill $pid; wait $pid; rm -f /tmp/o.sock
+done
+
+# 4. Un projet vide écrit par l'app Rust s'ouvre dans l'app Swift
+"$RUST/Contents/MacOS/objekat" --headless --api --no-recent --socket=/tmp/o.sock & pid=$!
+sleep 1; python3 tools/objekat_cli.py --socket /tmp/o.sock project.save_as --path /tmp/essai-rust/Vide.objekat; kill $pid; wait $pid
+"$SWIFT/Contents/MacOS/objekat" --headless --api --no-audio --no-recent --socket=/tmp/o.sock --project=/tmp/essai-rust/Vide.objekat & pid=$!
+for i in $(seq 60); do python3 tools/objekat_cli.py --socket /tmp/o.sock project.get_state 2>/dev/null && break; sleep 0.5; done
+kill $pid; wait $pid; rm -f /tmp/o.sock
+```
+
+Si `empty_undo` ou `spec_mix` est rouge, le relancer avec les outils de `main` avant d'accuser les retouches.

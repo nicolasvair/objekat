@@ -60,7 +60,7 @@ def one(job):
     return name, code, bad, out.strip().splitlines()[-1][:110] if out.strip() else "", time.time() - t0
 
 def told(job):
-    r = one(job); print("  fini %-28s %s %.0f s" % (r[0], r[1], r[4]), flush=True); return r
+    r = one(job); print("  fini %-28s %s %.0f s  %s" % (r[0], r[1], r[4], r[3]), flush=True); return r
 with ThreadPoolExecutor(o.jobs) as ex: res = list(ex.map(told, enumerate(o.names)))
 red = [r for r in res if r[1] != 0]
 for r in red:
