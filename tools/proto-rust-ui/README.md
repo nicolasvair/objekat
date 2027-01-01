@@ -33,6 +33,8 @@ Le dessin de la timeline reprend, valeur par valeur et couche par couche, le cod
 couleurs grises et d'accent sont demandés au système, et la surface passe en Display P3. Ailleurs, police d'egui et symboles
 redessinés : leur licence réserve SF aux systèmes d'Apple.
 
+La CI vérifie que macOS rend bien ses symboles, et garde une image de la fenêtre (`fenetre-macos-latest`, 7 jours).
+
 **Jamais comparé à l'app côte à côte.** Écarts connus :
 
 - seule la timeline est concernée : barre d'outils, transport, panneaux et menus de l'app ne sont pas refaits ;
@@ -97,7 +99,7 @@ Gros projet (2 501 objets, 87 lignes affichées), second tour, tous parcours ré
 | Machine | Rendu | Blocs au plus | Interface | Image (processeur) | Entre deux images |
 |---|---|---|---|---|---|
 | Linux, conteneur | **logiciel** (llvmpipe) | 685 | 0,9 / 6,5 / 9,4 | 5,0 / 16,5 / 20,7 | 44 / 116 / 132 |
-| macOS, CI (premier dessin, plus simple) | Metal **virtualisé** | 776 | 0,5 / 1,4 / 6,7 | 1,3 / 3,6 / 19,2 | 2,5 / 6,6 / 40,1 |
+| macOS, CI | Metal **virtualisé** | 595 | 0,8 / 4,0 / 7,2 | 2,2 / 9,5 / 15,3 | 3,6 / 11,3 / 58,4 |
 | Windows, CI (parcours court) | **logiciel** (Direct3D 12, WARP) | 638 | 1,9 / 21,0 / 33,1 | 4,0 / 26,0 / 38,2 | 45 / 134 / 161 |
 
 La fenêtre est plus petite en CI (1024 points de large) que dans le conteneur (1400).
