@@ -1,8 +1,10 @@
 //! Les gestes sur de petits projets écrits ici ; les mêmes, comparés à l'app Swift : tools/portage/memes_gestes.py.
 
 use objekat_edition::historique::{Historique, PAS, meme};
-use objekat_edition::{Refus, arbre, tempo};
+use objekat_edition::objets::{self, Place};
+use objekat_edition::{Refus, Selection, arbre, reglages, tempo};
 use objekat_modele::document::Grille;
+use objekat_modele::montre::Mots;
 use objekat_modele::tempo::{Carte, Point};
 use objekat_modele::{Document, Id, Objet};
 use serde_json::{Value, json};
@@ -202,4 +204,124 @@ fn undoing_everything_gives_the_start_back() {
         while h.refaire(&mut d) {}
         assert_eq!((d.texte(), h.profondeur()), (arrivee, pas));
     }
+}
+
+// Objets : poser, enlever, régler
+
+fn avec(mut o: Value, plus: Value) -> Value {
+    for (cle, v) in plus.as_object().unwrap() {
+        o[cle] = v.clone();
+    }
+    o
+}
+
+/// Deux sons qui se croisent entre 3 et 4, l'un après l'autre.
+fn croises(lane: i64) -> [Value; 2] {
+    let courbe = json!({"shape": "convex", "amount": 0.5});
+    [
+        avec(son(1, lane, 0.0, 4.0), json!({"fadeOut": 1, "fadeIn": 0.5, "fadeOutCurve": courbe})),
+        avec(son(2, lane, 3.0, 4.0), json!({"fadeIn": 1, "fadeOut": 0.5, "fadeInCurve": courbe})),
+    ]
+}
+
+#[test]
+fn what_was_crossfaded_with_a_removed_object_loses_that_fade_alone() {
+    let dans = objet(9, 0, 0.0, 8.0, json!({"type": "group", "children": croises(0)}));
+    for d in [projet(json!(croises(0))), projet(json!([dans]))] {
+        let r = objets::enlever(&d, &[id(1)]);
+        let o = r.trouver(id(2)).unwrap();
+        assert!(r.trouver(id(1)).is_none());
+        assert_eq!((o.fade_in, o.fade_out, o.fade_in_curve.est_droite()), (0.0, 0.5, true));
+        let r = objets::enlever(&d, &[id(2)]);
+        let o = r.trouver(id(1)).unwrap();
+        assert_eq!((o.fade_in, o.fade_out, o.fade_out_curve.est_droite()), (0.5, 0.0, true));
+    }
+    // Côte à côte sans se croiser : rien ne change.
+    let d = projet(json!([avec(son(1, 0, 0.0, 3.0), json!({"fadeOut": 1})), avec(son(2, 0, 3.0, 3.0), json!({"fadeIn": 1}))]));
+    assert_eq!(objets::enlever(&d, &[id(1)]).trouver(id(2)), d.trouver(id(2)));
+}
+
+#[test]
+fn a_gesture_copies_only_the_way_to_what_it_changes() {
+    let g = |n: u8, e: u8| objet(n, n as i64, 0.0, 8.0, json!({"type": "group", "children": [son(e, 0, 0.0, 1.0)]}));
+    let d = projet(json!([son(1, 0, 0.0, 1.0), g(2, 3), g(4, 5)]));
+    for r in
+        [reglages::gain(&d, &[id(3)], -6.0, false), objets::enlever(&d, &[id(3)]), reglages::muet(&d, &[id(3), id(200)], None)]
+    {
+        assert!(Arc::ptr_eq(&d.items[0], &r.items[0]) && Arc::ptr_eq(&d.items[2], &r.items[2]));
+        assert!(!Arc::ptr_eq(&d.items[1], &r.items[1]));
+    }
+}
+
+#[test]
+fn touching_a_setting_without_changing_it_is_no_step() {
+    let g = objet(9, 1, 0.0, 8.0, json!({"type": "group", "children": [son(3, 0, 0.0, 1.0)]}));
+    let (mut d, mut h) = (projet(json!([son(1, 0, 0.0, 1.0), g])), Historique::default());
+    for n in [1, 3] {
+        let r = reglages::panoramique(&d, &[id(n)], 0.0);
+        assert!(!h.faire(&mut d, r) && !h.peut_annuler());
+        assert_eq!(d.trouver(id(n)).unwrap().automation_touch.len(), 1); // mais il est retenu
+        let r = reglages::gain(&d, &[id(n)], 0.0, false);
+        assert!(!h.faire(&mut d, r));
+        assert_eq!(d.trouver(id(n)).unwrap().automation_touch[0].mot, "volume");
+    }
+    let r = reglages::panoramique(&d, &[id(3)], 0.5);
+    assert!(h.faire(&mut d, r) && h.profondeur() == 1);
+}
+
+#[test]
+fn an_instrument_group_and_the_row_of_an_infinite_bus_take_no_sound() {
+    let instrument = json!({"id": id(50).to_string(), "name": "i", "manufacturer": "m", "identifier": "i", "formatName": "AudioUnit", "isEnabled": true});
+    let sous = objet(3, 0, 0.0, 8.0, json!({"type": "group", "children": []}));
+    let porteur =
+        avec(objet(2, 1, 0.0, 8.0, json!({"type": "group", "children": [sous]})), json!({"zoneInstruments": [instrument]}));
+    let bus = avec(objet(4, 5, 0.0, 1.0, json!({"type": "aux"})), json!({"isInfinite": true}));
+    let d = projet(json!([porteur, bus]));
+    let pose = |place| {
+        let neuf = d.trouver(id(4)).unwrap().clone();
+        let son = Document::lire(json!({"version": 61, "items": [son(60, 0, 1.0, 1.0)]}).to_string().as_bytes()).unwrap();
+        objets::poser(&d, Objet { id: id(60), is_infinite: false, kind: son.items[0].kind.clone(), ..neuf }, place)
+    };
+    assert_eq!(pose(Place::Groupe(id(3), None)).unwrap_err(), Refus::GroupeInstrument("audioChild"));
+    assert_eq!(pose(Place::Montree(5)).unwrap_err(), Refus::LigneInfinie);
+    assert_eq!(pose(Place::Montree(4)).unwrap().trouver(id(60)).unwrap().lane, 4);
+    assert_eq!(pose(Place::Groupe(id(4), None)).unwrap_err(), Refus::GroupeInconnu(id(4)));
+}
+
+#[test]
+fn a_renamed_object_takes_its_copies_its_definition_and_its_fx_links_along() {
+    let mut v = json!({"version": 61, "objectDefinitions": [], "fxLinks": [
+        {"id": id(70).to_string(), "name": "Kick", "nameSourceID": id(1).to_string()},
+        {"id": id(71).to_string(), "name": "Snare"},
+        {"id": id(72).to_string(), "name": "Mine", "nameSourceID": id(1).to_string(), "userNamed": true}]});
+    let bac = |n: u8, lien: u8| {
+        json!({"id": id(n).to_string(), "name": "b", "manufacturer": "", "identifier": "", "formatName": "", "isEnabled": true,
+            "fxBlock": {"linkID": id(lien).to_string(), "plugins": []}})
+    };
+    let copie = |n: u8| avec(son(n, n as i64, 0.0, 1.0), json!({"definitionID": id(80).to_string()}));
+    v["items"] =
+        json!([avec(copie(1), json!({"plugins": [bac(90, 70), bac(91, 71), bac(92, 72)]})), copie(2), son(3, 3, 0.0, 1.0)]);
+    let d = Document::lire(v.to_string().as_bytes()).unwrap();
+    let r = reglages::renommer(&d, id(1), "Snare", &Mots::de("en")).unwrap();
+    let noms = |d: &Document| d.fx_links.iter().map(|l| l.name.clone()).collect::<Vec<_>>();
+    assert_eq!(noms(&r), ["Snare 2", "Snare", "Mine"]);
+    let label = |n| r.trouver(id(n)).unwrap().label.clone();
+    assert_eq!((label(1), label(2), label(3)), (Some("Snare".into()), Some("Snare".into()), None));
+}
+
+#[test]
+fn select_all_takes_the_group_one_is_in() {
+    let g = objet(9, 1, 0.0, 8.0, json!({"type": "group", "children": [son(3, 0, 0.0, 1.0), son(4, 0, 2.0, 1.0)]}));
+    let d = projet(json!([son(1, 0, 0.0, 1.0), g]));
+    let mut s = Selection::default();
+    s.prendre(&[id(3)]);
+    s.tout_prendre(&d);
+    assert_eq!(s.objets(&d), [id(3), id(4)]);
+    s.prendre(&[id(1), id(3)]);
+    s.tout_prendre(&d);
+    assert_eq!(s.objets(&d), [id(1), id(9)]);
+    s.prendre(&[id(9), id(3)]);
+    assert_eq!((s.objets(&d).len(), s.effectifs(&d)), (2, vec![id(9)]));
+    // Ce qui n'est plus là n'est plus sélectionné.
+    assert!(s.objets(&objets::enlever(&d, &[id(9)])).is_empty());
 }

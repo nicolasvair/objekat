@@ -1,7 +1,7 @@
 //! Le projet ouvert : son document, son fichier, son dossier (docs/portage/lot-1.md, `objekat::projet`).
 
 use crate::language::{Text, say};
-use objekat_edition::Historique;
+use objekat_edition::{Historique, Selection};
 use objekat_modele::document::{FORMAT, Refus};
 use objekat_modele::montre::Mots;
 use objekat_modele::{Document, Id, anciens, chemins, doublons};
@@ -25,6 +25,7 @@ pub struct Projet {
     pub absents: BTreeMap<String, bool>,
     ancre: Option<Ancre>,
     pub historique: Historique,
+    pub selection: Selection,
 }
 
 /// Ce qu'a donné la dernière ouverture (`project.load_status`).
@@ -108,6 +109,7 @@ impl Projet {
             absents: BTreeMap::new(),
             ancre: None,
             historique: Historique::default(),
+            selection: Selection::default(),
         }
     }
 
@@ -122,6 +124,7 @@ impl Projet {
             absents: BTreeMap::new(),
             ancre: Ancre::nouvelle(dossier(fichier)).ok(),
             historique: Historique::default(),
+            selection: Selection::default(),
         };
         p.chercher_les_absents();
         Ok((p, vu))

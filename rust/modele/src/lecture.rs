@@ -73,6 +73,29 @@ impl Lecture {
         self.place(self.tour().map_or(x, |tour| tour.debut + phase(x - tour.origine(), tour.longueur)))
     }
 
+    /// Les décalages que le contenu peut prendre sous sa fenêtre : ce qui est joué reste dans le fichier, le motif seul sous une boucle.
+    pub fn course(&self) -> (f64, f64) {
+        let Some((a, b)) = self.motif().filter(|(a, b)| b - a > 1e-6) else {
+            return (0.0, (self.fichier - self.vitesse.source(self.duree)).max(0.0));
+        };
+        let (a, b) = if self.inverse { (a, b.max(self.entree())) } else { (a.min(self.decalage), b) };
+        (self.decalage + (-a).min(0.0), self.decalage + (self.fichier - b).max(0.0))
+    }
+
+    /// Joué dans l'autre sens, chaque tour de boucle à sa place. Rien sans boucle.
+    pub fn inverser_sur_place(&self) -> Option<Self> {
+        let ((a, b), tour) = (self.motif()?, self.tour()?);
+        let mut r = Self { inverse: !self.inverse, ..self.clone() };
+        r.entrer(a + b - self.entree());
+        // Les bornes disent ce qui s'entend : au-delà du fichier, elles feraient entrer une autre matière de l'autre côté.
+        let vraies = (self.vitesse.instant(tour.debut), self.vitesse.instant(tour.debut + tour.longueur));
+        r.boucle = self.boucle.map(|(a, b)| {
+            let garder = |dite: f64, vraie: f64| if (vraie - dite).abs() > 1e-9 { vraie } else { dite };
+            (garder(a, vraies.0), garder(b, vraies.1))
+        });
+        Some(r)
+    }
+
     /// Le même son par une autre fenêtre : bord gauche `delta` plus loin, `duree` de long, sa courbe de vitesse vue de là.
     pub fn fenetre(&self, delta: f64, duree: f64, vitesse: Vitesse) -> Self {
         let autre = vitesse != self.vitesse;

@@ -1,7 +1,7 @@
 //! Le projet entier, tel qu'il est dans le fichier.
 
 use crate::courbes::{Commentaire, Rangee};
-use crate::json::{Brut, Json, Liste, mettre_en_page};
+use crate::json::{Brut, Json, Liste, Table, mettre_en_page};
 use crate::midi::{ChainesEntrees, ReglagesEntrees, Sequence};
 use crate::objet::{Consolide, Lien, Objet, Plugin};
 use crate::tempo::{Carte, Mesure, Point};
@@ -52,7 +52,7 @@ objet! {
         osc: Option<Brut> = "osc" sauf(None);
         custom_scripts: Option<Brut> = "customScripts" sauf(None);
         extensions: Option<Brut> = "extensions" sauf(None);
-        editor_locks: Option<Brut> = "editorLocks" sauf(None);
+        editor_locks: Table<Brut> = "editorLocks" sauf(Table::VIDE);
         audio_locks: Option<Brut> = "audioLocks" sauf(None);
     }
 }
@@ -195,7 +195,12 @@ impl Document {
 
     fn menage_des_registres(&mut self) {
         let (mut objets, mut liens, mut sequences) = (HashSet::new(), HashSet::new(), HashSet::new());
+        // Une fenêtre reste verrouillée tant que son plugin existe ; les autres hôtes se cherchent dans le texte, plus bas.
+        let mut orphelines: HashSet<String> = self.editor_locks.keys().cloned().collect();
         let mut bac = |p: &Plugin| {
+            if !orphelines.is_empty() {
+                orphelines.remove(&p.id.to_string());
+            }
             if let Some(b) = &p.fx_block {
                 liens.insert(b.link_id);
             }
@@ -210,7 +215,8 @@ impl Document {
         self.stems.iter().for_each(|s| Plugin::parcourir(&s.plugins, &mut bac));
         let perdus = self.fx_links.iter().any(|l| !liens.contains(&l.id))
             || self.midi_sequences.iter().any(|s| !sequences.contains(&s.id))
-            || self.image_synoptics.iter().any(|i| !objets.contains(i));
+            || self.image_synoptics.iter().any(|i| !objets.contains(i))
+            || !orphelines.is_empty();
         if !perdus {
             return;
         }
@@ -218,7 +224,11 @@ impl Document {
         let mut ecrit = String::new();
         self.items.ecrire(&mut ecrit);
         self.stems.ecrire(&mut ecrit);
+        if !orphelines.is_empty() {
+            self.input_chains.ecrire(&mut ecrit);
+        }
         ecrit.make_ascii_uppercase();
+        self.editor_locks.retain(|id, _| !orphelines.contains(id) || ecrit.contains(&id.to_ascii_uppercase()));
         let cite = |id: &Id| ecrit.contains(&id.to_string());
         self.fx_links.garder(|l| liens.contains(&l.id) || cite(&l.id));
         self.midi_sequences.garder(|s| sequences.contains(&s.id) || cite(&s.id));

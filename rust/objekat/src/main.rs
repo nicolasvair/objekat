@@ -5,6 +5,7 @@ mod commands;
 mod contenu;
 mod gestes;
 mod language;
+mod objets;
 mod projet;
 mod server;
 mod session;

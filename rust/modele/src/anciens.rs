@@ -275,6 +275,21 @@ impl Vivants {
     }
 }
 
+/// Après la suppression d'un aux : les envois vers ceux qui ne sont plus là partent, avec leurs plugins, leurs repères et leurs courbes
+/// (M-MIX-23).
+pub fn oublier_les_aux_partis(doc: &mut Document) {
+    let v = Vivants::de(&doc.items);
+    let vise = |c: &Cible| matches!(c.parametre(), Parametre::Envoi(aux) if v.mort(aux));
+    let voulu = |o: &Objet| {
+        o.sends.iter().any(|s| v.mort(s.aux_id))
+            || o.automation.iter().any(|c| vise(&c.param))
+            || o.automation_touch.iter().any(vise)
+    };
+    for o in doc.items.iter_mut() {
+        Objet::changer(o, &voulu, &mut |o| v.retirer_les_morts(o));
+    }
+}
+
 /// Retire à toute profondeur les repères des aux que `part` désigne.
 fn retirer_reperes(chaine: &mut Liste<Plugin>, part: &dyn Fn(Id) -> bool) {
     chaine.garder(|p| !p.send_marker.as_ref().is_some_and(|m| part(m.aux_id)));

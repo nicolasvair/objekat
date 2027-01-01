@@ -148,6 +148,13 @@ impl Json for Genre {
 }
 
 impl Objet {
+    /// Un objet neuf, à 0 dB et au centre, sans rien d'autre.
+    pub fn nouveau(id: Id, debut: f64, duree: f64, kind: Genre) -> Self {
+        let texte = format!(r#"{{"id":"{id}","startTime":0,"duration":0,"lane":0,"volume":0,"pan":0,"kind":{{"type":"aux"}}}}"#);
+        let nu = crate::json::lire::<Self>(&texte).expect("un objet nu se lit");
+        Self { start_time: debut, duration: duree, kind, ..nu }
+    }
+
     pub fn enfants(&self) -> &[Arc<Objet>] {
         if let Genre::Groupe(g) = &self.kind { &g.children } else { &[] }
     }
@@ -305,6 +312,15 @@ impl Objet {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Couleur(pub u32);
 
+impl Couleur {
+    pub fn parse(mot: &str) -> Option<Self> {
+        let mot = mot.trim();
+        let mot = mot.strip_prefix('#').unwrap_or(mot);
+        let six = mot.len() == 6 && mot.bytes().all(|b| b.is_ascii_hexdigit());
+        u32::from_str_radix(mot, 16).ok().filter(|_| six).map(Self)
+    }
+}
+
 impl std::fmt::Display for Couleur {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "#{:06X}", self.0)
@@ -314,10 +330,7 @@ impl std::fmt::Display for Couleur {
 impl Json for Couleur {
     fn lire(c: &mut Curseur) -> Option<Self> {
         if c.est_une_chaine() {
-            let mot = String::lire(c)?;
-            let mot = mot.trim().trim_start_matches('#');
-            return (mot.len() == 6 && mot.bytes().all(|b| b.is_ascii_hexdigit()))
-                .then(|| u32::from_str_radix(mot, 16).ok().map(Self))?;
+            return Self::parse(&String::lire(c)?);
         }
         u32::try_from(i64::lire(c)?).ok().filter(|n| *n <= 0xff_ffff).map(Self)
     }

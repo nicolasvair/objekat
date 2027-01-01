@@ -42,6 +42,7 @@ scénarios. Sauf : `object.render_isolated`, `stem.latency` et `set_latency` (lo
 
 Ce qui glisse d'une étape à l'autre :
 
+- **B → C** : un objet posé sur un autre ne le rogne pas encore.
 - **A → C** : après un tempo de groupe donné, réglé ou retiré, régler ce que le groupe chevauche alors.
 - **A → C et E** : la boucle et la zone de temps suivent le tempo (M-AUD-05).
 - **A → B à F** : `time_signature`, `tempo_map` et `group_tempo` créent des objets ; leur part de l'étape A est dans `memes_gestes.py`.
@@ -117,5 +118,26 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | Étape | Preuve, sur le Mac, contre l'app Swift de `main` |
 |---|---|
 | A | `memes_gestes.py` : 22 suites, 320 gestes de tempo, pareil après chacun. `aller_retour.py` : pareil sur les sept projets d'essai. |
+| B | `memes_gestes.py` : 16 suites et 416 gestes de plus (poser, sélectionner, régler, enlever, dont 240 au hasard), pareil après chacun. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
+
+Écarts de l'étape B :
+
+- **FLAC** : l'app Swift compte le dernier bloc entier, même à moitié plein ; un son de 1,5 s y mesure 1,567 s. L'app Rust lit la vraie durée.
+- **Sélection** : un objet disparu (annuler sa pose) n'est plus sélectionné ; l'app Swift garde son identifiant.
+- **Fondu droit** : changer la courbure d'un fondu droit ne change rien, donc ne fait pas de pas d'annulation (l'app Swift en fait un).
+- `object.add` refuse ce qui n'est ni WAV, ni AIFF, ni FLAC (L2-4) ; `selection.delete` refuse `option` jusqu'à l'étape E.
+
+Coût, API comprise, 2 501 objets (L2-6) :
+
+| Geste sur un objet | Temps | 50 pas d'annulation |
+|---|---|---|
+| Gain | 0,06 ms | 0,6 Mo |
+| Poser | 0,15 ms | 0,7 Mo |
+| Enlever | 0,18 ms | trop peu pour se voir |
+| Annuler | 0,06 ms au plus | |
+
+Changer le tempo déplace tout : 0,75 ms et 2 Mo par pas pour 1 043 objets, soit 104 Mo pour 50 pas. Le plafond de 20 Mo vise les gestes sur un objet.
+
+`main` prépare un **format 62** (pas encore commité le 2027-01-01). Le lot 2 reste au 61 ; le 62 se porte au début du lot 3 (L2-3).

@@ -7,6 +7,7 @@ mod address;
 mod folder;
 mod os;
 mod signal;
+pub mod son;
 mod suivi;
 
 pub use address::{Endpoint, Stream};

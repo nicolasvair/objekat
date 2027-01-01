@@ -1,6 +1,7 @@
 //! Atteindre un objet dans le document, et ne recopier que le chemin qui y mène.
 
 use objekat_modele::{Document, Genre, Id, Objet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Les groupes qui portent `id`, du premier niveau jusqu'à lui compris ; vide s'il n'existe pas.
@@ -38,6 +39,20 @@ pub fn modifier<R>(doc: &mut Document, id: Id, f: impl FnOnce(&mut Objet) -> R) 
         o = Arc::make_mut(&mut g.children[*rang]);
     }
     Some(f(o))
+}
+
+/// Change chacun de ces objets, une fois même s'il est cité deux fois ; ceux qui n'existent pas sont passés.
+pub fn chaque(doc: &Document, ids: &[Id], mut f: impl FnMut(&mut Objet)) -> Document {
+    let mut doc = doc.clone();
+    if let [id] = ids {
+        modifier(&mut doc, *id, f);
+        return doc;
+    }
+    let pris: HashSet<Id> = ids.iter().copied().collect();
+    for o in doc.items.iter_mut() {
+        Objet::changer(o, &|o| pris.contains(&o.id), &mut f);
+    }
+    doc
 }
 
 /// Chaque objet d'une liste remplacé par ce que `f` en fait ; celui qui n'a pas changé reste partagé.

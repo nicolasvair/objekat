@@ -183,6 +183,20 @@ pub fn lignes(doc: &Document) -> Vec<Ligne<'_>> {
     out
 }
 
+/// Le groupe ouvert le plus profond qui montre cette ligne, et la ligne qu'elle est chez lui.
+pub fn groupe_a_la_ligne(doc: &Document, affichee: i64) -> Option<(Id, i64)> {
+    let lignes = lignes(doc);
+    let montrent = lignes.iter().filter(|l| montre_ses_enfants(l.objet));
+    let la = montrent.filter(|l| (l.affichee + 1..=l.affichee + l.ouvre).contains(&affichee));
+    la.rev().max_by_key(|l| l.affichee).map(|l| (l.objet.id, affichee - l.affichee - 1))
+}
+
+/// La ligne de base du premier niveau qui se montre à cette ligne.
+pub fn ligne_de_base(doc: &Document, affichee: i64) -> i64 {
+    let etage = Etage::de(&doc.items);
+    (0..512).find(|b| b + etage.dessus(*b) >= affichee).unwrap_or(512)
+}
+
 /// Des frères dans un même cadre : ce que chacun ouvre, et ce que cela pousse vers le bas.
 struct Etage {
     ouvre: Vec<i64>,

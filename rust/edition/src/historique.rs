@@ -1,8 +1,10 @@
 //! Annuler et refaire (M-EDI-26 à 28). Un pas est le document d'avant : il ne coûte que ce que le geste a changé, le reste est partagé.
 
-use objekat_modele::Document;
+use objekat_modele::json::Liste;
+use objekat_modele::{Document, Genre, Objet};
 use std::collections::VecDeque;
 use std::mem::take;
+use std::sync::Arc;
 
 pub const PAS: usize = 50;
 
@@ -61,6 +63,7 @@ impl Historique {
     pub fn faire(&mut self, doc: &mut Document, nouveau: Document) -> bool {
         self.geste = None;
         if meme(doc, &nouveau) {
+            *doc = nouveau; // le dernier réglage touché a pu changer
             return false;
         }
         self.poser(doc);
@@ -138,7 +141,7 @@ impl Historique {
 
 /// Les deux documents disent le même projet, à ce qui ne s'annule pas près. Ce qui est partagé n'est pas lu.
 pub fn meme(a: &Document, b: &Document) -> bool {
-    a.items == b.items
+    memes_objets(&a.items, &b.items)
         && a.stems == b.stems
         && a.marker_lanes == b.marker_lanes
         && a.comments == b.comments
@@ -147,6 +150,27 @@ pub fn meme(a: &Document, b: &Document) -> bool {
         && a.input_chains == b.input_chains
         && a.extensions == b.extensions
         && a.carte() == b.carte()
+}
+
+/// À ceci près : le dernier réglage touché, qui n'est pas un geste.
+fn memes_objets(a: &Liste<Arc<Objet>>, b: &Liste<Arc<Objet>>) -> bool {
+    fn memes(a: &Arc<Objet>, b: &Arc<Objet>) -> bool {
+        if a == b {
+            return true;
+        }
+        if a.id != b.id || (!a.est_groupe() && a.automation_touch == b.automation_touch) {
+            return false;
+        }
+        let mut sans = Objet { automation_touch: b.automation_touch.clone(), ..(**a).clone() };
+        if let (Genre::Groupe(g), Genre::Groupe(h)) = (&mut sans.kind, &b.kind) {
+            if !memes_objets(&g.children, &h.children) {
+                return false;
+            }
+            g.children = h.children.clone();
+        }
+        sans == **b
+    }
+    a.len() == b.len() && a.bruts().eq(b.bruts()) && a.iter().zip(b.iter()).all(|(a, b)| memes(a, b))
 }
 
 /// Les clés que [`restaurer`] ramène ; les autres sont des réglages, qui restent ce qu'ils sont (M-EDI-27).

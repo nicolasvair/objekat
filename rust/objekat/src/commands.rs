@@ -2,10 +2,10 @@
 //! Noms, textes et champs sont ceux de l'app Swift (`Commands+Core.swift`).
 
 use crate::contenu::{self, raison};
-use crate::gestes;
 use crate::language::Text;
 use crate::projet::{Echec, Projet, fichier_choisi};
 use crate::session::Session;
+use crate::{gestes, objets};
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
 use objekat_modele::document::{FORMAT, Grille};
 use objekat_modele::{Id, doublons, montre, notice};
@@ -174,6 +174,7 @@ pub fn all() -> Vec<Command<Session>> {
     ];
     all.extend(contenu::all());
     all.extend(gestes::all());
+    all.extend(objets::all());
     all
 }
 
@@ -539,5 +540,27 @@ mod tests {
         assert_eq!(ask(s, "object.get", json!({"id": gone})).unwrap_err().message, format!("unknown object: {gone}"));
         assert_eq!(ask(s, "object.get", json!({"id": "x"})).unwrap_err().message, "parameter 'id': invalid UUID ('x')");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_object_is_laid_set_removed_and_brought_back() {
+        let s = &mut Session::new("en", false, Path::new(""));
+        let bip = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/fixtures/bip.wav");
+        let o = ask(s, "object.add", json!({"path": bip, "lane": 3, "start": -1, "name": "Bip"})).unwrap();
+        assert_eq!((&o["lane"], &o["start"], &o["parent"]), (&json!(3), &json!(0.0), &Value::Null));
+        ask(s, "selection.set", json!({"ids": o["id"]})).unwrap();
+        let r = ask(s, "object.set_gain", json!({"db": 90})).unwrap();
+        assert_eq!((&r["count"], &r["limited"]["db"]), (&json!(1), &json!(40.0)));
+        assert_eq!(ask(s, "selection.delete", json!({})).unwrap()["objects_after"], 0);
+        assert_eq!(ask(s, "object.set_mute", json!({})).unwrap_err().message, "no target object");
+        ask(s, "edit.undo", json!({})).unwrap();
+        let vu = ask(s, "object.get", json!({"id": o["id"]})).unwrap();
+        assert_eq!((&vu["name"], &vu["volume_db"]), (&json!("Bip"), &json!(40.0)));
+
+        // Ce qui ne se lit pas encore est refusé, et dit pourquoi.
+        let e = ask(s, "object.add", json!({"path": concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")}));
+        assert_eq!(e.unwrap_err().message, "cannot read Cargo.toml (not a WAV, AIFF or FLAC file): WAV, AIFF or FLAC");
+        let e = ask(s, "object.add", json!({"path": "/nulle/part.wav"})).unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (Code::NotFound, "file not found: /nulle/part.wav"));
     }
 }

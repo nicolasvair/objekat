@@ -89,6 +89,20 @@ objet! {
     }
 }
 
+impl Courbe {
+    /// La même sur une matière jouée à l'envers : la courbure d'un point est celle du segment qu'il ouvre, elle recule donc d'un point et
+    /// change de signe.
+    pub fn retourner(&mut self, duree: f64) {
+        self.points.sort_by(|a, b| a.t.total_cmp(&b.t));
+        self.points.reverse();
+        for i in 0..self.points.len() {
+            let c = self.points.get(i + 1).map_or(0.0, |avant| -avant.c);
+            let p = &mut self.points[i];
+            (p.t, p.c) = (duree - p.t, c);
+        }
+    }
+}
+
 mots! {
     pub enum Forme { Lineaire = "linear", Convexe = "convex", Concave = "concave", S = "sCurve", SInverse = "sCurveInverse" }
 }
