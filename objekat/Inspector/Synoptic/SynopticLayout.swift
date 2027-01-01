@@ -626,9 +626,9 @@ enum SynopticLayout {
                 // The preview = a card centred on the branch, at the level of the content row (hence
                 // aligned with a sister branch's plugin), and not over the zone's whole height.
                 pl.cableDrops.append(CableDropZone(seriesID: voie.id, insertIndex: voiceCount,
-                                                   rect: CGRect(x: bounds.left, y: origin.y,
+                                                   rect: CGRect(x: bounds.left, y: node.isInstrumentBlock ? scopeRect.minY : origin.y,
                                                                 width: bounds.right - bounds.left,
-                                                                height: total.height),
+                                                                height: total.height - (node.isInstrumentBlock ? forkH : 0)),
                                                    previewFrame: cardFrame(voiceCenterX[i], voieTop + contentH / 2)))
                 if hasGains, let g = voie.voiceGainDb {
                     let ctrl = CGPoint(x: vpl.exit.x, y: gainCenterY)
@@ -694,6 +694,10 @@ enum SynopticLayout {
         /// The slots of the instruments inside `midiZone`, one per branch (one alone: the head of the chain). Empty in a
         /// sub-group of a MIDI group, whose notes are played above.
         var instrumentSlots: [CGRect] = []
+        /// The '+' that adds an instrument, on the right of the last one.
+        var instrumentPlus: CGPoint? = nil
+        /// The backing of the instruments' branches: it comes out of the MIDI zone, as wide as it.
+        var instrumentBacking: CGRect? = nil
         /// A group: the line of its name, its type and its options, at the top of the frame.
         var groupHead: CGRect? = nil
         /// An audio clip: an 'audio file' zone at the head of the chain (replacing the Source pill);
@@ -893,14 +897,15 @@ enum SynopticLayout {
     static let chainGap: CGFloat = 20
     /// The wire mixer → stems when it carries the post-fader '+'.
     static let postFaderGap: CGFloat = 40
-    static let midiZoneW: CGFloat = cardW + 24   // the MIDI zone (instrument card plus margins)
+    /// On the right of the last instrument: a gap, the '+', the zone's margin.
+    static let instrumentPlusRoom: CGFloat = 6 + plusW + 8
+    static let midiZoneW: CGFloat = cardW + 2 * instrumentPlusRoom   // the card, centred, and the '+' on its right
     static let tempoRowH: CGFloat = 24
     static let midiZoneH: CGFloat = cardH + 34   // the 'MIDI' title + the card + margins
     /// The MIDI zone of a sub-group: one line, who plays it.
     static let midiPlayedH: CGFloat = 30
     /// A group's head line: its name, Audio / MIDI, three options.
     static let groupHeadW: CGFloat = 250
-    static let groupHeadGap: CGFloat = 8
     static let audioZoneW: CGFloat = 244         // the 'audio file' zone (1× / st / bpm on one line)
     static let audioZoneH: CGFloat = 58
     /// The 'audio file' zone FOLDED: one row — title, loop, reverse, chevron, and the pill of a hidden
@@ -1077,7 +1082,13 @@ enum SynopticLayout {
         let busHead = !midi && !groupHead && !audioFile && (infiniteOption || receivedRows > 0)
         let busHeadH = pillH + (receivedRows > 0 ? CGFloat(receivedRows) * sendRowH + zonePadV : 0)
         let audioH = clipOptionsExpanded ? audioZoneH : audioZoneFoldedH
-        let leadMinW = groupHead ? groupHeadW : midi ? midiZoneW : (audioFile ? audioZoneW : (busHead ? sendsZoneW : sourceW))
+        // The instruments' branches come first: they hang from the zone, one wire per instrument.
+        let branched = midi && !playedAbove && {
+            if case .series(let a) = root.kind { return a.first?.isInstrumentBlock == true }
+            return false
+        }()
+        let branchesW = branched ? chainMinW + 2 * (instrumentPlusRoom - scopePad) : 0
+        let leadMinW = groupHead ? max(groupHeadW, branchesW) : midi ? max(midiZoneW, branchesW) : (audioFile ? audioZoneW : (busHead ? sendsZoneW : sourceW))
         let leadH = groupHead ? pillH + (tempoRow ? tempoRowH : 0)
             : midi ? midiZoneH : (audioFile ? audioH : (busHead ? busHeadH : pillH))
 
@@ -1139,10 +1150,10 @@ enum SynopticLayout {
         var midiZone: CGRect? = nil
         var audioZone: CGRect? = nil
         if midi {
-            // A group's sits inside its frame, under the head line; a clip's IS its head.
+            // One box: a group's head line is its first row, where a clip's has its title.
             midiZone = groupHead
-                ? CGRect(x: leadRect.minX + groupHeadGap, y: leadRect.maxY + groupHeadGap,
-                         width: leadRect.width - 2 * groupHeadGap, height: playedAbove ? midiPlayedH : midiZoneH)
+                ? CGRect(x: leadRect.minX, y: leadRect.minY, width: leadRect.width,
+                         height: leadRect.height + (playedAbove ? midiPlayedH : cardH + 8))
                 : leadRect
         } else if audioFile {
             audioZone = leadRect
@@ -1157,14 +1168,16 @@ enum SynopticLayout {
             araCard = r
             headBottomY = r.maxY
         }
-        // The instruments' branches come first: their scope hangs right under the zone, one wire per instrument.
-        let branched = midi && !playedAbove && {
-            if case .series(let a) = root.kind { return a.first?.isInstrumentBlock == true }
-            return false
-        }()
-        let rootOrigin = CGPoint(x: centerX - chainW / 2, y: headBottomY + (branched ? -plusW - plusGap : chainGap))
+        let rootOrigin = CGPoint(x: centerX - chainW / 2, y: headBottomY + (branched ? -plusW - plusGap - forkH : chainGap))
         var placement = place(root, at: rootOrigin, width: chainW)
-        if branched { placement.entry = CGPoint(x: centerX, y: headBottomY) }
+        var instrumentBacking: CGRect? = nil
+        if branched {
+            placement.entry = CGPoint(x: centerX, y: headBottomY)
+            if let i = placement.scopes.indices.min(by: { placement.scopes[$0].depth < placement.scopes[$1].depth }), let mz = midiZone {
+                let r = placement.scopes.remove(at: i).rect
+                instrumentBacking = CGRect(x: mz.minX, y: mz.maxY, width: mz.width, height: r.maxY - mz.maxY)
+            }
+        }
         var instrumentSlots: [CGRect] = []
         if let mz = midiZone, !playedAbove {
             let y = mz.maxY - cardH - 8
@@ -1174,7 +1187,7 @@ enum SynopticLayout {
                     return CGRect(x: h.entry.x - w / 2, y: y, width: w, height: cardH)
                 }
             } else {
-                let w = min(cardW * innerGrowth, mz.width - 16)
+                let w = min(cardW * innerGrowth, mz.width - 2 * instrumentPlusRoom)
                 instrumentSlots = [CGRect(x: centerX - w / 2, y: y, width: w, height: cardH)]
             }
         }
@@ -1183,7 +1196,7 @@ enum SynopticLayout {
         // arrow into its first element): no arrow here.
         if branched {
             for h in placement.instrumentHeads {
-                placement.cables.append(Cable(from: CGPoint(x: h.entry.x, y: headBottomY), to: h.entry, style: .connector,
+                placement.cables.append(Cable(from: CGPoint(x: h.entry.x, y: headBottomY), to: h.entry, style: .plain,
                                               carries: .into(h.seriesID), point: CablePoint(seriesID: h.seriesID, index: 0)))
             }
         } else {
@@ -1311,7 +1324,9 @@ enum SynopticLayout {
         let canvasH = max(outPill.maxY, stackBottom) + margin
         return Diagram(canvasSize: CGSize(width: canvasW, height: canvasH),
                        sourcePill: leadRect, outPill: outPill, placement: placement,
-                       midiZone: midiZone, instrumentSlots: instrumentSlots, groupHead: groupHead ? leadRect : nil,
+                       midiZone: midiZone, instrumentSlots: instrumentSlots,
+                       instrumentPlus: instrumentSlots.last.map { CGPoint(x: $0.maxX + 6 + plusW / 2, y: $0.midY) },
+                       instrumentBacking: instrumentBacking, groupHead: groupHead ? leadRect : nil,
                        audioZone: audioZone, audioZoneFolded: audioFile && !clipOptionsExpanded,
                        araCard: araCard, clipZone: clipZone, stemsZone: stemsZone, inputZone: inputZone,
                        contentHeader: contentHeaderRect,

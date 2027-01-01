@@ -15,7 +15,7 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 
 - **I-MID-44** En tête du synoptique d'un groupe, une ligne : son nom, le choix Audio / MIDI, puis infini, boucle et tempo propre. Un type impossible est grisé, avec sa raison (M-MID-47).
 - **I-MID-45** Un groupe audio n'a pas de zone MIDI. L'entrée reste au-dessus du groupe ; son menu ne propose que les entrées de la carte pour un groupe audio, que les entrées MIDI pour un groupe MIDI.
-- **I-MID-46** La zone MIDI, en bleu, ne contient que les instruments, côte à côte, et un « + » qui en ajoute un. Dessous, chacun a son chemin : ses plugins, son gain, son mute, et la corbeille qui supprime la branche, comme toute branche parallèle. Les chemins se rejoignent avant les effets communs. Un seul instrument : un simple fil, sans gain ni corbeille.
+- **I-MID-46** La zone MIDI, en bleu, ne contient que les instruments, côte à côte, et à leur droite un « + » qui en ajoute un. Dans un groupe, elle forme un seul bloc avec la ligne de tête (I-MID-44). Dessous, sur un fond qui sort de la zone, sans espace et de même largeur, chacun a son chemin : ses plugins, son gain, son mute, et la corbeille qui supprime la branche, comme toute branche parallèle. Les chemins se rejoignent avant les effets communs. Un seul instrument : un simple fil, sans gain ni corbeille.
 - **I-MID-47** La croix d'un instrument laisse son emplacement vide, avec « + Instrument », en orange ; sa chaîne reste dessous.
 - **I-MID-48** Dans un sous-groupe d'un groupe MIDI, la zone MIDI dit seulement « Joué par », avec le nom du groupe qui porte l'instrument.
 - **I-MID-21** Le menu des expressions commence par « Masquer », puis la vélocité, les expressions que le clip contient, et les autres.

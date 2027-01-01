@@ -138,13 +138,16 @@ struct Main {
             check(samePixel(group(trunk, midi: false, tempo: true).sourcePill.height, au.sourcePill.height + SynopticLayout.tempoRowH),
                   "the group's own tempo: one more row in the head")
             let one = group(trunk, midi: true)
-            check(one.midiZone!.minY > one.groupHead!.maxY && one.objectFrame!.contains(one.midiZone!), "MIDI group: the zone under the head, in the frame")
+            check(one.midiZone!.minY == one.groupHead!.minY && one.midiZone!.width == one.objectFrame!.width && one.instrumentSlots[0].minY >= one.groupHead!.maxY, "MIDI group: one box, the head line then the instruments")
             check(one.instrumentSlots.count == 1 && samePixel(one.instrumentSlots[0].midX, one.midiZone!.midX), "one instrument: one slot, centred")
             let sub = group(trunk, midi: true, above: true)
             check(sub.instrumentSlots.isEmpty && sub.midiZone!.height < one.midiZone!.height, "a sub-group: no slot, a short zone")
             for (tag, d) in [("group", group(root, midi: true)), ("clip", object(root, midi: true))] {
                 let z = d.midiZone!, s = d.instrumentSlots
                 check(s.count == 3, "\(tag): a slot per branch, the empty one included")
+                check(z.contains(d.instrumentPlus!) && d.instrumentPlus!.x - SynopticLayout.plusW / 2 > s.last!.maxX && d.instrumentPlus!.x + SynopticLayout.plusW / 2 < z.maxX, "\(tag): the '+' on the right of the last")
+                check(samePixel(d.instrumentBacking!.minY, z.maxY) && d.instrumentBacking!.width == z.width, "\(tag): the branches' backing comes out of the zone")
+                check(d.placement.cableDrops.allSatisfy { $0.rect.minY >= z.maxY - 1e-6 }, "\(tag): no effect is dropped on the zone")
                 check(s.allSatisfy { z.contains($0) }, "\(tag): the slots are in the zone")
                 check(zip(s, s.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 1e-6 }, "\(tag): the slots do not overlap")
                 let wires = d.placement.cables.filter { w in s.contains { samePixel($0.midX, w.from.x) } && samePixel(w.from.y, z.maxY) }

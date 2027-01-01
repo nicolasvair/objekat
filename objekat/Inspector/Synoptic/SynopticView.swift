@@ -193,7 +193,7 @@ struct SynopticView: View {
                 }
             }
             if let mz = d.midiZone {
-                midiZoneView(mz, slots: d.instrumentSlots)
+                midiZoneView(mz, slots: d.instrumentSlots, plus: d.instrumentPlus)
             }
             if let gh = d.groupHead, let head = groupHead {
                 GroupHeadView(rect: gh, head: head, infinite: infinite, loop: loop, ownTempo: ownTempo, actions: actions)
@@ -907,7 +907,7 @@ struct SynopticView: View {
     /// The 'MIDI' zone: the instruments side by side, one per branch, and a '+' for one more. Head of a MIDI clip or of a MIDI
     /// input, or under the head line of a MIDI group — where a sub-group only says who plays it.
     @ViewBuilder
-    private func midiZoneView(_ rect: CGRect, slots: [CGRect]) -> some View {
+    private func midiZoneView(_ rect: CGRect, slots: [CGRect], plus: CGPoint?) -> some View {
         ZStack(alignment: .top) {
             // OPAQUE: a clip's zone straddles the object frame's top edge (§B.5), which must not show through.
             RoundedRectangle(cornerRadius: 10)
@@ -923,21 +923,24 @@ struct SynopticView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .frame(width: rect.width - 16, height: rect.height)
+                    .frame(width: rect.width - 16, height: SynopticLayout.midiPlayedH)
                     .help(playedBy)
-                    .position(x: rect.midX, y: rect.midY)
+                    .position(x: rect.midX, y: rect.maxY - SynopticLayout.midiPlayedH / 2)
             } else {
-                Text(L("synoptic.midi"))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .position(x: rect.midX, y: rect.minY + 11)
+                // A group's head line already says MIDI.
+                if groupHead == nil {
+                    Text(L("synoptic.midi"))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .position(x: rect.midX, y: rect.minY + 11)
+                }
                 if groupHead == nil, let lp = loop {
                     HeadOptionButton(icon: "repeat", isOn: lp.isOn, help: L("synoptic.loop")) { actions.onToggleLoop?() }
                         .position(x: rect.maxX - 14, y: rect.minY + 12)
                 }
-                if !midiInstruments.isEmpty, instrumentSlotRefusal == nil {
+                if let plus, !midiInstruments.isEmpty, instrumentSlotRefusal == nil {
                     HeadOptionButton(icon: "plus", isOn: false, help: L("synoptic.addInstrument.parallel")) { actions.onAddInstrument?(nil) }
-                        .position(x: rect.minX + 14, y: rect.minY + 12)
+                        .position(plus)
                 }
             }
 
@@ -1172,6 +1175,11 @@ struct SynopticView: View {
             ctx.fill(path, with: .color(color.opacity(0.10)))
         }
 
+        // The instruments' branches: their backing comes out from under the MIDI zone, which hides its top corners.
+        if let b = d.instrumentBacking {
+            ctx.fill(Path(roundedRect: CGRect(x: b.minX, y: b.minY - 20, width: b.width, height: b.height + 20), cornerRadius: 10),
+                     with: .color(Color.gray.opacity(0.18)))
+        }
         for s in d.placement.scopes.sorted(by: { $0.depth < $1.depth }) {
             let path = Path(roundedRect: s.rect, cornerRadius: 10)
             ctx.fill(path, with: .color(Color.gray.opacity(0.06 + Double(s.depth) * 0.05)))

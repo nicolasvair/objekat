@@ -810,8 +810,9 @@ struct GroupHeadView: View {
         }
         .padding(.horizontal, 10)
         .frame(width: rect.width, height: rect.height, alignment: .top)
-        // OPAQUE: it lies on the frame's top edge.
-        .background(RoundedRectangle(cornerRadius: SynopticLayout.objectFrameCorner).fill(Color(nsColor: .controlBackgroundColor)))
+        // OPAQUE: it lies on the frame's top edge. A MIDI group's is the first row of the blue zone, which is opaque already.
+        .background(RoundedRectangle(cornerRadius: SynopticLayout.objectFrameCorner)
+            .fill(head.type == .midi ? Color.clear : Color(nsColor: .controlBackgroundColor)))
         .position(x: rect.midX, y: rect.midY)
     }
 
