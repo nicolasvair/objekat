@@ -12,7 +12,7 @@
 //
 //     swiftc -O -parse-as-library -swift-version 5 \
 //         objekat/Video/Video{PlayerEngine,Composer,EffectsRender,Datamosh,ExportRenderer,LUTStore}.swift objekat/Video/Shader{Language,Script,Render}.swift \
-//         objekat/Shared/{VideoTimeMap,VideoExportFormat,VideoTransform,VideoShader,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         objekat/Shared/{TempoMap,VideoTimeMap,VideoExportFormat,VideoTransform,VideoShader,VideoCurves,WaveformShaping,SeriesLocation}.swift \
 //         objekat/SoundObject/{FadeCurve,DrawnGain,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
 //         tools/shim_send_range.swift tools/test_video_player_loop.swift \
 //         -o /tmp/vpl && /tmp/vpl <corpus>/aac_mp4.mp4

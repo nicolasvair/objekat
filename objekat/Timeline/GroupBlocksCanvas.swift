@@ -43,6 +43,8 @@ struct CanvasGroup {
     let mutedInMix: Bool
     /// The feature badges after the name (`EditViewModel.featureBadges(of:)`, @see ObjectFeatureBadges).
     var badges: [FeatureBadge] = []
+    /// Its own tempo in words (@see TempoPill); nil: it follows the one above.
+    var tempo: String? = nil
     /// `showsChildrenInline`: the chevron points down.
     let expanded: Bool
     /// The [ o ] of a recording zone (a group with an input), nil when there is none
@@ -420,10 +422,17 @@ enum GroupBlocksCanvas {
                                                 badges: g.badges, room: x + labelRight - labelX,
                                                 inputPrefix: g.inputPrefix, inputGlyph: g.inputGlyph)
             ? g.badges : []
-        lc.draw(labels.resolve(c, g.name, icon: g.icon, missing: g.missing,
-                               meta: hasMeta ? item.timelineMetaSummary : "", muteBadge: false,
-                               lightInk: g.lightInk, badges: badges, inputPrefix: g.inputPrefix,
-                               inputGlyph: g.inputGlyph),
+        let label = labels.resolve(c, g.name, icon: g.icon, missing: g.missing,
+                                   meta: hasMeta ? item.timelineMetaSummary : "", muteBadge: false,
+                                   lightInk: g.lightInk, badges: badges, inputPrefix: g.inputPrefix,
+                                   inputGlyph: g.inputGlyph)
+        if let tempo = g.tempo {
+            let size = label.measure(in: CGSize(width: 10_000, height: 100))
+            TempoPill.draw(tempo, into: lc, x: labelX + size.width + TempoPill.gap,
+                           midY: y + TimelineLabelMetrics.topInset + TimelineLabelMetrics.canvasCentring + size.height / 2,
+                           right: x + labelRight, light: g.lightInk)
+        }
+        lc.draw(label,
                 at: CGPoint(x: labelX,
                             y: y + TimelineLabelMetrics.topInset + TimelineLabelMetrics.canvasCentring),
                 anchor: .topLeading)

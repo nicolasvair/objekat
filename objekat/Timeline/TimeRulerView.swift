@@ -8,8 +8,7 @@ struct TimeRulerView: View {
     let pixelsPerSecond: Double
     let height: Double
     let snapEnabled: Bool
-    let snapGrid: Double
-    var gridLevels: [GridLevel] = []
+    let grid: SnapGrid
     // loopRegion / loopModeEnabled reflect Objekat's state (the user's intent),
     // not the engine's internal state.
     var loopRegion: ClosedRange<Double>? = nil
@@ -17,9 +16,6 @@ struct TimeRulerView: View {
     var onLoopRegionChanged: ((ClosedRange<Double>) -> Void)? = nil
     /// The hand let go of a loop marker (after the last `onLoopRegionChanged` of the drag).
     var onLoopRegionDragEnded: (() -> Void)? = nil
-    var tempo: Double = 120.0
-    var timeSigNumerator: Int = 4
-    var timeSigDenominator: Int = 4
     var gridMode: GridMode = .time
     var scrollOffsetX: CGFloat = 0
     var viewportWidth: CGFloat = 0
@@ -48,164 +44,64 @@ struct TimeRulerView: View {
                              with: .color(loopColor.opacity(loopModeEnabled ? 0.18 : 0.07)))
             }
 
-            // Snap grid (light lines behind the ticks)
-            if snapEnabled && snapGrid > 0 && gridMode == .time {
-                let steps = Int(totalDuration / snapGrid) + 1
-                for i in 0...steps {
-                    let x = Double(i) * snapGrid * pixelsPerSecond
-                    if x < visX0 || x > visX1 { continue }
-                    var line = Path()
-                    line.move(to: CGPoint(x: x, y: 0))
-                    line.addLine(to: CGPoint(x: x, y: height))
-                    context.stroke(line, with: .color(.accentColor.opacity(0.18)), lineWidth: 0.5)
-                }
+            let t0 = max(0, visX0 / pixelsPerSecond), t1 = min(totalDuration, visX1 / pixelsPerSecond)
+            let lines = grid.lines(from: t0, to: t1)
+            func stroke(_ x: Double, _ top: Double, _ bottom: Double, _ color: Color, _ width: Double) {
+                var p = Path()
+                p.move(to: CGPoint(x: x, y: height * top))
+                p.addLine(to: CGPoint(x: x, y: height * bottom))
+                context.stroke(p, with: .color(color), lineWidth: width)
             }
 
-            // Musical grid (bars / beats) — BPM mode, the LOWER zone (continuous with the clips)
-            if gridMode == .bpm && tempo > 0 {
-                let secondsPerBeat = 60.0 / tempo
-                let secondsPerBar  = secondsPerBeat * Double(timeSigNumerator)
-                if secondsPerBar > 0 {
-                    let barWidthPx      = secondsPerBar * pixelsPerSecond
-                    // The same scale as `gridLevels`: when zooming out the bar tick moves to the
-                    // multiple (4, 8, 16…) instead of repeating every 2 px, and the label follows
-                    // the MAJOR level so that the numbers never touch.
-                    let anchorMult      = max(1, Int(BarLadder.anchor(barWidthPx: barWidthPx,
-                                                                     minPx: bpmGridThresholdPx)))
-                    let majorMult       = max(1, Int(BarLadder.anchor(barWidthPx: barWidthPx,
-                                                                     minPx: gridMajorThresholdPx)))
-                    let anchorWidthPx   = Double(anchorMult) * barWidthPx
-                    // Bars off the anchor: a ghost tick for as long as it stays readable (see gridLevels).
-                    let showGhostBars   = anchorMult > 1 && barWidthPx >= barGhostThresholdPx
-                    let showBarLabel    = anchorWidthPx > 22
-                    let showHalfBarTicks = gridLevels.contains { $0.kind == .halfBar }
-                    let showBeatTicks   = gridLevels.contains { $0.kind == .beat }
-                    let showSubdivs     = gridLevels.contains { $0.kind == .halfBeat }
-                    let showSubdivs2    = gridLevels.contains { $0.kind == .quarterBeat }
-                    let totalBars     = Int(totalDuration / secondsPerBar) + 2
-                    for bar in 0..<totalBars {
-                        let barX = Double(bar) * secondsPerBar * pixelsPerSecond
-                        guard barX <= totalDuration * pixelsPerSecond + barWidthPx else { break }
-                        if barX < visX0 - anchorWidthPx || barX > visX1 { continue }
+            // Snap grid (light lines behind the ticks)
+            if snapEnabled && gridMode == .time {
+                for l in lines { stroke(l.time * pixelsPerSecond, 0, 1, .accentColor.opacity(0.18), 0.5) }
+            }
 
-                        // Off the anchor: nothing but the possible ghost (the finer subdivisions
-                        // do not exist at that level of zoom-out anyway).
-                        if bar % anchorMult != 0 {
-                            if showGhostBars {
-                                var ghost = Path()
-                                ghost.move(to: CGPoint(x: barX, y: height * 0.78))
-                                ghost.addLine(to: CGPoint(x: barX, y: height))
-                                context.stroke(ghost, with: .color(.primary.opacity(0.16)), lineWidth: 0.5)
-                            }
-                            continue
-                        }
-
-                        var barTick = Path()
-                        barTick.move(to: CGPoint(x: barX, y: height * 0.54))
-                        barTick.addLine(to: CGPoint(x: barX, y: height))
-                        context.stroke(barTick, with: .color(.primary.opacity(0.45)), lineWidth: 1)
-
-                        let isMajorBar = bar % majorMult == 0
-                        if showBarLabel && isMajorBar {
-                            let label = Text(verbatim: "\(bar + 1)")
-                                .font(.system(size: 9).monospacedDigit())
-                                .foregroundColor(.secondary)
-                            context.draw(label, at: CGPoint(x: barX + 3, y: height * 0.55), anchor: .topLeading)
-                        }
-
-                        // The bar tick extended into the upper zone plus a time label
-                        if showBarLabel && isMajorBar {
-                            var upperTick = Path()
-                            upperTick.move(to: CGPoint(x: barX, y: height * 0.06))
-                            upperTick.addLine(to: CGPoint(x: barX, y: height * 0.43))
-                            context.stroke(upperTick, with: .color(.primary.opacity(0.28)), lineWidth: 1)
-
-                            let t = Double(bar) * secondsPerBar
-                            let timeStr: String
-                            if t >= 60 {
-                                timeStr = "\(Int(t / 60)):\(String(format: "%02d", Int(t) % 60))"
-                            } else if t >= 1 {
-                                let frac = t - t.rounded(.down)
-                                timeStr = frac < 0.001 ? "\(Int(t.rounded()))s" : String(format: "%.1f", t) + "s"
-                            } else if t > 0 {
-                                timeStr = "\(Int((t * 1000).rounded()))ms"
-                            } else {
-                                timeStr = "0s"
-                            }
-                            let timeLabel = Text(timeStr)
-                                .font(.system(size: 9).monospacedDigit())
-                                .foregroundColor(Color.secondary.opacity(0.5))
-                            context.draw(timeLabel, at: CGPoint(x: barX + 3, y: height * 0.05), anchor: .topLeading)
-                        }
-
-                        if showHalfBarTicks {
-                            let halfBarX = barX + secondsPerBeat * Double(timeSigNumerator) / 2.0 * pixelsPerSecond
-                            var halfBarTick = Path()
-                            halfBarTick.move(to: CGPoint(x: halfBarX, y: height * 0.62))
-                            halfBarTick.addLine(to: CGPoint(x: halfBarX, y: height))
-                            context.stroke(halfBarTick, with: .color(.secondary.opacity(0.28)), lineWidth: 0.5)
-                        }
-
-                        if showBeatTicks {
-                            for beat in 1..<timeSigNumerator {
-                                let beatX = barX + Double(beat) * secondsPerBeat * pixelsPerSecond
-                                var beatTick = Path()
-                                beatTick.move(to: CGPoint(x: beatX, y: height * 0.68))
-                                beatTick.addLine(to: CGPoint(x: beatX, y: height))
-                                context.stroke(beatTick, with: .color(.secondary.opacity(0.3)), lineWidth: 0.5)
-                            }
-                        }
-
-                        if showSubdivs {
-                            for beat in 0..<timeSigNumerator {
-                                let subdivX = barX + (Double(beat) + 0.5) * secondsPerBeat * pixelsPerSecond
-                                var subdivTick = Path()
-                                subdivTick.move(to: CGPoint(x: subdivX, y: height * 0.82))
-                                subdivTick.addLine(to: CGPoint(x: subdivX, y: height))
-                                context.stroke(subdivTick, with: .color(.secondary.opacity(0.18)), lineWidth: 0.5)
-                            }
-                        }
-
-                        if showSubdivs2 {
-                            for beat in 0..<timeSigNumerator {
-                                for quarter in [0.25, 0.75] {
-                                    let subdivX = barX + (Double(beat) + quarter) * secondsPerBeat * pixelsPerSecond
-                                    var subdivTick = Path()
-                                    subdivTick.move(to: CGPoint(x: subdivX, y: height * 0.89))
-                                    subdivTick.addLine(to: CGPoint(x: subdivX, y: height))
-                                    context.stroke(subdivTick, with: .color(.secondary.opacity(0.12)), lineWidth: 0.5)
-                                }
-                            }
-                        }
+            // Musical grid (bars / beats) — BPM mode, the LOWER zone (continuous with the clips): the lines the grid
+            // itself has, so the ruler and the timeline never part. The number and the time go with the MAJOR bars.
+            // Only the bars that carry a time label screen the upper zone's graduations.
+            var barXPositions: [Double] = []
+            if gridMode == .bpm {
+                // A label starts at its bar and reaches into the screen from up to 60 px on its left.
+                for l in grid.lines(from: max(0, t0 - 60 / pixelsPerSecond), to: t1) {
+                    let x = l.time * pixelsPerSecond
+                    switch l.kind {
+                    case .bar(let number, let major):
+                        stroke(x, 0.54, 1, .primary.opacity(0.45), 1)
+                        guard major else { break }
+                        barXPositions.append(x)
+                        context.draw(Text(verbatim: "\(number)").font(.system(size: 9).monospacedDigit()).foregroundColor(.secondary),
+                                     at: CGPoint(x: x + 3, y: height * 0.55), anchor: .topLeading)
+                        stroke(x, 0.06, 0.43, .primary.opacity(0.28), 1)
+                        context.draw(Text(verbatim: Self.timeLabel(l.time)).font(.system(size: 9).monospacedDigit()).foregroundColor(Color.secondary.opacity(0.5)),
+                                     at: CGPoint(x: x + 3, y: height * 0.05), anchor: .topLeading)
+                    case .ghostBar:    stroke(x, 0.78, 1, .primary.opacity(0.16), 0.5)
+                    case .halfBar:     stroke(x, 0.62, 1, .secondary.opacity(0.28), 0.5)
+                    case .beat:        stroke(x, 0.68, 1, .secondary.opacity(0.3), 0.5)
+                    case .halfBeat:    stroke(x, 0.82, 1, .secondary.opacity(0.18), 0.5)
+                    case .quarterBeat: stroke(x, 0.89, 1, .secondary.opacity(0.12), 0.5)
+                    case .major, .fine: break
                     }
                 }
             }
 
-            // Time grid — tickInterval = snapGrid in both modes.
-            // Time mode: the full-height zone, normal opacity.
+            // Time grid. Time mode: the full-height zone, normal opacity.
             // BPM mode:  the upper zone (0→43 %), slightly greyed (the background).
             // A natural gap 43 %→54 % separates the two zones visually without a line.
-            let isBpm        = gridMode == .bpm
-            let barXPositions: [Double] = {
-                guard isBpm, tempo > 0 else { return [] }
-                let spBar = (60.0 / tempo) * Double(timeSigNumerator)
-                guard spBar > 0 else { return [] }
-                // Only the bars that ACTUALLY carry a time label (the major level) screen the
-                // upper zone's graduations. Listing every bar hid them ALL when zooming out: at
-                // 2 px a bar, no graduation was more than 20 px from a bar line.
-                let step = max(1, Int(BarLadder.anchor(barWidthPx: spBar * pixelsPerSecond,
-                                                       minPx: gridMajorThresholdPx)))
-                let n = Int(totalDuration / spBar) + 2
-                return stride(from: 0, to: n, by: step).map { Double($0) * spBar * pixelsPerSecond }
-            }()
-            // In time mode: the intervals come from gridLevels (the same source as the canvas plus snap).
+            let isBpm = gridMode == .bpm
+            // In time mode: the grid's own intervals (the same source as the canvas plus snap).
             // In bpm mode:  the upper zone always shows a secondary time grid.
+            let evenSteps: (fine: Double, major: Double) = {
+                if case .even(let fine, let major) = grid { return (fine, major) }
+                return (1, 1)
+            }()
             let tickInterval: Double = isBpm
                 ? TimeLadder.interval(pixelsPerSecond: pixelsPerSecond, minPx: 10.0)
-                : (gridLevels.last?.interval ?? snapGrid)
+                : evenSteps.fine
             let labelInterval: Double = isBpm
                 ? TimeLadder.interval(pixelsPerSecond: pixelsPerSecond, minPx: 40.0)
-                : (gridLevels.first?.interval ?? tickInterval)
+                : evenSteps.major
             let totalTicks    = Int(totalDuration / tickInterval) + 1
             let tickBottom   = isBpm ? height * 0.43 : height
             let majorOpacity = isBpm ? 0.28 : 0.60
@@ -236,17 +132,7 @@ struct TimeRulerView: View {
 
                 let isNearBar = isBpm && barXPositions.contains(where: { abs($0 - x) < 20 })
                 if isLabel && !isNearBar {
-                    let labelStr: String
-                    if t >= 60 {
-                        labelStr = "\(Int(t / 60)):\(String(format: "%02d", Int(t) % 60))"
-                    } else if t >= 1 {
-                        let frac = t - t.rounded(.down)
-                        labelStr = frac < 0.001
-                            ? "\(Int(t.rounded()))s"
-                            : String(format: "%.1f", t).replacingOccurrences(of: ".0", with: "") + "s"
-                    } else {
-                        labelStr = "\(Int((t * 1000).rounded()))ms"
-                    }
+                    let labelStr = Self.timeLabel(t)
                     let label = Text(labelStr)
                         .font(.system(size: 9).monospacedDigit())
                         .foregroundColor(isBpm ? Color.secondary.opacity(0.5) : Color.secondary)
@@ -274,7 +160,7 @@ struct TimeRulerView: View {
                 loopRegion: loopRegion,
                 pixelsPerSecond: pixelsPerSecond,
                 snapEnabled: snapEnabled,
-                snapGrid: snapGrid,
+                grid: grid,
                 onRegionChanged: { onLoopRegionChanged?($0) },
                 onDragEnded: { onLoopRegionDragEnded?() }
             )
@@ -317,9 +203,10 @@ struct TimeRulerView: View {
                      anchor: isIn ? .leading : .trailing)
     }
 
-    private func formatTime(_ s: Int) -> String {
-        let m = s / 60; let sec = s % 60
-        return m > 0 ? "\(m):\(String(format: "%02d", sec))" : "\(sec)s"
+    private static func timeLabel(_ t: Double) -> String {
+        if t >= 60 { return "\(Int(t / 60)):\(String(format: "%02d", Int(t) % 60))" }
+        if t >= 1 { return t - t.rounded(.down) < 0.001 ? "\(Int(t.rounded()))s" : String(format: "%.1f", t).replacingOccurrences(of: ".0", with: "") + "s" }
+        return t > 0 ? "\(Int((t * 1000).rounded()))ms" : "0s"
     }
 }
 
@@ -335,7 +222,7 @@ private struct LoopMarkerDragSurface: NSViewRepresentable {
     var loopRegion: ClosedRange<Double>?
     var pixelsPerSecond: Double
     var snapEnabled: Bool
-    var snapGrid: Double
+    var grid: SnapGrid
     var onRegionChanged: (ClosedRange<Double>) -> Void
     var onDragEnded: () -> Void = {}
 
@@ -345,7 +232,7 @@ private struct LoopMarkerDragSurface: NSViewRepresentable {
         v.loopRegion     = loopRegion
         v.pixelsPerSecond = pixelsPerSecond
         v.snapEnabled    = snapEnabled
-        v.snapGrid       = snapGrid
+        v.grid           = grid
         v.onRegionChanged = onRegionChanged
         v.onDragEnded    = onDragEnded
         v.needsDisplay   = true
@@ -355,7 +242,7 @@ private struct LoopMarkerDragSurface: NSViewRepresentable {
         var loopRegion: ClosedRange<Double>? = nil
         var pixelsPerSecond: Double = 100
         var snapEnabled: Bool = false
-        var snapGrid: Double = 1.0
+        var grid: SnapGrid = .even(fine: 1, major: 1)
         var onRegionChanged: ((ClosedRange<Double>) -> Void)? = nil
         var onDragEnded: (() -> Void)? = nil
 
@@ -415,9 +302,7 @@ private struct LoopMarkerDragSurface: NSViewRepresentable {
                 let x     = self.convert(event.locationInWindow, from: nil).x
                 let delta = Double(x - ds.startX) / self.pixelsPerSecond
                 var newBound = max(0, ds.baseBound + delta)
-                if self.snapEnabled, self.snapGrid > 0 {
-                    newBound = (newBound / self.snapGrid).rounded() * self.snapGrid
-                }
+                if self.snapEnabled { newBound = self.grid.nearest(to: newBound) }
                 let newRegion: ClosedRange<Double>
                 switch ds.marker {
                 case .loopIn:  newRegion = min(newBound, r.upperBound - 0.05)...r.upperBound

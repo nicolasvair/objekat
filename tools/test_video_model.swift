@@ -115,6 +115,9 @@ enum VideoModelTest {
         check("a group's fades and curves reach its window",
               gw?.fadeIn == 3 && gw?.fadeOut == 2 && gw?.fadeOutCurve == FadeCurve(shape: .sCurve, amount: 1)
               && gw?.fadeInCurve == .linear)
+        var timed = fadedGroup; timed.ownTempo = TempoFrame(map: TempoMap(bpm: 90), origin: 1)
+        check("a group's own tempo reaches its window (S-TMP-07)", gw?.clock == nil
+              && VideoObjectIndex(items: [timed]).entries.first?.ancestors.first?.clock == timed.ownTempo)
         // The index as the preview sees it while a fade is being dragged (the model untouched).
         let base = VideoObjectIndex(items: [fadedGroup])
         let dragged = base.previewing(id: fadedPic.id, fadeIn: 2.5, fadeInCurve: .linear)
@@ -254,11 +257,11 @@ enum VideoModelTest {
         check("silence: a direct solo below a muted group reopens the group's window", !r.g1 && !r.p1)
 
         // Format and notice
-        check("session format is 59", SessionSchema.formatVersion == 60)
+        check("session format is 61", SessionSchema.formatVersion == 61)
         check("the notice documents the `video` key",
               SessionSchema.note.contains { $0.hasPrefix("video (format 39)") }
               && SessionSchema.note.joined().contains("samples/video/"))
-        check("the notice names the current format", SessionSchema.note[0].contains("format 60"))
+        check("the notice names the current format", SessionSchema.note[0].contains("format 61"))
 
         // Folders
         check("samples/video is a project audio sub-folder", ConsolidateFolders.audioSubfolders.contains("samples/video"))

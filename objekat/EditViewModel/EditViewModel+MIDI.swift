@@ -23,8 +23,7 @@ extension EditViewModel {
     func createMidiClipAtCaret() {
         let start = cursorPosition
         let lane  = caretLane ?? 0
-        let bpm   = engine?.getTempo() ?? 120
-        let duration = 4.0 * 60.0 / bpm   // 4 beats by default
+        let duration = tempoFrame(atDisplayLane: lane).time(from: start, plus: 4) - start   // 4 beats by default
         createMidiClip(startTime: start, duration: duration, displayLane: lane)
     }
 
@@ -35,8 +34,7 @@ extension EditViewModel {
                                 kind: .midiClip(notes: [], lengthBeats: 1))
         if refusesPlacing([probe], snapshot: laneEntries) { return }
         pushUndo()
-        let bpm = engine?.getTempo() ?? 120
-        let lengthBeats = max(1.0, duration * bpm / 60.0)
+        let lengthBeats = max(1.0, tempoFrame(atDisplayLane: displayLane).beats(from: startTime, to: startTime + duration))
         // An empty clip: the notes get entered in the piano roll (double-click to open it).
         let midi = SoundObject(startTime: startTime, duration: duration, lane: displayLane,
                                kind: .midiClip(notes: [], lengthBeats: lengthBeats))

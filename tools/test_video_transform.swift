@@ -4,7 +4,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library -swift-version 5 \
-//         ../objekat/Shared/{VideoTimeMap,VideoTransform,VideoShader,VideoCurves,WaveformShaping,SeriesLocation}.swift \
+//         ../objekat/Shared/{TempoMap,VideoTimeMap,VideoTransform,VideoShader,VideoCurves,WaveformShaping,SeriesLocation}.swift \
 //         ../objekat/SoundObject/{FadeCurve,DrawnGain,Automation,AutomationCurveMath,AutomationCurveShape,SpeedWarp}.swift \
 //         shim_send_range.swift test_video_transform.swift -o /tmp/vtransform && /tmp/vtransform
 //

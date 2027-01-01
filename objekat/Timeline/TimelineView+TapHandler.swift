@@ -39,6 +39,12 @@ extension TimelineView {
             return
         }
 
+        if let target = tempoTarget(at: point) {
+            handleTempoTap(target, at: point)
+            return
+        }
+        viewModel.tempoPick = nil
+
         // The time ruler: it moves the cursor and changes nothing else. It takes priority over
         // everything — whatever the active tool, the ruler does not edit the content.
         if rulerBandContains(point) {
@@ -70,7 +76,7 @@ extension TimelineView {
                 viewModel.toggleHeldSolo(objectID: hit.id)
             } else if point.y > rulerHeight {
                 let lane = max(0, Int((point.y - rulerHeight) / laneStep))
-                let time = viewModel.snapTime(max(0, point.x / pixelsPerSecond))
+                let time = viewModel.snapTime(max(0, point.x / pixelsPerSecond), on: .row(lane))
                 viewModel.handleTimeSelectionClick(lane: lane, time: time, shift: false, cmd: false,
                                                    allowsRange: false,
                                                    onMoveCursor: { onMoveCursor($0) })
@@ -184,7 +190,8 @@ extension TimelineView {
         if case .toolExtension = viewModel.activeTool {
             guard point.y > rulerHeight else { return }
             if let refusal = viewModel.clickExtensionTool(clicked: stemPaintHitTest(at: point),
-                                                          time: viewModel.snapTime(max(0, point.x / pixelsPerSecond)),
+                                                          time: viewModel.snapTime(max(0, point.x / pixelsPerSecond),
+                                                                                   on: .row(Int((point.y - rulerHeight) / laneStep))),
                                                           lane: Int((point.y - rulerHeight) / laneStep)) {
                 viewModel.refuse(refusal)
             }

@@ -16,16 +16,6 @@ struct TransportView: View {
     let onStop: () -> Void
     let onRecord: () -> Void
 
-    private let timeSigOptions: [String] = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "12/8"]
-
-    @State private var bpmText: String = "120"
-    @FocusState private var bpmFocused: Bool
-    /// Fallback for ⌘↑/⌘↓ (±10) while the field editor holds first responder: macOS binds Cmd+Up/Down
-    /// to "move to beginning/end of document" in a text view, which can eat the event before
-    /// SwiftUI's `onKeyPress` ever sees it. Active only while `bpmFocused`, and only for that
-    /// exact combination — plain (±1) and ⇧ (±0.1) arrows are left to `onKeyPress` below.
-    @State private var bpmCommandArrowMonitor: Any?
-
     /// How much the bar gives up to fit a narrow window (@see ToolbarDensity). Changed ONLY by
     /// `reconcileDensity`, one level per geometry change, from what the bar measures of itself.
     @State private var density: ToolbarDensity = .full
@@ -36,46 +26,6 @@ struct TransportView: View {
     /// The bar's own coordinate space, in which the Spacer's two edges are read (@see densityProbe).
     /// `nonisolated`: read inside `onGeometryChange`'s `@Sendable` closure.
     private nonisolated static let barSpace = "transportBar"
-
-    private func commitBPM() {
-        if let v = TempoText.parse(bpmText) {
-            // applyTempo: clamps, rounds, pushes the undo and marks the project as modified.
-            viewModel.applyTempo(v)
-        }
-        bpmText = TempoText.display(viewModel.tempo)
-    }
-
-    private func nudgeTempo(by delta: Double) {
-        viewModel.applyTempo(TempoText.rounded(viewModel.tempo + delta))
-        bpmText = TempoText.display(viewModel.tempo)
-    }
-
-    private static let bpmFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-    private static let bpmCharWidth: CGFloat = ("0" as NSString).size(withAttributes: [.font: bpmFont]).width
-
-    /// Width follows the content: `decimals` up to 4 places can widen the field well past the
-    /// old fixed 26 pt, and a bare "120" should not carry that room permanently.
-    private func bpmFieldWidth(for text: String) -> CGFloat {
-        let chars = max(2, text.count)
-        return CGFloat(chars) * Self.bpmCharWidth + 8
-    }
-
-    private func installBpmCommandArrowMonitorIfNeeded() {
-        guard bpmCommandArrowMonitor == nil else { return }
-        // The field's own window, read now (the hand has just focused it): a ⌘↑ typed in a plugin window in
-        // front belongs to the plugin, even while this field keeps its focus behind it.
-        let home = NSApp.keyWindow
-        bpmCommandArrowMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard bpmFocused, event.window === home, event.modifierFlags.contains(.command),
-                  event.keyCode == 125 || event.keyCode == 126 else { return event }
-            nudgeTempo(by: event.keyCode == 126 ? 10 : -10)
-            return nil
-        }
-    }
-
-    private func removeBpmCommandArrowMonitor() {
-        if let m = bpmCommandArrowMonitor { NSEvent.removeMonitor(m); bpmCommandArrowMonitor = nil }
-    }
 
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
@@ -202,64 +152,14 @@ struct TransportView: View {
 
             // Tempo
             HStack(spacing: 3) {
-                TextField(noLabel, text: $bpmText)
-                    .frame(width: bpmFieldWidth(for: bpmText))
-                    .multilineTextAlignment(.trailing)
-                    .font(.system(size: 11).monospacedDigit())
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 4)
-                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
-                    .focused($bpmFocused)
-                    .overlay(TempoScrubArea(viewModel: viewModel, isTyping: bpmFocused) { bpmFocused = true })
-                    .help(L("transport.tempo.help"))
-                    .onSubmit {
-                        commitBPM()
-                        bpmFocused = false
-                    }
-                    .onChangeCompat(of: bpmFocused) { _, focused in
-                        if !focused {
-                            commitBPM()
-                            removeBpmCommandArrowMonitor()
-                        } else {
-                            bpmText = TempoText.display(viewModel.tempo)
-                            installBpmCommandArrowMonitorIfNeeded()
-                        }
-                    }
-                    // The field follows the model EVEN when it has focus: at launch, AppKit gives first
-                    // responder to the window's first text field (this one), and the old `if !bpmFocused`
-                    // guard then froze '120'; on opening a project, losing focus committed that 120 over
-                    // the saved tempo.
-                    .onChangeCompat(of: viewModel.tempo) { _, newTempo in
-                        bpmText = TempoText.display(newTempo)
-                    }
-                    .onAppear { bpmText = TempoText.display(viewModel.tempo) }
-                    .onDisappear { removeBpmCommandArrowMonitor() }
-                    .onKeyPressCompat(keys: [.upArrow, .downArrow], focused: bpmFocused) { press in
-                        let step: Double = press.modifiers.contains(.command) ? 10
-                            : press.modifiers.contains(.shift) ? FineAdjust.step(1, fine: true)
-                            : 1
-                        nudgeTempo(by: press.key == .upArrow ? step : -step)
-                        return .handled
-                    }
-            }
-
-            // Time signature
-            Menu {
-                ForEach(timeSigOptions, id: \.self) { sig in
-                    Button(sig) {
-                        let parts = sig.split(separator: "/")
-                        if parts.count == 2, let n = Int(parts[0]), let d = Int(parts[1]) {
-                            viewModel.applyTimeSig(numerator: n, denominator: d)
-                        }
-                    }
+                if viewModel.tempoMap.constantBPM == nil {
+                    TempoUnderHeadText(viewModel: viewModel, position: displayedPosition)
+                        .overlay(TempoScrubArea(handle: viewModel.tempoHandle(nil), isTyping: false, readsOnly: true) {})
+                        .help(L("transport.tempo.curve.help"))
+                } else {
+                    TempoField(tempo: viewModel.tempo, handle: viewModel.tempoHandle(nil))
                 }
-            } label: {
-                Text(verbatim: "\(viewModel.timeSigNumerator)/\(viewModel.timeSigDenominator)")
-                    .font(.system(size: 11).monospacedDigit())
-                    .frame(width: 28)
             }
-            .menuStyle(.borderlessButton)
-            .frame(width: 36)
 
             Divider().frame(height: 20)
 
@@ -353,6 +253,22 @@ private struct PlayheadTimeText: View {
     let position: () -> Double
     let format: (Double) -> String
     var body: some View { WithPerceptionTracking { Text(verbatim: format(position())) } }
+}
+
+/// The tempo where the playhead is, or the cursor while stopped (I-TMP-01): greyed, it is set in its band. Reads the head by
+/// itself, like the time.
+private struct TempoUnderHeadText: View {
+    let viewModel: EditViewModel
+    let position: () -> Double
+    var body: some View {
+        WithPerceptionTracking {
+            Text(verbatim: TempoText.display((viewModel.projectFrame.bpm(at: position()) * 10).rounded() / 10))
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(minWidth: 40, alignment: .trailing)
+                .padding(.horizontal, 4)
+        }
+    }
 }
 
 private enum ZoomHandleAxis { case horizontal, vertical }

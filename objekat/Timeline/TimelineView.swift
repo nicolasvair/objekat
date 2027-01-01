@@ -113,7 +113,7 @@ struct TimelineView: View {
     /// `[cullScrollX, cullScrollX + viewportWidth]` but can overflow by one notch to the right. So
     /// we cull on `cullViewportWidth`, which includes that notch — without which a band of content
     /// would stay blank until the next notch.
-    @State private var cullScrollX: CGFloat = 0
+    @State var cullScrollX: CGFloat = 0
     static let cullStepPx: CGFloat = 512
     /// What the blocks read to lay things in their VISIBLE portion with the exact scroll (@see
     /// LiveScroll). Holding it reads nothing: the anchor's `x` is only read by the small views
@@ -123,7 +123,7 @@ struct TimelineView: View {
                    cullScrollX: cullScrollX, cullStepPx: Self.cullStepPx)
     }
     /// The width to cull: the real viewport plus the possible notch of lag. @see cullScrollX
-    private var cullViewportWidth: CGFloat { viewportWidth + Self.cullStepPx }
+    var cullViewportWidth: CGFloat { viewportWidth + Self.cullStepPx }
 
     /// The VERTICAL notch, same contract as `cullScrollX`: the real vertical scroll rounded down to a
     /// multiple of `cullStepPx`. The layers that iterate lanes (the bands, the tints, the masks,
@@ -192,7 +192,7 @@ struct TimelineView: View {
     /// row appearing or disappearing pushes the content down or lets it back up with no other
     /// change anywhere. @see MarkerBandGeometry, the single source the AppKit monitors read too.
     var rulerHeight: Double {
-        MarkerBandGeometry.headerHeight(visibleLanes: viewModel.visibleMarkerLaneCount)
+        MarkerBandGeometry.headerHeight(visibleLanes: viewModel.visibleMarkerLaneCount, tempoBand: viewModel.showsTempoBand)
     }
     var blockHeight: Double { viewModel.blockHeight }
     var waveformDisplayDB: Double { viewModel.waveformDisplayDB }
@@ -293,6 +293,9 @@ struct TimelineView: View {
     /// business in the guards that ask whether the content is being edited.
     @State var markerBandDrag: MarkerBandDragState? = nil
     @State var commentDrag: CommentDragState? = nil
+    /// The tempo in the hand, or under it (@see TimelineView+TempoBand).
+    @State var tempoDrag: TempoDrag? = nil
+    @State var tempoHover: (carrier: UUID?, hit: TempoBandGeometry.Hit)? = nil
     /// A marker carried by an OBJECT being moved along it. A slot of its own for the same reason:
     /// it moves a mark inside the object's frame, not the object (@see ObjectMarkerDragState).
     @State var objectMarkerDrag: ObjectMarkerDragState? = nil
@@ -378,6 +381,8 @@ struct TimelineView: View {
         /// Two notches less than `valueScrollUndoGap` apart belong to the same gesture and share ONE
         /// undo — otherwise the wheel was not undoable at all.
         var lastValueScrollTime: TimeInterval = 0
+        var tempoWheel: TempoWheel? = nil
+        var tempoScrollAccumulator: Float = 0
         var cmdZoomLock = ScrollAxisLock()
         /// The same lock for the wheel over a highlighted automation line, and whether the current
         /// gesture was identified as a VERTICAL one there (the sideways component is then swallowed).
@@ -466,7 +471,7 @@ struct TimelineView: View {
         }
         return lanes
     }
-    private var canvasHeight: Double { canvasHeight(forBlockHeight: blockHeight) }
+    var canvasHeight: Double { canvasHeight(forBlockHeight: blockHeight) }
 
     /// The canvas's height for a GIVEN block height — the vertical zoom needs the height AFTER
     /// the change so as to bound the scroll (@see applyVerticalZoom).
@@ -486,19 +491,16 @@ struct TimelineView: View {
             pixelsPerSecond: pixelsPerSecond,
             height: MarkerBandGeometry.rulerCoreHeight,
             snapEnabled: viewModel.effectiveSnapEnabled,
-            snapGrid: viewModel.effectiveSnapGrid,
-            gridLevels: viewModel.gridLevels,
+            grid: viewModel.grid,
             loopRegion: viewModel.loopRegion,
             loopModeEnabled: viewModel.loopModeEnabled,
             onLoopRegionChanged: { viewModel.loopRegionDragging = true; viewModel.loopRegion = $0 },
             onLoopRegionDragEnded: { viewModel.endLoopRegionDrag() },
-            tempo: viewModel.tempo,
-            timeSigNumerator: viewModel.timeSigNumerator,
-            timeSigDenominator: viewModel.timeSigDenominator,
             gridMode: viewModel.gridMode,
             scrollOffsetX: cullScrollX,
             viewportWidth: cullViewportWidth
         )
+        tempoHeaderBand
         let bandLanes = viewModel.visibleMarkerLanes
         if !bandLanes.isEmpty {
             MarkerBandView(
@@ -612,40 +614,16 @@ struct TimelineView: View {
                 // group's drop lane, so the order between the two is not visible).
 
                 // Grid
-                PerceivedCanvas { context, size in
-                    let snapOn = viewModel.effectiveSnapEnabled
-                    let isBpm  = viewModel.gridMode == .bpm
-                    guard snapOn || isBpm else { return }
-                    let style: StrokeStyle = (!snapOn && isBpm)
-                        ? StrokeStyle(lineWidth: 0.5, dash: [2, 3])
-                        : StrokeStyle(lineWidth: 0.5)
-                    // Clamped to the viewport: we only draw the visible lines, not the
-                    // thousands spread over the content's whole width.
-                    let visX0 = Double(cullScrollX) - 1
-                    let visX1 = Double(cullScrollX) + Double(cullViewportWidth) + 1
-                    for level in viewModel.gridLevels {
-                        guard level.interval > 0 else { continue }
-                        let stepPx = level.interval * pixelsPerSecond
-                        guard stepPx > 0 else { continue }
-                        let steps  = Int(totalDuration / level.interval) + 1
-                        let firstI = max(0, Int((visX0 / stepPx).rounded(.down)))
-                        let lastI  = min(steps, Int((visX1 / stepPx).rounded(.up)))
-                        guard lastI >= firstI else { continue }
-                        for i in firstI...lastI {
-                            let x = Double(i) * stepPx
-                            guard x <= size.width + 1 else { break }
-                            var line = Path()
-                            line.move(to: CGPoint(x: x, y: 0))
-                            line.addLine(to: CGPoint(x: x, y: size.height))
-                            context.stroke(line,
-                                           with: .color(.primary.opacity(level.opacity)),
-                                           style: style)
-                        }
-                    }
-                }
+                gridCanvas()
                 .frame(width: totalDuration * pixelsPerSecond, height: canvasHeight - rulerHeight)
                 .offset(x: 0, y: rulerHeight)
                 .allowsHitTesting(false)
+
+                ownBarsCanvas(visibleEntries)
+                    .frame(width: totalDuration * pixelsPerSecond, height: canvasHeight - rulerHeight)
+                    .offset(x: 0, y: rulerHeight)
+                    .allowsHitTesting(false)
+                    .zIndex(2.655)
 
                 // The markers the objects carry, and the comments laid on the surface. Both above the
                 // blocks — a mark one cannot see names nothing — and both below the sticky header,
@@ -873,7 +851,7 @@ struct TimelineView: View {
                         viewModel: viewModel,
                         object: viewModel.heard(entry.item),
                         pixelsPerSecond: pixelsPerSecond,
-                        secPerBeat: 60.0 / viewModel.tempo,
+                        frame: viewModel.tempoFrame(of: entry.item.id),
                         bandHeight: bandH,
                         onSeekToTime: { t in
                             viewModel.timeSelection = nil
@@ -894,7 +872,8 @@ struct TimelineView: View {
                 // Pre-filtered on `automationBandRect`'s own first condition (an open band): a
                 // ForEach over every visible entry cost one node per object for a layer that is
                 // empty almost everywhere.
-                let openAutomationBands = visibleEntries.filter { $0.item.automationOpen }
+                tempoRows(visibleEntries)
+                let openAutomationBands = visibleEntries.filter { $0.item.automationOpen && ($0.item.ownTempo == nil || !$0.item.automationRows.isEmpty) }
                 let _ = TimelineRegimeMeter.recordLayer("automation_bands", elements: openAutomationBands.count)
                 ForEach(openAutomationBands) { entry in WithPerceptionTracking {
                     if let r = automationBandRect(for: entry) {
@@ -1521,6 +1500,7 @@ struct TimelineView: View {
         // `TimelineCursorKeeper` as we do. We let them speak, deciding nothing here — least of all
         // `relinquish`, which would release the claim on every mouse movement only to lay it again
         // just after (@see CursorClaim).
+        if updateTempoHover(at: pos) { return }
         if openPianoRollBandContains(pos) || openAutomationBandContains(pos) { return }
         // The [ o ] of a recording zone and its speaker are buttons too (the Selection tool only, and only while the
         // click would take it: an absent input, greyed, is not one) — the same test, in the same order,
@@ -1606,7 +1586,7 @@ struct TimelineView: View {
             let canCut = localX >= 10 && localX <= bw - 10
             TimelineCursorKeeper.set(canCut ? NSCursor.crosshair : NSCursor.operationNotAllowed)
             // A line set on the snap (the same computation as handleCutTap)
-            let snappedX = viewModel.snappedTimePure(max(0, pos.x / pixelsPerSecond)) * pixelsPerSecond - bx
+            let snappedX = viewModel.snappedTimePure(max(0, pos.x / pixelsPerSecond), on: .object(entry.item.id)) * pixelsPerSecond - bx
             hoverStore.setCutHover(canCut ? TimelineHoverStore.CutHover(id: entry.item.id, localX: snappedX) : nil)
         case .toolVolume:
             // No level to drag on an empty MIDI clip (mute only).
@@ -1925,7 +1905,7 @@ struct TimelineView: View {
                                  sendRows memo: [UUID: [SendRow]]? = nil,
                                  ghost: (y: Double, refused: Bool)? = nil) -> some View {
         InfiniteBusBandView(
-            item: item,
+            item: viewModel.drawn(item),
             color: item.customColor ?? viewModel.stemColor(for: item.id),
             isSelected: viewModel.isSelected(item.id),
             isMuted: viewModel.isShownMuted(item),
@@ -2438,6 +2418,88 @@ struct TimelineView: View {
         .allowsHitTesting(false)
     }
 
+    // MARK: - The grid
+
+    /// The lines of the grid, the project's on every row but those an open group that has its own tempo gives its own bars,
+    /// numbered from its start (I-TMP-09).
+    private func gridCanvas() -> some View {
+        let own = viewModel.gridMode == .bpm ? viewModel.ownGridRows : []
+        return PerceivedCanvas { context, size in
+            let snapOn = viewModel.effectiveSnapEnabled
+            let isBpm  = viewModel.gridMode == .bpm
+            guard snapOn || isBpm else { return }
+            let style: StrokeStyle = (!snapOn && isBpm)
+                ? StrokeStyle(lineWidth: 0.5, dash: [2, 3])
+                : StrokeStyle(lineWidth: 0.5)
+            // Clamped to the viewport: only the visible lines, not the thousands spread over the content's whole width.
+            let t0 = max(0, Double(cullScrollX) - 1) / pixelsPerSecond
+            let t1 = min(size.width + 1, Double(cullScrollX) + Double(cullViewportWidth) + 1) / pixelsPerSecond
+            /// `free`: the heights the lines cross.
+            func draw(_ lines: [GridLine], _ free: [ClosedRange<Double>]) {
+                for l in lines {
+                    let x = l.time * pixelsPerSecond
+                    var line = Path()
+                    for r in free { line.move(to: CGPoint(x: x, y: r.lowerBound)); line.addLine(to: CGPoint(x: x, y: r.upperBound)) }
+                    context.stroke(line, with: .color(.primary.opacity(l.opacity)), style: style)
+                }
+            }
+            /// `rows` without those a group deeper in the list gives its own bars.
+            func heights(_ rows: ClosedRange<Double>, under inner: ArraySlice<(id: UUID, rows: ClosedRange<Int>, frame: TempoFrame)>) -> [ClosedRange<Double>] {
+                var out: [ClosedRange<Double>] = [], y = rows.lowerBound
+                for g in inner {
+                    let top = Double(g.rows.lowerBound) * laneStep, bottom = Double(g.rows.upperBound + 1) * laneStep
+                    guard bottom > y, top < rows.upperBound else { continue }
+                    if top > y { out.append(y...top) }
+                    y = max(y, bottom)
+                }
+                if y < rows.upperBound { out.append(y...rows.upperBound) }
+                return out
+            }
+            draw(viewModel.grid.lines(from: t0, to: t1), heights(0...size.height, under: own[...]))
+            for (i, g) in own.enumerated() {
+                let top = Double(g.rows.lowerBound) * laneStep, bottom = Double(g.rows.upperBound + 1) * laneStep
+                let lines = SnapGrid.bars(g.frame, pixelsPerSecond: pixelsPerSecond).lines(from: t0, to: t1)
+                draw(lines, heights(top...bottom, under: own[(i + 1)...]))
+                drawBarNumbers(lines, context, y: top + 1)
+            }
+        }
+    }
+
+    private func drawBarNumbers(_ lines: [GridLine], _ context: GraphicsContext, y: Double, before right: Double = .infinity) {
+        for l in lines {
+            let x = l.time * pixelsPerSecond
+            guard case .bar(let number, true) = l.kind, number > 0, x + 14 < right else { continue }
+            context.draw(Text(verbatim: "\(number)").font(.system(size: 9).monospacedDigit()).foregroundColor(.secondary),
+                         at: CGPoint(x: x + 3, y: y), anchor: .topLeading)
+        }
+    }
+
+    /// The bars of the groups that have their own tempo, along the foot of their blocks (I-TMP-09): ticks and numbers, where
+    /// the block is high enough to keep its waveform.
+    @ViewBuilder private func ownBarsCanvas(_ entries: [LaneEntry]) -> some View {
+        let shown = viewModel.gridMode == .bpm && blockHeight >= 40 ? entries.filter { $0.item.ownTempo != nil && $0.item.duration * pixelsPerSecond > 40 } : []
+        if !shown.isEmpty {
+            PerceivedCanvas { context, _ in
+                for e in shown {
+                    guard let own = e.item.ownTempo else { continue }
+                    let start = e.absStart, end = start + e.item.duration, bottom = Double(e.displayLane) * laneStep + blockHeight
+                    let t0 = max(start, (Double(cullScrollX) - 1) / pixelsPerSecond)
+                    let t1 = min(end, (Double(cullScrollX) + Double(cullViewportWidth) + 1) / pixelsPerSecond)
+                    guard t1 > t0 else { continue }
+                    let lines = SnapGrid.bars(own, pixelsPerSecond: pixelsPerSecond).lines(from: t0, to: t1)
+                    for l in lines {
+                        guard case .bar = l.kind else { continue }
+                        var p = Path()
+                        p.move(to: CGPoint(x: l.time * pixelsPerSecond, y: bottom - 12))
+                        p.addLine(to: CGPoint(x: l.time * pixelsPerSecond, y: bottom - 1))
+                        context.stroke(p, with: .color(.primary.opacity(0.45)), lineWidth: 0.75)
+                    }
+                    drawBarNumbers(lines, context, y: bottom - 12, before: end * pixelsPerSecond)
+                }
+            }
+        }
+    }
+
     // MARK: - Background layers drawn by Canvas (E1)
 
     /// The columns every culled layer draws: the viewport's notch window, clamped to the content.
@@ -2755,7 +2817,7 @@ struct TimelineView: View {
             let y = rulerHeight + Double(e.displayLane + 1) * laneStep
             let roll = PianoRollView(viewModel: viewModel, object: viewModel.heard(e.item),
                                      pixelsPerSecond: pixelsPerSecond,
-                                     secPerBeat: 60.0 / viewModel.tempo,
+                                     frame: viewModel.tempoFrame(of: e.item.id),
                                      bandHeight: Double(SoundObject.pianoRollLaneSpan) * laneStep)
             if let n = roll.noteHit(atLocal: CGPoint(x: point.x - x, y: point.y - y)) {
                 return (e.item.id, n.id)
@@ -2781,7 +2843,7 @@ struct TimelineView: View {
     /// NOT part of `rulerBandContains`, which grants the ruler's one gesture — moving the cursor
     /// and nothing else. The band has its own.
     func markerBandRow(at point: CGPoint) -> Int? {
-        let top = scrollOffsetY + CGFloat(MarkerBandGeometry.rulerCoreHeight)
+        let top = scrollOffsetY + CGFloat(MarkerBandGeometry.lanesTop(tempoBand: viewModel.showsTempoBand))
         let rows = viewModel.visibleMarkerLaneCount
         guard rows > 0, point.y >= top else { return nil }
         let row = Int((point.y - top) / CGFloat(MarkerBandGeometry.rowHeight))
@@ -2994,6 +3056,7 @@ struct TimelineView: View {
             previewResizeDX:  previewResizeDX(for: object),
             previewTrimDX:    previewTrimDX(for: object),
             previewMidiNotes: previewMidiNotes(for: object),
+            drawnMidi: object.isMIDI ? viewModel.drawnNotes(object, looping: previewLoopRange(for: object)) : nil,
             previewFadeIn:    previewFadeIn(for: object),
             previewFadeOut:   previewFadeOut(for: object),
             previewFadeInCurve:  previewFadeCurveIn(for: object),
@@ -3328,7 +3391,7 @@ struct TimelineView: View {
                 || viewModel.isSoloDimmed(item.id)
             let shared = crossfadeSharedPx(for: item)
             return CanvasGroup(
-                entry: entry,
+                entry: viewModel.drawn(entry),
                 stem: viewModel.stemColor(for: item.id),
                 selected: selectedIDs.contains(item.id),
                 dim: dim,
@@ -3340,6 +3403,7 @@ struct TimelineView: View {
                 missing: nothingMissing ? false : viewModel.containsMissingDescendant(item),
                 mutedInMix: viewModel.isShownMuted(item),
                 badges: viewModel.featureBadges(of: item),
+                tempo: item.ownTempo.map { EditViewModel.tempoLabel($0.map) },
                 expanded: item.showsChildrenInline,
                 recordIcon: viewModel.recordZoneIcon(of: item, channels: inputChannels),
                 monitorIcon: viewModel.monitorIcon(of: item, channels: inputChannels),
@@ -3759,14 +3823,15 @@ struct TimelineView: View {
                         guard rect.maxY >= rows.y0, rect.minY <= rows.y1 else { continue }
                         // A take of a recording through a loop under an edge's gesture draws the window it is
                         // going to have (already rebased on the new start: no offset); any other clip its own notes.
-                        var shownNotes = item.midiNotes
+                        let steady = viewModel.drawnNotes(item, looping: blockLook.loopRange)
+                        var shownNotes = steady.notes
                         var notesOffset = blockLook.midiContentDX
                         if item.midiSequence != nil,
                            blockLook.trimDX != 0 || blockLook.duration != item.duration,
                            let window = viewModel.previewMidiWindowNotes(
                                 of: item, startShiftSeconds: blockLook.trimDX / pixelsPerSecond,
                                 duration: blockLook.duration) {
-                            shownNotes = window
+                            shownNotes = viewModel.drawn(window, of: item)
                             notesOffset = 0
                         }
                         MidiNotesDrawing.append(
@@ -3776,7 +3841,7 @@ struct TimelineView: View {
                             // `xOffset: -previewTrimDX`).
                             xOffset: notesOffset,
                             size: CGSize(width: w, height: blockHeight),
-                            loopRange: blockLook.loopRange,
+                            loopRange: steady.loop,
                             visibleX: (Double(cullScrollX) - x - 1)...(Double(cullScrollX) + Double(cullViewportWidth) - x + 1),
                             color: stem, muted: item.isMuted, dim: isDim(item))
                         continue
@@ -4132,7 +4197,7 @@ struct TimelineView: View {
                             sendRows memo: [UUID: [SendRow]]? = nil) -> some View {
         let shared = crossfadeSharedPx(for: group)   // once per block, not once per end
         return GroupBlockView(
-            group: group,
+            group: viewModel.drawn(group),
             displayName: viewModel.displayName(of: group),
             inputPrefix: viewModel.recordZoneInputPrefix(of: group),
             inputGlyph: viewModel.recordZoneInputGlyph(of: group),
@@ -4149,6 +4214,7 @@ struct TimelineView: View {
             isMutedInMix: viewModel.isShownMuted(group),
             containsMissingFile: viewModel.containsMissingDescendant(group),
             featureBadges: viewModel.featureBadges(of: group),
+            tempo: group.ownTempo.map { EditViewModel.tempoLabel($0.map) },
             isOpenConsolidate: viewModel.isInConsolidateEditStack(group.id),
             displayLane: dl,
             scrollOffsetX: cullScrollX,
@@ -4589,6 +4655,7 @@ struct TimelineView: View {
         MarkerLaneHeaderView(
             lanes: viewModel.visibleMarkerLanes,
             allLanes: viewModel.markerLanes,
+            lanesTop: MarkerBandGeometry.lanesTop(tempoBand: viewModel.showsTempoBand),
             // The scale and the LIVE scroll: a pinned name has to know what is under it. The
             // anchor is handed over as the object and read inside the header, so a scrolling
             // frame invalidates those few rows and not the timeline. @see TimelineScrollAnchor
@@ -5456,7 +5523,7 @@ struct TimelineView: View {
         guard verticalSnapActive, !vSnapPendingFraming else { return }
         guard moveDrag == nil, resizeDrag == nil, trimDrag == nil, fadeDrag == nil,
               timeSelectionDrag == nil, cutDrag == nil, slipDrag == nil, loopRangeDrag == nil,
-              markerBandDrag == nil, commentDrag == nil, objectMarkerDrag == nil,
+              markerBandDrag == nil, tempoDrag == nil, commentDrag == nil, objectMarkerDrag == nil,
               infiniteBusDrag == nil else { return }
         let maxY = max(0, canvasHeight - Double(viewportHeight))
         guard !VerticalLaneSnap.isOnGrid(scrollY: Double(scrollOffsetY), blockHeight: blockHeight,

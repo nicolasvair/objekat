@@ -2,7 +2,9 @@
 
 ## Écarts : décidés, pas encore dans le code
 
-Ceux du système de design : [ecarts_design.md](ecarts_design.md). Aucun autre pour le moment.
+Ceux du système de design : [ecarts_design.md](ecarts_design.md).
+
+- **E-PRJ-09** Déposer un projet dans un autre (I-PRJ-09 à 11, M-PRJ-21 à 27).
 
 ## Questions : à trancher
 
@@ -18,7 +20,9 @@ Voulu, à étudier avant de décider :
 - Images dans les stems : un stem pourrait recevoir des images en plus du son, pour exporter la vidéo par couches (change M-MIX-07). Pas prioritaire.
 - Changer la durée d'un son sans changer sa hauteur (S-EDI-05). Le moteur actuel n'a aucune bibliothèque pour cela ; il en faudrait une compatible AGPLv3.
 - Taille et cadence de l'image réglées par projet, comme pour l'audio, avec un choix « auto » selon les fichiers utilisés (I-VID-08).
+- Donner au projet le tempo d'un groupe, à l'endroit où il est posé, pour que la règle suive ses mesures (I-TMP-09).
 - Une touche qui pose un marqueur au curseur, ou à la tête de lecture pendant l'écoute (I-EXP-08). Touche à choisir.
+- Multicanal (quad, 5.1, 7.1.4). Spec à cadrer avant tout code : objets mono ou stéréo placés dans l'espace, avec seulement les stems et le Main multicanaux, ou multicanal partout, fichiers et plugins compris ; panner et son automation ; conversions de largeur (objet stéréo dans un stem 5.1, plugin stéréo sur un signal 5.1) ; sorties, VU, sonie, export (change M-EXP-01, M-MIX-01, S-MIX-10). Côté moteur, chantier moyen ; première étape possible seule : passer à N canaux, son stéréo identique au bit près.
 
 ## Vérifications à faire
 

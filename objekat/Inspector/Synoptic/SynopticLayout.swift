@@ -878,6 +878,7 @@ enum SynopticLayout {
     /// The wire mixer → stems when it carries the post-fader '+'.
     static let postFaderGap: CGFloat = 40
     static let midiZoneW: CGFloat = cardW + 24   // the MIDI zone (instrument card plus margins)
+    static let tempoRowH: CGFloat = 24
     static let midiZoneH: CGFloat = cardH + 34   // the 'MIDI' title + the card + margins
     static let audioZoneW: CGFloat = 244         // the 'audio file' zone (1× / st / bpm on one line)
     static let audioZoneH: CGFloat = 58
@@ -1030,6 +1031,7 @@ enum SynopticLayout {
     ///   - sendsEnabled: this object can send (it gets the post-fader '+' and the "+ Send to…" button even
     ///     with no send yet).
     ///   - receivedRows: the sends an aux receives, listed in its chain head.
+    ///   - tempoRow: a group that has its own tempo shows it in its head.
     ///   - infiniteOption: the head carries the 'infinite' checkbox (a top-level aux / group).
     ///   - objectFrame: the host is an OBJECT (clip, MIDI, group, aux): lay its frame (§B.5). False for a
     ///     stem / the Main.
@@ -1042,7 +1044,7 @@ enum SynopticLayout {
                         stems: Bool = false,
                         input: Bool = false,
                         sends: [SynopticSend] = [], sendsEnabled: Bool = false, receivedRows: Int = 0,
-                        infiniteOption: Bool = false,
+                        infiniteOption: Bool = false, tempoRow: Bool = false,
                         objectFrame: Bool = false, clipOptionsExpanded: Bool = true,
                         contentHeader: Bool = false, available: CGFloat? = nil) -> Diagram {
         let chainMinW = measure(root).width
@@ -1052,7 +1054,7 @@ enum SynopticLayout {
         let busHeadH = pillH + (receivedRows > 0 ? CGFloat(receivedRows) * sendRowH + zonePadV : 0)
         let audioH = clipOptionsExpanded ? audioZoneH : audioZoneFoldedH
         let leadMinW = midi ? midiZoneW : (audioFile ? audioZoneW : (busHead ? sendsZoneW : sourceW))
-        let leadH = midi ? midiZoneH : (audioFile ? audioH : (busHead ? busHeadH : pillH))
+        let leadH = midi ? midiZoneH + (tempoRow ? tempoRowH : 0) : (audioFile ? audioH : (busHead ? busHeadH : pillH))
 
         // Everything is centred on a single vertical column, right of the gutters.
         //

@@ -112,6 +112,62 @@ extension CommandRegistry {
                             "expanded": .bool(vm.isGroupExpanded(id))])
         }
 
+        func tempoAnswer(_ vm: EditViewModel, _ id: UUID, _ times: [Double] = []) -> JSONValue {
+            let own = vm.find(id: id)?.ownTempo, frame = vm.tempoFrame(inside: id)
+            var out = CommandAdapters.json(frame.map, reading: times.map { $0 - frame.origin })
+            out["own"] = .bool(own != nil)
+            out["origin"] = .number(frame.origin)
+            return .object(out)
+        }
+        func tempoGroup(_ p: CommandParams, _ vm: EditViewModel, changing: Bool = true) throws -> UUID {
+            let id = try p.uuid("id")
+            guard let g = vm.find(id: id), g.isGroup else { throw CommandError(code: .not_found, message: "unknown group: \(id.uuidString)") }
+            if changing, let why = vm.ownTempoRefusal(id) {
+                throw CommandError(code: .invalid_state, message: g.isInfiniteBus ? "an infinite group cannot have its own tempo" : why)
+            }
+            return id
+        }
+
+        register("group.tempo",
+                 summary: "The tempo map the content of a group follows: like project.tempo_map, plus `own` (false: it is that of the "
+                        + "nearest group above that has one, or the project's) and `origin`, the instant of its bar 1 (seconds). "
+                        + "`times` are instants of the timeline.",
+                 params: [ParamSpec("id", "uuid", "Target group."), ParamSpec("times", "array<number>", required: false, "Instants to read, in seconds.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try tempoGroup(p, vm, changing: false)
+            return tempoAnswer(vm, id, p.raw["times"] == nil ? [] : try p.array("times").compactMap(\.doubleValue))
+        }
+
+        register("group.set_own_tempo",
+                 summary: "Gives a group a tempo of its own (a copy of the map it followed, its bar 1 at its start: nothing moves), or "
+                        + "takes it away: in 'bpm' grid mode its content is laid again by the map above, in 'time' mode nothing moves. "
+                        + "`invalid_state` on an infinite group or an open consolidated object. Answers like group.tempo.",
+                 params: [ParamSpec("id", "uuid", "Target group."), ParamSpec("on", "bool", "Its own tempo, or not.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try tempoGroup(p, vm)
+            if try p.bool("on") { vm.giveOwnTempo(id) } else { vm.removeOwnTempo(id) }
+            return tempoAnswer(vm, id)
+        }
+
+        register("group.set_tempo_map",
+                 summary: "Replaces the points, the signatures, or both, of a group that has its own tempo, as project.set_tempo_map does "
+                        + "the project's: its content follows, its start does not move. `at` in crotchets from the group's bar 1.",
+                 params: [ParamSpec("id", "uuid", "Target group."),
+                          ParamSpec("points", "array<object>", required: false, "[{at, bpm}]."),
+                          ParamSpec("signatures", "array<object>", required: false, "[{at, numerator, denominator}]."),
+                          ParamSpec("continuing", "bool", required: false, "The next value of the same gesture: no new undo step. Default false.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try tempoGroup(p, vm)
+            guard let own = vm.find(id: id)?.ownTempo else {
+                throw CommandError(code: .invalid_state, message: "the group has no tempo of its own: group.set_own_tempo first")
+            }
+            vm.applyOwnTempo(id, try CommandAdapters.tempoMap(p, from: own.map), continuing: try p.bool("continuing", or: false))
+            return tempoAnswer(vm, id)
+        }
+
         register("group.reparent",
                  summary: "Moves objects into a group, at their current position.",
                  params: [ParamSpec("ids", "array<uuid>", "Objects to move in."),
@@ -343,6 +399,113 @@ extension CommandRegistry {
                  undo: .none) { _ in
             let engine = try CommandContext.shared.requireEngine()
             return .object(["entries": JSONValue.fromFoundation(engine.debugEngineLayout())])
+        }
+
+        register("debug.snap_time",
+                 summary: "Where the grid brings an instant, marks left aside, and the lines around it, at a zoom. The bars are "
+                        + "those `object` follows, or those of the content of display row `lane`, else the project's.",
+                 params: [ParamSpec("time", "number", "The instant, in seconds."), ParamSpec("zoom", "number", "Pixels per second."),
+                          ParamSpec("object", "uuid", required: false, "Whose bars."), ParamSpec("lane", "int", required: false, "Whose row.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let place: EditViewModel.GridPlace
+            if let id = try p.optionalUUID("object") { place = .object(id) }
+            else if let lane = try p.optionalInt("lane") { place = .row(lane) } else { place = .project }
+            let grid = vm.grid(place, at: try p.double("zoom")), t = try p.double("time"), cell = grid.cell(at: t)
+            return .object(["time": .number(grid.nearest(to: t)), "lower": .number(cell.lower), "upper": .number(cell.upper)])
+        }
+
+        register("debug.tempo_drag",
+                 summary: "One drag on a 'Tempo' band as the hand makes it: from a crotchet and a tempo, to another. The band is 1000 points "
+                        + "high for 100 beats per minute, at 100 points a second. Takes the point or the segment there, or the picked points.",
+                 params: [ParamSpec("from", "array<number>", "[crotchet, bpm] where the button goes down."),
+                          ParamSpec("to", "array<number>", "[crotchet, bpm] where it goes up, on the map as it was."),
+                          ParamSpec("pick", "array<int>", required: false, "Ranks of the points selected before."),
+                          ParamSpec("steps", "int", required: false, "Frames of the gesture. Default 4."),
+                          ParamSpec("fine", "bool", required: false, "Shift held."), ParamSpec("snap", "bool", required: false, "Default false."),
+                          ParamSpec("group", "uuid", required: false, "A group that has its own tempo.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let group = try p.optionalUUID("group")
+            guard let frame = vm.tempoFrame(carrying: group) else {
+                throw CommandError(code: .invalid_state, message: "the group has no tempo of its own")
+            }
+            let from = try p.array("from").compactMap(\.doubleValue), to = try p.array("to").compactMap(\.doubleValue)
+            guard from.count == 2, to.count == 2 else { throw CommandError(code: .bad_params, message: "'from' and 'to' are [crotchet, bpm]") }
+            let geo = TempoBandGeometry(frame: frame, pps: 100, top: 0, height: 1000, scale: (from[1] - 50)...(from[1] + 50))
+            let picked = Set(p.raw["pick"] == nil ? [] : try p.array("pick").compactMap(\.doubleValue).map { Int($0) })
+            let a = CGPoint(x: geo.x(from[0]), y: geo.y(from[1])), b = CGPoint(x: geo.x(to[0]), y: geo.y(to[1]))
+            let part: TempoBandGrab.Part
+            switch geo.hit(a, picked: picked) {
+            case .grip(let h): part = .grip(h, picked)
+            case .point(let i): part = picked.contains(i) && picked.count > 1 ? .points(picked, lead: i) : .point(i)
+            case .line(let ends): part = .line(ends)
+            case .empty: throw CommandError(code: .not_found, message: "nothing of the curve there")
+            }
+            vm.tempoPick = EditViewModel.TempoPick(carrier: group, points: picked)
+            let fine = try p.bool("fine", or: false), snap = try p.bool("snap", or: false), n = max(1, try p.int("steps", or: 4))
+            var grab = TempoBandGrab(geo: geo, part: part, start: a, fine: fine), changed = false
+            for i in 1...n {
+                let k = Double(i) / Double(n)
+                vm.dragTempo(&grab, on: group, to: CGPoint(x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k), fine: fine, snap: snap, changed: &changed)
+            }
+            vm.endTempoGesture(on: group, changed: changed)
+            var out = CommandAdapters.json(vm.tempoFrame(carrying: group)?.map ?? frame.map)
+            out["held"] = .array((vm.tempoPick?.points.sorted() ?? []).map { .int($0) })
+            return .object(out)
+        }
+
+        register("debug.tempo_band",
+                 summary: "The 'Tempo' band: shows or hides it, selects on it, and acts on the selection as the keyboard does.",
+                 params: [ParamSpec("show", "bool", required: false, "Under the ruler."),
+                          ParamSpec("group", "uuid", required: false, "Whose band; the project's by default."),
+                          ParamSpec("pick", "array<int>", required: false, "Ranks of points."),
+                          ParamSpec("signature", "int", required: false, "Rank of a change of signature."),
+                          ParamSpec("zone", "array<number>", required: false, "[from, to], in crotchets."),
+                          ParamSpec("act", "string", required: false, "'delete', 'copy', 'cut' or 'paste'; 'mark': a marker of signature at 'at'; 'carry': the one selected, there; 'sign': 'choice' on the one selected."),
+                          ParamSpec("at", "number", required: false, "With 'mark' and 'carry', in crotchets."),
+                          ParamSpec("snap", "bool", required: false, "With them: on the grid of the zoom. Default false."),
+                          ParamSpec("pps", "number", required: false, "The zoom, in points per second: view.set needs a window."),
+                          ParamSpec("choice", "string", required: false, "With 'sign': '3/4'.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            if let show = try p.optionalBool("show") { vm.showsTempoBand = show }
+            if let pps = try p.optionalDouble("pps"), pps > 0 { vm.pixelsPerSecond = pps }
+            if p.raw["pick"] != nil || p.raw["signature"] != nil || p.raw["zone"] != nil {
+                var pick = EditViewModel.TempoPick(carrier: try p.optionalUUID("group"))
+                if p.raw["pick"] != nil { pick.points = Set(try p.array("pick").compactMap(\.doubleValue).map { Int($0) }) }
+                pick.signature = try p.optionalInt("signature")
+                if p.raw["zone"] != nil {
+                    let z = try p.array("zone").compactMap(\.doubleValue)
+                    if z.count == 2, z[0] <= z[1] { pick.zone = z[0]...z[1] }
+                }
+                vm.tempoPick = pick
+            }
+            switch try p.optionalString("act") {
+            case "delete": vm.deleteTempoPick()
+            case "copy": vm.performCopyShortcut()
+            case "cut": vm.performCutShortcut()
+            case "paste": vm.performPasteShortcut()
+            case "mark", "carry":
+                let carrier = vm.tempoPick?.carrier
+                guard let f = vm.tempoFrame(carrying: carrier) else { break }
+                let moved = try p.optionalString("act") == "carry" ? vm.tempoPick?.signature : nil
+                let q = vm.signatureBeat(at: f.time(at: try p.double("at")), on: f.map, moved: moved, carrier: carrier, snap: try p.bool("snap", or: false))
+                if let moved { vm.applyTempoMap(f.map.movingSignature(moved, to: q), to: carrier) } else { vm.addSignatureMarker(at: q, on: carrier) }
+            case "sign":
+                if let pick = vm.tempoPick, let rank = pick.signature, let s = EditViewModel.timeSignature(from: try p.string("choice")) {
+                    vm.setSignature(rank, s.numerator, s.denominator, on: pick.carrier)
+                }
+            default: break
+            }
+            // The rows drawn with a group's own bars, and the tempo the snap follows on each.
+            let rows: [JSONValue] = vm.ownGridRows.map { g in
+                .object(["group": .string(g.id.uuidString), "from": .int(g.rows.lowerBound), "to": .int(g.rows.upperBound), "bpm": .number(g.frame.map.points[0].bpm),
+                         "snap_bpm": .array(g.rows.map { .number(vm.gridFrame(atDisplayLane: $0).map.points[0].bpm) })])
+            }
+            return .object(["shown": .bool(vm.showsTempoBand), "signature": vm.tempoPick?.signature.map { .int($0) } ?? .null, "grid_rows": .array(rows),
+                            "picked": .array((vm.tempoPick?.points.sorted() ?? []).map { .int($0) }),
+                            "has_pick": .bool(vm.tempoPick != nil)])
         }
 
         register("debug.move_snap",

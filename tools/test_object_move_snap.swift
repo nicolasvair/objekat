@@ -1,6 +1,6 @@
 // "What a plain move of objects lands on" (`Shared/ObjectMoveSnap.swift`), asserted with no screen.
 //
-//     swiftc -parse-as-library ../objekat/Shared/SnapReach.swift ../objekat/Shared/ObjectMoveSnap.swift test_object_move_snap.swift \
+//     swiftc -parse-as-library ../objekat/Shared/TempoMap.swift ../objekat/Shared/SnapGrid.swift ../objekat/Shared/SnapReach.swift ../objekat/Shared/ObjectMoveSnap.swift test_object_move_snap.swift \
 //         -o /tmp/objmovesnap && /tmp/objmovesnap
 //
 // Exit: 0 if every assertion passes, 1 otherwise.
@@ -20,7 +20,7 @@ typealias M = ObjectMoveSnap
 /// 100 px/s: 5 px = 0.05 s of tolerance, a grid of 0.5 s. The object lasts 2 s by default. `targets`: edges.
 func resolve(rawStart: Double, duration: Double = 2, targets: [Double] = [], marks: [Double] = [],
              grid: Double = 0.5, snap: Bool = true) -> M.Result {
-    M.resolve(rawStart: rawStart, duration: duration, targets: SnapTargets(edges: targets, marks: marks), gridInterval: grid,
+    M.resolve(rawStart: rawStart, duration: duration, targets: SnapTargets(edges: targets, marks: marks), grid: grid > 0 ? .even(fine: grid, major: grid) : nil,
               tolerance: SnapReach.pixels / 100, onTargetEpsilon: 0.005, snapEnabled: snap)
 }
 

@@ -57,6 +57,8 @@ struct SynopticView: View {
     var receivedSends: [SynopticSend] = []
     /// Non-nil ⇒ the chain's head carries the 'infinite' checkbox (a top-level aux / group).
     var infinite: SynopticInfinite? = nil
+    /// Non-nil ⇒ a group, which can have its own tempo.
+    var ownTempo: SynopticOwnTempo? = nil
     /// Non-nil ⇒ looping is available: a group (the chain head) or a MIDI clip (the MIDI zone).
     /// Audio has its own badge in `audioFile` (@see [[loop-item-plan]]).
     var loop: SynopticLoop? = nil
@@ -585,7 +587,7 @@ struct SynopticView: View {
                                stems: stems != nil || groupRouting != nil,
                                input: recordInput != nil,
                                sends: sends, sendsEnabled: canSend, receivedRows: receivedSends.count,
-                               infiniteOption: infinite != nil,
+                               infiniteOption: infinite != nil, tempoRow: ownTempo?.isOn == true,
                                // The frame is an OBJECT's (D7): a host with a mixer — never a stem / the Main.
                                objectFrame: mix != nil,
                                // The session's fold of the clip options (§B.7, folded by default).
@@ -941,6 +943,28 @@ struct SynopticView: View {
                 .buttonStyle(.plain)
                 .help(L("synoptic.infinite.help", inf.kindLabel))
                 .position(x: rect.maxX - (loop != nil ? 40 : 14), y: rect.minY + 11)
+            }
+
+            if let own = ownTempo {
+                Button { actions.onToggleOwnTempo?() } label: {
+                    Image(systemName: "metronome")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(own.isOn ? Color.accentColor : Color.secondary)
+                        .padding(4)
+                        .background(Circle()
+                            .fill((own.isOn ? Color.accentColor : Color.secondary).opacity(own.isOn ? 0.18 : 0.10)))
+                }
+                .buttonStyle(.plain)
+                .disabled(own.refusal != nil)
+                .opacity(own.refusal != nil ? 0.4 : 1)
+                .help(own.refusal ?? L("tempo.own.help"))
+                .accessibilityLabel(L("tempo.own"))
+                .position(x: rect.maxX - 14 - (loop != nil ? 26 : 0) - (infinite != nil ? 26 : 0), y: rect.minY + 11)
+                if own.isOn {
+                    OwnTempoRow(own: own, handle: actions.ownTempo, onSignature: { actions.onOwnSignature?($0, $1) },
+                                onOtherSignature: { actions.onOwnOtherSignature?() })
+                        .position(x: rect.midX, y: rect.minY + 22 + SynopticLayout.tempoRowH / 2)
+                }
             }
 
             if let slot {

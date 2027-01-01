@@ -1331,6 +1331,27 @@ each other. Objekat sends the bend range (RPN 0, 48 semitones) on each channel a
 zone message: a synth that receives it lets go of every note, tails and live playing included. So the instrument has to be in
 MPE mode by itself. The curves are sampled when the document is read, 3 ms at the closest for the bend, 6 for the other two.
 
+## Tempo: a map in the model, one tempo for the notes, the map for the plugins (31 December 2026, session format 61)
+
+The project carries a `TempoMap`, a group may carry its own (`SoundObject.ownTempo`: the map and the absolute instant of its
+bar 1). A MIDI note stays in crotchets; what it is counted in is the frame of the nearest group above that has a tempo, or
+the project's (`tempoFrame(of:)`). The engine counts the notes at ONE tempo: the document laid for it has each note at the
+instant its map gives, the turns of a looping MIDI clip written one by one.
+
+The map itself goes along for what READS the tempo (`ProjectDocument.heardTempo`, never saved, and each group's `ownTempo`).
+In the engine each plugin instance holds the map of its object (`Plug::tempo`, `tools/moteur-rust-proto/tempo.h`), and the playhead
+answers from it: position, bar and tempo at the start of the block. The time in seconds and in samples stays the project's. The loops of a
+group that has its own tempo, and of those above it, fold the position back; the loop of a group without one does not. A plugin
+in another process has no map: the app sends it the answer with each block. Melodyne has one musical context per map. A render of an object
+alone carries the map of its place (`rustRenderContent`). With one tempo and no group tempo, no map is laid.
+
+For the picture, a code computes its beats as `time * bpm / 60`. With the tempo of the instant, a ramp would make them skip: `bpm` is
+the mean since the code's `time` 0, so the beats fall right (`VideoBeats.bpm`).
+
+A consolidated content keeps the map it was rendered with (`countedIn`, in its sidecar):
+opened elsewhere it gives the same sound. Proofs: `tools/scenario_tempo_map.py`, `tools/scenario_group_tempo.py`,
+`tools/scenario_tempo_plugins.py` (a probe writes what it is told into an export), `tools/test_video_time_map.swift`.
+
 ## The phases to come — decisions to take
 
 *The three entries that stood here are settled and were removed on 2026-08-31: fades and automation

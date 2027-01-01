@@ -267,6 +267,7 @@ extension EditViewModel {
         // Consumed by the timeline on its next appearance/layout pass, exactly as a project
         // opening's own restore does — @see `pendingViewRestore`.
         pendingViewRestore = parked.viewport
+        showsTempoBand = parked.viewport.tempoBand ?? false
 
         clearObjectBoundTransientState()
 

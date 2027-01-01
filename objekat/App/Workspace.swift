@@ -55,16 +55,16 @@ final class Workspace {
     /// Tabs INC2 (cross-project paste) — what `copySelected()` leaves behind is hoisted HERE, with
     /// the context that only survives as long as the tab it came from is the active one: which tab,
     /// the project's own folder (media/consolidated waves are never copied, they stay read from
-    /// there — @see `EditViewModel.consolidateOriginFolders`) and the tempo (kept for completeness;
-    /// `CrossProjectImport.plan` itself does NOT convert MIDI times by tempo, on purpose — musical
-    /// beats travel as-is). Captured EAGERLY, at copy time, because `EditViewModel.clipboard` is a
+    /// there — @see `EditViewModel.consolidateOriginFolders`) and the tempo map each object was counted in (`CrossProjectImport.plan`
+    /// itself does NOT convert MIDI times by tempo: `settleTempo` does, once they are laid). Captured EAGERLY, at copy time, because `EditViewModel.clipboard` is a
     /// single field shared by every tab (there is only one `EditViewModel` — @see the file header):
     /// by the time a paste lands in a DIFFERENT tab, that field's own `consolidateID`s would no
     /// longer resolve against `session.viewModel.consolidateDefinitions`, which has since become
     /// the TARGET project's own dictionary.
     private struct CrossProjectClipboardRecord {
         var originTabID: UUID
-        let originTempo: Double
+        /// The tempo map each of `clipboard.clips` was counted in, in order.
+        let frames: [TempoFrame]
         var clipboard: CrossProjectImport.Clipboard
     }
     private var crossProjectClipboard: CrossProjectClipboardRecord?
@@ -187,7 +187,7 @@ final class Workspace {
             selectionDuration: cb.selectionDuration,
             lanes: cb.lanes)
         crossProjectClipboard = CrossProjectClipboardRecord(originTabID: activeTabID,
-                                                            originTempo: vm.tempo,
+                                                            frames: cb.clips.map { cb.frames[$0.id] ?? vm.projectFrame },
                                                             clipboard: clipboard)
     }
 
@@ -202,7 +202,7 @@ final class Workspace {
 
     private func attemptCrossProjectPaste() -> Bool {
         guard let record = crossProjectClipboard, record.originTabID != activeTabID else { return false }
-        session.viewModel.pasteCrossProjectPlan(record.clipboard)
+        session.viewModel.pasteCrossProjectPlan(record.clipboard, frames: record.frames)
         return true
     }
 

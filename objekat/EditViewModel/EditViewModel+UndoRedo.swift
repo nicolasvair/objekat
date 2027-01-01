@@ -108,6 +108,7 @@ extension EditViewModel {
     /// says which gesture pushed the point (@see Diag).
     func pushUndo(_ function: StaticString = #function, _ file: StaticString = #fileID,
                   _ line: UInt = #line) {
+        tempoGesture = nil; tempoPlaces = [:]; fragmentFrames = [:]
         Diag.log(.edit, "\(function) \(Diag.fileName(file)):\(line)")
         // A new gesture: the previous one's promises are void — except inside a `singleUndoStep`,
         // where the whole run IS one gesture and the sources an early step registered (an
@@ -197,9 +198,7 @@ extension EditViewModel {
         let snapshot = EditSnapshot(items: itemsWithCapturedPluginStates(),
                                     stems: stemsWithCapturedPluginStates(),
                                     consolidateDefinitions: consolidateDefinitions,
-                                    tempo: tempo,
-                                    timeSigNumerator: timeSigNumerator,
-                                    timeSigDenominator: timeSigDenominator,
+                                    tempoMap: tempoMap,
                                     markerLanes: markerLanes,
                                     comments: comments,
                                     fxLinks: fxLinks,
@@ -231,6 +230,7 @@ extension EditViewModel {
     /// `live`: the live state ALREADY captured by the caller (undo/redo), so as not to re-read the
     /// state of every plugin twice. Absent ⇒ captured here.
     func applySnapshot(_ snapshot: EditSnapshot, live: EditSnapshot? = nil) {
+        tempoPick = nil                          // ranks of points that are about to change
         let t0 = CFAbsoluteTimeGetCurrent()
         // A file a clean-up sent to the Trash and this state reads again comes back first, before
         // anything below asks the engine to load it (@see EditViewModel+DiskCleanup).
@@ -248,15 +248,13 @@ extension EditViewModel {
         // (MIDI ones in particular, whose notes are in beats) are recreated. A restoration ⇒
         // no remap: the snapshot's positions are already those of that tempo.
         isRestoringTransport = true
-        if let t = snapshot.tempo { tempo = t }
-        if let n = snapshot.timeSigNumerator { timeSigNumerator = n }
-        if let d = snapshot.timeSigDenominator { timeSigDenominator = d }
+        tempoMap = snapshot.tempoMap
         isRestoringTransport = false
         if let loop = snapshot.loop { loopRegion = loop.region; loopModeEnabled = loop.enabled }
 
         // A tempo change remaps the positions on the engine side without going through the model:
         // nothing is "untouched" there any more, so everything is pushed again.
-        let tempoChanged = (snapshot.tempo ?? live.tempo) != live.tempo
+        let tempoChanged = snapshot.tempoMap.points != live.tempoMap.points
 
         var liveTop: [UUID: SoundObject] = [:]
         for item in live.items { liveTop[item.id] = item }

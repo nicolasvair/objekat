@@ -22,7 +22,10 @@ extension EditViewModel {
     ///   • a live take of a recording through a loop: the notes of its window and the reference moved with
     ///     it, the rest of the capture being one resolve away (@see MidiSequenceWindow).
     /// `freshIDs`: for a piece that is a NEW object (a note's id is unique across the project).
-    func midiPiece(of obj: SoundObject, from lo: Double, to hi: Double? = nil, freshIDs: Bool) -> MidiPiece {
+    /// `start`: where `obj` stood when `lo` and `hi` were read, for a caller that has already moved its edge.
+    func midiPiece(of obj: SoundObject, from lo: Double, to hi: Double? = nil, freshIDs: Bool, start: Double? = nil) -> MidiPiece {
+        let frame = tempoFrame(of: obj.id), zero = start ?? obj.startTime
+        func beatsFromSeconds(_ t: Double) -> Double { frame.beats(from: zero, to: zero + t) }
         let loop = obj.loopMarkerLocalRange
         // A looping take cannot be a window on a line: the pattern it repeats would leave with the edge.
         let src = loop == nil ? obj : absorbingMidiSequence(obj)
@@ -90,7 +93,7 @@ extension EditViewModel {
     /// The notes of a clip that are SHOWN (the piano roll's own reading): what a gesture on « every note »
     /// means. A masked note is never taken by it.
     func shownMidiNoteIDs(of obj: SoundObject) -> Set<UUID> {
-        let length = beatsFromSeconds(obj.duration)
+        let length = beats(of: obj.id, at: obj.startTime, to: obj.duration)
         return Set(obj.midiNotes.filter { MidiContentWindow.shows($0, lengthBeats: length) }.map(\.id))
     }
 }

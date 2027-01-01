@@ -774,6 +774,11 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// 'sampler-style' loop point, past what is visible. @see [[loop-item-plan]]
     var loopRangeStart: Double? = nil
     var loopRangeEnd: Double? = nil
+    /// A GROUP's own tempo (M-TMP-13): what its content follows instead of the map above. `origin`, its bar 1, is in ABSOLUTE
+    /// time like the children: whatever carries the content carries it (@see shiftContent), and trimming the head leaves it.
+    var ownTempo: TempoFrame? = nil
+    /// Only on the content a consolidated object was rendered from: what it was counted in (M-TMP-18), absolute too.
+    var countedIn: TempoFrame? = nil
     /// The length a slowed-down clip gave up against its neighbour (@see HeldLength).
     var heldLength: HeldLength? = nil
 
@@ -826,17 +831,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
         return LoopRetrim.markerPositions(start: r.start, end: r.end, frame: f, duration: duration)
     }
 
-    /// Stretches the loop's IN/OUT bounds (local seconds) by `ratio` — a tempo remap stretches the
-    /// musical content they point into (@see EditViewModel.resyncPositionsAfterTempoChange).
-    /// Bounds never set stay unset.
-    mutating func scaleLoopRange(by ratio: Double) {
-        guard ratio.isFinite, ratio > 0, ratio != 1 else { return }
-        if let s = loopRangeStart { loopRangeStart = s * ratio }
-        if let e = loopRangeEnd { loopRangeEnd = e * ratio }
-    }
-
     /// The musical times of a MIDI clip counted again, the seconds they stand for not moving
-    /// (@see EditViewModel.recountMidiBeats). Masked notes and expressions follow like the others.
+    /// (@see EditViewModel.steady). Masked notes and expressions follow like the others.
     mutating func scaleMidiBeats(by ratio: Double) {
         guard case .midiClip(var notes, let length) = kind else { return }
         for i in notes.indices { notes[i].startBeat *= ratio; notes[i].lengthBeats *= ratio; notes[i].curves.scale(by: ratio) }
@@ -845,6 +841,21 @@ struct SoundObject: Identifiable, Codable, Equatable {
             var l = lane
             for i in l.points.indices { l.points[i].beat *= ratio }
             return l
+        }
+    }
+
+    /// The musical times of a MIDI clip rewritten one by one, masked ones included: `f` says where a crotchet of the clip goes.
+    mutating func mapMidiBeats(_ f: (Double) -> Double) {
+        guard case .midiClip(var notes, let length) = kind else { return }
+        for i in notes.indices {
+            let a = notes[i].startBeat, from = f(a)
+            notes[i].lengthBeats = f(a + notes[i].lengthBeats) - from
+            notes[i].startBeat = from
+            notes[i].curves.mapTimes { f(a + $0) - from }
+        }
+        kind = .midiClip(notes: notes, lengthBeats: f(length))
+        for l in midiExpressions.indices {
+            for p in midiExpressions[l].points.indices { midiExpressions[l].points[p].beat = f(midiExpressions[l].points[p].beat) }
         }
     }
 
@@ -879,12 +890,6 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// False for a mark waiting behind an edge: kept, but neither drawn, grabbed nor snapped to.
     func showsMarker(at t: Double) -> Bool {
         t >= markerWindow.lowerBound - 1e-9 && t <= markerWindow.upperBound + 1e-9
-    }
-    /// Stretches in time what is held in seconds from the object's own zero over MUSICAL content: its
-    /// automation points and its marks (a tempo change, @see EditViewModel.resyncPositionsAfterTempoChange).
-    mutating func scaleCurvesAndMarkers(by k: Double) {
-        automation = automation.timeScaled(by: k)
-        markers    = markers.timeScaled(by: k)
     }
     /// The object's own colour as 0xRRGGBB: the free colour if it has one, otherwise the old pastel
     /// its `colorIndex` points at. nil = none (the stem's).
@@ -1422,7 +1427,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
     static let automationTouchMemory = 8
 
     /// The height of the automation band, in display lanes: one row = one lane.
-    var automationSpan: Int { max(1, automationRows.count) }
+    /// A group that has its own tempo adds its « Tempo » row, the last one.
+    var automationSpan: Int { max(1, automationRows.count + (ownTempo == nil ? 0 : 1)) }
 
     /// How many display lanes a list of children takes (excluding the drop lane),
     /// allowing for expanded subgroups that take several rows.
@@ -1603,6 +1609,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
                     kind: kind)
         derived.araSource = inheritedARA
         derived.video = video
+        if case .group = kind { derived.ownTempo = ownTempo }      // a caller that carries the content elsewhere carries this too
         derived.heldLength = heldLength
         derived.videoEffects = videoEffects
         derived.recordInput = recordInput
@@ -1658,7 +1665,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         case isMuted, stemID, plugins, instruments, label, colorIndex, colorHex, sends, baseBPM, kind
         case chainInGainDb, chainOutGainDb, pianoRollOpen
         case isInfinite, automation, automationOpen, automationTouch, loopEnabled
-        case loopRangeStart, loopRangeEnd, heldLength, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, mpe, tuningRole, video, videoEffects
+        case loopRangeStart, loopRangeEnd, ownTempo, countedIn, heldLength, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, mpe, tuningRole, video, videoEffects
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "definitionID" — a data contract, not a name a reader sees, and every session on disk
         // already carries it under that key (cas E7: rename the code, never the key).
@@ -1706,6 +1713,8 @@ struct SoundObject: Identifiable, Codable, Equatable {
         if loopEnabled { try c.encode(true, forKey: .loopEnabled) }
         try c.encodeIfPresent(loopRangeStart, forKey: .loopRangeStart)
         try c.encodeIfPresent(loopRangeEnd,   forKey: .loopRangeEnd)
+        if isGroup { try c.encodeIfPresent(ownTempo, forKey: .ownTempo) }
+        try c.encodeIfPresent(countedIn, forKey: .countedIn)
         try c.encodeIfPresent(heldLength,     forKey: .heldLength)
         if !markers.isEmpty { try c.encode(markers, forKey: .markers) }
         if !comments.isEmpty { try c.encode(comments, forKey: .comments) }
@@ -1774,6 +1783,9 @@ struct SoundObject: Identifiable, Codable, Equatable {
         loopEnabled    = try c.decodeIfPresent(Bool.self, forKey: .loopEnabled) ?? false
         loopRangeStart = try c.decodeIfPresent(Double.self, forKey: .loopRangeStart)
         loopRangeEnd   = try c.decodeIfPresent(Double.self, forKey: .loopRangeEnd)
+        // A map this build cannot read reads as absent: the group follows the one above.
+        ownTempo       = try? c.decodeIfPresent(TempoFrame.self, forKey: .ownTempo)
+        countedIn      = try? c.decodeIfPresent(TempoFrame.self, forKey: .countedIn)
         heldLength     = try c.decodeIfPresent(HeldLength.self, forKey: .heldLength)
         // A region an older file gave to an object becomes the marker of its start (M-EXP-09).
         markers        = (try c.decodeIfPresent([Marker].self, forKey: .markers) ?? [])

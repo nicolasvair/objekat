@@ -317,6 +317,7 @@ extension EditViewModel {
 
         guard carved || busChanged || !joining.isEmpty || !toShift.isEmpty || notesMoved else { return false }
 
+        rememberPlaces(toShift)
         batchItemsMutation {
             for id in toShift {
                 update(id: id) { o in
@@ -331,10 +332,11 @@ extension EditViewModel {
         for id in toShift {
             if let o = find(id: id) { syncPosition(o) }
         }
+        followingOwnTempo(of: coversScope ? container : nil) { settleTempo(toShift) }
 
         // The window only comes back when EVERY lane of the container went through the ripple:
         // otherwise the lanes left alone still run to the old end.
-        if let container, coversScope { rippleShrinkContainer(container, lo: lo, hi: hi) }
+        if let container, coversScope { rippleShrinkContainer(container, lo: lo, hi: hi); ownTempoLoses(container, lo: lo, hi: hi) }
         return true
     }
 
@@ -447,6 +449,8 @@ extension EditViewModel {
         // band's marks and the loop live on the TIMELINE: a ripple scoped inside a group never moves them.
         let marksFollow = timeSelectionFromRuler && container == nil
         pushUndo()
+        if marksFollow { tempoMapFollows.insert(nil) }
+        defer { tempoMapFollows.remove(nil) }
         let rippled = rippleRemoveTimeRange(lo: lo, hi: hi, container: container, rows: rows,
                                             skipTimelineComments: marksFollow, joinGroups: join)
         // The marks move even when no object did (a ruler range over an empty stretch with only
@@ -457,7 +461,8 @@ extension EditViewModel {
             let band = rippleMarkerLanes(removing: lo, hi)
             let notes = rippleComments(removing: lo, hi)
             let loop  = rippleLoopRegion(removing: lo, hi)   // all three run: no short-circuit
-            marksMoved = band || notes || loop
+            let map = followTime { $0.removing($0.beat(at: lo)..<$0.beat(at: hi)) }     // the project's map too (M-TMP-12)
+            marksMoved = band || notes || loop || map
         }
         guard rippled || marksMoved else {
             dropUndoPoint()

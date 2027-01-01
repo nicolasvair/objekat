@@ -11,7 +11,7 @@ struct alignas (64) Lane {
     alignas (64) std::atomic<uint32_t> req { 0 };
     alignas (64) std::atomic<uint32_t> done { 0 };
     struct Set { int32_t index; float v; };
-    alignas (64) uint64_t in = 0, out = 0; int32_t id = -1, chans = 0, n = 0, numMidi = 0, numSets = 0, num = 4, den = 4; Head head; double bpm = 120;
+    alignas (64) uint64_t in = 0, out = 0; int32_t id = -1, chans = 0, n = 0, numMidi = 0, numSets = 0; Head head; Beat beat;
     Set sets[kSets]; OPMidi midi[OP_POST]; float audio[kMaxChannels][kMaxLen];
 };
 struct PlugRegion { std::atomic<int32_t> quit { 0 }, culprit { -1 }, victim { -1 }, how { 0 };      // victim, how : les pannes du banc, à l'appel près
@@ -97,7 +97,7 @@ static int pluginHost (std::map<std::string, std::string>& a) {
         juce::MidiBuffer midi; midi.ensureSize (32768); auto& l = r->lanes[k]; uint32_t seen = l.req.load();
         while (! r->quit.load (std::memory_order_relaxed)) {
             if (l.req.load (std::memory_order_acquire) == seen) { waitChangeShared (l.req, seen, 200, kWait); hurry(); continue; }
-            seen = l.req.load (std::memory_order_acquire); tlHead = l.head; gTransport.bpm = l.bpm; gTransport.num = l.num; gTransport.den = l.den; auto* x = l.id >= 0 && l.id < kInst ? table[l.id].load (std::memory_order_acquire) : nullptr;
+            seen = l.req.load (std::memory_order_acquire); tlHead = l.head; tlBeat = &l.beat; gTransport.bpm = l.beat.bpm; gTransport.num = l.beat.num; gTransport.den = l.beat.den; auto* x = l.id >= 0 && l.id < kInst ? table[l.id].load (std::memory_order_acquire) : nullptr;
             // « busy » d'abord, puis la table relue : celui qui ferme l'instance vide la table, puis attend.
             if (x) { x->busy.fetch_add (1); if (table[l.id].load() != x) { x->busy.fetch_sub (1); x = nullptr; } }
             float* ch[kMaxChannels]; for (int c = 0; c < kMaxChannels; ++c) ch[c] = l.audio[c];
@@ -499,7 +499,7 @@ inline void Remote::processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&
     if (k < 0) { hush(); return; }
     auto& l = h->r->lanes[k]; l.id = id; l.chans = c; l.n = n; for (int q = 0; q < c; ++q) memcpy (l.audio[q], b.getReadPointer (q), sizeof (float) * (size_t) n);
     l.numSets = numSets; if (numSets) memcpy (l.sets, sets, sizeof (Lane::Set) * (size_t) numSets); numSets = 0;
-    auto* own = dynamic_cast<Transport*> (getPlayHead()); auto& clock = own ? *own : gTransport; l.head = tlHead; l.bpm = clock.bpm; l.num = clock.num; l.den = clock.den; l.numMidi = 0; for (const auto e : m) if (l.numMidi < OP_POST && e.numBytes <= 3) { auto& o = l.midi[l.numMidi++]; o.at = e.samplePosition; for (int q = 0; q < 3; ++q) o.b[q] = q < e.numBytes ? e.data[q] : 0; }
+    auto* own = dynamic_cast<Transport*> (getPlayHead()); auto& clock = own ? *own : gTransport; l.head = tlHead; l.beat = clock.beat(); l.numMidi = 0; for (const auto e : m) if (l.numMidi < OP_POST && e.numBytes <= 3) { auto& o = l.midi[l.numMidi++]; o.at = e.samplePosition; for (int q = 0; q < 3; ++q) o.b[q] = q < e.numBytes ? e.data[q] : 0; }
     const uint64_t t0 = mach_absolute_time(), end = tlBudgetMs > 0 ? t0 + msToTicks (tlBudgetMs) : UINT64_MAX; h->since[k].store (t0);
     const uint32_t was = l.done.load (std::memory_order_relaxed), ask = l.req.load (std::memory_order_relaxed) + 1; l.req.store (ask, std::memory_order_release); wakeShared (l.req, kWait);
     for (int s = 0; s < 400 && l.done.load (std::memory_order_acquire) != ask; ++s) relax();

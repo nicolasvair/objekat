@@ -273,6 +273,7 @@ extension EditViewModel {
                         tempo: tempo,
                         timeSigNumerator: timeSigNumerator,
                         timeSigDenominator: timeSigDenominator,
+                        tempoMap: tempoMap.isSimple ? nil : tempoMap,
                         gridMode: gridMode,
                         snapEnabled: snapEnabled,
                         timeLocked: timeLocked ? true : nil,
@@ -573,9 +574,7 @@ extension EditViewModel {
         caretLane = nil
         timeSelectionOrigin = nil    // the point ⇧ extends from: another project's, hence nobody's
         isRestoringTransport = true
-        tempo = 120.0
-        timeSigNumerator = 4
-        timeSigDenominator = 4
+        tempoMap = TempoMap(bpm: 120)
         isRestoringTransport = false
         gridMode = .time
         snapEnabled = true          // a fresh project is on the grid — @see ProjectDocument.snapEnabled
@@ -589,6 +588,7 @@ extension EditViewModel {
         projectLoadToken &+= 1   // the canvas rearmed on emptiness (@see projectLoadToken)
         refreshDiskUsage()       // no folder any more: clears the gauge
         pendingViewRestore = nil
+        showsTempoBand = false
         pendingNewProjectFrame = true
         // The left panel: the width the hand last gave it, on the default tab (@see LeftPanelLayout).
         imageSynopticIDs = []

@@ -249,9 +249,8 @@ extension EditViewModel {
         resetTransientSessionState(preservingClipboard: preservingClipboard)
 
         isRestoringTransport = true
-        if let t = doc.tempo { tempo = t }
-        if let n = doc.timeSigNumerator { timeSigNumerator = n }
-        if let d = doc.timeSigDenominator { timeSigDenominator = d }
+        tempoMap = doc.tempoMap ?? TempoMap(bpm: doc.tempo ?? tempo, numerator: doc.timeSigNumerator ?? timeSigNumerator,
+                                            denominator: doc.timeSigDenominator ?? timeSigDenominator)
         isRestoringTransport = false
         if let g = doc.gridMode { gridMode = g }
         snapEnabled = doc.snapEnabled ?? true
@@ -269,6 +268,7 @@ extension EditViewModel {
             blockHeight     = max(16, vp.blockHeight)
             pendingViewRestore = vp
         }
+        showsTempoBand = doc.viewport?.tempoBand ?? false
         // The left panel: what the file carries, otherwise (a project from before the field) the width the
         // hand last gave the panel and the default tab.
         imageSynopticIDs = SynopticSide.resolved(saved: doc.imageSynoptics)

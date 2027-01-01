@@ -56,7 +56,7 @@ struct MidiNoteCurves: Equatable {
         }.sorted { $0.t < $1.t }
     }
 
-    private mutating func mapTimes(_ f: (Double) -> Double) {
+    mutating func mapTimes(_ f: (Double) -> Double) {
         for kind in MidiNoteCurveKind.allCases {
             for i in self[kind].indices { self[kind][i].t = f(self[kind][i].t) }
         }

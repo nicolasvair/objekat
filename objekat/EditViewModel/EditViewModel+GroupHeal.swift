@@ -419,7 +419,8 @@ extension EditViewModel {
     /// ONE group out of `l` and `r`, consecutive pieces of the same lane (`r` starts where `l`
     /// ends, or later: the gap between them holds nothing). Neither is modified; nothing is touched
     /// in the model or the engine.
-    func healPairValues(_ l: SoundObject, _ r: SoundObject, ctx: inout GroupHealContext) throws -> SoundObject {
+    /// `rightIn`: what the content of `r` is counted in when it is no longer what the model says.
+    func healPairValues(_ l: SoundObject, _ r: SoundObject, rightIn: TempoFrame? = nil, ctx: inout GroupHealContext) throws -> SoundObject {
         guard case .group(let lch, let lexp) = l.kind, case .group(let rch, let rexp) = r.kind else {
             throw GroupHealRefusal.special
         }
@@ -437,6 +438,9 @@ extension EditViewModel {
         for c in rch {
             if let kept = try healCropped(c, lo: junction, hi: nil) { right.append(kept) } else { ctx.gone.append(c.id) }
         }
+        // The left one's map rules; nothing moves, the notes of the right one are counted again (M-TMP-16).
+        let into = tempoFrame(inside: l.id), was = r.ownTempo ?? rightIn ?? tempoFrame(inside: r.id)
+        right = right.map { recounted($0, from: was, to: into) }
 
         // 2. What touches at the junction is joined: auxes, then sub-groups, then clips and MIDI —
         //    in that order, because a sub-group's recursion and a clip's sends both read the table
@@ -478,7 +482,7 @@ extension EditViewModel {
                         guard Self.healSubgroupsMatch(lObj, rObj, ctx.idMap),
                               !isLoopedGroupPorthole(lObj), !isLoopedGroupPorthole(rObj) else { break }
                         var sub = ctx
-                        if let m = try? healPairValues(lObj, rObj, ctx: &sub) {
+                        if let m = try? healPairValues(lObj, rObj, rightIn: into, ctx: &sub) {
                             merged = m
                             ctx = sub
                         }
@@ -653,8 +657,8 @@ extension EditViewModel {
     /// `a` stretched over `b`, its notes and `b`'s in one clip (@see MidiContentWindow.joined): what is masked at
     /// the two outer ends stays there, what is masked at the junction goes, a note a cut went through is whole.
     private func healMidiContent(_ a: SoundObject, _ b: SoundObject, automation: [AutomationLane]) -> SoundObject {
-        let offset = beatsFromSeconds(b.startTime - a.startTime)
-        let lengthA = beatsFromSeconds(a.duration)
+        let offset = beats(of: a.id, at: a.startTime, to: b.startTime - a.startTime)
+        let lengthA = beats(of: a.id, at: a.startTime, to: a.duration)
         // Two roles in one clip: the reference stays one, anything else is free, and every note keeps the height it was heard at.
         let role = a.tuningRole == b.tuningRole ? a.tuningRole : [a.tuningRole, b.tuningRole].contains(.reference) ? .reference : nil
         let a = a.tuningRole == role ? a : frozenTuning(a), b = b.tuningRole == role ? b : frozenTuning(b)

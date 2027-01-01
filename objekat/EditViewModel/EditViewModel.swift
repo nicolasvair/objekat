@@ -89,7 +89,7 @@ final class EditViewModel {
     @PerceptionIgnored var photographingForRustPlayback = false
     /// The content roots about to be rendered, when they are not the model's own object as it stands: the Rust engine
     /// reads the document and never the engine calls made around the render. Taken by the render itself.
-    @PerceptionIgnored var rustRenderContent: [UUID: SoundObject] = [:]
+    @PerceptionIgnored var rustRenderContent: [UUID: (object: SoundObject, frame: TempoFrame)] = [:]
     @PerceptionIgnored var itemsWriteCount = 0
     /// By panel (@see `tuneMidiNotes`).
     @PerceptionIgnored var midiTunings: [UUID: MidiTuning] = [:]
@@ -161,6 +161,7 @@ final class EditViewModel {
                 }
             }
             if !selectedIDs.isEmpty && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
+            if tempoPick != nil { tempoPick = nil }
             // The crossfades go the same way as the comments: kept by a gesture that asked for the
             // mix (⌘ / ⇧ on an object), dropped by a plain write, which means "replace everything".
             if !selectedIDs.isEmpty && !keepsCommentSelection && !selectedCrossfades.isEmpty {
@@ -1126,6 +1127,7 @@ final class EditViewModel {
             if !rulerWriteInProgress { timeSelectionFromRuler = false }
             if timeSelection != nil { syncAutomationSelectionToTimeSelection() }
             if timeSelection != nil && selectedMarkerLaneID != nil { selectedMarkerLaneID = nil }
+            if timeSelection != nil && tempoPick != nil { tempoPick = nil }
         }
     }
 
@@ -1421,7 +1423,7 @@ final class EditViewModel {
     /// A snapshot of the current view, written into the project document.
     var currentViewport: ViewportState {
         ViewportState(pixelsPerSecond: pixelsPerSecond, blockHeight: blockHeight,
-                      scrollX: viewScrollX, scrollY: viewScrollY)
+                      scrollX: viewScrollX, scrollY: viewScrollY, tempoBand: showsTempoBand ? true : nil)
     }
 
     /// True during an `applySnapshot` (undo/redo) or the application of a project document:
@@ -1437,27 +1439,16 @@ final class EditViewModel {
     /// `continuing`: the next value of a gesture that already laid its undo point (@see TempoScrub).
     func applyTempo(_ bpm: Double, continuing: Bool = false) {
         let clamped = TempoText.rounded(max(20, min(300, bpm)))
-        guard clamped != tempo else { return }
-        if !continuing { pushUndo() }
-        // The loop follows the tempo in bars: ⌘Z gives it back with the rest (M-AUD-05).
-        if gridMode == .bpm { noteLoopInUndo() }
-        tempo = clamped
-    }
-
-    /// The tempo under a hand that drags or wheels over its figure. One undo step for the whole gesture.
-    func scrubTempo(_ scrub: inout TempoScrub, travel: Double, fine: Bool) {
-        guard let value = scrub.value(travel: travel, fine: fine) else { return }
-        let before = tempo
-        applyTempo(value, continuing: scrub.moved)
-        if tempo != before { scrub.moved = true }
+        guard tempoMap.constantBPM != nil, clamped != tempo else { return }     // a curve is set point by point
+        applyTempoMap(tempoMap.with(points: tempoMap.points.map { .init(at: $0.at, bpm: clamped) }), continuing: continuing)
     }
 
     /// The same for the time signature (undoable + marks it modified).
     func applyTimeSig(numerator: Int, denominator: Int) {
         guard numerator != timeSigNumerator || denominator != timeSigDenominator else { return }
-        pushUndo()
-        timeSigNumerator   = numerator
-        timeSigDenominator = denominator
+        var signatures = tempoMap.signatures
+        signatures[0] = .init(at: 0, numerator: numerator, denominator: denominator)
+        applyTempoMap(tempoMap.with(signatures: signatures))
     }
 
     /// The pictures' index carries the musical grid (@see VideoMosh.Reset): rebuilt, and the preview told.
@@ -1466,47 +1457,33 @@ final class EditViewModel {
         videoAudibilityRevision &+= 1
     }
 
-    var tempo: Double = 120.0 {
+    /// Where the beats of the project fall (spec M-TMP-01). Written by `applyTempoMap` and `followTime`, or RESTORED
+    /// (`isRestoringTransport`: a load, an undo).
+    var tempoMap = TempoMap(bpm: 120) {
         didSet {
-            guard tempo != oldValue else { return }
+            guard tempoMap != oldValue else { return }
             videoGridDidChange()
-            // A restoration (undo / opening a project): no remap, no "modified".
-            guard !isRestoringTransport else {
-                engine?.setTempo(tempo, remap: false)
-                return
-            }
-            isDirty = true
-            let remap = gridMode == .bpm
-            engine?.setTempo(tempo, remap: remap)
-            guard remap else {
-                recountMidiBeats(by: tempo / oldValue)
-                return
-            }
-            let ratio = oldValue / tempo
-            if let lr = loopRegion, ratio.isFinite, ratio > 0, ratio != 1.0 {
-                loopRegion = (lr.lowerBound * ratio)...(lr.upperBound * ratio)
-            }
-            if let ts = timeSelection, ratio.isFinite, ratio > 0, ratio != 1.0 {
-                let lo = ts.timeRange.lowerBound * ratio
-                let hi = ts.timeRange.upperBound * ratio
-                if hi > lo { timeSelection = TimeSelection(timeRange: lo...hi, lanes: ts.lanes) }
-            }
-            resyncPositionsAfterTempoChange(remapRatio: ratio)
-        }
-    }
-    var timeSigNumerator: Int = 4 {
-        didSet {
+            engine?.setTempo(tempo, remap: false)
             engine?.setTimeSig(timeSigNumerator, denominator: timeSigDenominator)
-            if timeSigNumerator != oldValue && !isRestoringTransport { isDirty = true }
-            if timeSigNumerator != oldValue { videoGridDidChange() }
+            if !isRestoringTransport { isDirty = true }
         }
     }
-    var timeSigDenominator: Int = 4 {
-        didSet {
-            engine?.setTimeSig(timeSigNumerator, denominator: timeSigDenominator)
-            if timeSigDenominator != oldValue && !isRestoringTransport { isDirty = true }
-        }
-    }
+    /// The tempo and the time signature the map opens with: the only ones, as long as nothing varies.
+    var tempo: Double { tempoMap.points[0].bpm }
+    var timeSigNumerator: Int { tempoMap.signatures[0].numerator }
+    var timeSigDenominator: Int { tempoMap.signatures[0].denominator }
+    /// @see EditViewModel+Tempo
+    @PerceptionIgnored var tempoGesture: TempoGesture?
+    @PerceptionIgnored var tempoPlaces: [UUID: TempoPlace] = [:]
+    @PerceptionIgnored var drawnTempo = DrawnTempo()
+    /// The « Tempo » band under the ruler, shown (I-TMP-02). Kept with the view of the project.
+    var showsTempoBand = false
+    var tempoPick: TempoPick?
+    @PerceptionIgnored var tempoClipboard: TempoPassage?
+    /// The map each piece held apart from the model is counted in: its id names no object.
+    @PerceptionIgnored var fragmentFrames: [UUID: TempoFrame] = [:]
+    /// Whose map will follow the time being opened or closed (nil: the project's): the objects are then laid as they were.
+    @PerceptionIgnored var tempoMapFollows: Set<UUID?> = []
 
     @PerceptionIgnored var applyHorizontalZoom: ((Double) -> Void)?
     /// Scrolls the timeline sideways by a fraction of the viewport (+ right, − left): the `nav.scroll*` actions. nil with no view.
@@ -1980,52 +1957,24 @@ final class EditViewModel {
     }
     var snapGuide: SnapGuide? = nil
 
-    var gridLevels: [GridLevel] { gridLevels(at: pixelsPerSecond) }
+    /// Whose bars a gesture lands on (I-TMP-10): the project's, those an object follows, those of a row's content.
+    enum GridPlace: Equatable { case project, object(UUID), row(Int) }
 
-    /// The grid as a surface at its own zoom shows it (the detached MIDI editor).
-    func gridLevels(at pixelsPerSecond: Double) -> [GridLevel] {
-        if gridMode == .bpm {
-            let spb      = 60.0 / max(1.0, tempo)
-            let spBar    = spb * Double(timeSigNumerator)
-            let bpx      = spb * pixelsPerSecond
-            let barPx    = spBar * pixelsPerSecond
-            let showBeat = bpx > bpmGridThresholdPx
-            // The bar is no longer the widest marker: when it falls below the threshold,
-            // the anchor rises by itself to 4, 8, 16… bars (see BarLadder). At the current zoom
-            // anchor = major = 1 bar → strictly the earlier behaviour.
-            let anchor = BarLadder.anchor(barWidthPx: barPx, minPx: bpmGridThresholdPx)
-            let major  = BarLadder.anchor(barWidthPx: barPx, minPx: gridMajorThresholdPx)
-
-            var levels: [GridLevel] = []
-            if major > anchor {
-                levels.append(GridLevel(interval: spBar * major, opacity: 0.16, kind: .barGroup))
-            }
-            levels.append(GridLevel(interval: spBar * anchor,
-                                    opacity: major > anchor ? 0.10 : 0.16,
-                                    kind: anchor > 1 ? .barGroup : .bar))
-            // Individual bars fallen below the anchor: kept as ghosts for as long as they
-            // stay legible, otherwise the density would jump by a factor of 4 from one step to the next.
-            if anchor > 1 && barPx >= barGhostThresholdPx {
-                levels.append(GridLevel(interval: spBar, opacity: 0.05, kind: .bar))
-            }
-            if !showBeat && timeSigNumerator >= 4 && spBar / 2.0 * pixelsPerSecond > bpmGridThresholdPx {
-                levels.append(GridLevel(interval: spBar / 2.0, opacity: 0.08, kind: .halfBar))
-            }
-            if showBeat                          { levels.append(GridLevel(interval: spb,     opacity: 0.16,  kind: .beat))        }
-            if bpx / 2.0 > bpmGridThresholdPx   { levels.append(GridLevel(interval: spb / 2, opacity: 0.08, kind: .halfBeat))    }
-            if bpx / 4.0 > bpmGridThresholdPx   { levels.append(GridLevel(interval: spb / 4, opacity: 0.04, kind: .quarterBeat)) }
-            return levels
-        } else {
-            let fine  = TimeLadder.interval(pixelsPerSecond: pixelsPerSecond, minPx: bpmGridThresholdPx)
-            let major = TimeLadder.interval(pixelsPerSecond: pixelsPerSecond, minPx: gridMajorThresholdPx)
-            if major == fine { return [GridLevel(interval: fine, opacity: 0.16, kind: .fine)] }
-            return [GridLevel(interval: major, opacity: 0.12, kind: .major),
-                    GridLevel(interval: fine,  opacity: 0.08, kind: .fine)]
+    func tempoFrame(_ place: GridPlace) -> TempoFrame {
+        switch place {
+        case .project: return projectFrame
+        case .object(let id): return tempoFrame(of: id)
+        case .row(let lane): return gridFrame(atDisplayLane: lane)
         }
     }
 
-    var effectiveSnapGrid: Double { snapGrid(at: pixelsPerSecond) }
-    func snapGrid(at pixelsPerSecond: Double) -> Double { gridLevels(at: pixelsPerSecond).last?.interval ?? 1.0 }
+    /// The grid of the project's ruler, at the timeline's zoom.
+    var grid: SnapGrid { grid(.project) }
+    /// The grid of a place; at its own zoom, for a surface that has one (the detached MIDI editor).
+    func grid(_ place: GridPlace, at zoom: Double? = nil) -> SnapGrid {
+        let pps = zoom ?? pixelsPerSecond
+        return gridMode == .bpm ? .bars(tempoFrame(place), pixelsPerSecond: pps) : .seconds(pixelsPerSecond: pps)
+    }
 
     /// Every instant a gesture can LAND on, the grid aside: the two edges of each top-level
     /// object, and the MARKS — a point marker's instant, a region's two bounds, and the marks an
@@ -2104,8 +2053,8 @@ final class EditViewModel {
     /// than from the grid. A grid line that happens to FALL on a mark counts as landing on it —
     /// the eye sees an alignment there, and a guide that stayed grey over it would be lying.
     func snappedTime(_ t: Double, excluding: Set<UUID> = [],
-                     includeCaret: Bool = false) -> (time: Double, onTarget: Bool) {
-        Self.snappedTime(t, in: snapFrame(excluding: excluding, includeCaret: includeCaret))
+                     includeCaret: Bool = false, on place: GridPlace = .project) -> (time: Double, onTarget: Bool) {
+        Self.snappedTime(t, in: snapFrame(excluding: excluding, includeCaret: includeCaret, on: place))
     }
 
     /// Everything a snap reads, taken ONCE: whether it is on, the grid, the tolerance, and the marks
@@ -2114,17 +2063,17 @@ final class EditViewModel {
     /// cannot change under a hand that writes nothing.
     struct SnapFrame {
         let enabled: Bool
-        let grid: Double
+        let grid: SnapGrid?
         let threshold: Double
         let eps: Double
         let targets: SnapTargets
     }
 
-    func snapFrame(excluding: Set<UUID> = [], includeCaret: Bool = false) -> SnapFrame {
+    func snapFrame(excluding: Set<UUID> = [], includeCaret: Bool = false, on place: GridPlace = .project) -> SnapFrame {
         guard effectiveSnapEnabled else {
-            return SnapFrame(enabled: false, grid: 0, threshold: 0, eps: 0, targets: SnapTargets())
+            return SnapFrame(enabled: false, grid: nil, threshold: 0, eps: 0, targets: SnapTargets())
         }
-        return SnapFrame(enabled: true, grid: effectiveSnapGrid,
+        return SnapFrame(enabled: true, grid: grid(place),
                          threshold: SnapReach.pixels / pixelsPerSecond,
                          // The grid won — but it may have won ON a mark. Half a pixel of tolerance:
                          // the two are computed by different routes and an exact equality would
@@ -2135,9 +2084,9 @@ final class EditViewModel {
 
     static func snappedTime(_ t: Double, in f: SnapFrame) -> (time: Double, onTarget: Bool) {
         guard f.enabled else { return (t, false) }
-        let onGrid = SnapReach.gridPoint(near: t, interval: f.grid)
+        let onGrid = SnapReach.gridPoint(near: t, grid: f.grid)
         if let target = SnapReach.target(near: t, in: f.targets, tolerance: f.threshold,
-                                         gridTravel: f.grid > 0 ? abs(onGrid - t) : nil) { return (target, true) }
+                                         gridTravel: f.grid != nil ? abs(onGrid - t) : nil) { return (target, true) }
         return (onGrid, f.targets.contains(onGrid, within: f.eps))
     }
 
@@ -2150,8 +2099,8 @@ final class EditViewModel {
         return r.time
     }
 
-    func snappedTimePure(_ t: Double, excluding: Set<UUID> = []) -> Double {
-        snappedTime(t, excluding: excluding).time
+    func snappedTimePure(_ t: Double, excluding: Set<UUID> = [], on place: GridPlace = .project) -> Double {
+        snappedTime(t, excluding: excluding, on: place).time
     }
 
     /// Re-pins the guide onto the value the gesture actually KEPT, once the caller has clamped it.
@@ -2171,8 +2120,8 @@ final class EditViewModel {
     /// The snap, PLUS the guide line it leaves behind. The line stands wherever the value landed,
     /// whether or not anything was there to catch it: with the snap off, or on a plain stretch of
     /// grid, it simply follows the edge, in grey.
-    func snapTime(_ t: Double, excluding: Set<UUID> = [], includeCaret: Bool = false) -> Double {
-        let r = snappedTime(t, excluding: excluding, includeCaret: includeCaret)
+    func snapTime(_ t: Double, excluding: Set<UUID> = [], includeCaret: Bool = false, on place: GridPlace = .project) -> Double {
+        let r = snappedTime(t, excluding: excluding, includeCaret: includeCaret, on: place)
         snapGuide = SnapGuide(time: r.time, onTarget: r.onTarget)
         return r.time
     }
@@ -3028,112 +2977,6 @@ final class EditViewModel {
                 // screen (the model, for its part, is right) and "repaired" by a plain reload,
                 // which goes through syncAddGroup again.
             }
-        }
-    }
-
-    /// Realigns the model on the engine after a tempo remap (BPM mode).
-    ///
-    /// `remapRatio` = the old tempo / the new tempo, that is the time-stretching factor.
-    /// - An audio / MIDI clip: its start is stretched by the ratio.
-    /// - A MIDI clip: its LENGTH is musical (notes in beats) → its duration in seconds follows
-    ///   the ratio, otherwise the block keeps its earlier dimensions while the notes move.
-    /// - An aux: its window is a pure MODEL fact (no engine clip) → stretched by the ratio.
-    /// - The curves and the marks of those two and of a group, held in seconds from the object, stretch
-    ///   with it (audit 2026-11-16 #3). An AUDIO clip's do not: its matter keeps its length.
-    /// - A group: its START is a musical anchor (stretched by the ratio), but its END realigns
-    ///   on the real end of its content when the window already matched it — an audio clip
-    ///   keeps its length (autoTempo off), so an end simply stretched would cut its tail
-    ///   when the tempo goes up. A deliberately wider window ⇒ the stretching is kept.
-    func resyncPositionsAfterTempoChange(remapRatio: Double = 1.0) {
-        guard engine != nil else { return }
-        let scale = (remapRatio.isFinite && remapRatio > 0) ? remapRatio : 1.0
-        // The tolerance for judging that a window "matches" its content (floating-point rounding).
-        let hugEps = 0.001
-        // A picture's start does not follow the tempo.
-        func remappedStart(_ o: SoundObject) -> Double { o.isPicture ? o.startTime : o.startTime * scale }
-        func resync(in arr: inout [SoundObject]) {
-            for i in arr.indices {
-                switch arr[i].kind {
-                case .clip:
-                    arr[i].startTime = remappedStart(arr[i])
-                case .midiClip:
-                    arr[i].startTime = remappedStart(arr[i])
-                    if scale != 1 {
-                        arr[i].duration = max(0.01, arr[i].duration * scale)
-                        // The loop is musical too (the engine keeps it in beats): its bounds, in
-                        // local seconds, stretch with the block or they would name another place.
-                        arr[i].scaleLoopRange(by: scale)
-                        arr[i].scaleCurvesAndMarkers(by: scale)
-                    }
-                case .aux:
-                    if scale != 1 {
-                        arr[i].startTime *= scale
-                        arr[i].duration = max(0.01, arr[i].duration * scale)
-                        arr[i].scaleCurvesAndMarkers(by: scale)
-                    }
-                case .group(var children, let isExpanded):
-                    // The bounds BEFORE the remap: they say whether the window matched its content exactly.
-                    let oldStart = arr[i].startTime
-                    let oldEnd   = oldStart + arr[i].duration
-                    let oldHi    = children.map { $0.startTime + $0.duration }.max()
-                    // Descending first: the end realigns on children ALREADY remapped.
-                    resync(in: &children)
-                    arr[i].kind = .group(children: children, isExpanded: isExpanded)
-                    guard scale != 1 else { break }
-                    let newStart = oldStart * scale
-                    var newEnd   = newStart + arr[i].duration * scale
-                    if let oldHi, let newHi = children.map({ $0.startTime + $0.duration }).max(),
-                       abs(oldEnd - oldHi) <= hugEps {
-                        newEnd = newHi
-                    }
-                    arr[i].startTime = newStart
-                    arr[i].duration  = max(0.01, newEnd - newStart)
-                    // A looping group's IN/OUT bounds are LOCAL seconds (0 = its start): its content
-                    // has been stretched by the ratio, so they follow, or the loop would keep its old length over a
-                    // content that had moved apart.
-                    arr[i].scaleLoopRange(by: scale)
-                    arr[i].scaleCurvesAndMarkers(by: scale)
-                }
-            }
-        }
-        batchItemsMutation { resync(in: &items) }
-        // The engine gates/windows are in seconds: they stay on the old bounds
-        // after the remap → push the positions + windows again (recursive over the groups).
-        if scale != 1 {
-            for obj in items { syncPosition(obj) }
-        }
-    }
-
-    /// Time mode: the tempo changes and NOTHING moves in seconds (M-MID-02). A MIDI clip's content is counted in
-    /// beats, on the engine side as on the model side: it is counted again at the new tempo, so that every note
-    /// keeps its second. The clip, its length, its loop and its curves are in seconds and stay as they are.
-    ///
-    /// A loop take stops looking at its shared capture, which the other takes and the undo still read at the
-    /// earlier tempo: it keeps all of it, masked on either side of its window (@see absorbingMidiSequence).
-    func recountMidiBeats(by ratio: Double) {
-        guard ratio.isFinite, ratio > 0, ratio != 1 else { return }
-        var touched: [SoundObject] = []
-        func recount(in arr: inout [SoundObject]) {
-            for i in arr.indices {
-                switch arr[i].kind {
-                case .midiClip:
-                    arr[i] = absorbingMidiSequence(arr[i])
-                    arr[i].scaleMidiBeats(by: ratio)
-                    touched.append(arr[i])
-                case .group(var children, let isExpanded):
-                    recount(in: &children)
-                    arr[i].kind = .group(children: children, isExpanded: isExpanded)
-                case .clip, .aux:
-                    break
-                }
-            }
-        }
-        batchItemsMutation { recount(in: &items) }
-        // The engine holds the notes in beats and the clip's own window with them: both are laid again.
-        for obj in touched {
-            engine?.updatePosition(obj.startTime, duration: obj.duration,
-                                   sourceOffset: 0, loopEnabled: false,
-                                   loopRangeStart: 0, loopRangeEnd: 0, forID: obj.id.uuidString)
         }
     }
 }

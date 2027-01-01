@@ -181,18 +181,16 @@ extension EditViewModel {
 
         if let curves = cb.curves { pasteMidiCurves(curves, inClip: targetID); return }
 
-        let secPerBeat = 60.0 / tempo
-        let g = effectiveSnapGrid
-        let snappedAbs = (effectiveSnapEnabled && g > 0)
-            ? (cursorPosition / g).rounded() * g : cursorPosition
-        let anchorBeat = max(0, (snappedAbs - clip.startTime) / secPerBeat)
+        let frame = tempoFrame(of: targetID)
+        let snappedAbs = effectiveSnapEnabled ? grid(.object(targetID)).nearest(to: cursorPosition) : cursorPosition
+        let anchorBeat = max(0, frame.beats(from: clip.startTime, to: snappedAbs))
         if let lane = cb.expression {
             pasteMidiExpression(lane, length: cb.expressionLength, inClip: targetID, atBeat: anchorBeat)
             return
         }
         // The end of the pasted block, in beats from the clip's start.
         let endBeat = anchorBeat + (cb.notes.map { $0.startBeat + $0.lengthBeats }.max() ?? 0)
-        let endAbs = clip.startTime + endBeat * secPerBeat
+        let endAbs = frame.time(from: clip.startTime, plus: endBeat)
 
         pushUndo()
         var newIDs: Set<UUID> = []

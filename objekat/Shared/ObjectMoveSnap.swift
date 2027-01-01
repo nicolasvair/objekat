@@ -45,21 +45,21 @@ enum ObjectMoveSnap {
 
     /// - `rawStart`, `duration`: the grabbed object's start AFTER the raw travel, and its length.
     /// - `targets`: what is on screen, the grid aside (@see `EditViewModel.snapTargets`).
-    /// - `gridInterval`: the grid; <= 0 means none.
+    /// - `grid`: nil means none.
     /// - `tolerance`: the reach of a target, in seconds (`SnapReach.pixels`, so it follows the zoom).
     /// - `onTargetEpsilon`: how close a grid line must fall to a mark to count as landing on it.
     static func resolve(rawStart: Double, duration: Double,
-                        targets: SnapTargets, gridInterval: Double,
+                        targets: SnapTargets, grid: SnapGrid?,
                         tolerance: Double, onTargetEpsilon: Double,
                         snapEnabled: Bool) -> Result {
         guard snapEnabled else {
             return Result(start: rawStart, guideTime: rawStart, onTarget: false, edge: .start)
         }
 
-        let g = SnapReach.gridPoint(near: rawStart, interval: gridInterval)
+        let g = SnapReach.gridPoint(near: rawStart, grid: grid)
         func nearest(to t: Double) -> Double? {
             SnapReach.target(near: t, in: targets, tolerance: tolerance,
-                             gridTravel: gridInterval > 0 ? abs(g - rawStart) : nil)
+                             gridTravel: grid != nil ? abs(g - rawStart) : nil)
         }
 
         // 1. the start against the targets

@@ -17,7 +17,7 @@ extension EditViewModel {
     /// pushed (`vm.edit { vm.paste() }` for the keyboard, `undo: .bus` for `clipboard.paste`),
     /// exactly as intra-project `paste()` itself never calls `pushUndo()` on its own. One call in,
     /// one undo point out.
-    func pasteCrossProjectPlan(_ clipboard: CrossProjectImport.Clipboard) {
+    func pasteCrossProjectPlan(_ clipboard: CrossProjectImport.Clipboard, frames: [TempoFrame]) {
         let snapshot = laneEntries
 
         // The SAME kind of anchor `paste()` computes (time selection, else cursor + caret) — only
@@ -84,6 +84,12 @@ extension EditViewModel {
                 if let gid = groupID { addChild(placed, toGroupID: gid) } else { add(placed) }
                 allPasted.append(placed)
             }
+        }
+
+        // From one project to another the notes keep their bars, whatever the grid (M-PRJ-18): what holds them is laid by this one's tempo.
+        if frames.count == targets.count, clipboard.clips.count == targets.count {
+            for (i, t) in targets.enumerated() { tempoPlaces[t.copy.id] = TempoPlace(frame: frames[i], start: clipboard.clips[i].startTime) }
+            settleTempo(targets.map(\.copy.id), musical: true)
         }
 
         let pastedNotes = layCommentPlan(notePlan)

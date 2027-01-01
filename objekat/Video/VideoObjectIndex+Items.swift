@@ -82,6 +82,7 @@ extension VideoObjectIndex {
                                  isInfinite: o.isInfiniteBus, loop: loop, isMuted: isMuted,
                                  fadeIn: o.fadeIn, fadeOut: o.fadeOut,
                                  fadeInCurve: o.fadeInCurve, fadeOutCurve: o.fadeOutCurve)
+        w.clock = o.ownTempo
         w.effects = o.videoEffects
         w.effectCurves = videoEffectCurves(of: o)
         if !w.effects.isEmpty { w.holdsPicture = holdsPicture(o) }

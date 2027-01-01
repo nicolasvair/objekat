@@ -3,7 +3,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/{VideoExportFormat,VideoShader,VideoCurves,VideoTimeMap,VideoTransform,WaveformShaping}.swift \
+//         ../objekat/Shared/{VideoExportFormat,VideoShader,VideoCurves,TempoMap,VideoTimeMap,VideoTransform,WaveformShaping}.swift \
 //         ../objekat/SoundObject/{DrawnGain,FadeCurve,SpeedWarp,Automation,AutomationCurveMath,AutomationCurveShape}.swift \
 //         shim_send_range.swift test_video_export_format.swift -o /tmp/vef && /tmp/vef
 //

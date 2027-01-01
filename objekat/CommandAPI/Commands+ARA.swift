@@ -194,6 +194,22 @@ extension CommandRegistry {
                             "rss_mb": .number(CommandAdapters.residentMegabytes())])
         }
 
+        register("debug.ara_tempo",
+                 summary: """
+                 DEBUG. What the ARA source (Melodyne) of an object is told of the tempo: `tempo` [[second, crotchet]], \
+                 straight between two entries, `bars` [[crotchet, numerator, denominator]], `context` (the same number = the \
+                 same map), `reads` (how many times the plugin asked for it).
+                 """,
+                 params: [ParamSpec("id", "uuid", "Audio object.")],
+                 undo: .none) { p in
+            let engine = try CommandContext.shared.requireEngine()
+            let id = try p.uuid("id")
+            guard let told = engine.debugARATempo(forObjectID: id.uuidString) else {
+                throw CommandError(code: .not_found, message: "no live ARA source: \(id.uuidString)")
+            }
+            return .object(["id": .string(id.uuidString), "told": JSONValue.fromFoundation(told)])
+        }
+
         register("debug.ara_mark_stale",
                  summary: """
                  DEBUG. Simulates a retouch for the cost measurements: marks the ARA sources of `ids` \

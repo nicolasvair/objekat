@@ -29,7 +29,8 @@ struct PianoRollView: View {
     var viewModel: EditViewModel
     let object: SoundObject
     let pixelsPerSecond: Double
-    let secPerBeat: Double
+    /// The map the clip follows.
+    let frame: TempoFrame
     let bandHeight: Double
     /// Moves the playback cursor to the ABSOLUTE time clicked (a click on the empty background), so
     /// as to be able to start playback from there. Wired by TimelineView (seek + cursor).
@@ -78,8 +79,9 @@ struct PianoRollView: View {
     /// see `updateTrim`) but is not pushed to the engine — so it must neither show, nor be
     /// selectable, nor weigh on the crop mode's axis.
     private var visibleNotes: [MidiNote] {
-        object.midiNotes.filter { n in
-            let x = n.startBeat * secPerBeat * pixelsPerSecond
+        let scale = self.scale
+        return object.midiNotes.filter { n in
+            let x = scale.x(n.startBeat)
             return x >= 0 && x < width
         }
     }
@@ -182,12 +184,12 @@ struct PianoRollView: View {
     }
 
     private var width: Double { max(1, object.duration * pixelsPerSecond) }
+    private var scale: BeatScale { BeatScale(frame: frame, start: object.startTime, pixelsPerSecond: pixelsPerSecond) }
 
     private var snapOn: Bool { viewModel.effectiveSnapEnabled }
-    private var snapGrid: Double { viewModel.snapGrid(at: pixelsPerSecond) }       // in SECONDS
-    private var minLenBeats: Double {
-        snapOn && snapGrid > 0 ? max(0.05, snapGrid / secPerBeat) : 0.05
-    }
+    private var grid: SnapGrid { viewModel.grid(.object(object.id), at: pixelsPerSecond) }
+    /// The length of the grid's cell at a beat of the clip.
+    private func cellBeats(at beat: Double) -> Double { let c = scale.cell(beat, of: grid); return max(0.05, c.upper - c.lower) }
 
     @State private var lastTap: (time: Date, loc: CGPoint) = (.distantPast, .zero)
     @State private var drag: NoteDrag? = nil
@@ -287,15 +289,15 @@ struct PianoRollView: View {
                 .clipped()
             if let kind = expressionKind {
                 MidiExpressionBand(viewModel: viewModel, object: object, kind: kind, pixelsPerSecond: pixelsPerSecond,
-                                   secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
+                                   scale: scale, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
             } else if let kind = curveKind, kind != .bend {
-                MidiCurveLayer(viewModel: viewModel, object: object, geo: bandCurves(kind), secPerBeat: secPerBeat,
+                MidiCurveLayer(viewModel: viewModel, object: object, geo: bandCurves(kind),
                                width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
                     .background(Color.primary.opacity(0.05))
                     .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.18)).frame(height: 0.5) }
             } else if showsVelocities {
                 MidiVelocityBandView(viewModel: viewModel, object: object, pixelsPerSecond: pixelsPerSecond,
-                                     secPerBeat: secPerBeat, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
+                                     scale: scale, width: width, height: expressionHeight, onSeekToTime: onSeekToTime)
             }
         }
     }
@@ -337,7 +339,7 @@ struct PianoRollView: View {
             if editsBend {
                 if guideID != nil { justLines }
                 noteMarks
-                MidiCurveLayer(viewModel: viewModel, object: object, geo: bendCurves, secPerBeat: secPerBeat,
+                MidiCurveLayer(viewModel: viewModel, object: object, geo: bendCurves,
                                width: width, height: noteAreaHeight, hands: curveHands, onSeekToTime: onSeekToTime)
             } else {
                 if object.mpe { bendLines }
@@ -377,7 +379,7 @@ struct PianoRollView: View {
     /// The bends lie on the notes: a semitone is a row.
     private var bendCurves: MidiCurveGeometry {
         let reference = viewModel.referenceGrid(of: object)
-        return MidiCurveGeometry(kind: .bend, pxPerBeat: secPerBeat * pixelsPerSecond, pxPerUnit: rowHeight,
+        return MidiCurveGeometry(kind: .bend, scale: scale, pxPerUnit: rowHeight,
                           traces: object.midiNotes.compactMap { n in 
                               // On its number's row, wherever the block is.
                               rect(for: n) == nil ? nil : rowTop(ofPitch: n.pitch).map { trace(n, .bend, y0: $0 + rowHeight / 2) } },
@@ -386,7 +388,7 @@ struct PianoRollView: View {
     }
 
     private func bandCurves(_ kind: MidiNoteCurveKind) -> MidiCurveGeometry {
-        MidiCurveGeometry(kind: kind, pxPerBeat: secPerBeat * pixelsPerSecond, pxPerUnit: max(1, expressionHeight - 12),
+        MidiCurveGeometry(kind: kind, scale: scale, pxPerUnit: max(1, expressionHeight - 12),
                           traces: visibleNotes.map { trace($0, kind, y0: expressionHeight - 6) })
     }
 
@@ -418,14 +420,14 @@ struct PianoRollView: View {
 
     /// The heights the reference gives, row by row, chord after chord (I-MID-40).
     private func drawReference(_ grid: (tuning: ReferenceTuning, time: (Double) -> Double, changes: [Double]), _ ctx: GraphicsContext) {
-        let perBeat = secPerBeat * pixelsPerSecond
+        let scale = self.scale
         var lines = Path()
-        for (from, to) in zip(grid.changes, grid.changes.dropFirst()) where to * perBeat >= 0 && from * perBeat <= width {
+        for (from, to) in zip(grid.changes, grid.changes.dropFirst()) where scale.x(to) >= 0 && scale.x(from) <= width {
             let degrees = grid.tuning.degrees[grid.tuning.index(at: grid.time((from + to) / 2))]
             for (row, p) in rowPitches.enumerated() {
                 let y = rowsY + (Double(row) + 0.5 - degrees[p % 12]) * rowHeight
-                lines.move(to: CGPoint(x: from * perBeat, y: y))
-                lines.addLine(to: CGPoint(x: max(from * perBeat + 1, to * perBeat - 1), y: y))
+                lines.move(to: CGPoint(x: scale.x(from), y: y))
+                lines.addLine(to: CGPoint(x: max(scale.x(from) + 1, scale.x(to) - 1), y: y))
             }
         }
         ctx.stroke(lines, with: .color(.primary.opacity(0.5)), lineWidth: 0.75)
@@ -842,9 +844,9 @@ struct PianoRollView: View {
     /// the selection rectangle): filtering here covers them all.
     private func rect(for n: MidiNote) -> CGRect? {
         guard let y = blockTop(n), y > -rowHeight + 1e-6, y < rowsBottom - 1e-6 else { return nil }
-        let x = n.startBeat * secPerBeat * pixelsPerSecond
+        let scale = self.scale, x = scale.x(n.startBeat)
         guard x >= 0, x < width else { return nil }
-        let w = max(3, n.lengthBeats * secPerBeat * pixelsPerSecond)
+        let w = max(3, scale.x(n.startBeat + n.lengthBeats) - x)
         return CGRect(x: x, y: y, width: w, height: max(2, rowHeight - 1))
     }
 
@@ -899,8 +901,7 @@ struct PianoRollView: View {
         guard let extent = PianoRollStretch.extent(notes.map { .init(start: $0.startBeat, length: $0.lengthBeats) }) else { return nil }
         let tops = notes.compactMap(blockTop)
         guard let top = tops.min(), let bottom = tops.max() else { return nil }
-        let px = secPerBeat * pixelsPerSecond
-        return PianoRollStretch.box(x0: extent.t0 * px, x1: extent.t1 * px, top: top, bottom: bottom + rowHeight,
+        return PianoRollStretch.box(x0: scale.x(extent.t0), x1: scale.x(extent.t1), top: top, bottom: bottom + rowHeight,
                                     margin: AutomationBoxGrips.grab, width: width)
     }
 
@@ -922,8 +923,8 @@ struct PianoRollView: View {
     private func pullFrame(_ value: DragGesture.Value) {
         guard var s = stretch else { return }
         let edge = s.handle == .left ? s.extent.t0 : s.extent.t1
-        let abs = object.startTime + edge * secPerBeat + (value.location.x - value.startLocation.x) / pixelsPerSecond
-        let request = PianoRollStretch.request(s.handle, extent: s.extent, target: (snapAbs(abs) - object.startTime) / secPerBeat,
+        let to = snapped(scale.beat(edge, carried: value.location.x - value.startLocation.x))
+        let request = PianoRollStretch.request(s.handle, extent: s.extent, target: to,
                                                fine: NSEvent.modifierFlags.contains(.shift), travel: &s.travel)
         viewModel.setMidiNoteSpans(PianoRollStretch.apply(request, to: s.origs), stretching: true, inObject: object.id)
         if case .scale(_, let k) = request.time { s.readout = (value.location, k) }
@@ -953,22 +954,13 @@ struct PianoRollView: View {
         return (n, .body)
     }
 
-    /// Snaps an ABSOLUTE second to the grid (round = the nearest edge).
-    private func snapAbs(_ s: Double) -> Double {
-        snapOn && snapGrid > 0 ? (s / snapGrid).rounded() * snapGrid : s
-    }
+    /// A beat of the clip, on the grid.
+    private func snapped(_ beat: Double) -> Double { scale.snapped(beat, to: snapOn ? grid : nil) }
 
-    /// localX → a beat relative to the clip, snapped to the grid (rounded down = the cell clicked).
-    private func snappedStartBeat(atX x: Double, floor: Bool) -> Double {
-        let absSec = object.startTime + x / pixelsPerSecond
-        let snapped: Double
-        if snapOn && snapGrid > 0 {
-            let f = absSec / snapGrid
-            snapped = (floor ? f.rounded(.down) : f.rounded()) * snapGrid
-        } else {
-            snapped = absSec
-        }
-        return max(0, (snapped - object.startTime) / secPerBeat)
+    /// The beat under the hand: the start of the cell clicked.
+    private func cellStart(atX x: Double) -> Double {
+        let beat = scale.beat(atX: x)
+        return max(0, snapOn ? scale.cell(beat, of: grid).lower : beat)
     }
 
     // MARK: - Grid rendering
@@ -995,22 +987,13 @@ struct PianoRollView: View {
             }
         }
 
-        // The vertical lines of the beat grid, aligned on the global ruler (absolute time).
-        for level in viewModel.gridLevels(at: pixelsPerSecond) where level.interval > 0 {
-            let stepPx = level.interval * pixelsPerSecond
-            guard stepPx > 1 else { continue }
-            var idx = Int(ceil(object.startTime / level.interval))
-            while true {
-                let xLocal = (Double(idx) * level.interval - object.startTime) * pixelsPerSecond
-                if xLocal > size.width + 1 { break }
-                if xLocal >= -1 {
-                    var line = Path()
-                    line.move(to: CGPoint(x: xLocal, y: 0))
-                    line.addLine(to: CGPoint(x: xLocal, y: size.height))
-                    ctx.stroke(line, with: .color(.primary.opacity(level.opacity)), lineWidth: 0.5)
-                }
-                idx += 1
-            }
+        // The vertical lines of the beat grid, those of the map the clip follows (absolute time).
+        for l in grid.lines(from: object.startTime, to: object.startTime + size.width / pixelsPerSecond) {
+            let x = (l.time - object.startTime) * pixelsPerSecond
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 0))
+            line.addLine(to: CGPoint(x: x, y: size.height))
+            ctx.stroke(line, with: .color(.primary.opacity(l.opacity)), lineWidth: 0.5)
         }
     }
 
@@ -1042,8 +1025,8 @@ struct PianoRollView: View {
                 }
             } else {
                 let pitch = pitch(atY: p.y)
-                let startBeat = snappedStartBeat(atX: p.x, floor: true)
-                let length = max(0.05, snapOn && snapGrid > 0 ? snapGrid / secPerBeat : 1.0)
+                let startBeat = cellStart(atX: p.x)
+                let length = snapOn ? cellBeats(at: startBeat) : 1.0
                 viewModel.addMidiNote(toObject: object.id, pitch: pitch,
                                       startBeat: startBeat, lengthBeats: length)
             }
@@ -1068,7 +1051,7 @@ struct PianoRollView: View {
             viewModel.selectedMidiNoteIDs = []
             viewModel.select(object.id, additive: false)
             // The black cursor (the playhead) snapped to the grid, as in the timeline.
-            onSeekToTime(max(0, snapAbs(object.startTime + p.x / pixelsPerSecond)))
+            onSeekToTime(max(0, object.startTime + scale.seconds(snapped(scale.beat(atX: p.x)))))
         }
     }
 
@@ -1194,26 +1177,22 @@ struct PianoRollView: View {
         case .resizeR:
             // The delta is computed on the grabbed note's snapped edge, then applied to every
             // selected note (@see PianoRollResize); each keeps its own bounds.
-            let endSec = object.startTime
-                + (grab.startBeat + grab.lengthBeats) * secPerBeat + dx / pixelsPerSecond
-            let newLen = (snapAbs(endSec) - object.startTime) / secPerBeat - grab.startBeat
+            let newLen = snapped(scale.beat(grab.startBeat + grab.lengthBeats, carried: dx)) - grab.startBeat
             viewModel.setMidiNoteSpans(
                 PianoRollResize.resizeEnd(spans(of: d.origs), grabbed: d.grabbedID,
-                                          deltaBeats: newLen - grab.lengthBeats, minLen: minLenBeats),
+                                          deltaBeats: newLen - grab.lengthBeats, minLen: snapOn ? cellBeats(at: grab.startBeat) : 0.05),
                 inObject: object.id)
 
         case .resizeL:
-            let startSec = object.startTime + grab.startBeat * secPerBeat + dx / pixelsPerSecond
-            let newStart = (snapAbs(startSec) - object.startTime) / secPerBeat
+            let newStart = snapped(scale.beat(grab.startBeat, carried: dx))
             viewModel.setMidiNoteSpans(
                 PianoRollResize.resizeStart(spans(of: d.origs), grabbed: d.grabbedID,
-                                          deltaBeats: newStart - grab.startBeat, minLen: minLenBeats),
+                                          deltaBeats: newStart - grab.startBeat, minLen: snapOn ? cellBeats(at: grab.startBeat) : 0.05),
                 inObject: object.id)
 
         case .moveBody:
             // A common delta computed on the grabbed note (snapped), applied to the whole selection.
-            let startSec   = object.startTime + grab.startBeat * secPerBeat + dx / pixelsPerSecond
-            let newGrabbed = max(0, (snapAbs(startSec) - object.startTime) / secPerBeat)
+            let newGrabbed = max(0, snapped(scale.beat(grab.startBeat, carried: dx)))
             let deltaBeats = newGrabbed - grab.startBeat
             let dRows      = Int((dy / rowHeight).rounded())
             let origs = d.origs

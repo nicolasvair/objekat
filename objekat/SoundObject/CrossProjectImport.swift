@@ -297,6 +297,7 @@ enum CrossProjectImport {
             // A group's own comments are in ABSOLUTE time like its children: they travel by the
             // same `dt`, under fresh ids (a selection names a comment by id).
             no.comments = o.copiedComments(shiftedBy: dt)
+            no.ownTempo = o.ownTempo?.shifted(by: dt)      // M-TMP-15
 
             let (newPlugins, trunkIDMap) = clonePlugins(o.plugins)
             var pluginIDMap = trunkIDMap

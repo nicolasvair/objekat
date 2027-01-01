@@ -19,10 +19,14 @@ struct ProjectDocument: Codable {
     /// What the Rust engine adds to the bends of the clips that follow the reference (@see EditViewModel.tuningForEngine). NEVER in a
     /// file either.
     var tuning: [String: [[Double]]]? = nil
+    /// What the plugins are told of the beats (S-TMP-03). NEVER in a file either.
+    var heardTempo: RustTempo? = nil
     var stems: [Stem]?
     var tempo: Double?
     var timeSigNumerator: Int?
     var timeSigDenominator: Int?
+    /// Written when the tempo or the time signature varies (format 61); the three keys above then say what the map opens with.
+    var tempoMap: TempoMap?
     var gridMode: GridMode?
     /// Whether the snap is on, as the project was left. It is a PROJECT's setting and not a
     /// preference of the app: a session built off the grid is meant to reopen off the grid, and
@@ -98,7 +102,7 @@ struct ProjectDocument: Codable {
 
     enum CodingKeys: String, CodingKey {
         case schemaNote = "_readme"
-        case version, items, listening, tuning, stems, tempo, timeSigNumerator, timeSigDenominator
+        case version, items, listening, tuning, heardTempo, stems, tempo, timeSigNumerator, timeSigDenominator, tempoMap
         case gridMode, snapEnabled, timeLocked, pitchGrid, viewport, leftPanel, imageSynoptics, markerLanes, comments, fxLinks, canvasSettings, recordInputs, inputChains, midiSequences, controlMappings, exportPrefs, osc, customScripts, extensions, editorLocks, audioLocks
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "objectDefinitions" — every session on disk already carries the registry under that
@@ -110,6 +114,7 @@ struct ProjectDocument: Codable {
          tempo: Double? = nil,
          timeSigNumerator: Int? = nil,
          timeSigDenominator: Int? = nil,
+         tempoMap: TempoMap? = nil,
          gridMode: GridMode? = nil,
          snapEnabled: Bool? = nil,
          timeLocked: Bool? = nil,
@@ -138,6 +143,7 @@ struct ProjectDocument: Codable {
         self.tempo = tempo
         self.timeSigNumerator = timeSigNumerator
         self.timeSigDenominator = timeSigDenominator
+        self.tempoMap = tempoMap
         self.gridMode = gridMode
         self.snapEnabled = snapEnabled
         self.timeLocked = timeLocked
@@ -183,6 +189,8 @@ struct ViewportState: Codable, Equatable {
     var blockHeight: Double
     var scrollX: Double
     var scrollY: Double
+    /// The « Tempo » band is shown; absent: hidden.
+    var tempoBand: Bool?
 }
 
 /// A snapshot of the vertical lane snap (@see VerticalLaneSnap), read by `view.state.vsnap` for a
@@ -242,9 +250,7 @@ struct EditSnapshot {
     var consolidateDefinitions: [UUID: ConsolidateDefinition]? = nil
     // Tempo / time signature: without them, undoing a tempo change in BPM mode restored the
     // positions from BEFORE the remap while leaving the new tempo — model and grid out of tune.
-    var tempo: Double? = nil
-    var timeSigNumerator: Int? = nil
-    var timeSigDenominator: Int? = nil
+    var tempoMap = TempoMap(bpm: 120)
     // The marker rows and the comments: they live beside `items`, so nothing else in the snapshot
     // carries them. Restoring them costs nothing on the engine's side — they have no engine object
     // — but leaving them out would make undo silently drop a marker created just before an
@@ -278,7 +284,7 @@ struct EditSnapshot {
     func isSameState(as other: EditSnapshot) -> Bool {
         sessions.map(\.token) == other.sessions.map(\.token) && itemsWithoutMirroredContent == other.itemsWithoutMirroredContent
             && stems == other.stems && consolidateDefinitions == other.consolidateDefinitions
-            && tempo == other.tempo && timeSigNumerator == other.timeSigNumerator && timeSigDenominator == other.timeSigDenominator
+            && tempoMap == other.tempoMap
             && markerLanes == other.markerLanes && comments == other.comments && fxLinks == other.fxLinks
             && inputChains == other.inputChains && extensionData == other.extensionData && mappingCuts.isEmpty && other.mappingCuts.isEmpty
             && loop == nil && other.loop == nil
@@ -458,56 +464,6 @@ enum GridMode: String, CaseIterable, Codable {
     case bpm  = "BPM"
 }
 
-let bpmGridThresholdPx: Double = 24.0
-/// The minimum spacing of a MAJOR level: a more marked line, and the one that carries the
-/// ruler's labels. Twice the normal threshold → the labels never touch.
-let gridMajorThresholdPx: Double = 48.0
-/// The minimum spacing of a GHOST marker: the individual bars when the anchor has
-/// moved on to a multiple (4, 8, 16…). Deliberately lower than the normal threshold — just
-/// enough to stay legible, so that the density does not jump by a factor of 4 at a change of
-/// step (the bar fades out gradually instead of vanishing all at once).
-let barGhostThresholdPx: Double = 10.0
-
-struct GridLevel {
-    enum Kind {
-        case bar, halfBar, beat, halfBeat, quarterBeat
-        /// A group of bars (4, 8, 16…): the marker that takes over from the bar when zooming out.
-        case barGroup
-        case major, fine
-    }
-    let interval: Double
-    let opacity: Double
-    let kind: Kind
-}
-
-/// The scale of the musical markers FROM the bar upwards: 1, then phrase lengths
-/// (4, 8, 16, 32, 64 bars). Without it the bar stayed the widest marker whatever the
-/// zoom: zoomed out, a line every 2 px instead of an adaptive grid.
-/// The musical counterpart of `TimeLadder`.
-enum BarLadder {
-    static let multiples: [Double] = [1, 4, 8, 16, 32, 64]
-
-    /// The smallest multiple whose spacing reaches `minPx`. Past the last step we
-    /// keep 64 bars: a wide grid is better than falling back to the bar, which would
-    /// hatch the screen (that was exactly the bug).
-    static func anchor(barWidthPx: Double, minPx: Double) -> Double {
-        multiples.first { $0 * barWidthPx >= minPx } ?? multiples.last!
-    }
-}
-
-/// The scale of the time grid's intervals (in seconds). The SINGLE source: the canvas's grid,
-/// the snap and the ruler's graduations all draw on it — otherwise the three diverge.
-enum TimeLadder {
-    static let intervals: [Double] = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60,
-                                      120, 300, 600, 1800, 3600]
-
-    /// The smallest interval whose spacing reaches `minPx`. The last step serves as a
-    /// floor — never a fallback onto a fixed value, which would tighten the grid when zooming out.
-    static func interval(pixelsPerSecond pps: Double, minPx: Double) -> Double {
-        intervals.first { $0 * pps >= minPx } ?? intervals.last!
-    }
-}
-
 // MARK: - Annotation selection
 
 /// What is selected among the things that are NOT consolidated objects: a marker or a region on a row of
@@ -593,6 +549,14 @@ struct LaneEntry: Identifiable {
     func isUnmasked(atX x: Double, pixelsPerSecond pps: Double) -> Bool {
         LaneClip.unmasked(x: x, clipLo: clipLo, clipHi: clipHi, pixelsPerSecond: pps)
     }
+}
+
+/// The map the plugins follow, as the Rust engine reads it. A group that has its own carries it itself (`ownTempo`).
+struct RustTempo: Codable {
+    var map: TempoMap
+    var origin: Double
+    /// By object: [start, in, out] of a loop that brings its beats back though the copy given to a render no longer loops.
+    var turns: [String: [Double]]? = nil
 }
 
 /// A solo, as the Rust engine reads it: its presence says the mutes and the sends of the document are already composed.

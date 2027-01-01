@@ -495,6 +495,9 @@ extension CommandRegistry {
                                    message: "an infinite bus is top level only")
             }
             let wanted = try p.optionalBool("on") ?? !object.isInfinite
+            guard !wanted || object.ownTempo == nil else {
+                throw CommandError(code: .invalid_state, message: "a group with its own tempo cannot be infinite: group.set_own_tempo on=false first")
+            }
             vm.setObjectInfinite(id: id, on: wanted)
             guard let after = vm.find(id: id) else {
                 throw CommandError(code: .not_found, message: "object lost")

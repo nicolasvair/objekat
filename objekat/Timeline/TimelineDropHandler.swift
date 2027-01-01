@@ -258,7 +258,7 @@ extension TimelineView {
             // anything else — goes on through the ordinary audio path. @see EditViewModel+VideoImport
             if urls.contains(where: EditViewModel.isVideoDropCandidate) {
                 let lane  = max(0, Int((location.y - rulerHeight) / laneStep))
-                let start = max(0, viewModel.snappedTimePure(location.x / pixelsPerSecond))
+                let start = max(0, viewModel.snappedTimePure(location.x / pixelsPerSecond, on: .row(lane)))
                 urls = await viewModel.importDroppedVideos(urls, baseLane: lane, start: start)
             }
             // Files are measured, folders are read down to their leaves (off the main thread, the

@@ -66,6 +66,8 @@ nonisolated struct VideoGroupWindow: Equatable, Sendable {
     var effects: [VideoEffect] = []
     /// The automation curves of those effects' parameters, in the group's own time (@see VideoEffectCurve).
     var effectCurves: [VideoEffectCurve] = []
+    /// Its own tempo, when it has one: what its effects and all it contains count their beats in (S-TMP-07).
+    var clock: TempoFrame? = nil
     /// The group holds a picture, at any depth.
     var holdsPicture = false
     /// A shader card at work in the chain makes ONE image of the group: its content is laid together, then the
@@ -170,9 +172,9 @@ nonisolated struct VideoPictureEntry: Equatable, Sendable {
 /// changes (@see `EditViewModel.videoObjectIndex`).
 nonisolated struct VideoObjectIndex: Equatable, Sendable {
     var entries: [VideoPictureEntry] = []
-    /// The project's musical grid: what a datamosh cleaned « on the beat » or « on the bar » reads.
-    var tempo: Double = 120
-    var beatsPerBar: Int = 4
+    /// The project's tempo map: what a datamosh cleaned « on the beat » or « on the bar » reads, and a shader code's
+    /// `bpm`, where no group above has its own (S-TMP-07).
+    var clock = TempoFrame(map: TempoMap(bpm: 120))
     /// The size of the exported image: the one a group that is an image is drawn in.
     var frame = VideoObjectIndex.defaultFrame
     /// Without any picture in the project.
@@ -252,7 +254,7 @@ nonisolated struct VideoLayer: Equatable, Sendable {
     /// For each shader card of `effects` (by effect id): its `time`, in seconds since the start of the object
     /// carrying it — of its loop's turn, when it loops.
     var shaderTime: [UUID: Double] = [:]
-    /// The project's tempo: a shader code's `bpm`.
+    /// A shader code's `bpm`, from the map its object follows (@see VideoBeats.bpm).
     var tempo: Double = 120
     /// Non-nil ⇒ not a picture but a GROUP that is one image (@see VideoGroupWindow.isStage): what it shows,
     /// bottom first, laid over nothing in a `frame`; the effects then apply to the whole.
@@ -327,13 +329,16 @@ nonisolated enum VideoMosh {
     nonisolated enum Reset: String, Codable, CaseIterable, Sendable {
         case never, cut, beat, bar, bars4
         var labelKey: String { "video.fx.datamosh.reset.\(rawValue)" }
-        /// Beats between two returns; nil when the musical grid plays no part.
-        func beats(perBar: Int) -> Double? {
+        /// The crotchet of the last return at or before `q`; nil when the musical grid plays no part.
+        func line(before q: Double, in map: TempoMap) -> Double? {
+            let near = q + 1e-6, n = map.barIndex(atBeat: near)
             switch self {
             case .never, .cut: return nil
-            case .beat:        return 1
-            case .bar:         return Double(max(1, perBar))
-            case .bars4:       return Double(4 * max(1, perBar))
+            case .beat:
+                let bar = map.bar(n).start, beat = map.signature(atBeat: near).beatLength
+                return bar + ((near - bar) / beat).rounded(.down) * beat
+            case .bar:         return map.bar(n).start
+            case .bars4:       return map.bar(Int((Double(n) / 4).rounded(.down)) * 4).start
             }
         }
     }
@@ -359,13 +364,11 @@ nonisolated enum VideoMosh {
     static func step(_ t: Double, rate: Double) -> Int { Int((t * rate + 1e-4).rounded(.down)) }
 
     /// `start` = where the owner's memory begins, `cut` = where the picture shown came in.
-    static func origin(_ reset: Reset, at t: Double, start: Double, cut: Double,
-                       tempo: Double, beatsPerBar: Int) -> Double {
+    static func origin(_ reset: Reset, at t: Double, start: Double, cut: Double, beats: VideoBeats) -> Double {
         var o = start
         if reset == .cut { o = max(o, cut) }
-        if let beats = reset.beats(perBar: beatsPerBar) {
-            let period = beats * 60 / max(1, tempo)
-            o = max(o, ((t / period + 1e-6).rounded(.down)) * period)
+        if let q = reset.line(before: beats.frame.beat(at: beats.time), in: beats.frame.map) {
+            o = max(o, beats.turn, t - (beats.time - beats.frame.time(at: q)))
         }
         return (min(o, t) * 1e6).rounded() / 1e6
     }
@@ -409,7 +412,34 @@ nonisolated extension VideoObjectIndex {
                 if let c = VideoResolver.arrival(of: p, at: t) { cut = max(cut, c) }
             }
         }
-        return VideoResolver.moshAnchors(of: e, at: t, tempo: tempo, beatsPerBar: beatsPerBar, contentCut: cut)
+        return VideoResolver.moshAnchors(of: e, at: t, clock: clock, contentCut: cut)
+    }
+}
+
+/// A place in the beats an object follows (S-TMP-03, S-TMP-05): the project's, or those of the nearest group above that has
+/// its own. The loops a group sits in, and its own, bring its position back; those of a group with no tempo of its own do not.
+nonisolated struct VideoBeats {
+    var frame: TempoFrame
+    /// The instant in the frame's own time.
+    var time: Double
+    /// The timeline instant of the last time that position jumped back.
+    var turn = -Double.infinity
+
+    /// `T`: the time as `g` sees it, `t`: the timeline's.
+    mutating func enter(_ g: VideoGroupWindow, at T: Double, seen t: Double) {
+        guard let own = g.clock else { return }
+        frame = own; time = T; turn = -.infinity
+        if !g.isInfinite, let r = g.loop, r.length > VideoResolver.minimumLoopLength {
+            time = VideoResolver.foldGroup(T, group: g)
+            turn = t - (time - (g.start + r.start))
+        }
+    }
+
+    /// The tempo a code reads, `elapsed` seconds into its own time: the one that makes `time × bpm / 60` the beats gone by, so
+    /// that a list still changes ON the beat after a ramp or a jump. Where the tempo does not vary, the tempo.
+    func bpm(since elapsed: Double) -> Double {
+        if let one = frame.map.constantBPM { return one }
+        return elapsed > 1e-3 ? frame.beats(from: time - elapsed, to: time) * 60 / elapsed : frame.bpm(at: time)
     }
 }
 
@@ -528,22 +558,24 @@ nonisolated enum VideoResolver {
     /// The anchor of every datamosh this picture goes through at `t` — its own and its groups'. A group
     /// outside its window stops the walk; the picture's own window is not asked for (a group's memory
     /// outlives each of its pictures).
-    static func moshAnchors(of p: VideoPictureEntry, at t: Double, tempo: Double,
-                            beatsPerBar: Int, contentCut: Double = -.infinity) -> [UUID: VideoMosh.Anchor] {
+    static func moshAnchors(of p: VideoPictureEntry, at t: Double, clock: TempoFrame,
+                            contentCut: Double = -.infinity) -> [UUID: VideoMosh.Anchor] {
         let depth = p.scopeDepth
         // `floor`: the last instant at which the time seen from here jumped (a window opening, a loop turn).
         var T = t
         var floor = -Double.infinity
-        var owners: [(id: UUID, start: Double, effects: [VideoEffect])] = []
+        var beats = VideoBeats(frame: clock, time: t)
+        var owners: [(id: UUID, start: Double, effects: [VideoEffect], beats: VideoBeats)] = []
         var isOpen = true
         for (i, g) in p.ancestors.enumerated() {
             if !g.isInfinite {
                 guard T >= g.start, T < g.start + g.duration else { isOpen = false; break }
                 floor = max(floor, t - (T - g.start))
             }
+            beats.enter(g, at: T, seen: t)
             // An infinite bus has no start: its memory begins at the timeline's zero.
             if i >= depth, let id = g.id, VideoMosh.has(g.effects) {
-                owners.append((id, floor.isFinite ? floor : min(0, t), g.effects))
+                owners.append((id, floor.isFinite ? floor : min(0, t), g.effects, beats))
             }
             if !g.isInfinite, let r = g.loop, r.length > minimumLoopLength {
                 T = foldGroup(T, group: g)
@@ -552,13 +584,12 @@ nonisolated enum VideoResolver {
         }
         let shows = p.isStage ? isOpen : T >= p.start && T < p.start + p.duration
         let cut = p.isStage ? max(floor.isFinite ? floor : min(0, t), contentCut) : max(floor, t - (T - p.start))
-        if shows, VideoMosh.has(p.effects) { owners.append((p.id, cut, p.effects)) }
+        if shows, VideoMosh.has(p.effects) { owners.append((p.id, cut, p.effects, beats)) }
         var out: [UUID: VideoMosh.Anchor] = [:]
         for o in owners {
             for e in VideoEffect.leaves(o.effects) where e.kind == .datamosh && e.isEnabled {
                 out[e.id] = VideoMosh.Anchor(owner: o.id, origin: VideoMosh.origin(
-                    e.moshReset ?? .never, at: t, start: o.start, cut: shows ? cut : o.start,
-                    tempo: tempo, beatsPerBar: beatsPerBar))
+                    e.moshReset ?? .never, at: t, start: o.start, cut: shows ? cut : o.start, beats: o.beats))
             }
         }
         // A shader card remembers one picture, from the moment it comes in (its loop's turn included).
@@ -571,6 +602,16 @@ nonisolated enum VideoResolver {
             where VideoShader.hasMemory(e) {
                 out[e.id] = VideoMosh.Anchor(owner: p.id, origin: (min(origin, t) * 1e6).rounded() / 1e6)
             }
+        }
+        return out
+    }
+
+    /// Where `p` stands at `t` in the beats of the map it follows.
+    static func beats(of p: VideoPictureEntry, at t: Double, clock: TempoFrame) -> VideoBeats {
+        var T = t, out = VideoBeats(frame: clock, time: t)
+        for g in p.ancestors {
+            out.enter(g, at: T, seen: t)
+            if !g.isInfinite { T = foldGroup(T, group: g) }
         }
         return out
     }
@@ -606,7 +647,7 @@ nonisolated enum VideoResolver {
         var scopes: [UUID?: [(entry: VideoPictureEntry, layer: VideoLayer, order: Int)]] = [:]
         for (i, e) in index.entries.enumerated() {
             if var l = layer(of: e, at: t), l.opacity > invisibleOpacity {
-                l.tempo = index.tempo
+                if let since = l.shaderTime.values.first { l.tempo = beats(of: e, at: t, clock: index.clock).bpm(since: since) }
                 if VideoMosh.has(l.effects) { l.mosh = index.moshAnchors(of: e, at: t) }
                 if e.isStage { l.frame = index.frame }
                 scopes[e.scope, default: []].append((e, l, i))

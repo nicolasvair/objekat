@@ -31,6 +31,8 @@ struct GroupBlockView: View {
     var containsMissingFile: Bool = false
     /// The feature badges drawn after the name (@see ObjectFeatureBadges, EditViewModel.featureBadges(of:)).
     var featureBadges: [FeatureBadge] = []
+    /// Its own tempo in words (@see TempoPill).
+    var tempo: String? = nil
     /// True if this block is a CONSOLIDATED OBJECT currently open for editing. Opening one materialises
     /// its content, so its `kind` genuinely becomes `.group` for the duration and this view is
     /// what draws it — but what one opened was a consolidated object and still is, so its glyph must not
@@ -342,6 +344,11 @@ struct GroupBlockView: View {
                                     .foregroundStyle(BlockInk.metaColor(light: lightInk))
                                     .lineLimit(1)
                             }
+                        }
+
+                        if let tempo, blockWidth >= 80 {
+                            Spacer().frame(width: TempoPill.gap)
+                            TempoPillView(label: tempo, light: lightInk)
                         }
 
                         Spacer(minLength: 4)

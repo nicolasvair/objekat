@@ -417,13 +417,16 @@ extension CommandRegistry {
                  summary: "DEBUG. The tempo's figure dragged with no mouse (`EditViewModel.scrubTempo`): one travel "
                         + "(points, upwards, since the press) per frame. One undo step for the whole gesture.",
                  params: [ParamSpec("travel", "array<number>", "The travel of each frame."),
+                          ParamSpec("group", "uuid", required: false, "The figure of a group that has its own tempo."),
                           ParamSpec("shift", "bool", required: false, "⇧ held (tenths). Default false.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let fine = try p.bool("shift", or: false)
-            var scrub = TempoScrub(start: vm.tempo, fine: fine)
-            for case .number(let t) in try p.array("travel") { vm.scrubTempo(&scrub, travel: t, fine: fine) }
-            return .object(["tempo": .number(vm.tempo)])
+            let handle = vm.tempoHandle(try p.optionalUUID("group"))
+            var scrub = TempoScrub(start: handle.read(), fine: fine)
+            for case .number(let t) in try p.array("travel") { handle.scrub(&scrub, t, fine) }
+            if scrub.moved { handle.end() }
+            return .object(["tempo": .number(handle.read())])
         }
         #endif
 
@@ -442,6 +445,9 @@ extension CommandRegistry {
             guard bpm.isFinite, bpm > 0 else {
                 throw CommandError(code: .bad_params, message: "bpm must be a positive number")
             }
+            guard vm.tempoMap.constantBPM != nil else {
+                throw CommandError(code: .invalid_state, message: "the tempo follows a curve: set its points with project.set_tempo_map")
+            }
             let before = vm.tempo
             vm.applyTempo(bpm)
             CommandQuestion.noteLimit("bpm", asked: bpm, kept: vm.tempo, tolerance: 0.01)
@@ -449,6 +455,77 @@ extension CommandRegistry {
                             "previous": .number(before),
                             "changed": .bool(vm.tempo != before),
                             "grid_mode": .string(vm.gridMode.rawValue)])
+        }
+
+        register("project.set_time_signature",
+                 summary: "Sets the project's time signature, that of its first marker. A bar lasts what the fraction says "
+                        + "(6/8 = three crotchets, its beats quavers): the grid is redrawn, no object moves. Undoable. "
+                        + "Answers the signature and the length of a bar and of a beat, in seconds.",
+                 params: [ParamSpec("numerator", "integer", "1 to 64."), ParamSpec("denominator", "integer", "1, 2, 4, 8, 16 or 32.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let n = try p.int("numerator"), d = try p.int("denominator")
+            guard (1...64).contains(n), [1, 2, 4, 8, 16, 32].contains(d) else {
+                throw CommandError(code: .bad_params, message: "numerator: 1 to 64; denominator: 1, 2, 4, 8, 16 or 32")
+            }
+            vm.applyTimeSig(numerator: n, denominator: d)
+            let beat = 60 / vm.tempo * 4 / Double(vm.timeSigDenominator)
+            return .object(["numerator": .number(Double(vm.timeSigNumerator)), "denominator": .number(Double(vm.timeSigDenominator)),
+                            "beat_seconds": .number(beat), "bar_seconds": .number(beat * Double(vm.timeSigNumerator)),
+                            "grid": .array(vm.grid.steps(at: 0).map { .number($0) })])
+        }
+
+        register("project.tempo_map",
+                 summary: "Where the beats of the project fall: `points` ({at, bpm}) and `signatures` ({at, numerator, denominator}), "
+                        + "`at` in crotchets from the project's start; `varies`; and, for each instant of `times` (seconds), its "
+                        + "crotchet, its tempo and its `bar:beat:tick`.",
+                 params: [ParamSpec("times", "array<number>", required: false, "Instants to read, in seconds.")],
+                 undo: .none) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let times: [JSONValue] = p.raw["times"] == nil ? [] : try p.array("times")
+            return .object(CommandAdapters.json(vm.tempoMap, reading: times.compactMap { if case .number(let t) = $0 { return t } else { return nil } }))
+        }
+
+        register("project.set_tempo_map",
+                 summary: "Replaces the project's tempo points, its time signatures, or both. Between two points the tempo goes in a "
+                        + "straight line in time; two points at one place = a jump. In 'bpm' grid mode everything keeps its musical "
+                        + "place, in 'time' mode nothing moves and the notes are counted again; a signature moves nothing. "
+                        + "Tempi are clamped to [20, 300]. One undo step, none when nothing changes. Answers like project.tempo_map.",
+                 params: [ParamSpec("points", "array<object>", required: false, "[{at, bpm}], `at` in crotchets."),
+                          ParamSpec("signatures", "array<object>", required: false, "[{at, numerator, denominator}]."),
+                          ParamSpec("continuing", "bool", required: false, "The next value of the same gesture: no new undo step. Default false.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let map = try CommandAdapters.tempoMap(p, from: vm.tempoMap)
+            vm.applyTempoMap(map, continuing: try p.bool("continuing", or: false))
+            return .object(CommandAdapters.json(vm.tempoMap))
+        }
+
+        register("project.set_tempo_passage",
+                 summary: "Gives a passage a tempo, a signature, or both; what held before resumes at its end (the menu's "
+                        + "'Tempo of passage' and 'Time signature of passage'). One undo step. Answers like project.tempo_map, for the group if one is given.",
+                 params: [ParamSpec("from", "number", "Its start, in crotchets."), ParamSpec("to", "number", "Its end, in crotchets."),
+                          ParamSpec("bpm", "number", required: false, "Clamped to [20, 300]."),
+                          ParamSpec("numerator", "int", required: false, "With 'denominator'."),
+                          ParamSpec("denominator", "int", required: false, "With 'numerator'."),
+                          ParamSpec("group", "uuid", required: false, "A group that has its own tempo, instead of the project.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let group = try p.optionalUUID("group")
+            guard let map = vm.tempoFrame(carrying: group)?.map else {
+                throw CommandError(code: .invalid_state, message: "the group has no tempo of its own: group.set_own_tempo first")
+            }
+            let from = try p.double("from"), to = try p.double("to")
+            guard from >= 0, to > from else { throw CommandError(code: .bad_params, message: "'from' must be >= 0 and 'to' after it") }
+            var sig: (numerator: Int, denominator: Int)?
+            if let n = try p.optionalInt("numerator"), let d = try p.optionalInt("denominator") {
+                guard let read = EditViewModel.timeSignature(from: "\(n)/\(d)") else {
+                    throw CommandError(code: .bad_params, message: "not a time signature: \(n)/\(d)")
+                }
+                sig = read
+            }
+            vm.applyTempoMap(map.passage(from..<to, bpm: try p.optionalDouble("bpm").map { min(max($0, 20), 300) }, signature: sig), to: group)
+            return .object(CommandAdapters.json(vm.tempoFrame(carrying: group)?.map ?? map))
         }
 
         register("project.set_grid_mode",

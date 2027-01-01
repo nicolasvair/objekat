@@ -1497,21 +1497,24 @@ extension CommandRegistry {
                  export shows whether the key is aligned), `latencyTester` (declares and applies a delay, \
                  `latency_ms`), `gainTester` (a fixed gain, `gain_db`: the identifiable plugin of the \
                  send-position proof) or `clipTester` (a hard clip at `ceiling_db`: a NON-LINEAR plugin, \
-                 which tells "before the level" from "after it"). The host may be a send's mini-chain \
+                 which tells "before the level" from "after it") or `beatProbe` (writes what a plugin is told of the \
+                 tempo, constant over each block: left = bpm / 1000, right = the position in crotchets / 1000; with \
+                 `what` at 1, left = the crotchet its bar opens at / 1000, right = (numerator × 100 + denominator) / 10000). The host may be a send's mini-chain \
                  (`chain_host` of `send.list`). Answers `{plugin}`.
                  """,
                  params: [ParamSpec("host", "uuid", "Receiving object, stem or send chain host."),
-                          ParamSpec("type", "string", "`objKeyProbe`, `latencyTester`, `gainTester` or `clipTester`."),
+                          ParamSpec("type", "string", "`objKeyProbe`, `latencyTester`, `gainTester`, `clipTester` or `beatProbe`."),
                           ParamSpec("latency_ms", "number", required: false, "latencyTester only: the delay."),
                           ParamSpec("gain_db", "number", required: false, "gainTester only: the gain, in dB."),
-                          ParamSpec("ceiling_db", "number", required: false, "clipTester only: the ceiling, in dBFS.")],
+                          ParamSpec("ceiling_db", "number", required: false, "clipTester only: the ceiling, in dBFS."),
+                          ParamSpec("what", "number", required: false, "beatProbe only: 0 the tempo and the position, 1 the bar.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let engine = try CommandContext.shared.requireEngine()
             let host = try p.uuid("host")
             let type = try p.string("type")
-            guard ["objKeyProbe", "latencyTester", "gainTester", "clipTester"].contains(type) else {
-                throw CommandError(code: .bad_params, message: "type must be objKeyProbe, latencyTester, gainTester or clipTester")
+            guard ["objKeyProbe", "latencyTester", "gainTester", "clipTester", "beatProbe"].contains(type) else {
+                throw CommandError(code: .bad_params, message: "type must be objKeyProbe, latencyTester, gainTester, clipTester or beatProbe")
             }
             guard let before = vm.chainPlugins(host) else {
                 throw CommandError(code: .not_found, message: "unknown host: \(host.uuidString)")
@@ -1529,6 +1532,9 @@ extension CommandRegistry {
             }
             if type == "gainTester", let db = try p.optionalDouble("gain_db") {
                 _ = engine.debugSetPluginProperty("gainDb", value: db, forPlugin: added.id.uuidString)
+            }
+            if type == "beatProbe", let what = try p.optionalDouble("what") {
+                _ = engine.debugSetPluginProperty("what", value: what, forPlugin: added.id.uuidString)
             }
             if type == "clipTester", let db = try p.optionalDouble("ceiling_db") {
                 _ = engine.debugSetPluginProperty("ceilingDb", value: db, forPlugin: added.id.uuidString)

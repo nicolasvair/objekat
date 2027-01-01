@@ -133,7 +133,7 @@ extension EditViewModel {
         setMidiExpressionPoints(midiExpressionPoints(id, kind).filter { !range.contains($0.beat) } + pasted, kind: kind, inClip: id)
         midiExpressionShownByClip[id] = kind.code
         selectMidiExpression(range)
-        seekRequest = clip.startTime + (beat + length) * 60 / tempo
+        seekRequest = tempoFrame(of: id).time(from: clip.startTime, plus: beat + length)
     }
 
     /// The name of a kind, as the band's menu writes it.

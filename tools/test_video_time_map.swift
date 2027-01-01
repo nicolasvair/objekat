@@ -14,7 +14,7 @@
 // From `tools/`:
 //
 //     swiftc -parse-as-library \
-//         ../objekat/Shared/LoopRetrim.swift ../objekat/Shared/ClipReading.swift ../objekat/Shared/VideoShader.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
+//         ../objekat/Shared/LoopRetrim.swift ../objekat/Shared/ClipReading.swift ../objekat/Shared/VideoShader.swift ../objekat/Shared/VideoCurves.swift ../objekat/Shared/TempoMap.swift ../objekat/Shared/VideoTimeMap.swift ../objekat/Shared/VideoTransform.swift ../objekat/Shared/WaveformShaping.swift ../objekat/SoundObject/DrawnGain.swift \
 //         ../objekat/SoundObject/FadeCurve.swift ../objekat/SoundObject/SpeedWarp.swift \
 //         ../objekat/SoundObject/Automation.swift ../objekat/SoundObject/AutomationCurveMath.swift \
 //         ../objekat/SoundObject/AutomationCurveShape.swift shim_send_range.swift \
@@ -513,6 +513,46 @@ enum VideoTimeMapTest {
     let plain = VideoGroupWindow(id: UUID(), lane: 0, start: 0, duration: 10)
     check("without a card nothing changes: each picture on its own",
           at(1, [pic(99, ancestors: [plain])]).first?.children == nil && at(1, [pic(99, ancestors: [plain])]).count == 1)
+
+    // MARK: - The beats of the map the object follows (S-TMP-07)
+
+    func mosh(_ r: VideoMosh.Reset) -> VideoEffect { var e = VideoEffect(kind: .datamosh); e.moshReset = r; return e }
+    func back(_ t: Double, _ e: VideoPictureEntry, _ clock: TempoFrame) -> Double? {
+        VideoResolver.moshAnchors(of: e, at: t, clock: clock).values.first?.origin
+    }
+    func wearing(_ r: VideoMosh.Reset, start: Double = 0, duration: Double = 40, in groups: [VideoGroupWindow] = []) -> VideoPictureEntry {
+        var p = pic(200, start: start, duration: duration, ancestors: groups); p.effects = [mosh(r)]; return p
+    }
+    let flat = TempoFrame(map: TempoMap(bpm: 120))
+    check("one tempo: the beat, the bar, four bars", near(back(9.3, wearing(.beat), flat), 9, 1e-6) && near(back(9.3, wearing(.bar), flat), 8, 1e-6)
+          && near(back(17.3, wearing(.bars4), flat), 16, 1e-6))
+    let six = TempoFrame(map: TempoMap(bpm: 120, numerator: 6, denominator: 8))
+    check("6/8: its beat is a quaver, its bar three crotchets", near(back(2.3, wearing(.beat), six), 2.25, 1e-6) && near(back(2.3, wearing(.bar), six), 1.5, 1e-6))
+    // 120 for 4 crotchets (2 s), then 60; 3/4 from crotchet 8 (6 s) on.
+    let uneven = TempoFrame(map: TempoMap(points: [.init(at: 0, bpm: 120), .init(at: 4, bpm: 120), .init(at: 4, bpm: 60)],
+                                          signatures: [.init(at: 0, numerator: 4, denominator: 4), .init(at: 8, numerator: 3, denominator: 4)]))
+    check("a jump and a change of signature", near(back(1.7, wearing(.beat), uneven), 1.5, 1e-6) && near(back(4.7, wearing(.beat), uneven), 4, 1e-6)
+          && near(back(5.5, wearing(.bar), uneven), 2, 1e-6) && near(back(10, wearing(.bar), uneven), 9, 1e-6))
+    var slow60 = VideoGroupWindow(id: UUID(), lane: 0, start: 1.3, duration: 20)
+    slow60.clock = TempoFrame(map: TempoMap(bpm: 60), origin: 1.3)
+    check("a group's own tempo, from its bar 1", near(back(3.9, wearing(.beat, start: 1.3, in: [slow60]), flat), 3.3, 1e-6))
+    var under = VideoGroupWindow(id: UUID(), lane: 0, start: 1.3, duration: 20); under.effects = []
+    check("... a group inside follows it, one outside it the project",
+          near(back(3.9, wearing(.beat, start: 1.3, in: [slow60, under]), flat), 3.3, 1e-6) && near(back(3.9, wearing(.beat, in: [under]), flat), 3.5, 1e-6))
+    var looping = slow60; looping.loop = VideoLoopRange(start: 0, end: 2.5)
+    check("... a looping one comes back to it at each turn: 4.6 s is 0.8 s into the second",
+          near(back(4.6, wearing(.beat, in: [looping]), flat), 3.8, 1e-6) && near(back(5.9, wearing(.beat, in: [looping]), flat), 5.8, 1e-6))
+    var plainLoop = looping; plainLoop.clock = nil
+    check("... one with no tempo of its own goes on with the project", near(back(4.9, wearing(.beat, in: [plainLoop]), flat), 4.5, 1e-6))
+
+    func told(_ t: Double, _ clock: TempoFrame, _ groups: [VideoGroupWindow] = [], start: Double = 0) -> Double? {
+        var p = pic(201, start: start, duration: 40, ancestors: groups); p.effects = [card("osc().out()")]
+        var ix = VideoObjectIndex(entries: [p]); ix.clock = clock
+        return VideoResolver.layers(at: t, in: ix).first?.tempo
+    }
+    check("a code's bpm: the tempo, where it does not vary", told(7, flat) == 120 && told(7, flat, [slow60], start: 1.3) == 60)
+    check("... time × bpm / 60 is the beats gone by where it does", near(told(5, uneven).map { $0 * 5 / 60 }, 7, 1e-9)
+          && near(told(5, uneven, start: 3).map { $0 * 2 / 60 }, 2, 1e-9), "\(told(5, uneven) ?? -1)")
 
     print("\n\(total - fails.count)/\(total) passed")
     if !fails.isEmpty {

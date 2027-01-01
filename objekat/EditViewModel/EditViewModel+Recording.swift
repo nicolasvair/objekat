@@ -627,7 +627,7 @@ extension EditViewModel {
                 let plan = RecordLoopPlanner.plan(windowStart: window.start, windowEnd: window.end, children: kids,
                                                   segments: segments, mutesPrevious: zone.mode.mutesPrevious,
                                                   mutedAtStart: Set(early))
-                if let made = midiLoopTakes(from: capture, plan: plan) {
+                if let made = midiLoopTakes(from: capture, plan: plan, zone: zone.id) {
                     passCount = passes.count
                     newSequence = made.sequence
                     for (o, t) in zip(made.objects, plan.takes) {

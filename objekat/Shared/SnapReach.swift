@@ -26,8 +26,8 @@ enum SnapReach {
     /// How near a target must be, in pixels.
     static let pixels = 5.0
 
-    static func gridPoint(near t: Double, interval: Double) -> Double {
-        interval > 0 ? (t / interval).rounded() * interval : t
+    static func gridPoint(near t: Double, grid: SnapGrid?) -> Double {
+        grid?.nearest(to: t) ?? t
     }
 
     /// The target that takes the instant `t`, or nil when none is within `tolerance`. `gridTravel`: how far the

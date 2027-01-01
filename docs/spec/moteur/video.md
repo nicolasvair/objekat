@@ -13,7 +13,7 @@ Modèle : [../modele/video.md](../modele/video.md)
 
 - **S-HYD-01** L'aperçu, l'image fixe et l'export donnent la même image. Le hasard d'un code est rejoué à l'identique.
 - **S-HYD-02** `time` se compte en secondes depuis le début de l'objet, comme ses points de courbe (M-CRB-05) : déplacer, rogner ou couper ne change pas l'image. En boucle, `time` repart à chaque tour. Sur un groupe infini, il part du zéro de la timeline.
-- **S-HYD-03** `bpm` est le tempo du projet : une liste `[1, 2, 3]` change à chaque temps. Le code peut fixer un autre `bpm`.
+- **S-HYD-03** `bpm` est le tempo que suit l'objet (S-TMP-07) : une liste `[1, 2, 3]` change à chaque temps. Si ce tempo varie, `bpm` est sa moyenne depuis le début de l'objet : `time * bpm / 60` compte alors toujours les temps écoulés. Le code peut fixer un autre `bpm`.
 - **S-HYD-04** Un code qui relit sa propre sortie (`src(o0)`) a une mémoire, qui avance de 60 pas par seconde, comme dans Hydra. Elle repart du début de l'objet, à l'export aussi ; à l'arrêt, elle est recalculée sur 4 s au plus (comme le datamosh).
 - **S-HYD-05** Une source remplit toute l'image. Sa taille est celle de l'export ; s'il n'y a aucune vidéo dans le projet, 1920 × 1080 à 30 images par seconde.
 - **S-HYD-06** Un code trop lourd fait sauter des images, jamais du son (S-VID-02). Un code qui ne finit pas est arrêté et signalé comme une erreur.

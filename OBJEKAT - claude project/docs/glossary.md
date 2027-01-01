@@ -65,6 +65,8 @@ source, not a translation.
 | matière disponible | headroom | material disponible | how much further an edge can be pulled before the file runs out |
 | aimantation | snap | snap / imantado |  |
 | grille temporelle | time grid | rejilla temporal |  |
+| carte de tempo | tempo map | mapa de tempo | the tempo points and time signature changes of the project, or of a group that has its own (`docs/spec/modele/tempo.md`); planned |
+| tempo propre | own tempo | tempo propio | a group that carries its own tempo map instead of following the one above; planned |
 | vitesse / demi-tons | speed / semitones | velocidad / semitonos |  |
 | lecture inversée | reverse playback | reproducción invertida |  |
 | boucle | loop | loop |  |

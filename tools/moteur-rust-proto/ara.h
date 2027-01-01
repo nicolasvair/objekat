@@ -41,16 +41,30 @@ struct AraShelf : ARA::Host::ArchivingControllerInterface {
     void notifyDocumentArchivingProgress (float) noexcept override {} void notifyDocumentUnarchivingProgress (float) noexcept override {}
     ARA::ARAPersistentID getDocumentArchiveID (ARA::ARAArchiveReaderHostRef) noexcept override { return as->isNotEmpty() ? as->toRawUTF8() : own.toRawUTF8(); }
 };
-// Le tempo du projet, qui ne varie pas ; sa mesure ; do majeur, comme Tracktion quand personne n'a rien dit.
-struct AraTime { double bpm = 120; int num = 4, den = 4; bool operator== (const AraTime& o) const { return bpm == o.bpm && num == o.num && den == o.den; } };
+// Le tempo que suit l'objet (map : une carte, sinon il ne varie pas) ; sa mesure ; do majeur, comme Tracktion quand personne n'a rien dit.
+static bool sameMap (const TempoRef& a, const TempoRef& b) { return a == b || (a && b && *a == *b); }
+struct AraTime { double bpm = 120; int num = 4, den = 4; TempoRef map {}; bool operator== (const AraTime& o) const { return bpm == o.bpm && num == o.num && den == o.den && sameMap (map, o.map); } };
+struct AraMusic { AraTime time; int reads = 0; std::unique_ptr<juce::ARAHostModel::MusicalContext> m; };
 struct AraContent : ARA::Host::ContentAccessControllerInterface {
     struct Reader { std::vector<ARA::ARAContentTempoEntry> tempo; std::vector<ARA::ARAContentBarSignature> bars; std::vector<ARA::ARAContentKeySignature> keys; };
-    const AraTime& t; AraContent (const AraTime& x) : t (x) {}
+    // Une droite entre deux entrées, pour ARA : une rampe en prend une par demi-noire, assez pour que l'œil n'y voie rien. Un saut n'en a qu'une.
+    static std::vector<ARA::ARAContentTempoEntry> entries (const Tempo& m) {
+        std::vector<ARA::ARAContentTempoEntry> out;
+        const auto &a = m.points.front(), &z = m.points.back(); out.push_back ({ m.origin + a.t - 60, a.at - a.bpm });
+        for (size_t i = 0; i < m.points.size(); ++i) {
+            const auto& p = m.points[i]; if (p.t + m.origin > out.back().timePosition + 1e-6) out.push_back ({ m.origin + p.t, p.at }); if (i + 1 == m.points.size() || m.points[i + 1].bpm == p.bpm) continue;
+            const auto& n = m.points[i + 1]; const int k = std::clamp ((int) (2 * (n.at - p.at)), 1, 256);
+            for (int j = 1; j < k; ++j) { const double t = p.t + (n.t - p.t) * j / k; double q, bpm; m.at (t, q, bpm); if (t + m.origin > out.back().timePosition + 1e-6) out.push_back ({ m.origin + t, q }); }
+        }
+        out.push_back ({ m.origin + z.t + 60, z.at + z.bpm }); return out;
+    }
     bool isMusicalContextContentAvailable (ARA::ARAMusicalContextHostRef, ARA::ARAContentType k) noexcept override { return k == ARA::kARAContentTypeTempoEntries || k == ARA::kARAContentTypeBarSignatures || k == ARA::kARAContentTypeKeySignatures; }
     ARA::ARAContentGrade getMusicalContextContentGrade (ARA::ARAMusicalContextHostRef, ARA::ARAContentType) noexcept override { return ARA::kARAContentGradeAdjusted; }
-    ARA::ARAContentReaderHostRef createMusicalContextContentReader (ARA::ARAMusicalContextHostRef, ARA::ARAContentType k, const ARA::ARAContentTimeRange* range) noexcept override {
-        auto r = std::make_unique<Reader>(); const double a = range ? range->start : 0.0, q = a * t.bpm / 60.0;
-        if (k == ARA::kARAContentTypeTempoEntries) r->tempo = { { a, q }, { a + 60.0, q + t.bpm } };
+    ARA::ARAContentReaderHostRef createMusicalContextContentReader (ARA::ARAMusicalContextHostRef which, ARA::ARAContentType k, const ARA::ARAContentTimeRange* range) noexcept override {
+        auto& music = *araOf<AraMusic> (which); if (k == ARA::kARAContentTypeTempoEntries) ++music.reads; const auto& t = music.time; auto r = std::make_unique<Reader>(); const double a = range ? range->start : 0.0, q = a * t.bpm / 60.0;
+        if (k == ARA::kARAContentTypeTempoEntries && t.map) r->tempo = entries (*t.map);
+        else if (k == ARA::kARAContentTypeBarSignatures && t.map) for (auto& s : t.map->signs) r->bars.push_back ({ s.num, s.den, s.at });
+        else if (k == ARA::kARAContentTypeTempoEntries) r->tempo = { { a, q }, { a + 60.0, q + t.bpm } };
         else if (k == ARA::kARAContentTypeBarSignatures) r->bars = { { t.num, t.den, 0.0 } };
         else if (k == ARA::kARAContentTypeKeySignatures) { ARA::ARAContentKeySignature s {}; for (int i : { 0, 2, 4, 5, 7, 9, 11 }) s.intervals[i] = ARA::kARAKeySignatureIntervalUsed; s.name = "C Major"; r->keys = { s }; }
         else return {};
@@ -82,12 +96,24 @@ struct AraAsk : ARA::Host::PlaybackControllerInterface {
 
 // ---- le modèle : un document par projet et par plugin, un fichier partagé par ses objets, une instance par objet
 struct AraDoc {
-    juce::ARAFactoryWrapper factory; std::shared_ptr<juce::String> as = std::make_shared<juce::String>(); std::shared_ptr<AraNews> news = std::make_shared<AraNews>(); AraTime time;
-    std::set<juce::String> ids; std::map<juce::String, std::weak_ptr<AraFile>> files; std::unique_ptr<juce::ARAHostDocumentController> host; std::unique_ptr<juce::ARAHostModel::MusicalContext> music;
-    AraDoc (juce::ARAFactoryWrapper f, const AraTime& t) : factory (std::move (f)), time (t) {
-        host = juce::ARAHostDocumentController::create (factory, "objekat", std::make_unique<AraAccess>(), std::make_unique<AraShelf> (as, factory.get()->documentArchiveID), std::make_unique<AraContent> (time), std::make_unique<AraUpdate> (news), std::make_unique<AraAsk> (news));
-        if (host) { auto p = juce::ARAHostModel::MusicalContext::getEmptyProperties(); music = std::make_unique<juce::ARAHostModel::MusicalContext> (araRef<AraDoc, ARA::ARAMusicalContextHostRef> (this), dc(), p); }
+    juce::ARAFactoryWrapper factory; std::shared_ptr<juce::String> as = std::make_shared<juce::String>(); std::shared_ptr<AraNews> news = std::make_shared<AraNews>();
+    std::set<juce::String> ids; std::map<juce::String, std::weak_ptr<AraFile>> files; std::unique_ptr<juce::ARAHostDocumentController> host;
+    std::shared_ptr<AraMusic> plain; std::vector<std::weak_ptr<AraMusic>> maps;      // un contexte musical par carte suivie, plain : le tempo unique du projet
+    AraDoc (juce::ARAFactoryWrapper f, const AraTime& t) : factory (std::move (f)) {
+        host = juce::ARAHostDocumentController::create (factory, "objekat", std::make_unique<AraAccess>(), std::make_unique<AraShelf> (as, factory.get()->documentArchiveID), std::make_unique<AraContent>(), std::make_unique<AraUpdate> (news), std::make_unique<AraAsk> (news));
+        if (host) plain = context (t);
     }
+    std::shared_ptr<AraMusic> context (const AraTime& t) {
+        auto x = std::make_shared<AraMusic>(); x->time = t; auto p = juce::ARAHostModel::MusicalContext::getEmptyProperties();
+        x->m = std::make_unique<juce::ARAHostModel::MusicalContext> (araRef<AraMusic, ARA::ARAMusicalContextHostRef> (x.get()), dc(), p); return x;
+    }
+    // Celui de cette carte. mine : celui de qui demande ; s'il est seul à le tenir, il est corrigé sur place.
+    std::shared_ptr<AraMusic> music (const TempoRef& map, const std::shared_ptr<AraMusic>& mine = {}) {
+        if (! map) return plain; for (auto it = maps.begin(); it != maps.end();) { if (auto x = it->lock()) { if (sameMap (x->time.map, map)) return x; ++it; } else it = maps.erase (it); }
+        if (mine && mine != plain && mine.use_count() == 2) { mine->time.map = map; tell (*mine); return mine; }      // music et was
+        auto x = context ({ 120, 4, 4, map }); maps.push_back (x); return x;
+    }
+    void tell (AraMusic& x) { const juce::ARAEditGuard g (dc()); dc().updateMusicalContextContent (x.m->getPluginRef(), nullptr, ARA::ContentUpdateScopes::timelineIsAffected()); }
     ARA::Host::DocumentController& dc() const { return host->getDocumentController(); }
     // Un identifiant ne sert qu'une fois à la fois : la source qu'on vient de retirer vit encore, le temps que le graphe la lâche.
     juce::String claim (const juce::String& base) { auto id = base; for (int k = 1; ! ids.insert (id).second; ++k) id = base + "-" + juce::String (k); return id; }
@@ -95,7 +121,7 @@ struct AraDoc {
         const auto key = path + "|" + juce::String (juce::File (path).getLastModificationTime().toMilliseconds()); if (auto f = files[key].lock()) return f;
         auto f = std::make_shared<AraFile> (*this, path); if (f->length <= 0) return nullptr; files[key] = f; return f;
     }
-    void setTime (const AraTime& t) { if (t == time) return; time = t; const juce::ARAEditGuard g (dc()); dc().updateMusicalContextContent (music->getPluginRef(), nullptr, ARA::ContentUpdateScopes::timelineIsAffected()); }
+    void setTime (const AraTime& t) { if (t == plain->time) return; plain->time = t; tell (*plain); }
     bool takes (const juce::String& id) const {
         const auto& f = *factory.get(); if (id.isEmpty() || juce::String::fromUTF8 (f.documentArchiveID) == id) return true;
         for (ARA::ARASize i = 0; f.compatibleDocumentArchiveIDs && i < f.compatibleDocumentArchiveIDsCount; ++i) if (juce::String::fromUTF8 (f.compatibleDocumentArchiveIDs[i]) == id) return true;
@@ -116,20 +142,25 @@ struct AraHead : juce::AudioPlayHead {
 };
 struct AraSource {
     using M = juce::ARAHostModel::AudioModification; using R = juce::ARAHostModel::PlaybackRegion; using Q = juce::ARAHostModel::RegionSequence;
-    juce::String key, modID, name; AraDef at; std::shared_ptr<AraDoc> doc; std::shared_ptr<AraFile> file; std::unique_ptr<M> mod; std::unique_ptr<Q> seq; std::unique_ptr<R> region;
+    juce::String key, modID, name; AraDef at; std::shared_ptr<AraDoc> doc; std::shared_ptr<AraMusic> music; std::shared_ptr<AraFile> file; std::unique_ptr<M> mod; std::unique_ptr<Q> seq; std::unique_ptr<R> region;
     AraHead head; std::unique_ptr<juce::AudioPluginInstance> p; juce::ARAHostModel::PlugInExtensionInstance ext; juce::ARAHostModel::PlaybackRendererInterface render; juce::ARAHostModel::EditorRendererInterface edit;
     juce::CriticalSection lock; std::atomic<double> origin { 0 }; std::shared_ptr<std::array<float, 4>> last = std::make_shared<std::array<float, 4>>(); int serial = 0; bool stale = false;
     AraSource (Transport* c) : head (c) { last->fill (NAN); }
     ~AraSource() {
         if (p) p->releaseResources(); if (region) { if (edit.isValid()) edit.remove (*region); if (render.isValid()) render.remove (*region); }
         render = {}; edit = {}; if (p) { p->setPlayHead (nullptr); p.reset(); }
-        region.reset(); seq.reset(); mod.reset(); if (! doc) return; file.reset(); doc->ids.erase (modID); std::lock_guard<std::mutex> g (doc->news->lock); doc->news->objects.erase (this);
+        region.reset(); seq.reset(); music.reset(); mod.reset(); if (! doc) return; file.reset(); doc->ids.erase (modID); std::lock_guard<std::mutex> g (doc->news->lock); doc->news->objects.erase (this);
     }
     ARA::ARAPlaybackRegionProperties where() const {
         auto q = R::getEmptyProperties(); q.transformationFlags = ARA::kARAPlaybackTransformationNoChanges; q.startInModificationTime = at.offset; q.durationInModificationTime = q.durationInPlaybackTime = std::max (1e-3, at.duration);
-        q.startInPlaybackTime = at.start; q.musicalContextRef = doc->music->getPluginRef(); q.regionSequenceRef = seq->getPluginRef(); return q;
+        q.startInPlaybackTime = at.start; q.musicalContextRef = music->m->getPluginRef(); q.regionSequenceRef = seq->getPluginRef(); return q;
     }
-    void place (const AraDef& d) { if (d.start == at.start && d.duration == at.duration && d.offset == at.offset) return; at.start = d.start; at.duration = d.duration; at.offset = d.offset; region->update (where()); origin.store (at.start - at.offset); }
+    ARA::ARARegionSequenceProperties row() const { auto q = Q::getEmptyProperties(); q.orderIndex = 0; q.musicalContextRef = music->m->getPluginRef(); return q; }
+    void place (const AraDef& d) {
+        if (! sameMap (d.tempo, at.tempo)) {
+            const juce::ARAEditGuard g (doc->dc()); at.tempo = d.tempo; const auto was = music; music = doc->music (d.tempo, was); seq->update (row()); region->update (where());
+        }
+        if (d.start == at.start && d.duration == at.duration && d.offset == at.offset) return; at.start = d.start; at.duration = d.duration; at.offset = d.offset; region->update (where()); origin.store (at.start - at.offset); }
     void prepare (double sr, int n) { const juce::ScopedLock g (lock); p->releaseResources(); p->setRateAndBufferSizeDetails (sr, n); p->prepareToPlay (sr, n); }
 };
 
@@ -184,7 +215,7 @@ struct Bay {
             const juce::ARAEditGuard g (doc->dc());
             s->modID = doc->claim (juce::String::toHexString (d.file.hashCode64() ^ key.hashCode64())); auto q = AraSource::M::getEmptyProperties(); q.persistentID = s->modID.toRawUTF8();
             s->mod = std::make_unique<AraSource::M> (araRef<AraSource, ARA::ARAAudioModificationHostRef> (s.get()), doc->dc(), *s->file->s, q);
-            auto r = AraSource::Q::getEmptyProperties(); r.orderIndex = 0; r.musicalContextRef = doc->music->getPluginRef(); s->seq = std::make_unique<AraSource::Q> (araRef<AraSource, ARA::ARARegionSequenceHostRef> (s.get()), doc->dc(), r);
+            s->music = doc->music (d.tempo); s->seq = std::make_unique<AraSource::Q> (araRef<AraSource, ARA::ARARegionSequenceHostRef> (s.get()), doc->dc(), s->row());
             s->region = std::make_unique<AraSource::R> (araRef<AraSource, ARA::ARAPlaybackRegionHostRef> (s.get()), doc->dc(), *s->mod, s->where()); s->origin.store (d.start - d.offset);
         }
         s->render.add (*s->region); if (s->edit.isValid()) s->edit.add (*s->region); s->p->prepareToPlay (sr, block);

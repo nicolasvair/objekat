@@ -1184,9 +1184,8 @@ enum ExportTimecode {
 /// to musical units. Bars and beats are numbered from 1 (like the ruler, which
 /// labels its first bar "1") and ticks from 0.
 ///
-/// A bar is `timeSigNumerator` crotchets: that is the convention already applied by the timeline's grid
-/// and ruler, which ignore the denominator. Staying consistent with what is seen
-/// on screen takes precedence here over theoretical rigour.
+/// A bar and its beats are the time signature's (M-TMP-04): 6/8 has six beats, quavers, and lasts three crotchets.
+/// The tempo is always in crotchets.
 enum MusicalTimecode {
 
     /// Ticks per beat. 960 is the resolution of the sequencers that show this format (Pro Tools,
@@ -1194,33 +1193,34 @@ enum MusicalTimecode {
     /// longer be pointed at without rounding.
     static let ticksPerBeat = 960
 
-    static func string(_ seconds: Double, tempo: Double, beatsPerBar: Int) -> String {
-        let bpb = max(1, beatsPerBar)
-        let beatsTotal = max(0, seconds) * max(1, tempo) / 60
-        var bar  = Int(beatsTotal) / bpb
-        var beat = Int(beatsTotal) % bpb
-        var tick = Int(((beatsTotal - beatsTotal.rounded(.down)) * Double(ticksPerBeat)).rounded())
+    static func string(_ seconds: Double, map: TempoMap) -> String {
+        let q = map.beat(at: max(0, seconds))
+        var bar = map.barIndex(atBeat: q)
+        let (start, end) = map.bar(bar), unit = map.signature(atBeat: start).beatLength
+        let beats = max(0, (q - start) / unit)
+        var beat = Int(beats)
+        var tick = Int(((beats - beats.rounded(.down)) * Double(ticksPerBeat)).rounded())
         // The tick's rounding can carry over into the beat, and the beat's into the bar: without these carries
         // "3:4:960" would be shown instead of "4:1:000".
         if tick >= ticksPerBeat { tick = 0; beat += 1 }
-        if beat >= bpb          { beat = 0; bar  += 1 }
+        if Double(beat) * unit >= end - start - 1e-9 { beat = 0; bar += 1 }
         return String(format: "%d:%d:%03d", bar + 1, beat + 1, tick)
     }
 
     /// Tolerant input: "5" = bar 5 on its first beat, "5:3" = bar 5 beat 3,
     /// "5:3:480" = plus half a beat. Values out of bounds are accepted and carried over
     /// ("1:9" in 4/4 means "3:1") — that is more useful than refusing the keystroke.
-    static func seconds(_ text: String, tempo: Double, beatsPerBar: Int) -> Double? {
+    static func seconds(_ text: String, map: TempoMap) -> Double? {
         let parts = text.trimmingCharacters(in: .whitespaces)
             .split(separator: ":", omittingEmptySubsequences: false)
         guard !parts.isEmpty, parts.count <= 3 else { return nil }
         let numbers = parts.map { Double($0.trimmingCharacters(in: .whitespaces)) }
         guard let first = numbers[0], numbers.allSatisfy({ $0 != nil }) else { return nil }
 
-        let bar  = first - 1
-        let beat = parts.count > 1 ? (numbers[1] ?? 1) - 1 : 0
+        guard abs(first) < 1e6 else { return nil }
+        let start = map.bar(Int(first.rounded(.down)) - 1).start, sig = map.signature(atBeat: start)
+        let beat = (first - first.rounded(.down)) * Double(sig.numerator) + (parts.count > 1 ? (numbers[1] ?? 1) - 1 : 0)
         let tick = parts.count > 2 ? (numbers[2] ?? 0) : 0
-        let beats = bar * Double(max(1, beatsPerBar)) + beat + tick / Double(ticksPerBeat)
-        return max(0, beats) * 60 / max(1, tempo)
+        return map.time(at: max(0, start + (beat + tick / Double(ticksPerBeat)) * sig.beatLength))
     }
 }

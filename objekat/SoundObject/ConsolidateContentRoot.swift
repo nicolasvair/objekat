@@ -89,6 +89,7 @@ extension SoundObject {
         // The root's notes are not lost with the frame: same absolute times, and the root sat on lane
         // 0, so its rows are already the stage's.
         out.comments += kids[0].comments
+        if let own = kids[0].ownTempo { out.ownTempo = own }
         return out
     }
 

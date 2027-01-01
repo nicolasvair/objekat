@@ -53,11 +53,11 @@ extension EditViewModel {
     /// Only the range's bounds are references, never the grabbed object's edges. The floor is
     /// the range's own start at zero: it is the selection that is walled, not its first object.
     func snappedSelectionMove(range: ClosedRange<Double>, rawDt: Double,
-                              excluding: Set<UUID>) -> SelectionMoveSnap.Result {
+                              excluding: Set<UUID>, on place: GridPlace = .project) -> SelectionMoveSnap.Result {
         SelectionMoveSnap.resolve(
             lo: range.lowerBound, hi: range.upperBound, rawDt: rawDt,
             targets: effectiveSnapEnabled ? snapTargets(excluding: excluding) : SnapTargets(),
-            gridInterval: effectiveSnapGrid,
+            grid: grid(place),
             tolerance: SnapReach.pixels / pixelsPerSecond,
             onTargetEpsilon: 0.5 / max(Self.minPixelsPerSecond, pixelsPerSecond),
             snapEnabled: effectiveSnapEnabled,
@@ -67,8 +67,8 @@ extension EditViewModel {
     /// The same, plus the guide line it leaves behind (@see `snapTime`): on the winning edge, white
     /// when it landed on a mark, grey otherwise — and grey on the start when the wall stopped it.
     func snapSelectionMove(range: ClosedRange<Double>, rawDt: Double,
-                           excluding: Set<UUID>) -> SelectionMoveSnap.Result {
-        let r = snappedSelectionMove(range: range, rawDt: rawDt, excluding: excluding)
+                           excluding: Set<UUID>, on place: GridPlace = .project) -> SelectionMoveSnap.Result {
+        let r = snappedSelectionMove(range: range, rawDt: rawDt, excluding: excluding, on: place)
         snapGuide = SnapGuide(time: r.guideTime, onTarget: r.onTarget)
         return r
     }
@@ -87,7 +87,7 @@ extension EditViewModel {
         guard let grabbedAnchor = anchors[grabbedID] else { return (rawDt, false) }
         let grabbedDur = find(id: grabbedID)?.duration ?? 0
         return snapMove(grabbedStart: grabbedAnchor.start, grabbedDuration: grabbedDur,
-                        moved: Set(anchors.keys).union(carried), rawDt: rawDt)
+                        moved: Set(anchors.keys).union(carried), rawDt: rawDt, on: .object(grabbedID))
     }
 
     /// The snap of a move whose grabbed ELEMENT is described by its two edges — an object's or a
@@ -95,11 +95,11 @@ extension EditViewModel {
     /// the hand holds, `moved` every id the gesture carries (objects AND comments), none of which
     /// is a target. The very body `snapObjectMove` always had.
     func snapMove(grabbedStart: Double, grabbedDuration: Double, moved: Set<UUID>,
-                  rawDt: Double) -> (dt: Double, useEnd: Bool) {
-        let frame = snapFrame(excluding: moveSnapExcluded(moved: moved), includeCaret: true)
+                  rawDt: Double, on place: GridPlace = .project) -> (dt: Double, useEnd: Bool) {
+        let frame = snapFrame(excluding: moveSnapExcluded(moved: moved), includeCaret: true, on: place)
         let r = ObjectMoveSnap.resolve(
             rawStart: grabbedStart + rawDt, duration: grabbedDuration,
-            targets: frame.targets, gridInterval: frame.grid,
+            targets: frame.targets, grid: frame.grid,
             tolerance: frame.threshold, onTargetEpsilon: frame.eps,
             snapEnabled: frame.enabled)
         let guide = SnapGuide(time: r.guideTime, onTarget: r.onTarget)
