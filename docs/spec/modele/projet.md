@@ -13,8 +13,8 @@ Interface : [../interface/projet.md](../interface/projet.md)
 ## Format
 
 - **M-PRJ-06** Le fichier est du JSON lisible, avec un numéro de format.
-- **M-PRJ-21** Ce que l'application ne comprend pas dans un fichier n'est pas perdu (app Rust ; l'app Swift ne le fait pas) : un champ inconnu, à n'importe quel niveau, est réécrit à sa place et suit les copies de ce qui le porte ; une valeur illisible est remplacée par celle par défaut et réécrite telle quelle tant que personne ne change ce réglage ; les nombres gardent leur valeur exacte.
-- **M-PRJ-22** Un objet d'un type inconnu n'empêche pas d'ouvrir le projet (app Rust) : il est montré « Type inconnu », muet, et gardé tel quel. On peut le déplacer et le supprimer, rien d'autre.
+- **M-PRJ-28** Ce que l'application ne comprend pas dans un fichier n'est pas perdu (app Rust ; l'app Swift ne le fait pas) : un champ inconnu, à n'importe quel niveau, est réécrit à sa place et suit les copies de ce qui le porte ; une valeur illisible est remplacée par celle par défaut et réécrite telle quelle tant que personne ne change ce réglage ; les nombres gardent leur valeur exacte.
+- **M-PRJ-29** Un objet d'un type inconnu n'empêche pas d'ouvrir le projet (app Rust) : il est montré « Type inconnu », muet, et gardé tel quel. On peut le déplacer et le supprimer, rien d'autre.
 - **M-PRJ-07** Un projet ancien s'ouvre et est converti ; il n'est réécrit qu'à l'enregistrement.
 - **M-PRJ-08** Les formats jusqu'à 24 ne s'ouvrent plus.
 - **M-PRJ-09** Un projet d'un format plus récent que l'application s'ouvre après un avertissement. ⌘S ouvre alors « Enregistrer sous » : le fichier d'origine ne peut pas être écrasé. Enregistré ailleurs, il garde son numéro de format, puisque son contenu est resté le sien : l'avertissement et « Enregistrer sous » restent (app Rust).

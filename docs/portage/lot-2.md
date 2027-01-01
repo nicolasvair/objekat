@@ -1,0 +1,107 @@
+# Lot 2 : éditer et annuler
+
+1er janvier 2027. **Proposition, à accepter avant de coder.** Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+Décidé d'avance : le **format 61** (carte de tempo) se porte en premier.
+
+**Fini quand** les scénarios du point 6 sont verts sur macOS, Linux et Windows ; qu'une même suite de gestes donne le même projet dans les
+deux apps ; et que mille gestes au hasard, tous annulés, rendent le projet de départ.
+
+Toujours sans écran, sans son et sans plugin chargé. Un plugin du fichier se copie et se déplace avec son objet, sans être ouvert.
+
+## 1. Garder, changer, abandonner
+
+| Règles | Sort |
+|---|---|
+| M-TMP-01 à 17, 19 à 21 | **nouveau**, repris de `main` (L2-1) ; ce que reçoivent les plugins, l'image et Melodyne : lots 3, 4, 10 |
+| M-EDI-04 à 29 | garder ; 23 : sans ARA, lot 10 |
+| M-GRP-01 à 15, 27, 28 | garder |
+| M-GRP-16 à 26, M-TMP-18 (consolidés) | un consolidé fermé s'édite comme un objet ; l'ouvrir, le faire ou le défaire : lot 7 |
+| M-CRB-01 à 20 | garder ; 07, 08 (valeurs d'un plugin) : lot 4 ; 12, écriture en direct : lot 9 |
+| M-PRJ-16 à 18, 20 (onglets, coller entre projets) | garder |
+| M-MID-02 (les notes suivent le tempo) | garder ; éditer les notes : lot 8 |
+| M-EDI-30 (réglage dans la fenêtre d'un plugin) | lot 4 |
+| E-PRJ-09, E-MID-14, E-MID-15 (spec de `main`, pas codés) | pas dans ce lot |
+
+Aucune règle abandonnée. Rien ne dépend du système, sauf les dossiers des sons importés, réglés au lot 1.
+
+Commandes : `object.*`, `group.*`, `crossfade.*`, `timesel.*`, `caret.*`, `clipboard.*`, `selection.*`, `marker.*`, `marker_lane.*`, `comment.*`,
+`automation.*`, `stem.*`, `aux.*`, `send.*`, `tab.*`, `edit.undo`, `edit.redo`, le tempo de `project.*`, et les gestes `debug.*` qu'appellent les
+scénarios. Sauf : `object.render_isolated`, `stem.latency` et `set_latency` (lot 3), `object.replace_source` et `import_folder` (lot 3).
+
+## 2. Étapes, chacune poussée et verte
+
+| Étape | Contenu |
+|---|---|
+| A | Format 61 : lire, écrire, `tempo_map`, `set_tempo_map`, tempo d'un groupe |
+| B | `object.add`, sélection, annulation, réglages d'un objet |
+| C | Déplacer, rogner, couper, chevauchements, crossfades, aimant |
+| D | Groupes, boucle, infini, vitesse |
+| E | Zones de temps, insérer, refermer, dupliquer, réunir |
+| F | Copier, coller, onglets |
+| G | Courbes, marqueurs, commentaires, stems, aux, envois |
+
+## 3. Le point central : un geste, un document
+
+- Chaque geste est une fonction pure : un document et des paramètres donnent un nouveau document, ou un refus avec sa raison. Ni API, ni écran,
+  ni moteur dedans. L'interface du lot 5 et le moteur du lot 3 s'y branchent tels quels.
+- **Annuler** : garder l'ancienne racine (`Arc`, posé au lot 1). Un pas ne coûte que ce qui a changé. Un geste qui ne change rien se voit à
+  la comparaison, et ne crée pas de pas (M-EDI-26).
+- **Un glisser continu** part toujours du document du début du geste : pas d'erreur qui s'accumule, et un seul pas.
+- **Ligne affichée et ligne du modèle** sont deux types différents : les confondre, le bug le plus fréquent de l'app Swift, ne compile plus.
+- **Qui doit être rafraîchi** : la comparaison de deux documents le dit. C'est ce que liront le moteur et l'écran.
+
+## 4. Unités
+
+| Module Rust | Rôle | Fichiers Swift d'origine |
+|---|---|---|
+| `modele::tempo` | carte, temps ↔ noires, mesures, passages | `TempoMap` (`main`) |
+| `edition` (nouvelle crate) | tous les gestes | ci-dessous |
+| `edition::tempo` | ce qui suit la carte | `EditViewModel+Tempo`, `+GroupTempo` (`main`) |
+| `edition::historique` | 50 pas, refaire, geste en cours | `+UndoRedo` |
+| `edition::place` | zéro, chevauchement, lignes, aimant | `+Overlaps`, `+MoveDrop`, et les unités pures des tests du point 5 |
+| `edition::coupe` | couper, rogner, réunir, crossfades | `+Cut`, `+GroupHeal`, `+Crossfade`, `+CrossfadeFrame` |
+| `edition::temps` | zones, insérer, refermer, dupliquer | `+Ripple`, `+InsertTime` |
+| `edition::groupes` | groupes, boucle, infini, vitesse | `+Groups`, `SpeedWarp` |
+| `edition::copie` | presse-papiers, entre projets, identifiants neufs | `+Clipboard`, `CrossProjectImport` |
+| `edition::courbes`, `reperes`, `bus` | automations ; marqueurs et commentaires ; stems, aux, envois | `+Automation`, `+Markers`, `+Stems`, `+Aux`, `BridgeScope` |
+| `systeme::son` | durée, fréquence et canaux d'un fichier son, lus dans son en-tête | — (AVFoundation) |
+| `objekat` | onglets, commandes | `Workspace`, `CommandAPI` |
+
+## 5. Preuves
+
+| Preuve | Où |
+|---|---|
+| **Les deux apps, mêmes gestes** : une suite de commandes jouée des deux côtés, projets comparés après chacune | `tools/portage/memes_gestes.py`, sur le Mac |
+| **Tout annuler, tout refaire** : gestes au hasard, graine fixe, le projet revient au départ puis à l'arrivée | `cargo test`, trois systèmes |
+| **Toujours vrai** après chaque geste : pas de chevauchement hors crossfade, aucun morceau sous 1 µs, identifiants uniques, envois et clés valides | même essai |
+| **Coût** : 2 501 objets, un geste sur un objet sous 1 ms, un pas d'annulation sous 100 Ko, 50 pas sous 20 Mo (L2-6) | CI, indicatif, et Mac |
+
+Tests Swift à traduire : `tempo_map` (`main`), `caret_snap`, `comment_carve`, `comment_overlap`, `crossfade_grab`, `crossfade_pairs`, `cut_selection`,
+`drag_rise_limit`, `group_comments`, `insert_time`, `lane_compaction`, `lane_insertion`, `loop_retrim`, `object_move_snap`, `selection_move_snap`,
+`speed_warp`, `vertical_lane_snap`, `zero_floor`, `automation_curve_shape`, `automation_transform`, `bridge_scope`, `send_chain`, `send_position`,
+`cross_project_import`, `plugin_id_uniqueness`, `stem_reorder`, `tab_reorder`.
+
+## 6. Scénarios
+
+Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoin sera dit dans le résultat.
+
+| Scénarios | Sort |
+|---|---|
+| `automation_clipboard`, `caret_move_snap`, `comment_as_object`, `crossfade_grab`, `duplicate_time`, `duplicate_time_infinite`, `escape`, `group_heal`, `group_move_snap`, `infinite_menu_shift`, `move_snap_start_priority`, `object_add_group`, `rename_many`, `select_xfade_comments`, `selection_send_scope`, `speed_drag`, `time_join_aux`, `time_lock` | verts, trois systèmes |
+| `zone_slivers` | vert, sans sa lecture du moteur (`debug.engine_layout`, lot 3), dite « not checked » |
+| `audit_tempo_marks`, `object_loop_tempo`, `selection_snap` | verts : `midi.create_clip` et `midi.add_note` avancés à ce lot |
+| `time_signature`, `tempo_map`, `group_tempo` de `main` | verts, moins ce qui demande le son ou l'écran |
+| `markers`, `group_comments`, `empty_undo`, `tabs` | plus tard : transport (3), plugins (4), consolidés (7) ; leur part d'édition est couverte par `memes_gestes.py` |
+| `reveal` | lot 5 : il regarde la vue |
+
+## 7. Questions
+
+| N° | Question | Proposition |
+|---|---|---|
+| L2-1 | P-02 dit de rattraper `main` à la fin. Que prendre pour le format 61 ? | Seulement le tempo : ses règles, ses trois scénarios et sa notice, copiés de `main`. Aucun code Swift n'entre dans la branche. Le reste attend le lot 11. |
+| L2-2 | À quelle app Swift se comparer ? | À celle de `main`, compilée à part : celle de la branche en est restée au format 60. |
+| L2-3 | `main` peut encore changer de format pendant le portage. | Je te le signale, et on le porte au début du lot suivant, comme ici. |
+| L2-4 | `object.add` demande la durée du fichier, mais le lot 2 n'ouvre aucun son. | Lire l'en-tête des WAV, AIFF et FLAC. Les autres formats sont refusés avec la raison jusqu'au lot 3. |
+| L2-5 | Une courbe ou un envoi vers un plugin : sans le plugin, son nom et ses unités manquent. | Éditer les points de 0 à 1 ; le nom et l'unité valent `null` jusqu'au lot 4. |
+| L2-6 | Plafonds du coût ? | Ceux du point 5, posés avant toute mesure : à corriger si la première les contredit. |
+| L2-7 | Si l'app Swift enfreint la spec ? | La spec gagne dans l'app Rust. L'écart est noté dans la fiche, et je te le signale pour `main`. |
