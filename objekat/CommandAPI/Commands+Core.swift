@@ -417,13 +417,16 @@ extension CommandRegistry {
                  summary: "DEBUG. The tempo's figure dragged with no mouse (`EditViewModel.scrubTempo`): one travel "
                         + "(points, upwards, since the press) per frame. One undo step for the whole gesture.",
                  params: [ParamSpec("travel", "array<number>", "The travel of each frame."),
+                          ParamSpec("group", "uuid", required: false, "The figure of a group that has its own tempo."),
                           ParamSpec("shift", "bool", required: false, "⇧ held (tenths). Default false.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let fine = try p.bool("shift", or: false)
-            var scrub = TempoScrub(start: vm.tempo, fine: fine)
-            for case .number(let t) in try p.array("travel") { vm.scrubTempo(&scrub, travel: t, fine: fine) }
-            return .object(["tempo": .number(vm.tempo)])
+            let handle = vm.tempoHandle(try p.optionalUUID("group"))
+            var scrub = TempoScrub(start: handle.read(), fine: fine)
+            for case .number(let t) in try p.array("travel") { handle.scrub(&scrub, t, fine) }
+            if scrub.moved { handle.end() }
+            return .object(["tempo": .number(handle.read())])
         }
         #endif
 

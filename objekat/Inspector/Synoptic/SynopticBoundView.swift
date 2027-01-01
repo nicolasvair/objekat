@@ -233,7 +233,7 @@ struct SynopticBoundView: View {
             guard o.isGroup, !isInstance else { return nil }
             let refusal = viewModel.ownTempoRefusal(o.id)
             guard let map = o.ownTempo?.map else { return SynopticOwnTempo(isOn: false, refusal: refusal) }
-            return SynopticOwnTempo(isOn: true, refusal: refusal, tempo: map.constantBPM.map(TempoText.display) ?? EditViewModel.tempoLabel(map),
+            return SynopticOwnTempo(isOn: true, carrier: o.id, refusal: refusal, tempo: map.constantBPM.map(TempoText.display) ?? EditViewModel.tempoLabel(map), bpm: map.points[0].bpm,
                                     varies: map.constantBPM == nil, signature: "\(map.signatures[0].numerator)/\(map.signatures[0].denominator)")
         }
         // Looping: a group (the chain head) or a MIDI clip (the MIDI zone) — audio has its own
@@ -540,10 +540,7 @@ struct SynopticBoundView: View {
             onToggleOwnTempo: {
                 if viewModel.find(id: objectID)?.ownTempo == nil { viewModel.giveOwnTempo(objectID) } else { viewModel.removeOwnTempo(objectID) }
             },
-            onOwnTempo: { bpm in
-                guard let map = viewModel.find(id: objectID)?.ownTempo?.map else { return }
-                viewModel.applyOwnTempo(objectID, map.with(points: map.points.map { .init(at: $0.at, bpm: TempoText.rounded(min(max(bpm, 20), 300))) }))
-            },
+            ownTempo: viewModel.tempoHandle(objectID),
             onOwnSignature: { n, d in
                 guard let map = viewModel.find(id: objectID)?.ownTempo?.map else { return }
                 viewModel.applyOwnTempo(objectID, map.settingSignature(0, n, d))

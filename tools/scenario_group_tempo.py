@@ -61,6 +61,10 @@ def B(a):
     a("debug.tempo_drag", group=g, **{"from": [1, 120], "to": [1, 60]})
     check("B its line dragged: its content follows, the project's tempo does not", pts() == [(0, 60)] and near(heard(a, g), [2, 3, 4, 5]) and a("project.tempo_map")["points"][0]["bpm"] == 120, (pts(), heard(a, g)))
     a("edit.undo"); check("B one step", pts() == [(0, 120)] and near(heard(a, g), [2, 2.5, 3, 3.5]), (pts(), heard(a, g)))
+    depth = lambda: a("perf.census")["undo_depth"]; d = depth(); r = a("debug.tempo_scrub", group=g, travel=[-8, -100, -480])
+    check("B its figure dragged like the transport's (I-TMP-06): whole numbers, one step, its content follows", r["tempo"] == 60 and depth() == d + 1 and near(heard(a, g), [2, 3, 4, 5]) and a("project.tempo_map")["points"][0]["bpm"] == 120, (r, depth() - d, heard(a, g)))
+    a("edit.undo"); r = a("debug.tempo_scrub", group=g, travel=[8, 16], shift=True); check("B with shift, tenths", r["tempo"] == 120.2, r); a("edit.undo")
+    d = depth(); a("debug.tempo_scrub", group=g, travel=[2, 0]); check("B nothing changed, no step", depth() == d and pts() == [(0, 120)], depth() - d)
     rows = lambda: [(r["group"] == g, r["to"] >= r["from"], r["bpm"], set(r["snap_bpm"])) for r in a("debug.tempo_band")["grid_rows"]]
     a("automation.open", id=g, open=True); a("debug.tempo_drag", group=g, **{"from": [1, 120], "to": [1, 90]})
     check("B automation open: its rows show its bars, and snap to them, as its tempo is set (I-TMP-09, I-TMP-10)", rows() == [(True, True, 90, {90})], rows())

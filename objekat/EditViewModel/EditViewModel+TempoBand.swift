@@ -53,6 +53,36 @@ extension EditViewModel {
         if changed, let carrier { resolveOverlaps(for: carrier) }
     }
 
+    // MARK: The figure of a tempo (I-AUD-04, I-TMP-06)
+
+    /// The one tempo of a carrier; nothing where it has a curve, set point by point.
+    func setTempo(_ bpm: Double, of carrier: UUID?) {
+        guard let map = tempoFrame(carrying: carrier)?.map, let next = map.levelled(at: bpm) else { return }
+        if let carrier, ownTempoRefusal(carrier) != nil { return }
+        applyTempoMap(next, to: carrier)
+    }
+
+    /// The tempo under a hand that drags or wheels over its figure. One undo step for the whole gesture.
+    func scrubTempo(_ scrub: inout TempoScrub, of carrier: UUID? = nil, travel: Double, fine: Bool) {
+        guard let value = scrub.value(travel: travel, fine: fine), let map = tempoFrame(carrying: carrier)?.map,
+              let next = map.levelled(at: value), next != map else { return }
+        if let carrier, ownTempoRefusal(carrier) != nil { return }
+        if !scrub.moved { pushUndo(); scrub.moved = true }
+        applyTempoMap(next, to: carrier, continuing: true)
+    }
+
+    func tempoHandle(_ carrier: UUID?) -> TempoHandle {
+        TempoHandle(read: { self.tempoFrame(carrying: carrier)?.map.points[0].bpm ?? self.tempo },
+                    set: { self.setTempo($0, of: carrier) },
+                    scrub: { self.scrubTempo(&$0, of: carrier, travel: $1, fine: $2) },
+                    end: { self.endTempoGesture(on: carrier, changed: true) },
+                    menu: carrier != nil ? nil : { proxies in
+                        let menu = NSMenu()
+                        addTempoBandItem(menu, &proxies, vm: self)
+                        return menu
+                    })
+    }
+
     /// The points held raised by `d` beats per minute from what they were on `base`: a wheel's gesture.
     func raiseTempo(_ held: Set<Int>, on carrier: UUID?, from base: TempoMap, by d: Double, first: Bool) {
         let map = TempoBandGrab.raising(base, held, by: d)

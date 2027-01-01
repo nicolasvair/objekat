@@ -3,10 +3,12 @@ import SwiftUI
 /// A group's « Tempo propre » (I-TMP-06), carried by the head of its chain beside « Infini ».
 struct SynopticOwnTempo: Equatable {
     var isOn: Bool
+    var carrier: UUID?
     /// Why it cannot be switched (an infinite group); nil: it can.
     var refusal: String?
     /// « 96 », « 96–120 »; and is it a curve, set on its row rather than here.
     var tempo = ""
+    var bpm = 120.0
     var varies = false
     var signature = ""
 }
@@ -14,29 +16,18 @@ struct SynopticOwnTempo: Equatable {
 /// Its tempo and its signature, under the title of the head while it is on.
 struct OwnTempoRow: View {
     let own: SynopticOwnTempo
-    let onTempo: (Double) -> Void
+    let handle: TempoHandle?
     let onSignature: (Int, Int) -> Void
     let onOtherSignature: () -> Void
-    @State private var text = ""
-    @FocusState private var typing: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             Text(L("tempo.field.tempo")).foregroundStyle(.secondary)
             if own.varies {
                 Text(verbatim: own.tempo).foregroundStyle(.tertiary).help(L("tempo.own.curve.help"))
-            } else {
-                TextField(noLabel, text: $text)
-                    .textFieldStyle(.plain)
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 44)
-                    .padding(.horizontal, 4)
-                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
-                    .focused($typing)
-                    .onSubmit { commit() }
-                    .onChangeCompat(of: typing) { _, now in if !now { commit() } }
-                    .onChangeCompat(of: own.tempo) { _, now in text = now }
-                    .onAppear { text = own.tempo }
+            } else if let handle {
+                // Another object selected is another field: what was being typed is not for it.
+                TempoField(tempo: own.bpm, handle: handle, fontSize: 10, minWidth: 44).id(own.carrier)
             }
             Menu {
                 ForEach(EditViewModel.commonTimeSignatures, id: \.self) { sig in
@@ -48,10 +39,5 @@ struct OwnTempoRow: View {
                 .frame(width: 44)
         }
         .font(.system(size: 10).monospacedDigit())
-    }
-
-    private func commit() {
-        if text != own.tempo, let v = TempoText.parse(text) { onTempo(v) }
-        text = own.tempo
     }
 }

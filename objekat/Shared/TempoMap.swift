@@ -282,6 +282,13 @@ nonisolated struct TempoMap: Codable, Equatable {
         return out
     }
 
+    /// The same map at another tempo, if it has only one.
+    func levelled(at bpm: Double) -> TempoMap? {
+        guard constantBPM != nil else { return nil }
+        let factor = 1e4, v = (min(max(bpm, Self.bpmRange.lowerBound), Self.bpmRange.upperBound) * factor).rounded() / factor
+        return with(points: points.map { .init(at: $0.at, bpm: v) })
+    }
+
     /// A marker laid at `q`, where a bar then opens: it says what already holds, until it is given another signature.
     func markingSignature(at q: Double) -> TempoMap {
         guard q > 0, !hasSignature(at: q) else { return self }

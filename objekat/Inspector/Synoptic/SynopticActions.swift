@@ -218,7 +218,7 @@ struct SynopticActions {
     var onToggleInfinite: (() -> Void)? = nil
     // A group's own tempo: its switch, its tempo, its signature.
     var onToggleOwnTempo: (() -> Void)? = nil
-    var onOwnTempo: ((Double) -> Void)? = nil
+    var ownTempo: TempoHandle? = nil
     var onOwnSignature: ((Int, Int) -> Void)? = nil
     var onOwnOtherSignature: (() -> Void)? = nil
 
