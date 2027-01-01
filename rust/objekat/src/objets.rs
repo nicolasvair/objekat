@@ -255,7 +255,7 @@ pub fn all() -> Vec<Command<Session>> {
 // Lire les paramètres
 
 /// Une liste d'identifiants ; un seul, écrit sans liste, passe aussi.
-fn identifiants(p: &Params, cle: &str) -> Result<Vec<Id>, Error> {
+pub fn identifiants(p: &Params, cle: &str) -> Result<Vec<Id>, Error> {
     if p.0.get(cle).is_some_and(Value::is_string) {
         return Ok(vec![identifiant(p, cle)?]);
     }

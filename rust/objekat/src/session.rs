@@ -53,12 +53,21 @@ impl Session {
         }
     }
 
+    /// Une question à laquelle la politique a répondu sans la montrer.
+    pub fn answered(&mut self, title: Text, info: Text, answer: &str) {
+        self.record(title, say(self.language, info, &[]), answer);
+    }
+
     pub fn notify(&mut self, title: Text, info: String) {
+        self.record(title, info, "reported");
+    }
+
+    fn record(&mut self, title: Text, info: String, answer: &str) {
         if self.dialogs.len() == 100 {
             self.dialogs.pop_front();
         }
         let at = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-        self.dialogs.push_back(json!({"title": say(self.language, title, &[]), "info": info, "answer": "reported", "at": at}));
+        self.dialogs.push_back(json!({"title": say(self.language, title, &[]), "info": info, "answer": answer, "at": at}));
     }
 
     /// Lit un projet sans toucher à celui qui est ouvert.

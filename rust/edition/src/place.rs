@@ -163,7 +163,7 @@ pub fn deplacer(a: &mut Atelier, id: Id, ligne: Option<i64>, debut: Option<f64>,
 }
 
 /// L'objet et son contenu `delta` plus loin, en secondes.
-fn porter(a: &mut Atelier, id: Id, delta: f64) {
+pub(crate) fn porter(a: &mut Atelier, id: Id, delta: f64) {
     if delta != 0.0 {
         modifier(&mut a.doc, id, |o| {
             o.start_time += delta;
@@ -174,7 +174,7 @@ fn porter(a: &mut Atelier, id: Id, delta: f64) {
 
 /// Un objet qui vient de bouger dans un tempo qui varie, ou de changer de tempo : il garde sa place dans la musique, ou ses instants, selon
 /// la grille. `de`, `avant` : ce qu'il suivait, et son début d'alors.
-fn reposer(a: &mut Atelier, id: Id, de: &Cadre, avant: f64) {
+pub(crate) fn reposer(a: &mut Atelier, id: Id, de: &Cadre, avant: f64) {
     let (vers, Some(o)) = (tempo::cadre_de(&a.doc, id), a.doc.trouver(id)) else { return };
     let deplace = o.start_time - avant;
     if o.est_bus_infini() || de.meme_tempo(&vers) || (*de == vers && deplace.abs() <= ZERO) {

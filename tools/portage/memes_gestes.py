@@ -112,6 +112,42 @@ def coupes():
         yield "coupes au hasard %d" % graine, "complet", gestes
 
 
+def groupes():
+    """Grouper, dissoudre, entrer, sortir, boucler, rendre infini, changer la vitesse."""
+    S, MIDI, KICK, AUX, INST, IMAGE, B, VIDE = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("64", "66", "68", "05", "69", "6A", "6D", "6B"))
+    INCONNU = "000000EE-0000-4000-8000-0000000000EE"; W = "<ici>/stereo.wav"; MAIN, VOIX = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("01", "02"))
+    add = lambda **p: ("object.add", p); gr = lambda *i, **p: ("group.create", dict(ids=list(i), **p)); dis = lambda i: ("group.disband", dict(id=i)); ouvre = lambda i, **p: ("group.expand", dict(id=i, **p))
+    entre = lambda i, g, **p: ("group.reparent", dict(ids=[i], group=g, **p)); sort = lambda i, **p: ("group.eject", dict(ids=[i], **p)); vite = lambda i, r: ("object.set_speed", dict(id=i, ratio=r)); inf = lambda i, **p: ("object.set_infinite", dict(id=i, **p))
+    boucle = lambda i, **p: ("object.set_loop", dict(id=i, **p)); bornes = lambda i, a, b: ("object.set_loop_range", dict(id=i, start=a, end=b)); trim = lambda i, a, d: ("object.trim", dict(id=i, start=a, duration=d)); fin = lambda i, d: ("object.set_duration", dict(id=i, duration=d))
+    move = lambda i, **p: ("object.move", dict(id=i, **p)); cut = lambda t, *i, **p: ("object.split_at", dict(seconds=t, ids=list(i), **p)); liste, sel = ("object.list", {}), ("selection.get", {}); prend = lambda *i: ("selection.set", dict(ids=list(i)))
+    annuler = [("edit.undo", {})] * 4 + [("edit.redo", {})] * 4; A, C, D, E = "$1", "$2", "$3", "$4"
+    for mode in ("bpm", "time"):
+        m = [("project.set_grid_mode", dict(mode=mode))]
+        yield "grouper " + mode, "complet", m + [gr(S, IMAGE), gr(S, IMAGE, stem=VOIX), sel, ouvre(A), liste, gr(S), liste, dis(A), liste, gr(MIDI, KICK), liste, sel, dis(C), dis(G), liste, gr(S, KICK), gr(INCONNU), gr(), ("selection.clear", {}), ("group.create", {}), prend(B, INST), ("group.create", {}), dis(B)] + annuler
+        yield "dissoudre " + mode, "complet", m + [trim(G, 1.5, 1.2), dis(G), liste, ("edit.undo", {}), trim(G, 2.5, 5), dis(G), ("edit.undo", {}), fin(G, 1.5), cut(1.2, G, window_only=True), dis(G), dis(VIDE), dis(INFINI)] + annuler
+        yield "entrer et sortir " + mode, "complet", m + [("project.set_tempo_map", dict(points=VITE)), entre(B, G), entre(B, G, child_lane=3), entre(INST, G, child_lane=1), entre(G, G), entre(G, VIDE), entre(VIDE, G), entre(S, INCONNU), entre(S, INFINI), sort(MIDI), sort(KICK, lane=0), sort(S, lane=9), sort(S), sort(INCONNU), move(G, start=5), entre(MIDI, G), liste] + annuler * 2
+    # Sur des lignes libres : l'app Swift laisse deux objets superposés quand la place est prise (M-EDI-09).
+    notes = [("midi.create_clip", dict(start=1, end=3.2, lane=30)), ("midi.add_note", dict(id=A, pitch=60, start_beat=1, length_beats=1)), ("midi.add_note", dict(id=A, pitch=200, start_beat=-1, length_beats=0, velocity=300)), ("midi.add_note", dict(id=S, pitch=6, start_beat=1, length_beats=1)), ("midi.create_clip", dict(start=2, end=1)), sel]
+    yield "clip MIDI", "complet", notes + [("midi.create_clip", dict(start=-1, end=.1, lane=40)), boucle(A), bornes(A, .5, 1), fin(A, 5), trim(A, 2, 4), cut(3, A), boucle(A), ("midi.add_note", dict(id=MIDI, pitch=61, start_beat=.5, length_beats=.25)), ("midi.create_clip", dict(start=20, end=20.1, lane=3))] + annuler
+    yield "boucler", "complet", [boucle(S), boucle(S), boucle(AUX), boucle(INCONNU), bornes(S, 0, 1), boucle(B), bornes(B, .1, .35), bornes(B, 1, 1), fin(B, 4), cut(4.2, B), boucle(B), boucle(IMAGE, enabled=True), boucle(IMAGE, enabled=True), fin(IMAGE, 9), boucle(IMAGE), boucle(G), fin(G, 12), bornes(G, .5, 3), cut(6, G, window_only=True), trim(G, 1.3, 4),
+        dis(G), boucle(VIDE), inf(VIDE), boucle(VIDE), bornes(VIDE, 0, 1)] + annuler * 2
+    yield "boucle posée", "complet", [add(path=W, lane=30, start=10), trim(A, 10.25, .5), boucle(A), bornes(A, -.1, .3), fin(A, 6), ("object.set_reversed", dict(id=A)), vite(A, .5), fin(A, 9), boucle(A), ("object.set_reversed", dict(id=A)), boucle(A), vite(A, 3), boucle(A)] + annuler * 2
+    yield "groupe en boucle dissous", "complet", [add(path=W, lane=30, start=10, duration=.5), add(path=W, lane=31, start=10.5, duration=.5), gr(A, C), boucle(D), fin(D, 7), cut(12.3, D), boucle(D), dis(D), liste] + annuler
+    yield "infini", "complet", [inf(S), inf(MIDI), inf(KICK), inf(INCONNU), inf(G), ("group.set_own_tempo", dict(id=G, on=False)), inf(G, on=True), inf(G, on=True), inf(AUX), inf(AUX), inf(VIDE), liste, prend(VIDE, AUX, G), ("object.toggle_infinite", dict(id=AUX)), ("object.toggle_infinite", dict(id=AUX)), ("object.toggle_infinite", dict(id=INFINI)),
+        prend(VIDE, S), ("object.toggle_infinite", dict(id=VIDE)), ("object.toggle_infinite", dict(id=S)), ("object.toggle_infinite", dict(id=MIDI)), dis(VIDE)] + annuler * 2
+    yield "infinis d'une ligne", "complet", [add(path=W, lane=30, start=10), add(path=W, lane=30, start=12), add(path=W, lane=31, start=12), gr(A), gr(C), ("group.create", dict(ids=[D])), prend(E, "$5"), ("object.toggle_infinite", dict(id=E)), liste, ("object.toggle_infinite", dict(id=E)), inf(E), move(E, lane=2), add(path=W, lane=33), gr(E, S, stem=MAIN)] + annuler * 2
+    yield "vitesse", "complet", [vite(S, 2), vite(S, 1), vite(MIDI, 2), vite(INCONNU, 2), vite(KICK, .5), vite(KICK, 90), vite(KICK, 0), vite(KICK, 1), vite(IMAGE, 1.5), vite(INST, .25), vite(INST, 2), add(path=W, lane=30, start=10), add(path=W, lane=30, start=12), ("object.set_fade", {"id": A, "in": .4, "out": .5}), vite(A, .25), vite(A, .5), vite(A, 1), vite(A, .2), ("object.set_fade", dict(id=A, out=.1)),
+        vite(A, 1), vite(A, .2), fin(A, 1), vite(A, 1), ("object.set_reversed", dict(id=A)), trim(A, 10.1, .6), vite(A, 2), vite(A, .5), move(C, start=10.9), ("crossfade.open", dict(left=A, right=C, width=.1)), vite(A, .7), vite(C, 2), vite(A, 3)] + annuler * 2
+    tous = [S, MIDI, KICK, IMAGE, B, G, VIDE, AUX]
+    for graine in range(40):
+        r = random.Random(700 + graine); t = lambda a=-1, b=14: round(r.uniform(a, b), 3); un = lambda: r.choice(tous + [A, C, D] * 2)
+        gestes = [("project.set_grid_mode", dict(mode=r.choice(["bpm", "time"])))] + ([("project.set_tempo_map", carte(r))] if graine % 3 == 0 else []) + [add(path=W, lane=0, start=5), add(path=W, lane=2, start=6), add(path=W, lane=4, start=7)]
+        for i in range(25):
+            gestes.append(r.choice([lambda: gr(*sorted({un() for _ in range(r.randint(1, 3))}), stem=MAIN), lambda: dis(r.choice([G, VIDE, "$%d" % r.randint(4, 7)])), lambda: entre(un(), r.choice([G, VIDE]), child_lane=r.randint(0, 2)), lambda: sort(un(), lane=r.randint(0, 9)), lambda: boucle(un()), lambda: bornes(un(), t(-1, 1), t(1, 3)),
+                lambda: inf(r.choice([VIDE, AUX, G])), lambda: vite(un(), round(r.uniform(.3, 3), 3)), lambda: trim(un(), t(), round(r.uniform(.05, 6), 3)), lambda: fin(un(), round(r.uniform(.05, 8), 3)), lambda: cut(t(0, 12), un(), window_only=r.random() < .5), lambda: ouvre(r.choice([G, VIDE])), lambda: ("edit.undo", {}), lambda: ("edit.redo", {})])())
+        yield "groupes au hasard %d" % graine, "complet", [(c, json.loads(json.dumps(p))) for c, p in gestes]
+
+
 def suites():
     temps = [-1, 0, 2.25, 8.5, 30]
     un_tempo = [("project.set_tempo", dict(bpm=b)) for b in (90, 90, 97.123456, 5, 900, 0, "x")]
@@ -145,6 +181,7 @@ def suites():
             yield "hasard %d %s" % (graine, mode), "complet", gestes
     yield from reglages()
     yield from coupes()
+    yield from groupes()
 
 
 def main():
@@ -165,11 +202,19 @@ def main():
             for i, (cmd, p) in enumerate(suite):
                 garde |= "keep" in p
                 def vu(app):
-                    vrai = re.sub(r"\$(\d+)", lambda m: poses[app][int(m[1]) - 1], json.dumps(p).replace("<ici>", app.home)); r = app.ask(cmd, **json.loads(vrai))
-                    if cmd == "object.add" and "id" in r: poses[app].append(r["id"])
+                    vrai = re.sub(r"\$(\d+)", lambda m: (poses[app][int(m[1]) - 1:] or ["000000EE-0000-4000-8000-0000000000EE"])[0], json.dumps(p).replace("<ici>", app.home)); r = app.ask(cmd, **json.loads(vrai))
+                    if cmd in ("object.add", "group.create", "midi.create_clip") and "id" in r: poses[app].append(r["id"])
                     if cmd.startswith(("selection.", "object.split", "crossfade.sel")): r = {k: sorted(v, key=str) if isinstance(v, list) else v for k, v in r.items()}          # l'app Swift les rend au hasard
-                    return normal(json.loads(json.dumps([r, app.ask("project.get_state")]).replace(app.home, "<ici>")), connus)
-                d = [x for x in diff(vu(swift), vu(rust)) if "/fileSize: '(rien)'" not in x and not (garde and x.endswith("isExpanded: False | True"))]; gestes += 1     # l'app Swift l'oublie sur une copie, et replie un groupe pour un morceau qu'elle retire
+                    fait = app.ask("project.get_state"); la = json.dumps(fait)
+                    if "selection" in r: r["selection"] = [x for x in r["selection"] if x in la]                 # l'app Swift garde ceux qu'une annulation a enlevés
+                    if cmd == "group.create" and "no group created" in r.get("error", ""):                       # fait, mais caché dans un groupe fermé : elle ne le retrouve pas
+                        r = dict(id=app.ask("selection.get")["ids"][0], members=len(json.loads(vrai)["ids"])); poses[app].append(r["id"])
+                    if cmd == "group.disband": r.pop("released", None)                                           # elle compte au mauvais étage un groupe imbriqué
+                    if cmd == "midi.add_note" and NOTES in vrai: r = {}                                           # elle rend une autre note d'une prise partagée
+                    return normal(json.loads(json.dumps([r, fait]).replace(app.home, "<ici>")), connus)
+                a, b = vu(swift), vu(rust)
+                if cmd == "group.eject" and "row of an infinite" in b[0].get("error", "") and "error" not in a[0]: break      # M-GRP-14 : l'app Swift l'y pose
+                d = [x for x in diff(a, b) if "/fileSize: '(rien)'" not in x and not (garde and x.endswith("isExpanded: False | True"))]; gestes += 1     # l'app Swift l'oublie sur une copie, et replie un groupe pour un morceau qu'elle retire
                 if d:
                     faux += 1; print("  %s, geste %d : %s %s" % (nom, i, cmd, json.dumps(p)[:150])); [print("      " + x) for x in d[:8]]
                     break                                                                     # la suite partirait de deux projets différents

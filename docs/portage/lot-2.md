@@ -120,6 +120,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | A | `memes_gestes.py` : 22 suites, 320 gestes de tempo, pareil après chacun. `aller_retour.py` : pareil sur les sept projets d'essai. |
 | B | `memes_gestes.py` : 16 suites et 416 gestes de plus (poser, sélectionner, régler, enlever, dont 240 au hasard), pareil après chacun. |
 | C | `memes_gestes.py` : 84 suites et 1907 gestes de plus (déplacer, rogner, couper, recouvrir, croiser, dont 1462 au hasard), pareil. Mille gestes au hasard en `cargo test` : toujours vrai après chacun, tout annulé, tout refait. `crossfade_grab` vert. |
+| D | `memes_gestes.py` : 53 suites et 1567 gestes de plus (grouper, dissoudre, entrer, sortir, boucler, infini, vitesse, clip MIDI, dont 1151 au hasard), pareil hors écarts ci-dessous. Les mille gestes au hasard en font autant. `object_add_group` et `object_loop_tempo` verts. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
 
@@ -141,6 +142,21 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 `object.move` ne règle pas ce qu'il recouvre : c'est la règle de l'API, dans les deux apps. Un seul groupe ouvert par ligne : la règle existait
 dans le code, elle est maintenant dans la spec (I-GRP-04).
 
+Écarts de l'étape D :
+
+- **Grouper un seul côté d'un crossfade** : l'app Swift laisse un fondu orphelin sur l'autre ; l'app Rust le referme (M-CRB-16).
+  **À corriger dans `main`.**
+- **Sortir d'un groupe sur la ligne d'un infini** : refusé (M-GRP-14) ; l'app Swift l'y pose. **À corriger dans `main`.**
+- **`midi.create_clip` sur une place prise** : il gagne, comme tout ce qu'on pose (M-EDI-09) ; l'app Swift laisse les deux superposés.
+  **À corriger dans `main`.**
+- **Réponses fausses de l'API Swift**, le projet étant juste : `group.create` dans un groupe fermé dit « no group created », `group.disband`
+  compte mal un groupe imbriqué, `midi.add_note` rend une autre note quand la prise était partagée.
+
+À trancher plus tard : un infini qui **entre dans un groupe** le reste, dans les deux apps, alors que M-GRP-12 le réserve au premier niveau.
+
+Repoussés à l'étape E, avec « réunir » et le glisser : `object.explode`, `group.heal`, `object.duplicate`, `debug.move_drop`. À l'étape G : les cas
+7 à 11 de `test_speed_warp.swift` (points d'une courbe de vitesse).
+
 Coût, API comprise, 2 501 objets (L2-6) :
 
 | Geste sur un objet | Temps | 50 pas d'annulation |
@@ -152,8 +168,15 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Rogner | 0,08 ms | 0,1 Mo |
 | Couper | 0,11 ms | 0,3 Mo |
 | Poser sur un autre | 0,19 ms | 0,8 Mo |
+| Grouper | 0,17 ms | 0,9 Mo |
+| Dissoudre | 0,16 ms | trop peu pour se voir |
+| Entrer, sortir | 0,25 et 0,30 ms | 0,3 Mo au plus |
+| Boucler | 0,06 ms | trop peu pour se voir |
+| Vitesse | 0,10 ms | 0,3 Mo |
+| Rendre infini, tout en haut | 0,30 ms | 38 Mo |
 | Annuler | 0,06 ms au plus | |
 
-Changer le tempo déplace tout : 0,75 ms et 2 Mo par pas pour 1 043 objets, soit 104 Mo pour 50 pas. Le plafond de 20 Mo vise les gestes sur un objet.
+Changer le tempo déplace tout : 0,75 ms et 2 Mo par pas pour 1 043 objets, soit 104 Mo pour 50 pas. Un infini neuf aussi, quand
+toutes les lignes sont sous la sienne. Le plafond de 20 Mo vise les gestes sur un objet.
 
 `main` prépare un **format 62** (pas encore commité le 2027-01-01). Le lot 2 reste au 61 ; le 62 se porte au début du lot 3 (L2-3).

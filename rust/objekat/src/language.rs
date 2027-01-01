@@ -26,6 +26,8 @@ pub enum Text {
     NewerNoOverwrite,
     SendsTitle,
     SendsInfo,
+    StemTitle,
+    StemInfo,
 }
 
 /// Le texte, ses `%1`, `%2`… remplacés.
@@ -63,6 +65,14 @@ pub fn say(language: &str, text: Text, values: &[&str]) -> String {
             "Les envois suivent maintenant le volume, le pan, les fondus et les bords des groupes qui contiennent leur objet, et leurs plugins passent avant le volume. Sur ces objets, le son envoyé peut changer :\n\n%1\n\nLe bouton « Suivre le volume et le pan » de chaque envoi permet de couper le suivi du volume et du pan.",
             "Sends now follow the volume, pan, fades and edges of the groups that hold their object, and their plugins come before the volume. On these objects, what is sent may change:\n\n%1\n\nThe “Follow volume and pan” button of each send turns off following the volume and pan.",
             "Los envíos siguen ahora el volumen, el paneo, los fundidos y los bordes de los grupos que contienen su objeto, y sus plugins pasan antes del volumen. En estos objetos, el sonido enviado puede cambiar:\n\n%1\n\nEl botón «Seguir el volumen y el paneo» de cada envío permite dejar de seguir el volumen y el paneo.",
+        ],
+        Text::StemTitle => {
+            ["Dans quel stem placer le groupe ?", "Which stem should hold the group?", "¿En qué stem colocar el grupo?"]
+        }
+        Text::StemInfo => [
+            "Les objets sélectionnés ne sont pas tous sur le même bus. Un groupe est un sous-mix : il sort par un seul stem, et tout son contenu le suivra.",
+            "The selected objects aren't all on the same bus. A group is a submix: it leaves through a single stem, and everything inside it will follow.",
+            "Los objetos seleccionados no están todos en el mismo bus. Un grupo es una submezcla: sale por un solo stem, y todo su contenido lo seguirá.",
         ],
     };
     let text = match language {
@@ -111,6 +121,8 @@ mod tests {
             (Text::NewerNoOverwrite, "project.newerFormat.noOverwrite"),
             (Text::SendsTitle, "load.sends57.title"),
             (Text::SendsInfo, "load.sends57.info"),
+            (Text::StemTitle, "stem.choose.title"),
+            (Text::StemInfo, "stem.choose.info"),
         ];
         for (text, key) in texts {
             for language in SUPPORTED {

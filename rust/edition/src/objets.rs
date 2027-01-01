@@ -37,31 +37,42 @@ pub fn poser(doc: &Document, mut o: Objet, place: Place) -> Result<Document, Ref
         if doc.items.iter().any(|b| b.est_bus_infini() && b.lane == o.lane) {
             return Err(Refus::LigneInfinie);
         }
-        doc.items.push(Arc::new(o));
+        ranger(&mut doc, None, o);
         return Ok(doc);
     };
     if let Some(faute) = faute_sous_un_instrument(&o).filter(|_| chemin(&doc, g).iter().any(|g| !g.instruments().rien())) {
         return Err(Refus::GroupeInstrument(faute));
     }
-    modifier(&mut doc, g, |g| {
+    ranger(&mut doc, Some(g), o);
+    Ok(doc)
+}
+
+/// Ajoute l'objet à ce groupe, dont il prend le stem, ou au premier niveau. Rien n'est vérifié ici.
+pub(crate) fn ranger(doc: &mut Document, groupe: Option<Id>, mut o: Objet) {
+    let Some(g) = groupe else {
+        let stem = o.stem_id;
+        donner_le_stem(&mut o, stem);
+        return doc.items.push(Arc::new(o));
+    };
+    modifier(doc, g, |g| {
         donner_le_stem(&mut o, g.stem_id);
         if let Genre::Groupe(k) = &mut g.kind {
             k.children.push(Arc::new(o));
         }
     });
-    Ok(doc)
 }
 
 /// Un groupe n'a qu'un stem, celui de tout ce qu'il contient.
 fn donner_le_stem(o: &mut Objet, stem: Option<Id>) {
     o.stem_id = stem;
     if let Genre::Groupe(g) = &mut o.kind {
-        g.children.iter_mut().for_each(|e| donner_le_stem(Arc::make_mut(e), stem));
+        let autre = |e: &&mut Arc<Objet>| e.stem_id != stem || e.est_groupe();
+        g.children.iter_mut().filter(autre).for_each(|e| donner_le_stem(Arc::make_mut(e), stem));
     }
 }
 
 /// Ce qui, dans `o`, ne peut pas vivre sous un groupe qui porte un instrument : l'instrument couvre tout autre son.
-fn faute_sous_un_instrument(o: &Objet) -> Option<&'static str> {
+pub(crate) fn faute_sous_un_instrument(o: &Objet) -> Option<&'static str> {
     match &o.kind {
         _ if o.definition_id.is_some() => Some("consolidatedChild"),
         Genre::Clip(_) => Some("audioChild"),

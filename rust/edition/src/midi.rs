@@ -1,6 +1,6 @@
 //! Les temps musicaux d'un clip MIDI, récrits d'un coup.
 
-use crate::Ids;
+use crate::{Atelier, Ids, Refus};
 use objekat_modele::json::Liste;
 use objekat_modele::lecture::phase;
 use objekat_modele::midi::{Expression, Note, Sequence};
@@ -127,4 +127,28 @@ pub fn morceau(o: &mut Objet, depart: f64, lo: f64, hi: Option<f64>, cadre: &Cad
     let entree = 0.0 - phase(lo - a.min(0.0), b - a);
     decaler(o, noire(a - entree));
     (o.loop_range_start, o.loop_range_end) = (Some(entree), Some(entree + (b - a)));
+}
+
+/// Ajoute une note à un clip MIDI ; ce qui sort des bornes y est ramené. Une prise en boucle quitte d'abord sa séquence.
+pub fn ajouter_une_note(a: &mut Atelier, id: Id, hauteur: i64, debut: f64, longueur: f64, force: i64) -> Result<Id, Refus> {
+    a.doc.trouver(id).filter(|o| o.est_midi()).ok_or(Refus::MidiInconnu(id))?;
+    let neuve = (a.ids)();
+    a.avec(id, |o, _, sequences, ids| {
+        quitter_la_sequence(o, sequences, ids);
+        let Genre::Midi(m) = &mut o.kind else { return };
+        m.notes.push(Note {
+            id: Some(neuve),
+            pitch: hauteur.clamp(0, 127),
+            start_beat: debut.max(0.0),
+            length_beats: longueur.max(0.01),
+            velocity: force.clamp(0, 127),
+            disabled: false,
+            tuning_detached: false,
+            bend: vec![],
+            pressure: vec![],
+            timbre: vec![],
+            reste: Default::default(),
+        });
+    });
+    Ok(neuve)
 }

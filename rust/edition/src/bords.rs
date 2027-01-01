@@ -61,7 +61,7 @@ fn commencer_a(o: &mut Objet, debut: f64, duree: f64, cadre: &Cadre, sequences: 
 }
 
 /// Le contenu d'un groupe en boucle porté de `delta` ; ses notes gardent leurs instants.
-fn decaler_le_motif(o: &mut Objet, delta: f64, cadre: &Cadre, sequences: &[Sequence], ids: Ids) {
+pub(crate) fn decaler_le_motif(o: &mut Objet, delta: f64, cadre: &Cadre, sequences: &[Sequence], ids: Ids) {
     if delta == 0.0 {
         return;
     }

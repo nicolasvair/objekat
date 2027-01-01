@@ -4,7 +4,7 @@ use objekat_edition::copie::Choix;
 use objekat_edition::croises::{self, Blocage, Demande};
 use objekat_edition::historique::{Historique, PAS, meme};
 use objekat_edition::objets::{self, Place};
-use objekat_edition::{Atelier, Refus, Selection, arbre, coupe, place, recouvre, reglages, tempo};
+use objekat_edition::{Atelier, Refus, Selection, allure, arbre, coupe, groupes, midi, place, recouvre, reglages, tempo};
 use objekat_modele::document::Grille;
 use objekat_modele::montre::{self, Mots};
 use objekat_modele::objet::Plugin;
@@ -494,6 +494,150 @@ fn one_open_group_per_row() {
     assert_eq!(ouverts, [false, true]);
 }
 
+// Groupes, boucle, infini, vitesse
+
+fn groupe(n: u8, lane: i64, debut: f64, duree: f64, enfants: Value) -> Value {
+    objet(n, lane, debut, duree, json!({"type": "group", "children": enfants, "isExpanded": false}))
+}
+
+fn places(l: &[Arc<Objet>]) -> Vec<(i64, f64, f64)> {
+    l.iter().map(|o| (o.lane, o.start_time, o.duration)).collect()
+}
+
+#[test]
+fn grouping_then_ungrouping_gives_back_what_was_there() {
+    let d = projet(json!([son(1, 1, 2.0, 1.0), son(2, 4, 3.0, 2.0), notes(3, 6, 4.0, 2.0, 4.0), son(4, 7, 0.0, 9.0)]));
+    let mut neuf = id(0);
+    let g = atelier(&d, |a| neuf = groupes::grouper(a, &[id(3), id(1), id(2)], &[], None).unwrap());
+    let o = g.trouver(neuf).unwrap();
+    assert_eq!((o.lane, o.start_time, o.duration), (1, 2.0, 4.0));
+    // Les lignes vides entre eux ne comptent pas (I-GRP-01).
+    assert_eq!(places(o.enfants()), [(0, 2.0, 1.0), (1, 3.0, 2.0), (2, 4.0, 2.0)]);
+    let r = atelier(&g, |a| groupes::dissoudre(a, neuf).unwrap());
+    assert_eq!(places(&r.items), [(9, 0.0, 9.0), (1, 2.0, 1.0), (2, 3.0, 2.0), (3, 4.0, 2.0)]);
+    assert_eq!(premiere_note(r.trouver(id(3)).unwrap()), (1.0, 1.0));
+    // Sa place est prise par un plus long : il va à la ligne libre la plus proche.
+    let d = projet(json!([son(1, 0, 2.0, 1.0), son(2, 1, 8.0, 1.0), son(3, 0, 5.0, 1.0)]));
+    let g = atelier(&d, |a| neuf = groupes::grouper(a, &[id(1), id(2)], &[], None).unwrap());
+    assert_eq!(g.trouver(neuf).unwrap().lane, 1);
+}
+
+#[test]
+fn grouping_one_side_of_a_crossfade_leaves_no_orphan_fade() {
+    let d = projet(json!(croises(0)));
+    let g = atelier(&d, |a| _ = groupes::grouper(a, &[id(1)], &[], None).unwrap());
+    assert_eq!((g.trouver(id(1)).unwrap().fade_out, g.trouver(id(2)).unwrap().fade_in), (0.0, 0.0));
+    let g = atelier(&d, |a| _ = groupes::grouper(a, &[id(1), id(2)], &[], None).unwrap());
+    assert!(croises::se_croisent(g.trouver(id(1)).unwrap(), g.trouver(id(2)).unwrap()));
+}
+
+#[test]
+fn ungrouping_keeps_what_the_window_showed() {
+    let dedans = json!([son(1, 0, 0.0, 1.0), avec(son(2, 0, 1.5, 3.0), json!({"fadeIn": 1, "fadeOut": 1})), son(3, 1, 6.0, 1.0)]);
+    let d = projet(json!([groupe(9, 0, 2.0, 2.0, dedans), son(4, 1, 0.0, 1.0)]));
+    let r = atelier(&d, |a| groupes::dissoudre(a, id(9)).unwrap());
+    assert_eq!(places(&r.items), [(1, 0.0, 1.0), (0, 2.0, 2.0)]);
+    let o = r.trouver(id(2)).unwrap();
+    assert_eq!((o.fade_in, o.fade_out), (0.5, 0.5));
+}
+
+#[test]
+fn several_objects_enter_and_leave_a_group_side_by_side() {
+    let d = projet(json!([
+        son(1, 2, 1.0, 1.0),
+        son(2, 3, 2.0, 1.0),
+        groupe(9, 0, 4.0, 2.0, json!([groupe(8, 0, 4.0, 1.0, json!([]))])),
+        avec(groupe(7, 5, 0.0, 1.0, json!([])), json!({"isInfinite": true}))
+    ]));
+    let g = atelier(&d, |a| groupes::faire_entrer(a, &[id(2), id(1)], id(9), 1).unwrap());
+    assert_eq!((g.trouver(id(2)).unwrap().lane, g.trouver(id(1)).unwrap().lane), (1, 0));
+    assert_eq!(g.trouver(id(9)).unwrap().enfants().len(), 3);
+    // Un groupe n'entre ni dans lui-même, ni dans ce qu'il contient.
+    assert_eq!(atelier(&g, |a| groupes::faire_entrer(a, &[id(9)], id(8), 0).unwrap()).texte(), g.texte());
+    let s = atelier(&g, |a| groupes::faire_sortir(a, &[id(1), id(2)], 2).unwrap());
+    assert_eq!((voir(&s, 1), voir(&s, 2)), (voir(&d, 1), voir(&d, 2)));
+    assert_eq!((s.trouver(id(1)).unwrap().lane, s.trouver(id(2)).unwrap().lane), (2, 3));
+    // La ligne d'un infini n'accueille rien d'autre (M-GRP-14).
+    _ = atelier(&g, |a| assert_eq!(groupes::faire_sortir(a, &[id(1)], 5), Err(Refus::LigneInfinie)));
+}
+
+#[test]
+fn a_loop_turns_on_over_the_whole_object_and_off_back_to_its_file() {
+    let d = projet(json!([lu(1, 0.0, 2.0, 7.0)]));
+    let b = allure::boucler(&d, id(1), true).unwrap();
+    assert_eq!(b.trouver(id(1)).unwrap().boucle(), Some((0.0, 2.0)));
+    let b = atelier(&b, |a| a.finir_a(id(1), 8.0));
+    assert_eq!(voir(&allure::boucler(&b, id(1), false).unwrap(), 1), (0.0, 3.0)); // il reste 3 s de fichier
+}
+
+/// Où le fichier est lu à l'instant `t` d'un son en boucle.
+fn entendu(o: &Objet, t: f64) -> f64 {
+    let ((a, b), v) = (o.boucle().unwrap(), o.clip().unwrap().speed_ratio);
+    source(o) + a * v + (t - o.start_time - a.min(0.0)).rem_euclid(b - a) * v
+}
+
+/// `tools/test_loop_retrim.swift` : rogner à gauche ne déplace pas le motif.
+#[test]
+fn trimming_a_loop_keeps_what_is_heard_in_place() {
+    for (v, a, b) in [(1.0, 0.0, 1.0), (1.0, 0.25, 0.75), (2.0, 0.0, 0.5), (0.5, -0.25, 0.75)] {
+        let boucle = json!({"loopEnabled": true, "loopRangeStart": a, "loopRangeEnd": b});
+        let mut o = avec(lu(1, 2.0, 4.0, 0.5), boucle);
+        o["kind"]["speedRatio"] = v.into();
+        let d = projet(json!([o]));
+        for debut in [2.1, 2.25, 3.5, 4.7, 1.75, 1.0] {
+            let r = atelier(&d, |a| a.rogner(id(1), debut, 6.0 - debut));
+            let (x, y) = (d.trouver(id(1)).unwrap(), r.trouver(id(1)).unwrap());
+            for i in 0..400 {
+                let t = f64::max(debut, 2.0) + 0.0005 + i as f64 * 0.003;
+                let ecart = (entendu(x, t) - entendu(y, t)).abs();
+                assert!(ecart < 1e-6, "vitesse {v}, motif {a}..{b}, bord à {debut}, instant {t} : {ecart}");
+            }
+            let r = atelier(&r, |a| a.rogner(id(1), 2.0, 4.0));
+            let t = 2.0005;
+            assert!((entendu(x, t) - entendu(r.trouver(id(1)).unwrap(), t)).abs() < 1e-6, "aller et retour par {debut}");
+        }
+    }
+}
+
+#[test]
+fn an_infinite_bus_gets_a_row_of_its_own_and_keeps_its_points_in_place() {
+    let points = json!([{"param": {"type": "volume"}, "points": [{"t": 1, "v": -6, "c": 0}]}]);
+    let d = projet(json!([
+        avec(groupe(9, 1, 3.0, 2.0, json!([])), json!({"automation": points})),
+        son(1, 1, 8.0, 1.0),
+        son(2, 2, 0.0, 1.0)
+    ]));
+    let i = atelier(&d, |a| groupes::regler_l_infini(a, &[id(9)], true).unwrap());
+    let lignes: Vec<i64> = [9, 1, 2].iter().map(|n| i.trouver(id(*n)).unwrap().lane).collect();
+    assert_eq!((lignes, i.trouver(id(9)).unwrap().automation[0].points[0].t), (vec![2, 1, 3], 4.0));
+    let f = atelier(&i, |a| groupes::regler_l_infini(a, &[id(9)], false).unwrap());
+    assert_eq!((voir(&f, 9), f.trouver(id(9)).unwrap().automation[0].points[0].t), ((3.0, 2.0), 1.0));
+}
+
+#[test]
+fn slowed_down_an_object_stops_at_the_next_one_and_comes_back_whole() {
+    let d = projet(json!([avec(lu(1, 0.0, 2.0, 1.0), json!({"fadeIn": 0.5, "fadeOut": 0.5})), son(2, 0, 3.0, 1.0)]));
+    let vite = |d: &Document, v: f64| atelier(d, |a| allure::regler_la_vitesse(a, id(1), v).unwrap());
+    let lent = vite(&d, 0.5);
+    assert_eq!(voir(&lent, 1), (0.0, 3.0));
+    assert!(lent.trouver(id(1)).unwrap().held_length.is_some());
+    let (r, o) = (vite(&lent, 1.0), d.trouver(id(1)).unwrap());
+    let r = r.trouver(id(1)).unwrap();
+    assert_eq!((r.duration, r.fade_in, r.fade_out, r.held_length.is_none()), (o.duration, o.fade_in, o.fade_out, true));
+    // Plus vite, il lit la même matière en moins de temps ; son zéro et son entrée ne bougent pas.
+    let (r, o) = (vite(&d, 2.0), 1.0);
+    assert_eq!((voir(&r, 1), source(r.trouver(id(1)).unwrap())), ((0.0, o), 1.0));
+}
+
+#[test]
+fn an_added_note_is_brought_back_within_bounds() {
+    let d = projet(json!([notes(1, 0, 0.0, 2.0, 4.0)]));
+    let r = atelier(&d, |a| _ = midi::ajouter_une_note(a, id(1), 200, -1.0, 0.0, 300).unwrap());
+    let objekat_modele::Genre::Midi(m) = &r.trouver(id(1)).unwrap().kind else { panic!() };
+    let n = &m.notes[1];
+    assert_eq!((n.pitch, n.start_beat, n.length_beats, n.velocity), (127, 0.0, 0.01, 127));
+}
+
 /// Ce qui est vrai après tout geste qui règle ce qu'il recouvre.
 fn verifier(d: &Document, geste: &str) {
     fn liste(l: &[Arc<Objet>], geste: &str) {
@@ -543,7 +687,7 @@ fn a_thousand_gestures_keep_the_project_sound() {
             d.parcourir(&mut |o| tous.push(o.id));
             let Some(qui) = (!tous.is_empty()).then(|| tous[hasard(tous.len() as u64) as usize]) else { break };
             let (t, ligne, duree) = (hasard(14000) as f64 / 1000.0 - 1.0, hasard(5) as i64, 0.02 + hasard(5000) as f64 / 1000.0);
-            let (geste, mut suite) = (hasard(7), vec![qui]);
+            let (geste, mut suite) = (hasard(13), vec![qui]);
             let mut a = Atelier::new(&d, &mut ids, &mots);
             a.choix = [Choix::Lier, Choix::Copier, Choix::Rien][hasard(3) as usize];
             match geste {
@@ -562,6 +706,18 @@ fn a_thousand_gestures_keep_the_project_sound() {
                         suite = vec![g, d];
                     }
                 }
+                6 => suite = groupes::grouper(&mut a, &[qui], &[], None).into_iter().collect(),
+                7 if a.doc.trouver(qui).is_some_and(Objet::est_groupe) => {
+                    suite = a.doc.trouver(qui).unwrap().enfants().iter().map(|e| e.id).collect();
+                    groupes::dissoudre(&mut a, qui).unwrap();
+                }
+                8 => {
+                    let vers = tous[hasard(tous.len() as u64) as usize];
+                    _ = groupes::faire_entrer(&mut a, &[qui], vers, ligne);
+                }
+                9 => _ = groupes::faire_sortir(&mut a, &[qui], ligne),
+                10 => _ = groupes::regler_l_infini(&mut a, &[qui], hasard(2) == 0),
+                11 => _ = allure::regler_la_vitesse(&mut a, qui, duree),
                 _ => {
                     let son: Value =
                         avec(modele.clone(), json!({"id": (a.ids)().to_string(), "startTime": t, "duration": duree}));

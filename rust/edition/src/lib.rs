@@ -2,11 +2,13 @@
 //! Ni API, ni écran, ni moteur ici.
 
 pub mod aimant;
+pub mod allure;
 pub mod arbre;
 pub mod bords;
 pub mod copie;
 pub mod coupe;
 pub mod croises;
+pub mod groupes;
 pub mod historique;
 pub mod midi;
 pub mod objets;
@@ -31,6 +33,7 @@ pub enum Refus {
     ObjetInconnu(Id),
     ClipInconnu(Id),
     GroupeInconnu(Id),
+    MidiInconnu(Id),
     /// M-TMP-17
     TempoSurInfini,
     PasDeTempoPropre,
@@ -42,12 +45,24 @@ pub enum Refus {
     LigneOccupee(i64),
     TempsVerrouille,
     AraInverse,
+    AraVitesse,
+    AraEnBoucle,
+    AraSousUneBoucle,
+    /// Il n'existe pas, ou ne peut pas boucler.
+    SansBoucle(Id),
+    /// M-TMP-17, dans l'autre sens.
+    InfiniAvecTempo,
+    /// I-GRP-01
+    ParentsDifferents,
 }
 
 impl Refus {
     /// Ce qui est désigné n'existe pas.
     pub fn introuvable(&self) -> bool {
-        matches!(self, Self::ObjetInconnu(_) | Self::ClipInconnu(_) | Self::GroupeInconnu(_))
+        matches!(
+            self,
+            Self::ObjetInconnu(_) | Self::ClipInconnu(_) | Self::GroupeInconnu(_) | Self::MidiInconnu(_) | Self::SansBoucle(_)
+        )
     }
 
     /// La raison en un mot, pour un script.
@@ -56,6 +71,9 @@ impl Refus {
             Self::GroupeInstrument(faute) => Some(faute),
             Self::LigneInfinie => Some("infiniteRow"),
             Self::AraInverse => Some("reversed"),
+            Self::AraVitesse => Some("speedNotOne"),
+            Self::AraEnBoucle => Some("looped"),
+            Self::AraSousUneBoucle => Some("ancestorLooped"),
             _ => None,
         }
     }
@@ -67,6 +85,7 @@ impl fmt::Display for Refus {
             Self::ObjetInconnu(id) => write!(f, "unknown object: {id}"),
             Self::ClipInconnu(id) => write!(f, "unknown audio clip: {id}"),
             Self::GroupeInconnu(id) => write!(f, "unknown group: {id}"),
+            Self::MidiInconnu(id) => write!(f, "unknown MIDI clip: {id}"),
             Self::TempoSurInfini => f.write_str("an infinite group cannot have its own tempo"),
             Self::PasDeTempoPropre => f.write_str("the group has no tempo of its own: group.set_own_tempo first"),
             Self::GroupeInstrument(_) => f.write_str("refused by an instrument group"),
@@ -74,6 +93,16 @@ impl fmt::Display for Refus {
             Self::LigneOccupee(l) => write!(f, "lane {l} is not free for an infinite bus"),
             Self::TempsVerrouille => f.write_str("time is locked: only the lane can move"),
             Self::AraInverse => f.write_str("an ARA source cannot be used on a reversed object"),
+            Self::AraVitesse => f.write_str("an ARA source needs a speed of 1 (reset the speed first)"),
+            Self::AraEnBoucle => f.write_str("an ARA source cannot be used on a looping object (loops are not supported yet)"),
+            Self::AraSousUneBoucle => {
+                f.write_str("an ARA source cannot be used inside a looping group (loops are not supported yet)")
+            }
+            Self::SansBoucle(id) => write!(f, "unknown loopable object: {id}"),
+            Self::InfiniAvecTempo => {
+                f.write_str("a group with its own tempo cannot be infinite: group.set_own_tempo on=false first")
+            }
+            Self::ParentsDifferents => f.write_str("the objects are not in the same group"),
         }
     }
 }

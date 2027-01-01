@@ -1,0 +1,384 @@
+//! Groupes, boucle, infini, vitesse. Noms, textes et réponses sont ceux de l'app Swift.
+
+use crate::commands::{Answer, done, identifiant, opt_identifiant};
+use crate::gestes::{mauvais, refus};
+use crate::language::Text;
+use crate::objets::{borne, existants, identifiants, impossible, objet};
+use crate::places::atelier;
+use crate::projet::id;
+use crate::session::Session;
+use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
+use objekat_edition::allure;
+use objekat_edition::objets::{Place, poser};
+use objekat_edition::{Refus, arbre, groupes, midi, recouvre, tempo};
+use objekat_modele::objet::{Midi, MotMidi};
+use objekat_modele::{Genre, Id, Objet, montre};
+use serde_json::{Value, json};
+
+type R = Registry<Session>;
+
+pub fn all() -> Vec<Command<Session>> {
+    vec![
+        Command {
+            name: "group.create",
+            summary: "Groups objects (default: the current selection). A subgroup if every member shares the same parent, a root group if none has one; `invalid_state` for objects of different groups.",
+            params: &[
+                Param {
+                    name: "ids",
+                    kind: "array<uuid>",
+                    required: false,
+                    doc: "Objects to group; default = current selection.",
+                },
+                Param {
+                    name: "stem",
+                    kind: "uuid",
+                    required: false,
+                    doc: "The new group's stem. Required when the objects are on several stems; the error lists them.",
+                },
+            ],
+            undo: Undo::Handled,
+            run: grouper,
+        },
+        Command {
+            name: "group.disband",
+            summary: "Ungroups: the children move up to the group's own level, cropped to its frame; those wholly outside it are deleted. `released` = the direct children that remain.",
+            params: &[Param { name: "id", kind: "uuid", required: true, doc: "Group to ungroup." }],
+            undo: Undo::Handled,
+            run: dissoudre,
+        },
+        Command {
+            name: "group.expand",
+            summary: "Opens or closes a group (showing its content inline).",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "Target group." },
+                Param { name: "expanded", kind: "bool", required: false, doc: "Wanted state; absent = toggle." },
+            ],
+            undo: Undo::None,
+            run: ouvrir,
+        },
+        Command {
+            name: "group.reparent",
+            summary: "Moves objects into a group, at their current position.",
+            params: &[
+                Param { name: "ids", kind: "array<uuid>", required: true, doc: "Objects to move in." },
+                Param { name: "group", kind: "uuid", required: true, doc: "Receiving group." },
+                Param {
+                    name: "child_lane",
+                    kind: "int",
+                    required: false,
+                    doc: "Sub-lane to land on inside the group (default 0).",
+                },
+            ],
+            undo: Undo::Bus,
+            run: faire_entrer,
+        },
+        Command {
+            name: "group.eject",
+            summary: "Moves children out of their group, up to the root level.",
+            params: &[
+                Param { name: "ids", kind: "array<uuid>", required: true, doc: "Children to move out." },
+                Param { name: "lane", kind: "int", required: false, doc: "Root lane to land on (default: the group's lane)." },
+            ],
+            undo: Undo::Bus,
+            run: faire_sortir,
+        },
+        Command {
+            name: "object.set_speed",
+            summary: "Varispeed of an audio clip (0.0625…16). Speeding up shortens the clip.",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "Target clip." },
+                Param { name: "ratio", kind: "number", required: true, doc: "Speed ratio (1 = normal)." },
+            ],
+            undo: Undo::Bus,
+            run: regler_la_vitesse,
+        },
+        Command {
+            name: "object.set_loop",
+            summary: "Loops the content of an audio clip, group or MIDI clip beyond its window. On first turning it on, the IN/OUT bounds are set to the current size (see object.set_loop_range to adjust them afterwards).",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "Target object." },
+                Param { name: "enabled", kind: "bool", required: false, doc: "Wanted state; absent = toggle." },
+            ],
+            undo: Undo::Bus,
+            run: boucler,
+        },
+        Command {
+            name: "object.set_loop_range",
+            summary: "Moves the IN/OUT bounds of the repeating pattern (the loop must already be on, via object.set_loop). Seconds LOCAL to the object (0 = its own start, the same reference as its length); for an audio clip only, they may go beyond [0, duration] (a sampler-style loop point, inside the source file).",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "Target object (loop already on)." },
+                Param { name: "start", kind: "number", required: true, doc: "IN bound, in seconds local to the object." },
+                Param { name: "end", kind: "number", required: true, doc: "OUT bound, in seconds local to the object." },
+            ],
+            undo: Undo::Bus,
+            run: regler_la_boucle,
+        },
+        Command {
+            name: "object.toggle_infinite",
+            summary: "Clicks the synoptic's « Infinite » box of an aux or a group. When it is part of a selection that can all be infinite, the whole of it answers: a mixed one becomes all infinite.",
+            params: &[Param { name: "id", kind: "uuid", required: true, doc: "The aux or group whose synoptic it is." }],
+            undo: Undo::Handled,
+            run: basculer_l_infini,
+        },
+        Command {
+            name: "object.set_infinite",
+            summary: "Turns the INFINITE on or off for an aux or a group: a bus with no start and no end, running the length of the project. Top level only. Turning it on gives the bus a row of ITS OWN, inserted just below — a full-width band would cover whatever shared its row — so the lane in the answer is not always the one it set off from.",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "Target object (an aux or a group)." },
+                Param { name: "on", kind: "bool", required: false, doc: "Wanted state; absent = toggle." },
+            ],
+            undo: Undo::Handled,
+            run: regler_l_infini,
+        },
+        Command {
+            name: "midi.create_clip",
+            summary: "Creates an empty MIDI clip over a time window and a lane.",
+            params: &[
+                Param { name: "start", kind: "number", required: true, doc: "Start, in seconds." },
+                Param { name: "end", kind: "number", required: true, doc: "End, in seconds." },
+                Param { name: "lane", kind: "int", required: false, doc: "Display lane (default 0)." },
+            ],
+            undo: Undo::Handled,
+            run: creer_un_clip_midi,
+        },
+        Command {
+            name: "midi.add_note",
+            summary: "Adds a note to a MIDI clip.",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "Target MIDI clip." },
+                Param { name: "pitch", kind: "int", required: true, doc: "Pitch 0…127 (60 = middle C)." },
+                Param { name: "start_beat", kind: "number", required: true, doc: "Start, in beats from the clip." },
+                Param { name: "length_beats", kind: "number", required: true, doc: "Length, in beats." },
+                Param { name: "velocity", kind: "int", required: false, doc: "Velocity 0…127 (default 100)." },
+            ],
+            undo: Undo::Handled,
+            run: ajouter_une_note,
+        },
+    ]
+}
+
+fn groupe(s: &Session, id: Id) -> Result<&Objet, Error> {
+    tempo::groupe(&s.project.doc, id).map_err(refus)
+}
+
+// Grouper, dissoudre, ouvrir
+
+fn grouper(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let ids = if p.0.contains_key("ids") { existants(s, p, "ids")? } else { s.project.selection.effectifs(&s.project.doc) };
+    if ids.is_empty() {
+        return Err(impossible("no object to group"));
+    }
+    let stems = groupes::stems_de(&s.project.doc, &ids);
+    let stem = if stems.len() > 1 { Some(choisir_le_stem(s, p, &stems)?) } else { stems.first().copied() };
+    let notes = s.project.selection.commentaires(&s.project.doc);
+    let neuf = atelier(s, |a| groupes::grouper(a, &ids, &notes, stem).map_err(refus))?;
+    s.project.selection.prendre(&[neuf]);
+    done(json!({"id": neuf.to_string(), "members": ids.len()}))
+}
+
+/// Un groupe n'a qu'un stem : quand ses objets en ont plusieurs, la question est posée (M-APP-10).
+fn choisir_le_stem(s: &mut Session, p: &Params, stems: &[Id]) -> Result<Id, Error> {
+    let voulu = opt_identifiant(p, "stem").ok().flatten();
+    if let Some(id) = voulu.filter(|id| stems.contains(id)) {
+        return Ok(id);
+    }
+    match s.dialog_policy {
+        "assume_yes" => {
+            s.answered(Text::StemTitle, Text::StemInfo, &nom_du_stem(s, stems[0]));
+            Ok(stems[0])
+        }
+        "assume_no" => {
+            s.answered(Text::StemTitle, Text::StemInfo, "cancel");
+            Err(impossible("no group created"))
+        }
+        _ => {
+            let noms: Vec<String> = stems.iter().map(|id| format!("{id} ({})", nom_du_stem(s, *id))).collect();
+            Err(impossible(&format!(
+                "this command needs an answer, nothing was done: the objects are on several stems: pass stem, one of {}",
+                noms.join(", ")
+            )))
+        }
+    }
+}
+
+fn nom_du_stem(s: &Session, id: Id) -> String {
+    let rang = s.project.doc.stems.iter().position(|s| s.id == id);
+    rang.map_or_else(String::new, |i| if i == 0 { "Main".into() } else { s.project.doc.stems[i].name.clone() })
+}
+
+fn dissoudre(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let g = identifiant(p, "id")?;
+    groupe(s, g)?;
+    let dans = arbre::chemin(&s.project.doc, g).iter().rev().nth(1).map(|g| g.id);
+    let freres = |s: &Session| {
+        let doc = &s.project.doc;
+        dans.and_then(|g| doc.trouver(g)).map_or(doc.items.len(), |g| g.enfants().len())
+    };
+    let avant = freres(s);
+    atelier(s, |a| groupes::dissoudre(a, g).map_err(refus))?;
+    done(json!({"released": freres(s) + 1 - avant}))
+}
+
+fn ouvrir(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    let avant = montre::est_deplie(groupe(s, id)?);
+    if p.opt_bool("expanded")?.unwrap_or(!avant) != avant {
+        s.project.regler(|d| groupes::ouvrir(d, id));
+    }
+    done(json!({"id": id.to_string(), "expanded": montre::est_deplie(objet(s, id)?)}))
+}
+
+// Entrer, sortir
+
+fn faire_entrer(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let (ids, g) = (existants(s, p, "ids")?, identifiant(p, "group")?);
+    groupe(s, g)?;
+    if ids.is_empty() {
+        return Err(mauvais("'ids' cannot be empty"));
+    }
+    let ligne = p.opt_int("child_lane")?.unwrap_or(0).max(0);
+    atelier(s, |a| {
+        groupes::faire_entrer(a, &ids, g, ligne).map_err(|r| match r.raison() {
+            Some(raison) => Error::new(Code::InvalidState, format!("{r}: {raison}")).with(json!({"reason": raison})),
+            None => refus(r),
+        })
+    })?;
+    done(json!({"group": g.to_string(), "moved": ids.len()}))
+}
+
+fn faire_sortir(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let ids = identifiants(p, "ids")?;
+    let premier = *ids.first().ok_or_else(|| mauvais("'ids' cannot be empty"))?;
+    let doc = &s.project.doc;
+    let Some(&g) = arbre::chemin(doc, premier).iter().rev().nth(1) else {
+        return Err(impossible(&format!("object already at root level: {premier}")));
+    };
+    let (g, ligne) = (g.id, p.opt_int("lane")?.unwrap_or(g.lane).max(0));
+    let enfants: Vec<Id> = groupe(s, g)?.enfants().iter().map(|e| e.id).filter(|id| ids.contains(id) && *id != premier).collect();
+    let sortent: Vec<Id> = std::iter::once(premier).chain(enfants).collect();
+    atelier(s, |a| groupes::faire_sortir(a, &sortent, ligne).map_err(refus))?;
+    done(json!({"from_group": g.to_string(), "ejected": ids.len()}))
+}
+
+// Vitesse, boucle
+
+fn regler_la_vitesse(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    if s.project.doc.trouver(id).and_then(Objet::clip).is_none() {
+        return Err(refus(Refus::ClipInconnu(id)));
+    }
+    let demande = p.num("ratio")?;
+    atelier(s, |a| allure::regler_la_vitesse(a, id, demande).map_err(refus))?;
+    let o = objet(s, id)?;
+    let garde = o.clip().map_or(1.0, |c| c.speed_ratio);
+    let mut reponse = json!({"id": id.to_string(), "speed": garde, "duration": o.duration});
+    borne(&mut reponse, "ratio", Some(demande), garde, 0.0);
+    done(reponse)
+}
+
+fn en_boucle(s: &Session, id: Id) -> Result<bool, Error> {
+    let o = s.project.doc.trouver(id).filter(|o| allure::peut_boucler(o));
+    o.map(|o| o.loop_enabled).ok_or_else(|| refus(Refus::SansBoucle(id)))
+}
+
+fn boucler(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    let avant = en_boucle(s, id)?;
+    let oui = p.opt_bool("enabled")?.unwrap_or(!avant);
+    s.project.faire(|d| allure::boucler(d, id, oui).map_err(refus))?;
+    done(json!({"id": id.to_string(), "loop": oui}))
+}
+
+fn regler_la_boucle(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    if !en_boucle(s, id)? {
+        return Err(impossible("loop not turned on \u{2014} object.set_loop first"));
+    }
+    let (debut, fin) = (p.num("start")?, p.num("end")?);
+    if fin <= debut {
+        return Err(mauvais("'end' must come after 'start'"));
+    }
+    s.project.faire(|d| Ok::<_, Error>(allure::regler_la_boucle(d, id, debut, fin)))?;
+    done(json!({"id": id.to_string(), "loop_start": debut, "loop_end": fin}))
+}
+
+// Infini
+
+fn regler_l_infini(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    let o = objet(s, id)?;
+    if !(o.est_aux() || o.est_groupe()) {
+        return Err(impossible("only an aux or a group can be infinite"));
+    }
+    if !groupes::peut_etre_infini(&s.project.doc, id) {
+        return Err(impossible("an infinite bus is top level only"));
+    }
+    let oui = p.opt_bool("on")?.unwrap_or(!o.is_infinite);
+    atelier(s, |a| groupes::regler_l_infini(a, &[id], oui).map_err(refus))?;
+    let o = objet(s, id)?;
+    done(json!({"id": id.to_string(), "infinite": o.est_bus_infini(), "lane": o.lane}))
+}
+
+/// La case du synoptique : avec elle, toute la sélection si elle peut l'être ; mêlée, elle le devient toute (I-GRP-09).
+fn basculer_l_infini(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    let doc = &s.project.doc;
+    if !groupes::peut_etre_infini(doc, id) {
+        return Err(impossible("only a top-level aux or group can be infinite"));
+    }
+    let pris = s.project.selection.objets(doc);
+    let ensemble = pris.contains(&id) && pris.iter().all(|id| groupes::peut_etre_infini(doc, *id));
+    let ids = if ensemble { pris } else { vec![id] };
+    let oui = !ids.iter().filter_map(|id| doc.trouver(*id)).all(|o| o.is_infinite);
+    atelier(s, |a| groupes::regler_l_infini(a, &ids, oui).map_err(refus))?;
+    done(json!({"id": id.to_string(), "infinite": objet(s, id)?.is_infinite}))
+}
+
+// Un clip MIDI vide, et ses notes : avancés du lot 8 pour les essais de ce lot
+
+fn creer_un_clip_midi(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let (debut, fin) = (p.num("start")?.max(0.0), p.num("end")?);
+    if fin <= debut {
+        return Err(mauvais("'end' must come after 'start'"));
+    }
+    let ligne = p.opt_int("lane")?.unwrap_or(0).max(0);
+    let neuf = id();
+    atelier(s, |a| {
+        let clip = Midi { mot: MotMidi::Midi, notes: vec![].into(), length_beats: 1.0, reste: Default::default() };
+        let o = Objet::nouveau(neuf, debut, fin - debut, Genre::Midi(clip));
+        a.doc = poser(&a.doc, o, Place::Montree(ligne)).map_err(refus)?;
+        a.avec(neuf, |o, cadre, _, _| {
+            if let Genre::Midi(m) = &mut o.kind {
+                m.length_beats = cadre.noires(debut, fin).max(1.0);
+            }
+        });
+        recouvre::regler(a, neuf);
+        Ok(())
+    })?;
+    s.project.selection.prendre(&[neuf]);
+    done(json!({"id": neuf.to_string(), "length_beats": clip_midi(s, neuf)?.length_beats}))
+}
+
+fn clip_midi(s: &Session, id: Id) -> Result<&Midi, Error> {
+    match s.project.doc.trouver(id).map(|o| &o.kind) {
+        Some(Genre::Midi(m)) => Ok(m),
+        _ => Err(refus(Refus::MidiInconnu(id))),
+    }
+}
+
+fn ajouter_une_note(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    clip_midi(s, id)?;
+    let (hauteur, debut, longueur) = (p.int("pitch")?, p.num("start_beat")?, p.num("length_beats")?);
+    let force = p.opt_int("velocity")?;
+    let neuve = atelier(s, |a| midi::ajouter_une_note(a, id, hauteur, debut, longueur, force.unwrap_or(100)).map_err(refus))?;
+    let note = clip_midi(s, id)?.notes.iter().find(|n| n.id == Some(neuve)).ok_or_else(|| impossible("note not added"))?;
+    let mut reponse: Value = json!({"id": id.to_string(), "note": {
+        "id": neuve.to_string(), "pitch": note.pitch, "start_beat": note.start_beat, "length_beats": note.length_beats,
+        "velocity": note.velocity, "disabled": note.disabled}});
+    borne(&mut reponse, "pitch", Some(hauteur as f64), note.pitch as f64, 0.0);
+    borne(&mut reponse, "start_beat", Some(debut), note.start_beat, 0.0);
+    borne(&mut reponse, "length_beats", Some(longueur), note.length_beats, 0.0);
+    borne(&mut reponse, "velocity", force.map(|f| f as f64), note.velocity as f64, 0.0);
+    done(reponse)
+}

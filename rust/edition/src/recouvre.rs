@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// Un reste plus court disparaît.
 pub const RESTE_MIN: f64 = 0.01;
 /// Ce qui ne se voit ni ne s'entend (`SliverFloor`).
-const MIETTE: f64 = 1e-6;
+pub(crate) const MIETTE: f64 = 1e-6;
 
 enum Reste {
     Rien,

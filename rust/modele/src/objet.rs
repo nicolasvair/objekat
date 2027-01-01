@@ -155,6 +155,12 @@ impl Objet {
         Self { start_time: debut, duration: duree, kind, ..nu }
     }
 
+    /// Un groupe neuf, fermé.
+    pub fn groupe(id: Id, debut: f64, duree: f64, enfants: Vec<Arc<Objet>>) -> Self {
+        let g = Groupe { mot: MotGroupe::Groupe, children: enfants.into(), is_expanded: false, reste: Default::default() };
+        Self::nouveau(id, debut, duree, Genre::Groupe(g))
+    }
+
     pub fn enfants(&self) -> &[Arc<Objet>] {
         if let Genre::Groupe(g) = &self.kind { &g.children } else { &[] }
     }
