@@ -108,12 +108,19 @@ extension EditViewModel {
 
     // MARK: Signatures and passages
 
-    /// A marker of signature laid at the bar line nearest to `q`, and selected (I-TMP-05).
-    func addSignatureMarker(near q: Double, on carrier: UUID?) {
+    /// Where a marker of signature falls for an instant (I-TMP-05): on the grid of the zoom, a beat where it shows the beats;
+    /// anywhere without the snap. `moved`: the marker in the hand, whose own bars do not count.
+    func signatureBeat(at t: Double, on map: TempoMap, moved: Int? = nil, carrier: UUID?, snap: Bool) -> Double {
+        let f = TempoFrame(map: moved.map { map.removingSignature($0) } ?? map, origin: tempoFrame(carrying: carrier)?.origin ?? 0)
+        return max(0, (f.beat(at: tempoSnap(snap)(t, f)) * 1e6).rounded() / 1e6)
+    }
+
+    /// A marker laid at `q`, and selected.
+    func addSignatureMarker(at q: Double, on carrier: UUID?) {
         guard let map = tempoFrame(carrying: carrier)?.map else { return }
-        let at = map.barLine(near: q), next = map.markingSignature(at: at)
+        let next = map.markingSignature(at: q)
         applyTempoMap(next, to: carrier)
-        tempoPick = TempoPick(carrier: carrier, signature: next.signatures.lastIndex { $0.at <= at + 1e-6 })
+        tempoPick = TempoPick(carrier: carrier, signature: next.signatures.lastIndex { $0.at <= q + 1e-6 })
     }
 
     /// The signature chosen on marker `rank`.
@@ -151,8 +158,35 @@ extension EditViewModel {
         return (n, d)
     }
 
-    /// What the menus offer.
-    static let commonTimeSignatures = ["2/4", "3/4", "4/4", "5/4", "6/4", "7/4", "2/2", "3/8", "5/8", "6/8", "7/8", "9/8", "12/8"]
+    /// What the menus offer, beside « Autre… ».
+    static let commonTimeSignatures = ["3/4", "4/4", "6/8"]
+
+    /// « Autre… »: any signature, asked; nil: cancelled or unreadable.
+    func askTimeSignature(_ now: TimeSignatureChange) -> (numerator: Int, denominator: Int)? {
+        let title = L("tempo.signature.title"), info = L("tempo.signature.info")
+        if cannotAsk(title, info, hint: "use project.set_tempo_map, or group.set_tempo_map") { return nil }
+        guard dialogPolicy == .ask else { recordDialog(title, info, answer: "no"); return nil }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = info
+        let beats = NSTextField(string: "\(now.numerator)"), unit = NSPopUpButton()
+        beats.alignment = .right
+        beats.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        unit.addItems(withTitles: ["1", "2", "4", "8", "16", "32"])
+        unit.selectItem(withTitle: "\(now.denominator)")
+        let row = NSStackView(views: [beats, NSTextField(labelWithString: "/"), unit])
+        row.frame = NSRect(x: 0, y: 0, width: 140, height: 28)
+        alert.accessoryView = row
+        alert.addButton(withTitle: L("tempo.apply"))
+        alert.addButton(withTitle: L("common.cancel"))
+        alert.window.initialFirstResponder = beats
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        guard let read = Self.timeSignature(from: beats.stringValue + "/" + (unit.titleOfSelectedItem ?? "")) else {
+            refuse(L("tempo.signature.unread"))
+            return nil
+        }
+        return read
+    }
 
     /// The tempo of a passage, asked; nil: cancelled, unreadable, or left as it was shown (a ramp keeps its ramp).
     private func askTempo(_ shown: String) -> Double? {

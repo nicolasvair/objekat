@@ -2,8 +2,8 @@ import AppKit
 import Perception
 import SwiftUI
 
-// The gestures on tempo (I-TMP-02 to 07): the band under the ruler, the « Tempo » row of a group, and the changes of signature
-// laid in the ruler. Resolved by the canvas, on the geometry that draws them.
+// The gestures on tempo (I-TMP-02 to 07): the band under the ruler, the « Tempo » row of a group, and the markers of signature
+// they carry. Resolved by the canvas, on the geometry that draws them.
 
 extension TimelineView {
 
@@ -60,9 +60,9 @@ extension TimelineView {
         return TempoBandGeometry(frame: f, pps: pixelsPerSecond, top: r.minY, height: r.height, scale: scale)
     }
 
-    /// The markers of signature: in the ruler for the project, in its row for a group. The one in force at `left`, where the
+    /// The markers of signature, at the foot of a band. The one in force at `left`, where the
     /// surface begins, stands there, and those before it are not shown.
-    func signatureTags(_ f: TempoFrame, from left: Double = 0, bottom: Double) -> [(rank: Int, rect: CGRect)] {
+    func signatureTags(_ f: TempoFrame, from left: Double, bottom: Double) -> [(rank: Int, rect: CGRect)] {
         let xs = f.map.signatures.map { f.time(at: $0.at) * pixelsPerSecond }
         return ((xs.lastIndex { $0 <= left } ?? 0)..<xs.count).map { i in
             (i, CGRect(origin: CGPoint(x: max(left, xs[i]) + 1, y: bottom - SignatureTag.size.height - 1), size: SignatureTag.size))
@@ -70,20 +70,18 @@ extension TimelineView {
     }
 
     /// `opening`: the first marker of signature too. Nothing but the right click takes hold of it: it neither moves nor goes,
-    /// and the left click under it is the ruler's or the band's.
+    /// and the left click under it is the band's.
     func tempoTarget(at p: CGPoint, opening: Bool = false) -> TempoTarget? {
-        if rulerBandContains(p) {
-            let tags = signatureTags(viewModel.projectFrame, bottom: scrollOffsetY + MarkerBandGeometry.rulerCoreHeight)
-            return tags.last { (opening || $0.rank > 0) && $0.rect.insetBy(dx: -2, dy: -2).contains(p) }.map { .signature(nil, $0.rank) }
+        func part(of place: TempoPlace) -> TempoTarget {
+            let tags = signatureTags(place.geo.frame, from: place.rect.minX, bottom: place.rect.maxY)
+            return tags.last { (opening || $0.rank > 0) && $0.rect.contains(p) }.map { .signature(place.carrier, $0.rank) } ?? .band(place)
         }
-        if let place = projectTempoPlace, place.rect.contains(p) { return .band(place) }
+        if let place = projectTempoPlace, place.rect.contains(p) { return part(of: place) }
         // The rows slide under the header.
         guard p.y > scrollOffsetY + rulerHeight else { return nil }
         for e in viewModel.laneEntries where e.item.automationOpen && e.item.ownTempo != nil {
             guard let place = tempoPlace(for: e), place.rect.contains(p) else { continue }
-            let tags = signatureTags(place.geo.frame, from: place.rect.minX, bottom: place.rect.maxY)
-            if let t = tags.last(where: { (opening || $0.rank > 0) && $0.rect.contains(p) }) { return .signature(place.carrier, t.rank) }
-            return .band(place)
+            return part(of: place)
         }
         return nil
     }
@@ -167,7 +165,7 @@ extension TimelineView {
             viewModel.dragTempo(&grab, on: d.carrier, to: value.location, fine: fine, snap: snapsNow, changed: &d.changed)
             d.kind = .curve(grab)
         case .signature(let base, let rank):
-            let map = base.movingSignature(rank, near: frame.beat(at: Double(value.location.x) / pixelsPerSecond))
+            let map = base.movingSignature(rank, to: viewModel.signatureBeat(at: Double(value.location.x) / pixelsPerSecond, on: base, moved: rank, carrier: d.carrier, snap: snapsNow))
             if map != frame.map {
                 if !d.changed { viewModel.pushUndo(); d.changed = true }
                 viewModel.applyTempoMap(map, to: d.carrier, continuing: true)
@@ -277,44 +275,33 @@ extension TimelineView {
         return (d.at, place.geo.map.points[lead].bpm)
     }
 
-    func tempoBandCanvas(_ place: TempoPlace, tags: Bool, tint: Color) -> some View {
+    func tempoBandCanvas(_ place: TempoPlace, tint: Color) -> some View {
         let hover: TempoBandGeometry.Hit? = tempoHover.flatMap { $0.carrier == place.carrier ? $0.hit : nil }
         let left = Double(cullScrollX) - 1, right = Double(cullScrollX) + max(1, Double(cullViewportWidth)) + 1
-        let shown = tags ? signatureTags(place.geo.frame, from: place.rect.minX, bottom: Double(place.rect.maxY)) : []
-        // The row of a group is opaque: it draws the grid it hides (I-TMP-09).
+        let shown = signatureTags(place.geo.frame, from: place.rect.minX, bottom: Double(place.rect.maxY))
+        // The band is opaque: it draws the grid it hides (I-TMP-09).
         let bars = viewModel.gridMode == .bpm, x0 = max(left, place.rect.minX), x1 = min(right, place.rect.maxX)
-        let lines = tags && x1 > x0 && (bars || viewModel.effectiveSnapEnabled)
+        let lines = x1 > x0 && (bars || viewModel.effectiveSnapEnabled)
             ? (bars ? SnapGrid.bars(place.geo.frame, pixelsPerSecond: pixelsPerSecond) : .seconds(pixelsPerSecond: pixelsPerSecond))
                 .lines(from: x0 / pixelsPerSecond, to: x1 / pixelsPerSecond) : []
         return TempoBandCanvas(geo: place.geo, span: Double(place.rect.minX)...Double(place.rect.maxX), pick: picked(place.carrier),
-                               hover: hover, readout: tempoReadout(place), signatures: shown, lines: lines, tint: tint, visible: left...right)
+                               hover: hover, readout: tempoReadout(place), signatures: shown, lines: lines, numbered: place.carrier != nil, tint: tint, visible: left...right)
     }
 
     /// The band in the header, whose own top is its zero.
     @ViewBuilder var tempoHeaderBand: some View {
         if viewModel.showsTempoBand {
             let r = CGRect(x: 0, y: 0, width: contentWidth, height: MarkerBandGeometry.tempoBandHeight)
-            tempoBandCanvas(TempoPlace(carrier: nil, rect: r, geo: tempoGeometry(nil, viewModel.projectFrame, r)), tags: false, tint: .accentColor)
+            tempoBandCanvas(TempoPlace(carrier: nil, rect: r, geo: tempoGeometry(nil, viewModel.projectFrame, r)), tint: .accentColor)
                 .frame(width: contentWidth, height: r.height)
         }
-    }
-
-    /// The project's markers of signature, over the ruler; the first is always there.
-    var rulerSignatures: some View {
-        let f = viewModel.projectFrame
-        let tags = signatureTags(f, bottom: MarkerBandGeometry.rulerCoreHeight), chosen = picked(nil)?.signature
-        return Canvas { context, _ in
-            for t in tags { SignatureTag.draw(f.map.signatures[t.rank], in: t.rect, picked: chosen == t.rank, context) }
-        }
-        .frame(width: contentWidth, height: MarkerBandGeometry.rulerCoreHeight)
-        .allowsHitTesting(false)
     }
 
     /// The « Tempo » rows of the groups shown.
     @ViewBuilder func tempoRows(_ entries: [LaneEntry]) -> some View {
         let shown = entries.compactMap { e in e.item.automationOpen ? tempoPlace(for: e).map { (e, $0) } : nil }
         ForEach(shown, id: \.0.id) { e, place in WithPerceptionTracking {
-            tempoBandCanvas(place, tags: true, tint: e.item.customColor ?? viewModel.stemColor(for: e.item.id))
+            tempoBandCanvas(place, tint: e.item.customColor ?? viewModel.stemColor(for: e.item.id))
                 .frame(width: contentWidth, height: canvasHeight)
                 .zIndex(2.57)
         } }
@@ -327,23 +314,28 @@ extension TimelineView {
 @MainActor
 func buildTempoMenu(vm: EditViewModel, proxies: inout [MenuActionProxy], carrier: UUID?, time: Double, rank: Int?) -> NSMenu {
     let menu = NSMenu()
-    menu.autoenablesItems = false
     guard let f = vm.tempoFrame(carrying: carrier) else { return menu }
     if let rank, f.map.signatures.indices.contains(rank) {
-        addSignatureChoices(menu, &proxies, current: f.map.signatures[rank]) { vm.setSignature(rank, $0, $1, on: carrier) }
-        guard rank > 0 else { return menu }
-        menu.addItem(.separator())
-        addItem(menu, &proxies, L("menu.tempo.signature.delete")) {
-            guard let map = vm.tempoFrame(carrying: carrier)?.map else { return }
-            vm.applyTempoMap(map.removingSignature(rank), to: carrier)
-            vm.tempoPick = nil
+        if rank > 0 {
+            addItem(menu, &proxies, L("menu.tempo.signature.delete")) {
+                guard let map = vm.tempoFrame(carrying: carrier)?.map else { return }
+                vm.applyTempoMap(map.removingSignature(rank), to: carrier)
+                vm.tempoPick = nil
+            }
+            menu.addItem(.separator())
         }
+        addSignatureChoices(menu, &proxies, vm: vm, current: f.map.signatures[rank]) { vm.setSignature(rank, $0, $1, on: carrier) }
         return menu
     }
     let q = f.beat(at: time)
     var passage: Range<Double>?
     if let pick = vm.tempoPick, pick.carrier == carrier, let z = pick.zone, z.contains(q) { passage = z.lowerBound..<z.upperBound }
-    addTempoItems(menu, &proxies, vm: vm, carrier: carrier, near: q, passage: passage)
+    addPassageItems(menu, &proxies, vm: vm, carrier: carrier, passage: passage)
+    let at = vm.signatureBeat(at: time, on: f.map, carrier: carrier, snap: vm.snapEnabled != NSEvent.modifierFlags.contains(.command))
+    // One is there already: its own right click sets it.
+    if !f.map.hasSignature(at: at) {
+        addItem(menu, &proxies, L("menu.tempo.signature.create")) { vm.addSignatureMarker(at: at, on: carrier) }
+    }
     if carrier == nil {
         menu.addItem(.separator())
         addTempoBandItem(menu, &proxies, vm: vm)
@@ -351,33 +343,32 @@ func buildTempoMenu(vm: EditViewModel, proxies: inout [MenuActionProxy], carrier
     return menu
 }
 
-/// The signatures, the one in force ticked; first, if it is none of the usual ones.
+/// The usual signatures, then « Autre… » for any other; the one in force is ticked.
 @MainActor
-private func addSignatureChoices(_ menu: NSMenu, _ proxies: inout [MenuActionProxy], current: TimeSignatureChange,
+private func addSignatureChoices(_ menu: NSMenu, _ proxies: inout [MenuActionProxy], vm: EditViewModel, current: TimeSignatureChange,
                                  _ choose: @escaping @MainActor (Int, Int) -> Void) {
     let now = "\(current.numerator)/\(current.denominator)", usual = EditViewModel.commonTimeSignatures
-    for text in (usual.contains(now) ? [] : [now]) + usual {
+    for text in usual {
         guard let s = EditViewModel.timeSignature(from: text) else { continue }
         addItem(menu, &proxies, text) { choose(s.numerator, s.denominator) }
         menu.items.last?.state = text == now ? .on : .off
     }
+    addItem(menu, &proxies, L("menu.tempo.signature.other")) {
+        if let s = vm.askTimeSignature(current) { choose(s.numerator, s.denominator) }
+    }
+    menu.items.last?.state = usual.contains(now) ? .off : .on
 }
 
-/// What a passage is given, and the marker laid at the nearest bar line: the ruler's menu and the bands' (I-TMP-04, 05, 07).
+/// What a passage is given: the ruler's menu and the bands' (I-TMP-04, I-TMP-07).
 @MainActor
-func addTempoItems(_ menu: NSMenu, _ proxies: inout [MenuActionProxy], vm: EditViewModel, carrier: UUID?, near q: Double, passage: Range<Double>?) {
-    guard let map = vm.tempoFrame(carrying: carrier)?.map else { return }
-    if let passage {
-        addItem(menu, &proxies, L("menu.tempo.passage")) { vm.askTempoPassage(passage, on: carrier) }
-        let choices = NSMenu()
-        addSignatureChoices(choices, &proxies, current: map.signature(atBeat: passage.lowerBound)) { vm.setPassageSignature(passage, $0, $1, on: carrier) }
-        let item = NSMenuItem(title: L("menu.tempo.passage.signature"), action: nil, keyEquivalent: "")
-        item.submenu = choices
-        menu.addItem(item)
-    }
-    // One is there already: its own right click sets it.
-    guard !map.hasSignature(at: map.barLine(near: q)) else { return }
-    addItem(menu, &proxies, L("menu.tempo.signature.create")) { vm.addSignatureMarker(near: q, on: carrier) }
+func addPassageItems(_ menu: NSMenu, _ proxies: inout [MenuActionProxy], vm: EditViewModel, carrier: UUID?, passage: Range<Double>?) {
+    guard let passage, let map = vm.tempoFrame(carrying: carrier)?.map else { return }
+    addItem(menu, &proxies, L("menu.tempo.passage")) { vm.askTempoPassage(passage, on: carrier) }
+    let choices = NSMenu()
+    addSignatureChoices(choices, &proxies, vm: vm, current: map.signature(atBeat: passage.lowerBound)) { vm.setPassageSignature(passage, $0, $1, on: carrier) }
+    let item = NSMenuItem(title: L("menu.tempo.passage.signature"), action: nil, keyEquivalent: "")
+    item.submenu = choices
+    menu.addItem(item)
 }
 
 @MainActor

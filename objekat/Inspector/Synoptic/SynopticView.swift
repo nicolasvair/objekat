@@ -961,7 +961,8 @@ struct SynopticView: View {
                 .accessibilityLabel(L("tempo.own"))
                 .position(x: rect.maxX - 14 - (loop != nil ? 26 : 0) - (infinite != nil ? 26 : 0), y: rect.minY + 11)
                 if own.isOn {
-                    OwnTempoRow(own: own, onTempo: { actions.onOwnTempo?($0) }, onSignature: { actions.onOwnSignature?($0, $1) })
+                    OwnTempoRow(own: own, onTempo: { actions.onOwnTempo?($0) }, onSignature: { actions.onOwnSignature?($0, $1) },
+                                onOtherSignature: { actions.onOwnOtherSignature?() })
                         .position(x: rect.midX, y: rect.minY + 22 + SynopticLayout.tempoRowH / 2)
                 }
             }

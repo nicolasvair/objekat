@@ -12,8 +12,9 @@ struct TempoBandCanvas: View {
     /// The figure beside the hand.
     var readout: (at: CGPoint, bpm: Double)? = nil
     var signatures: [(rank: Int, rect: CGRect)] = []
-    /// The grid behind the curve, its bars numbered.
+    /// The grid behind the curve; `numbered`: its bars too, where no ruler does it above.
     var lines: [GridLine] = []
+    var numbered = false
     var tint: Color = .accentColor
     let visible: ClosedRange<Double>
 
@@ -31,7 +32,7 @@ struct TempoBandCanvas: View {
             for l in lines {
                 let x = l.time * geo.pps
                 context.fill(Path(CGRect(x: x - 0.25, y: geo.top, width: 0.5, height: geo.height)), with: .color(.primary.opacity(l.opacity)))
-                guard case .bar(let number, true) = l.kind, number > 0, x > x0 + 70 else { continue }
+                guard numbered, case .bar(let number, true) = l.kind, number > 0, x > x0 + 70 else { continue }
                 context.draw(Text(verbatim: "\(number)").font(.system(size: 9).monospacedDigit()).foregroundColor(.secondary.opacity(0.7)),
                              at: CGPoint(x: x + 3, y: geo.top + 3), anchor: .topLeading)
             }
@@ -96,7 +97,7 @@ struct TempoBandCanvas: View {
     }
 }
 
-/// A marker of signature: « 3/4 », on its bar line.
+/// A marker of signature: « 3/4 », where its first bar opens.
 enum SignatureTag {
     static let size = CGSize(width: 28, height: 12)
 

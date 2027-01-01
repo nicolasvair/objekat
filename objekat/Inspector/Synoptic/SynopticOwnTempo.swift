@@ -16,6 +16,7 @@ struct OwnTempoRow: View {
     let own: SynopticOwnTempo
     let onTempo: (Double) -> Void
     let onSignature: (Int, Int) -> Void
+    let onOtherSignature: () -> Void
     @State private var text = ""
     @FocusState private var typing: Bool
 
@@ -41,6 +42,7 @@ struct OwnTempoRow: View {
                 ForEach(EditViewModel.commonTimeSignatures, id: \.self) { sig in
                     Button { if let s = EditViewModel.timeSignature(from: sig) { onSignature(s.numerator, s.denominator) } } label: { Text(verbatim: sig) }
                 }
+                Button(L("menu.tempo.signature.other")) { onOtherSignature() }
             } label: { Text(verbatim: own.signature) }
                 .menuStyle(.borderlessButton)
                 .frame(width: 44)

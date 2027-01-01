@@ -500,7 +500,6 @@ struct TimelineView: View {
             scrollOffsetX: cullScrollX,
             viewportWidth: cullViewportWidth
         )
-        .overlay(alignment: .topLeading) { rulerSignatures }
         tempoHeaderBand
         let bandLanes = viewModel.visibleMarkerLanes
         if !bandLanes.isEmpty {

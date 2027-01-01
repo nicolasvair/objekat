@@ -282,13 +282,7 @@ nonisolated struct TempoMap: Codable, Equatable {
         return out
     }
 
-    /// The bar line nearest to `q`.
-    func barLine(near q: Double) -> Double {
-        let b = bar(barIndex(atBeat: max(0, q)))
-        return q - b.start <= b.end - q ? b.start : b.end
-    }
-
-    /// A marker laid at `q`, a bar line: it says what already holds, until it is given another signature.
+    /// A marker laid at `q`, where a bar then opens: it says what already holds, until it is given another signature.
     func markingSignature(at q: Double) -> TempoMap {
         guard q > 0, !hasSignature(at: q) else { return self }
         let s = signature(atBeat: q)
@@ -304,13 +298,12 @@ nonisolated struct TempoMap: Codable, Equatable {
         return with(signatures: list)
     }
 
-    /// Change `i` carried to the bar line nearest to `q`, the bars counted without it; the first one stays.
-    func movingSignature(_ i: Int, near q: Double) -> TempoMap {
-        guard i > 0, i < signatures.count else { return self }
+    /// Marker `i` carried to `q`; the first one stays, and none lands on another.
+    func movingSignature(_ i: Int, to q: Double) -> TempoMap {
+        guard i > 0, i < signatures.count, q > Self.epsilon else { return self }
         let s = signatures[i], rest = removingSignature(i)
-        let to = rest.barLine(near: q)
-        guard to > 0, !rest.signatures.contains(where: { abs($0.at - to) < Self.epsilon }) else { return self }
-        return rest.with(signatures: rest.signatures + [.init(at: to, numerator: s.numerator, denominator: s.denominator)])
+        guard !rest.hasSignature(at: q) else { return self }
+        return rest.with(signatures: rest.signatures + [.init(at: q, numerator: s.numerator, denominator: s.denominator)])
     }
 
     func removingSignature(_ i: Int) -> TempoMap {

@@ -220,6 +220,7 @@ struct SynopticActions {
     var onToggleOwnTempo: (() -> Void)? = nil
     var onOwnTempo: ((Double) -> Void)? = nil
     var onOwnSignature: ((Int, Int) -> Void)? = nil
+    var onOwnOtherSignature: (() -> Void)? = nil
 
     // FX links (a bin's block). Every closure that takes a UUID takes the BLOCK's id.
     /// The common on/off of the block.

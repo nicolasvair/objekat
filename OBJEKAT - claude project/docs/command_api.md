@@ -2148,7 +2148,7 @@ notes are counted again; a signature moves nothing. While the tempo varies `proj
 `project.set_tempo_passage` (`from`, `to`, in crotchets, `bpm`?, `numerator`? with `denominator`?, `group`?) gives a passage a
 tempo, a signature, or both; what held before resumes at its end. Debug builds only as gestures: `debug.tempo_drag` (`from`, `to` as
 [crotchet, bpm], `pick`?, `steps`?, `fine`?, `snap`?, `group`?) is a drag on the « Tempo » band, `debug.tempo_band` (`show`?, `pick`?,
-`signature`?, `zone`?, `act`? = delete, copy, cut, paste, or `mark` with `at` and `sign` with `choice`) its selection, keyboard and markers of signature;
+`signature`?, `zone`?, `act`? = delete, copy, cut, paste, or `mark` and `carry` with `at` and `snap`, and `sign` with `choice`) its selection, keyboard and markers of signature;
 it answers the rows drawn with a group's own bars (`grid_rows`). Test: `tools/scenario_tempo_map.py`.
 
 `group.tempo` (`id`, `times`?) reads the map the content of a group follows, with `own` and `origin` (the instant of its bar 1).

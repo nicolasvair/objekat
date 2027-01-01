@@ -21553,6 +21553,29 @@
         }
       }
     },
+    "menu.tempo.signature.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otro…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autre…"
+          }
+        }
+      }
+    },
     "menu.window.midiMapping": {
       "extractionState": "manual",
       "localizations": {
@@ -34314,6 +34337,75 @@
           "stringUnit": {
             "state": "translated",
             "value": "Le tempo n'a pas pu être lu. Exemple : 96."
+          }
+        }
+      }
+    },
+    "tempo.signature.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Number of beats in a bar, from 1 to 64, then the value of a beat."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Número de tiempos por compás, de 1 a 64, y luego el valor de un tiempo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nombre de temps par mesure, de 1 à 64, puis valeur d'un temps."
+          }
+        }
+      }
+    },
+    "tempo.signature.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other time signature"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otro compás"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autre mesure"
+          }
+        }
+      }
+    },
+    "tempo.signature.unread": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The number of beats must be a whole number from 1 to 64."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El número de tiempos debe ser un entero de 1 a 64."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le nombre de temps doit être un entier de 1 à 64."
           }
         }
       }

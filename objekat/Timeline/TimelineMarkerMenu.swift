@@ -63,10 +63,10 @@ func buildMarkerBandMenu(vm: EditViewModel,
         }
     }
 
-    // The tempo, from the ruler (I-TMP-02, I-TMP-04, I-TMP-05).
+    // The tempo, from the ruler (I-TMP-02, I-TMP-04).
     if inRuler {
         menu.addItem(.separator())
-        addTempoItems(menu, &proxies, vm: vm, carrier: nil, near: vm.projectFrame.beat(at: time), passage: vm.rulerTempoPassage)
+        addPassageItems(menu, &proxies, vm: vm, carrier: nil, passage: vm.rulerTempoPassage)
         addTempoBandItem(menu, &proxies, vm: vm)
     }
 

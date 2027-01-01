@@ -462,12 +462,15 @@ extension CommandRegistry {
                           ParamSpec("pick", "array<int>", required: false, "Ranks of points."),
                           ParamSpec("signature", "int", required: false, "Rank of a change of signature."),
                           ParamSpec("zone", "array<number>", required: false, "[from, to], in crotchets."),
-                          ParamSpec("act", "string", required: false, "'delete', 'copy', 'cut' or 'paste'; 'mark': a marker of signature near 'at'; 'sign': 'choice' on the one selected."),
-                          ParamSpec("at", "number", required: false, "With 'mark', in crotchets."),
+                          ParamSpec("act", "string", required: false, "'delete', 'copy', 'cut' or 'paste'; 'mark': a marker of signature at 'at'; 'carry': the one selected, there; 'sign': 'choice' on the one selected."),
+                          ParamSpec("at", "number", required: false, "With 'mark' and 'carry', in crotchets."),
+                          ParamSpec("snap", "bool", required: false, "With them: on the grid of the zoom. Default false."),
+                          ParamSpec("pps", "number", required: false, "The zoom, in points per second: view.set needs a window."),
                           ParamSpec("choice", "string", required: false, "With 'sign': '3/4'.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             if let show = try p.optionalBool("show") { vm.showsTempoBand = show }
+            if let pps = try p.optionalDouble("pps"), pps > 0 { vm.pixelsPerSecond = pps }
             if p.raw["pick"] != nil || p.raw["signature"] != nil || p.raw["zone"] != nil {
                 var pick = EditViewModel.TempoPick(carrier: try p.optionalUUID("group"))
                 if p.raw["pick"] != nil { pick.points = Set(try p.array("pick").compactMap(\.doubleValue).map { Int($0) }) }
@@ -483,7 +486,12 @@ extension CommandRegistry {
             case "copy": vm.performCopyShortcut()
             case "cut": vm.performCutShortcut()
             case "paste": vm.performPasteShortcut()
-            case "mark": vm.addSignatureMarker(near: try p.double("at"), on: vm.tempoPick?.carrier)
+            case "mark", "carry":
+                let carrier = vm.tempoPick?.carrier
+                guard let f = vm.tempoFrame(carrying: carrier) else { break }
+                let moved = try p.optionalString("act") == "carry" ? vm.tempoPick?.signature : nil
+                let q = vm.signatureBeat(at: f.time(at: try p.double("at")), on: f.map, moved: moved, carrier: carrier, snap: try p.bool("snap", or: false))
+                if let moved { vm.applyTempoMap(f.map.movingSignature(moved, to: q), to: carrier) } else { vm.addSignatureMarker(at: q, on: carrier) }
             case "sign":
                 if let pick = vm.tempoPick, let rank = pick.signature, let s = EditViewModel.timeSignature(from: try p.string("choice")) {
                     vm.setSignature(rank, s.numerator, s.denominator, on: pick.carrier)

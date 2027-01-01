@@ -548,6 +548,13 @@ struct SynopticBoundView: View {
                 guard let map = viewModel.find(id: objectID)?.ownTempo?.map else { return }
                 viewModel.applyOwnTempo(objectID, map.settingSignature(0, n, d))
             },
+            onOwnOtherSignature: {
+                // Out of the menu's own tracking first.
+                DispatchQueue.main.async {
+                    guard let now = viewModel.find(id: objectID)?.ownTempo?.map.signatures[0], let s = viewModel.askTimeSignature(now) else { return }
+                    viewModel.setSignature(0, s.numerator, s.denominator, on: objectID)
+                }
+            },
             // FX links. The block's id is what every one of these carries; the model resolves the
             // bin (attached) or the block's own copy (detached) itself.
             onFXToggleEnabled: { blockID in fxToggleEnabled(blockID) },
