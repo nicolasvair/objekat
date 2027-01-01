@@ -2,8 +2,10 @@
 
 use crate::commands::{Answer, done, identifiant, opt_identifiant};
 use crate::gestes::{mauvais, refus};
+use crate::places::atelier;
 use crate::projet::id;
 use crate::session::Session;
+use crate::temps;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::objets::{self, Place};
 use objekat_edition::reglages::{self, GAIN, Teinte};
@@ -293,11 +295,11 @@ pub fn borne(reponse: &mut Value, nom: &str, demande: Option<f64>, garde: f64, a
 
 // Sélection
 
-fn selection(s: &mut Session, _: &R, _: &Params) -> Answer {
+pub fn selection(s: &mut Session, _: &R, _: &Params) -> Answer {
     let (doc, sel) = (&s.project.doc, &s.project.selection);
     let textes = |ids: Vec<Id>| ids.iter().map(Id::to_string).collect::<Vec<_>>();
     let ids = textes(sel.objets(doc));
-    done(json!({
+    let mut reponse = json!({
         "count": ids.len(),
         "inspector_ids": ids,
         "ids": ids,
@@ -308,16 +310,26 @@ fn selection(s: &mut Session, _: &R, _: &Params) -> Answer {
         "inspected_id": null,
         "selected_note_ids": [],
         "focused_midi_clip": null,
-    }))
+    });
+    let reperes = &s.project.reperes;
+    if let Some(ligne) = reperes.ligne {
+        reponse["caret"] = json!({"lane": ligne, "time": reperes.curseur});
+    }
+    if let Some(z) = &reperes.zone {
+        reponse["time_selection"] = json!({"start": z.debut, "end": z.fin, "lanes": z.lignes});
+    }
+    done(reponse)
 }
 
 fn tout_selectionner(s: &mut Session, r: &R, p: &Params) -> Answer {
-    s.project.selection.tout_prendre(&s.project.doc);
+    if s.project.selection.tout_prendre(&s.project.doc) {
+        s.project.reperes.zone = None;
+    }
     selection(s, r, p)
 }
 
 fn ne_rien_selectionner(s: &mut Session, r: &R, p: &Params) -> Answer {
-    s.project.selection.vider();
+    s.project.tout_lacher();
     selection(s, r, p)
 }
 
@@ -397,15 +409,36 @@ fn supprimer_la_selection(s: &mut Session, _: &R, p: &Params) -> Answer {
     if ids.is_empty() && commentaires.is_empty() {
         return Err(impossible("nothing selected"));
     }
-    if p.opt_bool("option")?.unwrap_or(false) {
-        return Err(Error::new(Code::InvalidState, "closing the gap is not available in this version yet"));
-    }
+    let option = p.opt_bool("option")?.unwrap_or(false);
     let compte = |d: &Document| (montre::lignes(d).len(), montre::commentaires(d).len());
     let avant = compte(doc);
-    regler(s, |d| objets::enlever_les_commentaires(&objets::enlever(d, &ids), &commentaires))?;
-    s.project.selection.vider();
+    match s.project.reperes.zone.clone().filter(|_| !commentaires.is_empty()) {
+        // Des commentaires sélectionnés ne prennent pas ⌫ à la zone qu'on vient de tracer.
+        Some(zone) if option => temps::refermer_la_zone(s, &zone)?,
+        Some(zone) => temps::vider_la_zone(s, &zone)?,
+        None if option => refermer_la_selection(s, &ids, &commentaires)?,
+        None => {
+            regler(s, |d| objets::enlever_les_commentaires(&objets::enlever(d, &ids), &commentaires))?;
+            s.project.selection.vider();
+        }
+    }
     let apres = compte(&s.project.doc);
     done(json!({"objects_before": avant.0, "objects_after": apres.0, "comments_before": avant.1, "comments_after": apres.1}))
+}
+
+/// ⌥⌫ : le temps des objets se referme, et celui des commentaires que rien n'emporte.
+fn refermer_la_selection(s: &mut Session, ids: &[Id], commentaires: &[Id]) -> Result<(), Error> {
+    let change = atelier(s, |a| {
+        let ferme = objekat_edition::temps::enlever_et_refermer(a, ids, commentaires).is_some();
+        if !ids.is_empty() {
+            a.doc = objets::enlever_les_commentaires(&a.doc, commentaires);
+        }
+        Ok(ferme || !ids.is_empty())
+    })?;
+    if change {
+        s.project.selection.vider();
+    }
+    Ok(())
 }
 
 /// Un geste qui ne peut pas être refusé.

@@ -11,6 +11,7 @@ mod places;
 mod projet;
 mod server;
 mod session;
+mod temps;
 
 use arguments::Arguments;
 use objekat_api::{Event, Registry};

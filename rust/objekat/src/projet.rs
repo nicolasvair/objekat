@@ -1,8 +1,9 @@
 //! Le projet ouvert : son document, son fichier, son dossier (docs/portage/lot-1.md, `objekat::projet`).
 
 use crate::language::{Text, say};
-use objekat_edition::{Historique, Selection};
-use objekat_modele::document::{FORMAT, Refus};
+use objekat_edition::zone::Zone;
+use objekat_edition::{Boucle, Historique, Selection, tempo};
+use objekat_modele::document::{FORMAT, Grille, Refus};
 use objekat_modele::montre::Mots;
 use objekat_modele::{Document, Id, anciens, chemins, doublons};
 use objekat_systeme::{Ancre, Ou, disque_absent, meme_fichier};
@@ -26,6 +27,18 @@ pub struct Projet {
     ancre: Option<Ancre>,
     pub historique: Historique,
     pub selection: Selection,
+    pub reperes: Reperes,
+}
+
+/// Où l'on est dans le temps : ni enregistré, ni annulé (M-AUD-06).
+#[derive(Default)]
+pub struct Reperes {
+    pub curseur: f64,
+    /// La ligne affichée du dernier clic.
+    pub ligne: Option<i64>,
+    pub zone: Option<Zone>,
+    pub boucle: Boucle,
+    pub en_boucle: bool,
 }
 
 /// Ce qu'a donné la dernière ouverture (`project.load_status`).
@@ -110,6 +123,7 @@ impl Projet {
             ancre: None,
             historique: Historique::default(),
             selection: Selection::default(),
+            reperes: Reperes::default(),
         }
     }
 
@@ -125,6 +139,7 @@ impl Projet {
             ancre: Ancre::nouvelle(dossier(fichier)).ok(),
             historique: Historique::default(),
             selection: Selection::default(),
+            reperes: Reperes::default(),
         };
         p.chercher_les_absents();
         Ok((p, vu))
@@ -146,6 +161,36 @@ impl Projet {
         Ok(())
     }
 
+    /// Un geste sur la carte de tempo : en mesures, la boucle et la zone suivent (M-AUD-05).
+    pub fn changer_le_tempo<E>(&mut self, geste: impl FnOnce(&mut Self) -> Result<(), E>) -> Result<(), E> {
+        let avant = tempo::cadre_du_projet(&self.doc);
+        geste(self)?;
+        let apres = tempo::cadre_du_projet(&self.doc);
+        if self.doc.grid_mode != Grille::Bpm || avant.meme_tempo(&apres) {
+            return Ok(());
+        }
+        let place = |t: f64| apres.seconde(avant.noire(t));
+        let boucle = self.reperes.boucle.map(|(a, b)| (place(a), place(b)));
+        self.historique.retenir_la_boucle(std::mem::replace(&mut self.reperes.boucle, boucle), boucle);
+        if let Some(z) = &mut self.reperes.zone {
+            (z.debut, z.fin) = (place(z.debut), place(z.fin));
+        }
+        Ok(())
+    }
+
+    /// Un geste qui insère ou retire du temps ; `boucle` : où il laisse celle de lecture.
+    pub fn changer_le_temps(&mut self, nouveau: Document, boucle: Boucle) -> bool {
+        let change = self.historique.faire_avec_la_boucle(&mut self.doc, nouveau, &mut self.reperes.boucle, boucle);
+        self.modifie |= change;
+        change
+    }
+
+    /// Plus rien de sélectionné, ni zone.
+    pub fn tout_lacher(&mut self) {
+        self.selection.vider();
+        self.reperes.zone = None;
+    }
+
     /// Un réglage du projet : il s'enregistre, mais ne s'annule pas (M-EDI-27).
     pub fn regler(&mut self, reglage: impl FnOnce(&mut Document)) {
         self.historique.finir();
@@ -154,13 +199,13 @@ impl Projet {
     }
 
     pub fn annuler(&mut self) -> bool {
-        let fait = self.historique.annuler(&mut self.doc);
+        let fait = self.historique.annuler(&mut self.doc, &mut self.reperes.boucle);
         self.modifie |= fait;
         fait
     }
 
     pub fn refaire(&mut self) -> bool {
-        let fait = self.historique.refaire(&mut self.doc);
+        let fait = self.historique.refaire(&mut self.doc, &mut self.reperes.boucle);
         self.modifie |= fait;
         fait
     }

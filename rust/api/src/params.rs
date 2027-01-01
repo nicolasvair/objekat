@@ -2,6 +2,7 @@ use crate::{Code, Error};
 use serde_json::{Map, Value};
 
 /// Les paramètres d'une commande ; chaque lecture ratée donne le même `bad_params`.
+#[derive(Default)]
 pub struct Params(pub Map<String, Value>);
 
 impl Params {

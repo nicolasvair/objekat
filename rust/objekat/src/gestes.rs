@@ -168,7 +168,7 @@ fn regler_le_tempo(s: &mut Session, _: &R, p: &Params) -> Answer {
     let bpm = (demande.clamp(BPM_MIN, BPM_MAX) * 1e4).round() / 1e4;
     if bpm != avant {
         let points = carte.points().iter().map(|p| Point::new(p.at, bpm)).collect();
-        s.project.faire(|d| Ok(tempo::changer_la_carte(d, carte.avec_points(points), &mut id)))?;
+        s.project.changer_le_tempo(|p| p.faire(|d| Ok(tempo::changer_la_carte(d, carte.avec_points(points), &mut id))))?;
     }
     let mut reponse =
         json!({"tempo": bpm, "previous": avant, "changed": bpm != avant, "grid_mode": s.project.doc.grid_mode.mot()});
@@ -233,12 +233,13 @@ fn poser(s: &mut Session, p: &Params, groupe: Option<Id>, carte: Carte) -> Resul
     let suite = p.opt_bool("continuing")?.unwrap_or(false);
     let mots = &s.words;
     let cle = groupe.map_or("tempo".into(), |g| format!("tempo {g}"));
-    s.project.suivre(&cle, suite, |d| match groupe {
+    let geste = |d: &Document| match groupe {
         Some(g) => {
             tempo::changer_la_carte_du_groupe(d, g, carte, &mut id).map(|d| regler_ce_qu_il_recouvre(d, g, mots)).map_err(refus)
         }
         None => Ok(tempo::changer_la_carte(d, carte, &mut id)),
-    })
+    };
+    s.project.changer_le_tempo(|p| p.suivre(&cle, suite, geste))
 }
 
 /// Un groupe dont la longueur a changé avec son tempo couvre peut-être son voisin.

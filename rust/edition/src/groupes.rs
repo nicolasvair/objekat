@@ -64,21 +64,43 @@ pub fn grouper(a: &mut Atelier, ids: &[Id], notes: &[Id], stem: Option<Id>) -> R
     if ids.iter().any(|id| parent(&a.doc, *id) != dans) {
         return Err(Refus::ParentsDifferents);
     }
+    let lignes: Vec<(f64, i64)> =
+        freres(&a.doc, dans).iter().filter(|o| ids.contains(&o.id)).map(|o| (o.start_time, o.lane)).collect();
+    let Some(premier) = lignes.iter().copied().reduce(|a, b| if b.0 < a.0 { b } else { a }) else {
+        return Err(Refus::ParentsDifferents);
+    };
+    let pres_de = if dans.is_some() { lignes.iter().map(|l| l.1).min().unwrap_or(0) } else { premier.1 };
+    Ok(rassembler(a, dans, &ids, notes, stem, None, pres_de))
+}
+
+/// Met ces frères dans un groupe neuf, sur la ligne libre la plus proche de `pres_de`. `bornes` : les siennes, sinon celles de ce qu'il prend.
+pub(crate) fn rassembler(
+    a: &mut Atelier,
+    dans: Option<Id>,
+    ids: &[Id],
+    notes: &[Id],
+    stem: Option<Id>,
+    bornes: Option<(f64, f64)>,
+    pres_de: i64,
+) -> Id {
     let freres = freres(&a.doc, dans);
-    let pris: Vec<Objet> = freres.iter().filter(|o| ids.contains(&o.id)).map(|o| (**o).clone()).collect();
+    let mut pris: Vec<Objet> = freres.iter().filter(|o| ids.contains(&o.id)).map(|o| (**o).clone()).collect();
+    if dans.is_none() && bornes.is_some() {
+        pris.sort_by_key(|o| ids.iter().position(|id| *id == o.id)); // l'ordre de l'écran, comme l'app Swift
+    }
     let mut lignes: Vec<i64> = pris.iter().map(|o| o.lane).collect();
     lignes.sort_unstable();
     lignes.dedup();
-    let Some(premier) = pris.iter().reduce(|a, b| if b.start_time < a.start_time { b } else { a }) else {
-        return Err(Refus::ParentsDifferents);
-    };
-    let (debut, pres_de) = (premier.start_time, if dans.is_some() { lignes[0] } else { premier.lane });
-    let fin = pris.iter().map(|o| o.start_time + o.duration).fold(f64::NEG_INFINITY, f64::max);
-    let ligne = ligne_libre(freres, &ids, pres_de, debut, fin);
+    let (debut, fin) = bornes.unwrap_or_else(|| {
+        let debut = pris.iter().map(|o| o.start_time).fold(f64::INFINITY, f64::min);
+        (debut, pris.iter().map(|o| o.start_time + o.duration).fold(f64::NEG_INFINITY, f64::max))
+    });
+    let pres_de = if bornes.is_some() { lignes.first().copied().unwrap_or(pres_de) } else { pres_de };
+    let ligne = ligne_libre(freres, ids, pres_de, debut, fin);
     let stem = stem.filter(|s| a.doc.stems.first().is_none_or(|main| main.id != *s));
     let neuf = (a.ids)();
-    croises::en_suivant(a, &ids, |a| {
-        retirer(a, &ids);
+    croises::en_suivant(a, ids, |a| {
+        retirer(a, ids);
         let rang = |l: i64| lignes.partition_point(|x| *x < l) as i64;
         let enfants: Vec<_> = pris.into_iter().map(|o| Arc::new(Objet { lane: rang(o.lane), ..o })).collect();
         let mut g = Objet::groupe(neuf, debut, fin - debut, enfants);
@@ -86,12 +108,12 @@ pub fn grouper(a: &mut Atelier, ids: &[Id], notes: &[Id], stem: Option<Id>) -> R
         // Un commentaire prend la ligne de l'objet à côté duquel il était, ou la plus proche dessous.
         g.comments = prendre_les_commentaires(&mut a.doc, dans, notes)
             .into_iter()
-            .map(|c| Commentaire { lane: rang(c.lane).min(lignes.len() as i64 - 1), ..c })
+            .map(|c| Commentaire { lane: rang(c.lane).min(lignes.len() as i64 - 1).max(0), ..c })
             .collect::<Vec<_>>()
             .into();
         ranger(&mut a.doc, dans, g);
     });
-    Ok(neuf)
+    neuf
 }
 
 fn retirer(a: &mut Atelier, ids: &[Id]) {
@@ -289,21 +311,29 @@ pub fn regler_l_infini(a: &mut Atelier, ids: &[Id], oui: bool) -> Result<(), Ref
     let vises: Vec<Id> = vises.iter().map(|o| o.id).collect();
     for id in vises {
         croises::en_suivant(a, &[id], |a| {
-            let ligne = modifier(&mut a.doc, id, |o| {
+            modifier(&mut a.doc, id, |o| {
                 // Le zéro de ses courbes change ; chaque point reste à l'instant où on l'a posé.
                 let avant = o.origine_des_courbes();
                 o.is_infinite = oui;
                 let de = o.origine_des_courbes() - avant;
                 o.automation.iter_mut().for_each(|c| c.decaler(de));
                 o.loop_enabled &= !oui;
-                o.lane
             });
-            let Some(ligne) = ligne.filter(|l| oui && a.doc.items.iter().any(|o| o.id != id && o.lane == *l)) else { return };
-            pousser(&mut a.doc, None, ligne, 1);
-            modifier(&mut a.doc, id, |o| o.lane = ligne + 1);
+            if oui {
+                donner_une_ligne(&mut a.doc, id);
+            }
         });
     }
     Ok(())
+}
+
+/// Un infini du premier niveau qui partage sa ligne en prend une à lui, juste dessous (M-GRP-14).
+pub(crate) fn donner_une_ligne(doc: &mut Document, id: Id) {
+    let Some(ligne) = doc.items.iter().find(|o| o.id == id && o.est_bus_infini()).map(|o| o.lane) else { return };
+    if doc.items.iter().any(|o| o.id != id && o.lane == ligne) {
+        pousser(doc, None, ligne, 1);
+        modifier(doc, id, |o| o.lane = ligne + 1);
+    }
 }
 
 // Ouvrir

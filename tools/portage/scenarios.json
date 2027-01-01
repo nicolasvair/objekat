@@ -1,6 +1,6 @@
 {
  "_": "Scénarios attendus verts sur l'app Rust, par système. La CI échoue si l'un rougit ; la liste ne fait que grandir.",
- "macos": ["api_addresses", "crossfade_grab", "object_add_group", "object_loop_tempo", "project_roundtrip", "save_failure"],
- "linux": ["api_addresses", "crossfade_grab", "object_add_group", "object_loop_tempo", "project_roundtrip", "save_failure"],
- "windows": ["api_addresses", "crossfade_grab", "object_add_group", "object_loop_tempo", "project_roundtrip"]
+ "macos": ["api_addresses", "crossfade_grab", "duplicate_time", "object_add_group", "object_loop_tempo", "project_roundtrip", "save_failure"],
+ "linux": ["api_addresses", "crossfade_grab", "duplicate_time", "object_add_group", "object_loop_tempo", "project_roundtrip", "save_failure"],
+ "windows": ["api_addresses", "crossfade_grab", "duplicate_time", "object_add_group", "object_loop_tempo", "project_roundtrip"]
 }

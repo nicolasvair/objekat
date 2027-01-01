@@ -3,12 +3,12 @@
 use crate::arbre::chemin;
 use crate::bords::face_neuve;
 use crate::copie::{Atelier, Paires, viser_les_copies};
+use crate::zone::sans_descendants;
 use crate::{croises, midi, reglages, tempo};
 use objekat_modele::courbes::{Courbe, Marqueur};
 use objekat_modele::json::Liste;
 use objekat_modele::tempo::Cadre;
-use objekat_modele::{Document, Genre, Id, Objet};
-use std::collections::HashSet;
+use objekat_modele::{Genre, Id, Objet};
 use std::sync::Arc;
 
 /// Dans un groupe, une coupe si près d'un bord n'en est pas une.
@@ -72,13 +72,6 @@ pub fn couper(a: &mut Atelier, ids: &[Id], t: f64, garder: Option<Cote>, fenetre
     }
     paires.into_iter().for_each(|(g, d)| croises::refaire(&mut a.doc, g, d));
     r
-}
-
-/// Sans ceux qu'un groupe de la liste contient.
-fn sans_descendants(doc: &Document, ids: &[Id]) -> Vec<Id> {
-    let pris: HashSet<Id> = ids.iter().copied().collect();
-    let libre = |id: &&Id| chemin(doc, **id).iter().rev().skip(1).all(|g| !pris.contains(&g.id));
-    ids.iter().filter(libre).copied().collect()
 }
 
 /// Coupe un objet à l'instant `t` ; rend le morceau droit, ou rien si `t` n'est pas dedans. Le gauche garde l'identifiant.
@@ -176,7 +169,7 @@ fn couper_les_marqueurs(marqueurs: &Liste<Marqueur>, s: f64, a: &mut Atelier) ->
     (g, d)
 }
 
-fn remplir(groupe: &mut Objet, enfants: Vec<Arc<Objet>>) {
+pub(crate) fn remplir(groupe: &mut Objet, enfants: Vec<Arc<Objet>>) {
     if let Genre::Groupe(g) = &mut groupe.kind {
         *g.children = enfants;
     }
@@ -200,7 +193,7 @@ fn repartir(a: &mut Atelier, o: &Objet, gauche: &mut Objet, droite: &mut Objet, 
 type Moitie = Option<Arc<Objet>>;
 
 /// Ce que l'instant `t` laisse d'un objet de chaque côté. Un aux ne se coupe pas : il va où il dure le plus.
-fn fendre(a: &mut Atelier, o: &Arc<Objet>, t: f64, cadre: &Cadre, copies: &mut Paires) -> (Moitie, Moitie) {
+pub(crate) fn fendre(a: &mut Atelier, o: &Arc<Objet>, t: f64, cadre: &Cadre, copies: &mut Paires) -> (Moitie, Moitie) {
     let (gauche, droite) = (t - o.start_time, o.start_time + o.duration - t);
     if droite <= 0.0 || (o.est_aux() && gauche > 0.0 && gauche >= droite) {
         return (Some(o.clone()), None);
@@ -217,7 +210,14 @@ fn fendre(a: &mut Atelier, o: &Arc<Objet>, t: f64, cadre: &Cadre, copies: &mut P
 }
 
 /// Un groupe en boucle est une fenêtre sur un motif : rien n'y est coupé, le droit en reçoit une copie calée sur son tour (M-GRP-08).
-fn boucler_la_droite(a: &mut Atelier, o: &Objet, droite: &mut Objet, t: f64, cadre: &Cadre, copies: &mut Paires) -> bool {
+pub(crate) fn boucler_la_droite(
+    a: &mut Atelier,
+    o: &Objet,
+    droite: &mut Objet,
+    t: f64,
+    cadre: &Cadre,
+    copies: &mut Paires,
+) -> bool {
     let Some(h) = o.hublot(t, false) else { return false };
     let enfants: Vec<Objet> = o.enfants().iter().map(|e| a.copier(e, h.deplace, copies)).collect();
     let suit = o.own_tempo.is_none() && h.deplace != 0.0;

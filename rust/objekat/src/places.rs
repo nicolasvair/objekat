@@ -5,6 +5,7 @@ use crate::gestes::{mauvais, refus};
 use crate::objets::{borne, existants, impossible, objet};
 use crate::projet::id;
 use crate::session::Session;
+use crate::temps::avec_la_suite;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::copie::Choix;
 use objekat_edition::coupe::{self, Cote};
@@ -189,7 +190,7 @@ pub fn atelier<T>(s: &mut Session, geste: impl FnOnce(&mut Atelier) -> Result<T,
     rendu.ok_or_else(|| impossible("the gesture did not run"))
 }
 
-fn textes(ids: &[Id]) -> Vec<String> {
+pub fn textes(ids: &[Id]) -> Vec<String> {
     ids.iter().map(Id::to_string).collect()
 }
 
@@ -248,7 +249,7 @@ fn rogner(s: &mut Session, _: &R, p: &Params) -> Answer {
 // Couper
 
 /// Un mot parmi ceux-là, s'il est donné.
-fn choix<T: Copy>(p: &Params, cle: &str, tous: &[(&str, T)], faute: &str) -> Result<Option<T>, Error> {
+pub fn choix<T: Copy>(p: &Params, cle: &str, tous: &[(&str, T)], faute: &str) -> Result<Option<T>, Error> {
     if !p.0.contains_key(cle) {
         return Ok(None);
     }
@@ -256,9 +257,15 @@ fn choix<T: Copy>(p: &Params, cle: &str, tous: &[(&str, T)], faute: &str) -> Res
     tous.iter().find(|(m, _)| *m == mot).map(|(_, v)| Some(*v)).ok_or_else(|| mauvais(faute))
 }
 
-fn plugins_des_copies(p: &Params) -> Result<Choix, Error> {
+pub fn plugins_des_copies(p: &Params) -> Result<Choix, Error> {
     let tous = [("link", Choix::Lier), ("copy", Choix::Copier), ("none", Choix::Rien)];
     Ok(choix(p, "copied_plugins", &tous, "'copied_plugins': link, copy or none was expected")?.unwrap_or_default())
+}
+
+/// Les correspondances MIDI et OSC viennent avec leur lot ; le mot est déjà vérifié.
+pub fn verifier_la_suite(p: &Params) -> Result<(), Error> {
+    let suite = [("left", ()), ("right", ()), ("both", ()), ("remove", ())];
+    choix(p, "mapping_on_cut", &suite, "'mapping_on_cut': left, right, both or remove was expected").map(|_| ())
 }
 
 fn couper(s: &mut Session, _: &R, p: &Params) -> Answer {
@@ -270,24 +277,17 @@ fn couper(s: &mut Session, _: &R, p: &Params) -> Answer {
     let cotes = [("left", Cote::Gauche), ("right", Cote::Droite)];
     let garder = choix(p, "keep", &cotes, "'keep': 'left' or 'right' was expected")?;
     let fenetre = p.opt_bool("window_only")?.unwrap_or(false);
-    // Les correspondances MIDI et OSC viennent avec leur lot ; le mot est déjà vérifié.
-    let suite = [("left", ()), ("right", ()), ("both", ()), ("remove", ())];
-    choix(p, "mapping_on_cut", &suite, "'mapping_on_cut': left, right, both or remove was expected")?;
+    verifier_la_suite(p)?;
     let plugins = plugins_des_copies(p)?;
     let coupe = atelier(s, |a| {
         a.choix = plugins;
         Ok(coupe::couper(a, &ids, t, garder, fenetre))
     })?;
     s.project.selection.suivre(&coupe.suivent);
-    done(json!({
+    avec_la_suite(json!({
         "ids": textes(&coupe.morceaux),
         "count": coupe.morceaux.len(),
         "selection": textes(&s.project.selection.objets(&s.project.doc)),
-        "mapping_cut_choice": null,
-        "mapping_retargeted": [],
-        "mapping_added": [],
-        "mapping_removed": [],
-        "mapping_unresolved": [],
     }))
 }
 

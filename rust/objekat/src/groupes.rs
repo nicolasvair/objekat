@@ -168,12 +168,17 @@ fn grouper(s: &mut Session, _: &R, p: &Params) -> Answer {
     if ids.is_empty() {
         return Err(impossible("no object to group"));
     }
-    let stems = groupes::stems_de(&s.project.doc, &ids);
-    let stem = if stems.len() > 1 { Some(choisir_le_stem(s, p, &stems)?) } else { stems.first().copied() };
+    let stem = stem_du_groupe(s, p, &ids)?;
     let notes = s.project.selection.commentaires(&s.project.doc);
     let neuf = atelier(s, |a| groupes::grouper(a, &ids, &notes, stem).map_err(refus))?;
     s.project.selection.prendre(&[neuf]);
     done(json!({"id": neuf.to_string(), "members": ids.len()}))
+}
+
+/// Le stem d'un groupe fait de ces objets.
+pub fn stem_du_groupe(s: &mut Session, p: &Params, ids: &[Id]) -> Result<Option<Id>, Error> {
+    let stems = groupes::stems_de(&s.project.doc, ids);
+    Ok(if stems.len() > 1 { Some(choisir_le_stem(s, p, &stems)?) } else { stems.first().copied() })
 }
 
 /// Un groupe n'a qu'un stem : quand ses objets en ont plusieurs, la question est posée (M-APP-10).
@@ -184,11 +189,11 @@ fn choisir_le_stem(s: &mut Session, p: &Params, stems: &[Id]) -> Result<Id, Erro
     }
     match s.dialog_policy {
         "assume_yes" => {
-            s.answered(Text::StemTitle, Text::StemInfo, &nom_du_stem(s, stems[0]));
+            s.answered(Text::StemTitle, Text::StemInfo, "", &nom_du_stem(s, stems[0]));
             Ok(stems[0])
         }
         "assume_no" => {
-            s.answered(Text::StemTitle, Text::StemInfo, "cancel");
+            s.answered(Text::StemTitle, Text::StemInfo, "", "cancel");
             Err(impossible("no group created"))
         }
         _ => {

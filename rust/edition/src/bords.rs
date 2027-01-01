@@ -42,14 +42,20 @@ pub fn cadrer(o: &mut Objet, debut: f64, duree: f64) {
 
 /// Le bord gauche va à `debut`. Le fondu du bord droit tient d'abord.
 fn commencer_a(o: &mut Objet, debut: f64, duree: f64, cadre: &Cadre, sequences: &[Sequence], ids: Ids) {
-    let (avant, duree) = (o.start_time, duree.max(DUREE_MIN));
-    let delta = debut - avant;
-    let hublot = if delta.abs() > 1e-12 { o.hublot(debut, true) } else { None };
+    let duree = duree.max(DUREE_MIN);
     if duree < o.fade_out {
         (o.fade_in, o.fade_out) = (0.0, duree);
     } else if duree < o.fade_in + o.fade_out {
         o.fade_in = duree - o.fade_out;
     }
+    avancer(o, debut, duree, cadre, sequences, ids);
+}
+
+/// La même chose sans toucher aux fondus ; notes et motif gardent leurs instants.
+pub(crate) fn avancer(o: &mut Objet, debut: f64, duree: f64, cadre: &Cadre, sequences: &[Sequence], ids: Ids) {
+    let avant = o.start_time;
+    let delta = debut - avant;
+    let hublot = if delta.abs() > 1e-12 { o.hublot(debut, true) } else { None };
     cadrer(o, debut, duree);
     if let Some(h) = hublot {
         decaler_le_motif(o, h.deplace, cadre, sequences, ids);

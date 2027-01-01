@@ -28,6 +28,8 @@ pub enum Text {
     SendsInfo,
     StemTitle,
     StemInfo,
+    JoinTitle,
+    JoinInfo,
 }
 
 /// Le texte, ses `%1`, `%2`… remplacés.
@@ -73,6 +75,12 @@ pub fn say(language: &str, text: Text, values: &[&str]) -> String {
             "Les objets sélectionnés ne sont pas tous sur le même bus. Un groupe est un sous-mix : il sort par un seul stem, et tout son contenu le suivra.",
             "The selected objects aren't all on the same bus. A group is a submix: it leaves through a single stem, and everything inside it will follow.",
             "Los objetos seleccionados no están todos en el mismo bus. Un grupo es una submezcla: sale por un solo stem, y todo su contenido lo seguirá.",
+        ],
+        Text::JoinTitle => ["Réunir après la coupe ?", "Join after the cut?", "¿Unir tras el corte?"],
+        Text::JoinInfo => [
+            "La zone traverse : %1.\n\nRéunir : les groupes et les aux ne sont pas coupés, l’opération se fait dedans et ils s’allongent ou raccourcissent.\nGarder coupés : chacun est coupé en morceaux.",
+            "The zone crosses: %1.\n\nJoin: the groups and auxes are not cut, the edit happens inside them and they get longer or shorter.\nKeep cut: each one is split into pieces.",
+            "La zona atraviesa: %1.\n\nUnir: los grupos y los aux no se cortan, la edición se hace dentro y se alargan o acortan.\nMantener cortados: cada uno se divide en trozos.",
         ],
     };
     let text = match language {
@@ -123,6 +131,8 @@ mod tests {
             (Text::SendsInfo, "load.sends57.info"),
             (Text::StemTitle, "stem.choose.title"),
             (Text::StemInfo, "stem.choose.info"),
+            (Text::JoinTitle, "timejoin.question.title"),
+            (Text::JoinInfo, "timejoin.question.info"),
         ];
         for (text, key) in texts {
             for language in SUPPORTED {

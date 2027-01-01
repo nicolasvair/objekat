@@ -54,8 +54,8 @@ impl Session {
     }
 
     /// Une question à laquelle la politique a répondu sans la montrer.
-    pub fn answered(&mut self, title: Text, info: Text, answer: &str) {
-        self.record(title, say(self.language, info, &[]), answer);
+    pub fn answered(&mut self, title: Text, info: Text, value: &str, answer: &str) {
+        self.record(title, say(self.language, info, &[value]), answer);
     }
 
     pub fn notify(&mut self, title: Text, info: String) {

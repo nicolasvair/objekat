@@ -9,10 +9,20 @@ use std::sync::Arc;
 
 pub const PAS: usize = 50;
 
+/// Le passage que la lecture répète (M-AUD-06) : ⌘Z ne la rend que si un geste sur le temps l'a déplacée.
+pub type Boucle = Option<(f64, f64)>;
+
+#[derive(Clone)]
+struct Pas {
+    doc: Document,
+    /// Celle d'avant le geste, s'il l'a déplacée.
+    boucle: Option<Boucle>,
+}
+
 #[derive(Default)]
 pub struct Historique {
-    faits: VecDeque<Document>,
-    refaits: Vec<Document>,
+    faits: VecDeque<Pas>,
+    refaits: Vec<Pas>,
     /// Le geste en cours, tant que la même main continue.
     geste: Option<Geste>,
     /// Plusieurs commandes pour un seul pas (`batch`).
@@ -25,12 +35,12 @@ struct Geste {
     /// Son pas est posé : il a changé quelque chose.
     pose: bool,
     /// Ce qui pouvait être refait avant lui, rendu s'il revient à son départ.
-    refaits: Vec<Document>,
+    refaits: Vec<Pas>,
 }
 
 struct Lot {
     depart: Document,
-    refaits: Vec<Document>,
+    refaits: Vec<Pas>,
     pose: bool,
 }
 
@@ -56,7 +66,7 @@ impl Historique {
         if self.faits.len() == PAS {
             self.faits.pop_front();
         }
-        self.faits.push_back(depart.clone());
+        self.faits.push_back(Pas { doc: depart.clone(), boucle: None });
         self.refaits.clear();
     }
 
@@ -71,6 +81,25 @@ impl Historique {
         self.poser(doc);
         *doc = nouveau;
         true
+    }
+
+    /// Un geste sur le temps, qui a pu déplacer aussi la boucle : il compte même s'il n'a déplacé qu'elle.
+    pub fn faire_avec_la_boucle(&mut self, doc: &mut Document, nouveau: Document, boucle: &mut Boucle, neuve: Boucle) -> bool {
+        let seule = meme(doc, &nouveau) && *boucle != neuve;
+        if seule {
+            self.poser(doc);
+        }
+        let change = self.faire(doc, nouveau) || seule;
+        self.retenir_la_boucle(std::mem::replace(boucle, neuve), neuve);
+        change
+    }
+
+    /// Le dernier pas a déplacé la boucle ; plusieurs valeurs d'un même geste ne retiennent que la première.
+    pub fn retenir_la_boucle(&mut self, avant: Boucle, apres: Boucle) {
+        let pose = self.geste.as_ref().is_none_or(|g| g.pose);
+        if let Some(pas) = self.faits.back_mut().filter(|p| pose && avant != apres && p.boucle.is_none()) {
+            pas.boucle = Some(avant);
+        }
     }
 
     /// La valeur suivante d'un geste qui continue. `f` part toujours du document de son début : rien ne s'accumule, et il n'a qu'un pas.
@@ -120,21 +149,22 @@ impl Historique {
         }
     }
 
-    pub fn annuler(&mut self, doc: &mut Document) -> bool {
+    pub fn annuler(&mut self, doc: &mut Document, boucle: &mut Boucle) -> bool {
         let pas = self.faits.pop_back();
-        self.aller(doc, pas, |h, d| h.refaits.push(d))
+        self.aller(doc, boucle, pas, |h, p| h.refaits.push(p))
     }
 
-    pub fn refaire(&mut self, doc: &mut Document) -> bool {
+    pub fn refaire(&mut self, doc: &mut Document, boucle: &mut Boucle) -> bool {
         let pas = self.refaits.pop();
-        self.aller(doc, pas, |h, d| h.faits.push_back(d))
+        self.aller(doc, boucle, pas, |h, p| h.faits.push_back(p))
     }
 
-    fn aller(&mut self, doc: &mut Document, pas: Option<Document>, ranger: impl FnOnce(&mut Self, Document)) -> bool {
+    fn aller(&mut self, doc: &mut Document, boucle: &mut Boucle, pas: Option<Pas>, ranger: impl FnOnce(&mut Self, Pas)) -> bool {
         self.geste = None;
         let Some(pas) = pas else { return false };
-        let la = restaurer(doc, pas);
-        ranger(self, std::mem::replace(doc, la));
+        let la = restaurer(doc, pas.doc);
+        let boucle = pas.boucle.map(|b| std::mem::replace(boucle, b));
+        ranger(self, Pas { doc: std::mem::replace(doc, la), boucle });
         if let Some(lot) = &mut self.lot {
             (lot.depart, lot.pose) = (doc.clone(), false);
         }

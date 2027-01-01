@@ -11,15 +11,19 @@ pub mod croises;
 pub mod groupes;
 pub mod historique;
 pub mod midi;
+pub mod notes;
 pub mod objets;
 pub mod place;
 pub mod recouvre;
 pub mod reglages;
 pub mod selection;
 pub mod tempo;
+pub mod temps;
+pub mod trous;
+pub mod zone;
 
 pub use copie::Atelier;
-pub use historique::Historique;
+pub use historique::{Boucle, Historique};
 use objekat_modele::Id;
 pub use selection::Selection;
 use std::fmt;
@@ -54,6 +58,8 @@ pub enum Refus {
     InfiniAvecTempo,
     /// I-GRP-01
     ParentsDifferents,
+    /// M-EDI-20
+    TempsDansUneBoucle,
 }
 
 impl Refus {
@@ -103,6 +109,7 @@ impl fmt::Display for Refus {
                 f.write_str("a group with its own tempo cannot be infinite: group.set_own_tempo on=false first")
             }
             Self::ParentsDifferents => f.write_str("the objects are not in the same group"),
+            Self::TempsDansUneBoucle => f.write_str("no time is inserted or removed inside a looping group"),
         }
     }
 }

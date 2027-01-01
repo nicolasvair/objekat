@@ -24,6 +24,16 @@ impl Selection {
         }
     }
 
+    /// Des objets et des commentaires pris du même geste.
+    pub fn prendre_ensemble(&mut self, ids: &[Id], commentaires: Vec<Id>) {
+        self.prendre(ids);
+        self.commentaires = commentaires;
+    }
+
+    pub fn lacher_les_commentaires(&mut self) {
+        self.commentaires.clear();
+    }
+
     /// Après une coupe : le morceau qui prend la place d'un objet sélectionné.
     pub fn suivre(&mut self, paires: &[(Id, Id)]) {
         for (de, vers) in paires {
@@ -69,8 +79,8 @@ impl Selection {
         *self = Self::default();
     }
 
-    /// ⌘A : le contenu du groupe où l'on est, commentaires compris ; sinon le premier niveau.
-    pub fn tout_prendre(&mut self, doc: &Document) {
+    /// ⌘A : le contenu du groupe où l'on est, commentaires compris ; sinon le premier niveau. Vrai si c'était dans un groupe.
+    pub fn tout_prendre(&mut self, doc: &Document) -> bool {
         let vivants = self.objets(doc);
         let parent = |id: &Id| arbre::chemin(doc, *id).iter().rev().nth(1).map(|g| g.id);
         let cadre = vivants.first().and_then(parent).filter(|g| vivants.iter().all(|id| parent(id) == Some(*g)));
@@ -81,6 +91,7 @@ impl Selection {
         self.croises.clear();
         self.objets = objets.iter().map(|o| o.id).collect();
         self.commentaires = commentaires.iter().filter_map(|c| c.id).collect();
+        cadre.is_some()
     }
 
     /// Les objets sélectionnés, dans l'ordre du projet.

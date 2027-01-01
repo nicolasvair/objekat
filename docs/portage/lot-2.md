@@ -1,6 +1,6 @@
 # Lot 2 : éditer et annuler
 
-1er janvier 2027. **Acceptée en entier le 1er janvier 2027.** Étapes A, B et C faites. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+1er janvier 2027. **Acceptée en entier le 1er janvier 2027.** Étapes A à D faites, et E sauf « réunir ». Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 Décidé d'avance : le **format 61** (carte de tempo) se porte en premier.
 
 **Fini quand** les scénarios du point 6 sont verts sur macOS, Linux et Windows ; qu'une même suite de gestes donne le même projet dans les
@@ -121,6 +121,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | B | `memes_gestes.py` : 16 suites et 416 gestes de plus (poser, sélectionner, régler, enlever, dont 240 au hasard), pareil après chacun. |
 | C | `memes_gestes.py` : 84 suites et 1907 gestes de plus (déplacer, rogner, couper, recouvrir, croiser, dont 1462 au hasard), pareil. Mille gestes au hasard en `cargo test` : toujours vrai après chacun, tout annulé, tout refait. `crossfade_grab` vert. |
 | D | `memes_gestes.py` : 53 suites et 1567 gestes de plus (grouper, dissoudre, entrer, sortir, boucler, infini, vitesse, clip MIDI, dont 1151 au hasard), pareil hors écarts ci-dessous. Les mille gestes au hasard en font autant. `object_add_group` et `object_loop_tempo` verts. |
+| E, première moitié (zones, curseur, boucle, insérer, refermer, dupliquer) | `memes_gestes.py` : 96 suites et 2916 gestes de plus, dont 2010 au hasard, pareil hors écarts ci-dessous. Les gestes de zone entrent dans les mille gestes au hasard. `test_insert_time` et `test_comment_carve` traduits. `duplicate_time` vert. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
 
@@ -129,7 +130,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 - **FLAC** : l'app Swift compte le dernier bloc entier, même à moitié plein ; un son de 1,5 s y mesure 1,567 s. L'app Rust lit la vraie durée.
 - **Sélection** : un objet disparu (annuler sa pose) n'est plus sélectionné ; l'app Swift garde son identifiant.
 - **Fondu droit** : changer la courbure d'un fondu droit ne change rien, donc ne fait pas de pas d'annulation (l'app Swift en fait un).
-- `object.add` refuse ce qui n'est ni WAV, ni AIFF, ni FLAC (L2-4) ; `selection.delete` refuse `option` jusqu'à l'étape E.
+- `object.add` refuse ce qui n'est ni WAV, ni AIFF, ni FLAC (L2-4) .
 
 Écarts de l'étape C :
 
@@ -151,6 +152,19 @@ dans le code, elle est maintenant dans la spec (I-GRP-04).
   **À corriger dans `main`.**
 - **Réponses fausses de l'API Swift**, le projet étant juste : `group.create` dans un groupe fermé dit « no group created », `group.disband`
   compte mal un groupe imbriqué, `midi.add_note` rend une autre note quand la prise était partagée.
+
+Écarts de l'étape E :
+
+- **Fondu plus long que l'objet** : ce qui reste d'un objet recouvert peut en garder un dans l'app Swift ; l'app Rust le raccourcit (M-CRB-14).
+  **À corriger dans `main`.**
+- **« Copier les plugins » en dupliquant du temps** : si la zone finit dans l'objet, l'app Swift laisse la copie liée à l'original ; l'app
+  Rust la rend indépendante (M-EDI-24). **À corriger dans `main`.**
+- **Dupliquer un groupe ouvert et un objet plus bas** : l'app Swift pose la copie du second sur une autre ligne. **À corriger dans `main`.**
+- **Une zone glissée là où elle ne peut pas aller** : rien ne change ; l'app Swift laisse les coupes faites aux bornes. **À corriger dans `main`.**
+- **Temps verrouillé** : la zone reste avec son contenu ; l'app Swift la déplace seule.
+- **Ordre** : l'app Swift pose ce qu'une zone emporte dans un ordre tiré au hasard, et le résultat en dépend quand ça se recouvre. L'app Rust
+  suit l'ordre de l'écran.
+- **Réponse fausse de l'API Swift** : `timesel.duplicate_time` sur un objet caché dans un groupe fermé rend l'original comme si c'était la copie.
 
 À trancher plus tard : un infini qui **entre dans un groupe** le reste, dans les deux apps, alors que M-GRP-12 le réserve au premier niveau.
 
@@ -175,6 +189,9 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Vitesse | 0,10 ms | 0,3 Mo |
 | Rendre infini, tout en haut | 0,30 ms | 38 Mo |
 | Annuler | 0,06 ms au plus | |
+| Zone d'une ligne : effacer, répéter, glisser | 0,6 à 0,9 ms | 1,5 Mo au plus |
+| Zone d'une ligne : refermer, insérer, dupliquer | 1,5 à 1,9 ms | 1,2 Mo au plus |
+| Zone de toutes les lignes | 8 à 30 ms | 60 Mo au plus (refermer : tout se déplace) |
 
 Changer le tempo déplace tout : 0,75 ms et 2 Mo par pas pour 1 043 objets, soit 104 Mo pour 50 pas. Un infini neuf aussi, quand
 toutes les lignes sont sous la sienne. Le plafond de 20 Mo vise les gestes sur un objet.

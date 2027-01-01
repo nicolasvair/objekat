@@ -4,7 +4,7 @@ use crate::courbes::{Cible, Commentaire};
 use crate::midi::{Canal, Cotes, Entree, ReglagesEntrees};
 use crate::objet::{Genre, Objet};
 use crate::{Document, Id};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// Les mots des noms par défaut, dans la langue de l'interface.
@@ -195,6 +195,21 @@ pub fn groupe_a_la_ligne(doc: &Document, affichee: i64) -> Option<(Id, i64)> {
 pub fn ligne_de_base(doc: &Document, affichee: i64) -> i64 {
     let etage = Etage::de(&doc.items);
     (0..512).find(|b| b + etage.dessus(*b) >= affichee).unwrap_or(512)
+}
+
+/// La dernière ligne que la timeline dessine : une de plus que celles du premier niveau.
+pub fn derniere_ligne(doc: &Document) -> i64 {
+    let base = doc.items.iter().map(|o| o.lane).max().unwrap_or(0) + 1;
+    base + Etage::de(&doc.items).dessus(base)
+}
+
+/// Les lignes où vivent des objets : toutes, sauf les rangées de courbes.
+pub fn lignes_d_objets(doc: &Document) -> BTreeSet<i64> {
+    let mut out: BTreeSet<i64> = (0..=derniere_ligne(doc)).collect();
+    for l in lignes(doc).iter().filter(|l| l.objet.automation_open) {
+        (l.affichee + 1..=l.affichee + l.ouvre).for_each(|r| _ = out.remove(&r));
+    }
+    out
 }
 
 /// Des frères dans un même cadre : ce que chacun ouvre, et ce que cela pousse vers le bas.

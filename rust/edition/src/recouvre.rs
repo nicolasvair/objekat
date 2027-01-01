@@ -122,7 +122,7 @@ fn morceau_droit(a: &mut Atelier, o: &Objet, de: f64) -> Objet {
 }
 
 /// Vide `de`..`jusqu` du contenu d'un groupe, à toute profondeur. Sa fenêtre ne change pas.
-fn creuser(a: &mut Atelier, groupe: Id, de: f64, jusqu: f64) {
+pub(crate) fn creuser(a: &mut Atelier, groupe: Id, de: f64, jusqu: f64) {
     let Some(g) = a.doc.trouver(groupe) else { return };
     let enfants = g.enfants().to_vec();
     let cadre = tempo::cadre_dans(&a.doc, groupe);

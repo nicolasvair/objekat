@@ -4,7 +4,10 @@ use objekat_edition::copie::Choix;
 use objekat_edition::croises::{self, Blocage, Demande};
 use objekat_edition::historique::{Historique, PAS, meme};
 use objekat_edition::objets::{self, Place};
-use objekat_edition::{Atelier, Refus, Selection, allure, arbre, coupe, groupes, midi, place, recouvre, reglages, tempo};
+use objekat_edition::zone::Zone;
+use objekat_edition::{
+    Atelier, Refus, Selection, allure, arbre, coupe, groupes, midi, place, recouvre, reglages, tempo, temps, zone,
+};
 use objekat_modele::document::Grille;
 use objekat_modele::montre::{self, Mots};
 use objekat_modele::objet::Plugin;
@@ -117,7 +120,7 @@ fn one_gesture_is_one_step() {
     let (mut h, mut d) = (Historique::default(), projet(json!([son(1, 0, 0.0, 1.0)])));
     let rien = d.clone();
     assert!(!h.faire(&mut d, rien) && !h.peut_annuler()); // un geste qui ne change rien
-    assert!(!h.annuler(&mut d) && !h.refaire(&mut d));
+    assert!(!h.annuler(&mut d, &mut None) && !h.refaire(&mut d, &mut None));
 
     let plus = bouger(&d, 1.0);
     assert!(h.faire(&mut d, plus));
@@ -125,7 +128,7 @@ fn one_gesture_is_one_step() {
         h.suivre("bouger", &mut d, |d| Ok::<_, ()>(bouger(d, x))).unwrap(); // toujours depuis le départ
     }
     assert_eq!((voir(&d, 1).0, h.profondeur()), (6.0, 2));
-    assert!(h.annuler(&mut d));
+    assert!(h.annuler(&mut d, &mut None));
     assert_eq!(voir(&d, 1).0, 1.0);
 
     // Un glisser revenu à son départ ne laisse aucun pas, et rend ce qui pouvait être refait.
@@ -133,7 +136,7 @@ fn one_gesture_is_one_step() {
     assert!(!h.peut_refaire());
     h.suivre("bouger", &mut d, |d| Ok::<_, ()>(d.clone())).unwrap();
     assert_eq!((h.profondeur(), h.peut_refaire()), (1, true));
-    assert!(h.refaire(&mut d));
+    assert!(h.refaire(&mut d, &mut None));
     assert_eq!(voir(&d, 1).0, 6.0);
 
     for _ in 0..PAS + 10 {
@@ -150,7 +153,7 @@ fn settings_are_not_undone_and_a_batch_is_one_step() {
     h.faire(&mut d, lent);
     d.regler_grille(Grille::Temps);
     d.regler_aimant(false);
-    h.annuler(&mut d);
+    h.annuler(&mut d, &mut None);
     assert_eq!((d.carte(), d.grid_mode, d.snap_enabled), (a(120.0), Grille::Temps, false));
 
     h.ouvrir(&d);
@@ -160,7 +163,7 @@ fn settings_are_not_undone_and_a_batch_is_one_step() {
     }
     h.fermer(&d);
     assert_eq!(h.profondeur(), 1);
-    h.annuler(&mut d);
+    h.annuler(&mut d, &mut None);
     assert_eq!((voir(&d, 1).0, h.peut_annuler()), (0.0, false));
 
     // Un lot dont le résultat est le départ n'a rien fait.
@@ -203,9 +206,9 @@ fn undoing_everything_gives_the_start_back() {
         }
         let (arrivee, pas) = (d.texte(), h.profondeur());
         assert!(pas > 10);
-        while h.annuler(&mut d) {}
+        while h.annuler(&mut d, &mut None) {}
         assert_eq!(d.texte(), depart);
-        while h.refaire(&mut d) {}
+        while h.refaire(&mut d, &mut None) {}
         assert_eq!((d.texte(), h.profondeur()), (arrivee, pas));
     }
 }
@@ -687,7 +690,10 @@ fn a_thousand_gestures_keep_the_project_sound() {
             d.parcourir(&mut |o| tous.push(o.id));
             let Some(qui) = (!tous.is_empty()).then(|| tous[hasard(tous.len() as u64) as usize]) else { break };
             let (t, ligne, duree) = (hasard(14000) as f64 / 1000.0 - 1.0, hasard(5) as i64, 0.02 + hasard(5000) as f64 / 1000.0);
-            let (geste, mut suite) = (hasard(13), vec![qui]);
+            let (geste, mut suite) = (hasard(18), vec![qui]);
+            let (debut, mut lignes) = (t.max(0.0), std::collections::BTreeSet::from([ligne]));
+            lignes.extend((0..hasard(4) as i64).map(|i| ligne + i));
+            let zone = Zone { debut, fin: debut + duree, lignes, regle: hasard(4) == 0 };
             let mut a = Atelier::new(&d, &mut ids, &mots);
             a.choix = [Choix::Lier, Choix::Copier, Choix::Rien][hasard(3) as usize];
             match geste {
@@ -718,6 +724,17 @@ fn a_thousand_gestures_keep_the_project_sound() {
                 9 => _ = groupes::faire_sortir(&mut a, &[qui], ligne),
                 10 => _ = groupes::regler_l_infini(&mut a, &[qui], hasard(2) == 0),
                 11 => _ = allure::regler_la_vitesse(&mut a, qui, duree),
+                12..=16 => {
+                    let reunir = hasard(2) == 0;
+                    match geste {
+                        12 => _ = zone::effacer(&mut a, &zone),
+                        13 => _ = temps::refermer(&mut a, &zone, reunir),
+                        14 => _ = temps::inserer(&mut a, &zone, reunir),
+                        15 => _ = temps::dupliquer_la_zone(&mut a, &zone, reunir),
+                        _ => _ = zone::glisser(&mut a, &zone, t - 5.0, ligne - 2, reunir),
+                    }
+                    suite.clear();
+                }
                 _ => {
                     let son: Value =
                         avec(modele.clone(), json!({"id": (a.ids)().to_string(), "startTime": t, "duration": duree}));
@@ -736,9 +753,9 @@ fn a_thousand_gestures_keep_the_project_sound() {
             verifier(&d, &format!("geste {geste} à {t}"));
         }
         let (arrivee, pas) = (d.texte(), h.profondeur());
-        while h.annuler(&mut d) {}
+        while h.annuler(&mut d, &mut None) {}
         assert_eq!(d.texte(), depart.texte());
-        while h.refaire(&mut d) {}
+        while h.refaire(&mut d, &mut None) {}
         assert_eq!((d.texte(), h.profondeur()), (arrivee, pas));
     }
 }
