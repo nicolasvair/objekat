@@ -66,6 +66,9 @@ with ObjekatClient(SOCK) as c:
         return {o["id"]: o for o in cmd("object.list")["objects"]}
 
     def children(gid):
+        # `object.list` only shows the content of an OPEN group, and only one group is open per lane
+        # (I-TIM-32): the two halves of a cut exclude each other, so each is opened when it is read.
+        cmd("group.expand", id=gid, expanded=True)
         return sorted((o for o in listing().values() if o["parent"] == gid),
                       key=lambda o: (o["lane"], o["start"]))
 
@@ -111,8 +114,10 @@ with ObjekatClient(SOCK) as c:
           str((lst[L]["start"], lst[L]["duration"])))
     check("A2 right window 10.35..10.7", near(lst[R]["start"], 10.35) and near(lst[R]["duration"], 0.35),
           str((lst[R]["start"], lst[R]["duration"])))
-    cmd("group.expand", id=R, expanded=True)
-    lch, rch = children(L), children(R)
+    lch = children(L)
+    rch = children(R)
+    check("A2 only one half is open at a time (I-TIM-32)",
+          {o["parent"] for o in listing().values() if o["parent"]} == {R})
     check("A3 left keeps its children WHOLE (ids, durations)",
           sorted(o["id"] for o in lch) == sorted([X, Y]) and all(near(o["duration"], 0.4) for o in lch),
           str([(o["id"][:4], o["duration"]) for o in lch]))
@@ -147,7 +152,6 @@ with ObjekatClient(SOCK) as c:
     # ------------------------------------------------------------------ C. deep cut, then heal
     pieces = cmd("object.split_at", seconds=10.35, ids=[G])["ids"]
     R2 = [p for p in pieces if p != G][0]
-    cmd("group.expand", id=R2, expanded=True)
     lch, rch = children(G), children(R2)
     check("C1 a deep cut distributes the children (halves, not whole)",
           all(o["duration"] < 0.4 - 1e-6 for o in lch + rch), str([(o["duration"]) for o in lch + rch]))
@@ -171,10 +175,11 @@ with ObjekatClient(SOCK) as c:
     groups_before = sorted(o["id"] for o in listing().values() if o["kind"] == "group")
     cut = cmd("object.split_at", seconds=20.2, ids=[P])
     P2 = [p for p in cut["ids"] if p != P][0]
-    groups_cut = [o for o in listing().values() if o["kind"] == "group"]
-    check("D1 the deep cut split the sub-group too", len(groups_cut) == len(groups_before) + 2,
-          "%d -> %d groups" % (len(groups_before), len(groups_cut)))
+    subs = [[o["id"] for o in children(g) if o["kind"] == "group"] for g in (P, P2)]
+    check("D1 the deep cut split the sub-group too",
+          subs[0] == [sub] and len(subs[1]) == 1 and subs[1] != [sub], str(subs))
     r = cmd("group.heal", ids=[P, P2])
+    cmd("group.expand", id=P, expanded=True)
     groups_after = sorted(o["id"] for o in listing().values() if o["kind"] == "group")
     check("D2 the sub-groups were healed with their parent", groups_after == groups_before,
           "%s vs %s" % (len(groups_after), len(groups_before)))
