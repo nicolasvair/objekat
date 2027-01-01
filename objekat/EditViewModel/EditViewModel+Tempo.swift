@@ -47,9 +47,24 @@ extension EditViewModel {
         return frame(inside: g, above: tempoFrame(of: id))
     }
 
+    /// The display rows that show a group's own bars (I-TMP-09): those it opens, for its children or for its curves, which
+    /// follow its tempo as they do. In display order, a group before those it holds.
+    var ownGridRows: [(id: UUID, rows: ClosedRange<Int>, frame: TempoFrame)] {
+        laneEntries.compactMap { e in
+            guard let own = e.item.ownTempo, e.expandedSpan > 0 else { return nil }
+            return (e.item.id, (e.displayLane + 1)...(e.displayLane + e.expandedSpan), own)
+        }
+    }
+
     /// What an object laid on this display row follows: the innermost open group there.
     func tempoFrame(atDisplayLane lane: Int) -> TempoFrame {
         tempoFrame(inside: pastePlacement(targetDL: lane, anchorDL: lane, snapshot: laneEntries).groupID)
+    }
+
+    /// The grid drawn on this display row: there, a group's curves have its bars too.
+    func gridFrame(atDisplayLane lane: Int) -> TempoFrame {
+        let curves = laneEntries.last { $0.item.automationOpen && $0.item.ownTempo != nil && lane > $0.displayLane && lane <= $0.displayLane + $0.expandedSpan }
+        return curves?.item.ownTempo ?? tempoFrame(atDisplayLane: lane)
     }
 
     /// The crotchets of the clip `id`, laid at `start`, held between two instants counted in seconds from that start.

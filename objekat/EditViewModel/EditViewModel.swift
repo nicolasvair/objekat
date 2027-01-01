@@ -1972,7 +1972,7 @@ final class EditViewModel {
         switch place {
         case .project: return projectFrame
         case .object(let id): return tempoFrame(of: id)
-        case .row(let lane): return tempoFrame(atDisplayLane: lane)
+        case .row(let lane): return gridFrame(atDisplayLane: lane)
         }
     }
 

@@ -462,7 +462,9 @@ extension CommandRegistry {
                           ParamSpec("pick", "array<int>", required: false, "Ranks of points."),
                           ParamSpec("signature", "int", required: false, "Rank of a change of signature."),
                           ParamSpec("zone", "array<number>", required: false, "[from, to], in crotchets."),
-                          ParamSpec("act", "string", required: false, "'delete', 'copy', 'cut' or 'paste'.")],
+                          ParamSpec("act", "string", required: false, "'delete', 'copy', 'cut' or 'paste'; 'mark': a marker of signature near 'at'; 'sign': 'choice' on the one selected."),
+                          ParamSpec("at", "number", required: false, "With 'mark', in crotchets."),
+                          ParamSpec("choice", "string", required: false, "With 'sign': '3/4'.")],
                  undo: .handled) { p in
             let vm = try CommandContext.shared.requireViewModel()
             if let show = try p.optionalBool("show") { vm.showsTempoBand = show }
@@ -481,9 +483,20 @@ extension CommandRegistry {
             case "copy": vm.performCopyShortcut()
             case "cut": vm.performCutShortcut()
             case "paste": vm.performPasteShortcut()
+            case "mark": vm.addSignatureMarker(near: try p.double("at"), on: vm.tempoPick?.carrier)
+            case "sign":
+                if let pick = vm.tempoPick, let rank = pick.signature, let s = EditViewModel.timeSignature(from: try p.string("choice")) {
+                    vm.setSignature(rank, s.numerator, s.denominator, on: pick.carrier)
+                }
             default: break
             }
-            return .object(["shown": .bool(vm.showsTempoBand), "picked": .array((vm.tempoPick?.points.sorted() ?? []).map { .int($0) }),
+            // The rows drawn with a group's own bars, and the tempo the snap follows on each.
+            let rows: [JSONValue] = vm.ownGridRows.map { g in
+                .object(["group": .string(g.id.uuidString), "from": .int(g.rows.lowerBound), "to": .int(g.rows.upperBound), "bpm": .number(g.frame.map.points[0].bpm),
+                         "snap_bpm": .array(g.rows.map { .number(vm.gridFrame(atDisplayLane: $0).map.points[0].bpm) })])
+            }
+            return .object(["shown": .bool(vm.showsTempoBand), "signature": vm.tempoPick?.signature.map { .int($0) } ?? .null, "grid_rows": .array(rows),
+                            "picked": .array((vm.tempoPick?.points.sorted() ?? []).map { .int($0) }),
                             "has_pick": .bool(vm.tempoPick != nil)])
         }
 

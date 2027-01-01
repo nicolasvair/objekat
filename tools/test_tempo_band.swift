@@ -31,13 +31,16 @@ enum TempoBandTest {
         check("a passage at the tempo and signature that hold: nothing", plain.passage(4..<8, bpm: 120, signature: (4, 4)) == plain)
 
         // I-TMP-05, the changes of signature.
-        let c = plain.changingSignature(at: 16, 3, 4)
+        let marked = plain.markingSignature(at: 16), c = marked.settingSignature(1, 3, 4)
+        check("a marker says what holds", marked.signatures == S([(0, 4, 4), (16, 4, 4)]) && marked.barIndex(atBeat: 20) == plain.barIndex(atBeat: 20))
+        check("none at the start, nor where there is one", plain.markingSignature(at: 0) == plain && c.markingSignature(at: 16) == c)
         check("a change of signature", c.signatures == S([(0, 4, 4), (16, 3, 4)]))
         check("carried to a bar line, counted without it", c.movingSignature(1, near: 26.5).signatures == S([(0, 4, 4), (28, 3, 4)]), c.movingSignature(1, near: 26.5).signatures)
-        check("never onto the start, nor onto another", c.movingSignature(1, near: 0.4) == c && c.changingSignature(at: 32, 5, 4).movingSignature(2, near: 16).signatures.count == 3)
+        check("never onto the start, nor onto another", c.movingSignature(1, near: 0.4) == c && c.markingSignature(at: 28).settingSignature(2, 5, 4).movingSignature(2, near: 16).signatures.count == 3)
         check("taken away; the first one stays", c.removingSignature(1) == plain && c.removingSignature(0) == c)
-        check("the one that holds is changed in place", c.changingSignature(at: 16, 6, 8).signatures == S([(0, 4, 4), (16, 6, 8)]))
-        check("changed back to the one before it: gone", c.changingSignature(at: 16, 4, 4) == plain)
+        check("the one that holds is changed in place", c.settingSignature(1, 6, 8).signatures == S([(0, 4, 4), (16, 6, 8)]))
+        check("given back the one before it: the marker stays", c.settingSignature(1, 4, 4) == marked)
+        check("the first one is set like the others", plain.settingSignature(0, 3, 4).signatures == S([(0, 3, 4)]))
 
         // The hand under a ramp: the point stays where the hand is.
         let m = TempoMap(points: P([(0, 100), (16, 140), (32, 80), (32, 120), (64, 90)]))

@@ -16,8 +16,6 @@ struct TransportView: View {
     let onStop: () -> Void
     let onRecord: () -> Void
 
-    private let timeSigOptions = EditViewModel.commonTimeSignatures
-
     @State private var bpmText: String = "120"
     @FocusState private var bpmFocused: Bool
     /// Fallback for ⌘↑/⌘↓ (±10) while the field editor holds first responder: macOS binds Cmd+Up/Down
@@ -249,25 +247,6 @@ struct TransportView: View {
                 }
             }
 
-            // Time signature
-            Menu {
-                ForEach(timeSigOptions, id: \.self) { sig in
-                    Button(sig) {
-                        let parts = sig.split(separator: "/")
-                        if parts.count == 2, let n = Int(parts[0]), let d = Int(parts[1]) {
-                            viewModel.applyTimeSigAtCursor(numerator: n, denominator: d)
-                        }
-                    }
-                }
-            } label: {
-                SignatureAtCursorText(viewModel: viewModel)
-                    .font(.system(size: 11).monospacedDigit())
-                    .frame(width: 28)
-            }
-            .menuStyle(.borderlessButton)
-            .frame(width: 36)
-            .help(L("transport.signature.help"))
-
             Divider().frame(height: 20)
 
             ToolPickerButtons(viewModel: viewModel, initialsOnly: density >= .toolInitials)
@@ -374,17 +353,6 @@ private struct TempoUnderHeadText: View {
                 .foregroundStyle(.tertiary)
                 .frame(minWidth: 40, alignment: .trailing)
                 .padding(.horizontal, 4)
-        }
-    }
-}
-
-/// The signature that holds at the cursor (I-TMP-05).
-private struct SignatureAtCursorText: View {
-    let viewModel: EditViewModel
-    var body: some View {
-        WithPerceptionTracking {
-            let sig = viewModel.tempoMap.signature(atBeat: viewModel.projectFrame.beat(at: viewModel.cursorPosition))
-            Text(verbatim: "\(sig.numerator)/\(sig.denominator)")
         }
     }
 }

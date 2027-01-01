@@ -455,7 +455,7 @@ extension CommandRegistry {
         }
 
         register("project.set_time_signature",
-                 summary: "Sets the project's time signature, as the transport's menu does. A bar lasts what the fraction says "
+                 summary: "Sets the project's time signature, that of its first marker. A bar lasts what the fraction says "
                         + "(6/8 = three crotchets, its beats quavers): the grid is redrawn, no object moves. Undoable. "
                         + "Answers the signature and the length of a bar and of a beat, in seconds.",
                  params: [ParamSpec("numerator", "integer", "1 to 64."), ParamSpec("denominator", "integer", "1, 2, 4, 8, 16 or 32.")],
@@ -500,7 +500,7 @@ extension CommandRegistry {
 
         register("project.set_tempo_passage",
                  summary: "Gives a passage a tempo, a signature, or both; what held before resumes at its end (the menu's "
-                        + "'Tempo and time signature of passage'). One undo step. Answers like project.tempo_map, for the group if one is given.",
+                        + "'Tempo of passage' and 'Time signature of passage'). One undo step. Answers like project.tempo_map, for the group if one is given.",
                  params: [ParamSpec("from", "number", "Its start, in crotchets."), ParamSpec("to", "number", "Its end, in crotchets."),
                           ParamSpec("bpm", "number", required: false, "Clamped to [20, 300]."),
                           ParamSpec("numerator", "int", required: false, "With 'denominator'."),

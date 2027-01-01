@@ -21467,19 +21467,42 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo and Time Signature of Passage…"
+            "value": "Tempo of Passage…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo y compás del pasaje…"
+            "value": "Tempo del pasaje…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo et mesure du passage…"
+            "value": "Tempo du passage…"
+          }
+        }
+      }
+    },
+    "menu.tempo.passage.signature": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time Signature of Passage"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compás del pasaje"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mesure du passage"
           }
         }
       }
@@ -21490,19 +21513,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Change Time Signature Here…"
+            "value": "Create a time signature marker"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cambiar el compás aquí…"
+            "value": "Crear un marcador de compás"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Changer la mesure ici…"
+            "value": "Créer un marqueur de mesure"
           }
         }
       }
@@ -21513,42 +21536,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delete Time Signature Change"
+            "value": "Delete the time signature marker"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eliminar el cambio de compás"
+            "value": "Eliminar el marcador de compás"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer le changement de mesure"
-          }
-        }
-      }
-    },
-    "menu.tempo.signature.edit": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit Time Signature…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modificar el compás…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modifier la mesure…"
+            "value": "Supprimer le marqueur de mesure"
           }
         }
       }
@@ -34111,29 +34111,6 @@
         }
       }
     },
-    "tempo.field.signature": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Signature"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compás"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesure"
-          }
-        }
-      }
-    },
     "tempo.field.tempo": {
       "extractionState": "manual",
       "localizations": {
@@ -34278,19 +34255,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "What held before resumes at the end of the passage. A field left as it is changes nothing."
+            "value": "What held before resumes at the end of the passage."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lo que valía antes se reanuda al final del pasaje. Un campo sin modificar no cambia nada."
+            "value": "Lo que valía antes se reanuda al final del pasaje."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce qui valait avant reprend à la fin du passage. Un champ inchangé ne change rien."
+            "value": "Ce qui valait avant reprend à la fin du passage."
           }
         }
       }
@@ -34301,19 +34278,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo and time signature of the passage"
+            "value": "Tempo of the passage"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo y compás del pasaje"
+            "value": "Tempo del pasaje"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempo et mesure du passage"
+            "value": "Tempo du passage"
           }
         }
       }
@@ -34324,65 +34301,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The tempo or the time signature could not be read. Examples: 96 and 3/4."
+            "value": "The tempo could not be read. Example: 96."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se ha podido leer el tempo o el compás. Ejemplos: 96 y 3/4."
+            "value": "No se ha podido leer el tempo. Ejemplo: 96."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le tempo ou la mesure n'a pas pu être lu. Exemples : 96 et 3/4."
-          }
-        }
-      }
-    },
-    "tempo.signature.info": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The new time signature holds until the next change."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El nuevo compás vale hasta el cambio siguiente."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La nouvelle mesure vaut jusqu'au changement suivant."
-          }
-        }
-      }
-    },
-    "tempo.signature.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Time signature change"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cambio de compás"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changement de mesure"
+            "value": "Le tempo n'a pas pu être lu. Exemple : 96."
           }
         }
       }
@@ -35280,29 +35211,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arrêter l'enregistrement"
-          }
-        }
-      }
-    },
-    "transport.signature.help": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Time signature at the cursor"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compás en el cursor"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mesure au curseur"
           }
         }
       }

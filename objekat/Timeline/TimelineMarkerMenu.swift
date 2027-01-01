@@ -66,11 +66,7 @@ func buildMarkerBandMenu(vm: EditViewModel,
     // The tempo, from the ruler (I-TMP-02, I-TMP-04, I-TMP-05).
     if inRuler {
         menu.addItem(.separator())
-        if let passage = vm.rulerTempoPassage {
-            addItem(menu, &proxies, L("menu.tempo.passage")) { vm.askTempoPassage(passage, on: nil) }
-        }
-        let bar = vm.tempoMap.barLine(near: vm.projectFrame.beat(at: time))
-        addItem(menu, &proxies, L("menu.tempo.signature.create")) { vm.askTimeSignature(at: bar, on: nil) }
+        addTempoItems(menu, &proxies, vm: vm, carrier: nil, near: vm.projectFrame.beat(at: time), passage: vm.rulerTempoPassage)
         addTempoBandItem(menu, &proxies, vm: vm)
     }
 

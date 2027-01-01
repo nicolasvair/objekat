@@ -61,6 +61,10 @@ def B(a):
     a("debug.tempo_drag", group=g, **{"from": [1, 120], "to": [1, 60]})
     check("B its line dragged: its content follows, the project's tempo does not", pts() == [(0, 60)] and near(heard(a, g), [2, 3, 4, 5]) and a("project.tempo_map")["points"][0]["bpm"] == 120, (pts(), heard(a, g)))
     a("edit.undo"); check("B one step", pts() == [(0, 120)] and near(heard(a, g), [2, 2.5, 3, 3.5]), (pts(), heard(a, g)))
+    rows = lambda: [(r["group"] == g, r["to"] >= r["from"], r["bpm"], set(r["snap_bpm"])) for r in a("debug.tempo_band")["grid_rows"]]
+    a("automation.open", id=g, open=True); a("debug.tempo_drag", group=g, **{"from": [1, 120], "to": [1, 90]})
+    check("B automation open: its rows show its bars, and snap to them, as its tempo is set (I-TMP-09, I-TMP-10)", rows() == [(True, True, 90, {90})], rows())
+    a("edit.undo"); a("automation.open", id=g, open=False); check("B closed: its children's rows do", rows() == [(True, True, 120, {120})], rows())
     r = a("project.set_tempo_passage", group=g, **{"from": 0, "to": 2, "bpm": 60, "numerator": 3, "denominator": 4})
     check("B a passage of the group", near(heard(a, g), [2, 3, 4, 4.5]) and r["signatures"][0]["numerator"] == 3, (r, heard(a, g)))
     a("debug.tempo_band", group=g, pick=[0], act="delete"); check("B delete takes a point of the group", len(pts()) < len(r["points"]) and g in a.objs(), pts())

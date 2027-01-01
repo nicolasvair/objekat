@@ -106,12 +106,25 @@ extension EditViewModel {
         tempoPick = TempoPick(carrier: pick.carrier, points: Set(map.points.indices.filter { zone.contains(map.points[$0].at) }), zone: zone)
     }
 
-    // MARK: Signatures and passages, asked in words
+    // MARK: Signatures and passages
 
-    /// The signature that holds at the cursor (the transport's menu, I-TMP-05): the change that opened it takes the new one.
-    func applyTimeSigAtCursor(numerator: Int, denominator: Int) {
-        let q = projectFrame.beat(at: cursorPosition)
-        applyTempoMap(tempoMap.changingSignature(at: tempoMap.signature(atBeat: q).at, numerator, denominator))
+    /// A marker of signature laid at the bar line nearest to `q`, and selected (I-TMP-05).
+    func addSignatureMarker(near q: Double, on carrier: UUID?) {
+        guard let map = tempoFrame(carrying: carrier)?.map else { return }
+        let at = map.barLine(near: q), next = map.markingSignature(at: at)
+        applyTempoMap(next, to: carrier)
+        tempoPick = TempoPick(carrier: carrier, signature: next.signatures.lastIndex { $0.at <= at + 1e-6 })
+    }
+
+    /// The signature chosen on marker `rank`.
+    func setSignature(_ rank: Int, _ numerator: Int, _ denominator: Int, on carrier: UUID?) {
+        guard let map = tempoFrame(carrying: carrier)?.map else { return }
+        applyTempoMap(map.settingSignature(rank, numerator, denominator), to: carrier)
+    }
+
+    func setPassageSignature(_ range: Range<Double>, _ numerator: Int, _ denominator: Int, on carrier: UUID?) {
+        guard let map = tempoFrame(carrying: carrier)?.map else { return }
+        applyTempoMap(map.passage(range, bpm: nil, signature: (numerator, denominator)), to: carrier)
     }
 
     /// The passage of the ruler's zone, in crotchets of the project.
@@ -126,22 +139,10 @@ extension EditViewModel {
         return hi > lo ? lo..<hi : nil
     }
 
-    /// « Tempo et mesure du passage… » (I-TMP-04, I-TMP-07).
+    /// « Tempo du passage… » (I-TMP-04, I-TMP-07).
     func askTempoPassage(_ range: Range<Double>, on carrier: UUID?) {
-        guard let map = tempoFrame(carrying: carrier)?.map else { return }
-        let bpm = map.bpm(atBeat: range.lowerBound), sig = map.signature(atBeat: range.lowerBound)
-        guard let a = askTempo(title: L("tempo.passage.title"), info: L("tempo.passage.info"),
-                               bpm: TempoText.display(bpm), signature: "\(sig.numerator)/\(sig.denominator)", bpmAsked: true) else { return }
-        applyTempoMap(map.passage(range, bpm: a.bpm, signature: a.signature), to: carrier)
-    }
-
-    /// The signature from the bar line `q` on; `rank`: the change that is there already.
-    func askTimeSignature(at q: Double, on carrier: UUID?) {
-        guard let map = tempoFrame(carrying: carrier)?.map else { return }
-        let sig = map.signature(atBeat: q)
-        guard let a = askTempo(title: L("tempo.signature.title"), info: L("tempo.signature.info"), bpm: "",
-                               signature: "\(sig.numerator)/\(sig.denominator)", bpmAsked: false), let s = a.signature else { return }
-        applyTempoMap(map.changingSignature(at: q, s.numerator, s.denominator), to: carrier)
+        guard let map = tempoFrame(carrying: carrier)?.map, let bpm = askTempo(TempoText.display(map.bpm(atBeat: range.lowerBound))) else { return }
+        applyTempoMap(map.passage(range, bpm: bpm, signature: nil), to: carrier)
     }
 
     static func timeSignature(from text: String) -> (numerator: Int, denominator: Int)? {
@@ -150,45 +151,28 @@ extension EditViewModel {
         return (n, d)
     }
 
-    static let commonTimeSignatures = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "12/8"]
+    /// What the menus offer.
+    static let commonTimeSignatures = ["2/4", "3/4", "4/4", "5/4", "6/4", "7/4", "2/2", "3/8", "5/8", "6/8", "7/8", "9/8", "12/8"]
 
-    /// The question itself; nil: cancelled, or nothing given that can be read. A field left empty changes nothing.
-    private func askTempo(title: String, info: String, bpm: String, signature: String, bpmAsked: Bool)
-        -> (bpm: Double?, signature: (numerator: Int, denominator: Int)?)? {
+    /// The tempo of a passage, asked; nil: cancelled, unreadable, or left as it was shown (a ramp keeps its ramp).
+    private func askTempo(_ shown: String) -> Double? {
+        let title = L("tempo.passage.title"), info = L("tempo.passage.info")
         if cannotAsk(title, info, hint: "use project.set_tempo_passage, or project.set_tempo_map") { return nil }
         guard dialogPolicy == .ask else { recordDialog(title, info, answer: "no"); return nil }
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = info
-        let tempo = NSTextField(string: bpm), sig = NSComboBox()
-        sig.addItems(withObjectValues: Self.commonTimeSignatures)
-        sig.stringValue = signature
-        sig.isEditable = true
-        func row(_ label: String, _ field: NSTextField) -> NSStackView {
-            let name = NSTextField(labelWithString: label)
-            name.alignment = .right
-            name.widthAnchor.constraint(equalToConstant: 70).isActive = true
-            field.widthAnchor.constraint(equalToConstant: 90).isActive = true
-            return NSStackView(views: [name, field])
-        }
-        let rows = NSStackView(views: (bpmAsked ? [row(L("tempo.field.tempo"), tempo)] : []) + [row(L("tempo.field.signature"), sig)])
-        rows.orientation = .vertical
-        rows.alignment = .leading
-        rows.frame = NSRect(x: 0, y: 0, width: 200, height: bpmAsked ? 60 : 28)
-        alert.accessoryView = rows
+        let field = NSTextField(string: shown)
+        field.frame = NSRect(x: 0, y: 0, width: 90, height: 24)
+        alert.accessoryView = field
         alert.addButton(withTitle: L("tempo.apply"))
         alert.addButton(withTitle: L("common.cancel"))
-        alert.window.initialFirstResponder = bpmAsked ? tempo : sig
+        alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        func typed(_ f: NSTextField) -> String { f.stringValue.trimmingCharacters(in: .whitespaces) }
-        let value = bpmAsked && !typed(tempo).isEmpty ? TempoText.parse(typed(tempo)) : nil
-        let read = typed(sig).isEmpty ? nil : Self.timeSignature(from: typed(sig))
-        if (bpmAsked && !typed(tempo).isEmpty && value == nil) || (!typed(sig).isEmpty && read == nil) {
-            refuse(L("tempo.passage.unread"))
-            return nil
-        }
-        // What was only shown is not asked for: a passage of a ramp keeps its ramp when its tempo field was left alone.
-        return (typed(tempo) == bpm ? nil : value.map { TempoText.rounded(min(max($0, 20), 300)) }, bpmAsked && typed(sig) == signature ? nil : read)
+        let typed = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !typed.isEmpty, typed != shown else { return nil }
+        guard let value = TempoText.parse(typed) else { refuse(L("tempo.passage.unread")); return nil }
+        return TempoText.rounded(min(max(value, 20), 300))
     }
 
     // MARK: In words

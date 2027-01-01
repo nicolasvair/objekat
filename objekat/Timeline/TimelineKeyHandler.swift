@@ -1446,7 +1446,7 @@ extension TimelineView {
             }
             let tempoMenu: NSMenu? = MainActor.assumeIsolated {
                 let t = max(0, pos.x / vm.pixelsPerSecond)
-                switch self.tempoTarget(at: pos) {
+                switch self.tempoTarget(at: pos, opening: true) {
                 case .signature(let carrier, let rank): return buildTempoMenu(vm: vm, proxies: &proxies, carrier: carrier, time: t, rank: rank)
                 case .band(let place): return buildTempoMenu(vm: vm, proxies: &proxies, carrier: place.carrier, time: t, rank: nil)
                 case nil: return nil

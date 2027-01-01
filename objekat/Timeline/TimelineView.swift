@@ -615,7 +615,7 @@ struct TimelineView: View {
                 // group's drop lane, so the order between the two is not visible).
 
                 // Grid
-                gridCanvas(inlineBands)
+                gridCanvas()
                 .frame(width: totalDuration * pixelsPerSecond, height: canvasHeight - rulerHeight)
                 .offset(x: 0, y: rulerHeight)
                 .allowsHitTesting(false)
@@ -2421,10 +2421,10 @@ struct TimelineView: View {
 
     // MARK: - The grid
 
-    /// The lines of the grid, the project's on every row but those of an open group that has its own tempo: there its own bars
-    /// stand, numbered from its start (I-TMP-09).
-    private func gridCanvas(_ bands: [InlineGroupBand]) -> some View {
-        let own = viewModel.gridMode == .bpm ? bands.compactMap { b in b.entry.item.ownTempo.map { (rows: b.range, frame: $0) } } : []
+    /// The lines of the grid, the project's on every row but those an open group that has its own tempo gives its own bars,
+    /// numbered from its start (I-TMP-09).
+    private func gridCanvas() -> some View {
+        let own = viewModel.gridMode == .bpm ? viewModel.ownGridRows : []
         return PerceivedCanvas { context, size in
             let snapOn = viewModel.effectiveSnapEnabled
             let isBpm  = viewModel.gridMode == .bpm
@@ -2445,7 +2445,7 @@ struct TimelineView: View {
                 }
             }
             /// `rows` without those a group deeper in the list gives its own bars.
-            func heights(_ rows: ClosedRange<Double>, under inner: ArraySlice<(rows: ClosedRange<Int>, frame: TempoFrame)>) -> [ClosedRange<Double>] {
+            func heights(_ rows: ClosedRange<Double>, under inner: ArraySlice<(id: UUID, rows: ClosedRange<Int>, frame: TempoFrame)>) -> [ClosedRange<Double>] {
                 var out: [ClosedRange<Double>] = [], y = rows.lowerBound
                 for g in inner {
                     let top = Double(g.rows.lowerBound) * laneStep, bottom = Double(g.rows.upperBound + 1) * laneStep

@@ -288,10 +288,20 @@ nonisolated struct TempoMap: Codable, Equatable {
         return q - b.start <= b.end - q ? b.start : b.end
     }
 
-    /// The signature in force from `q` on, until the next change.
-    func changingSignature(at q: Double, _ numerator: Int, _ denominator: Int) -> TempoMap {
-        let kept = signatures.filter { abs($0.at - max(0, q)) >= Self.epsilon }
-        return with(signatures: kept + [.init(at: q, numerator: numerator, denominator: denominator)]).withoutIdleSignatures(near: [q])
+    /// A marker laid at `q`, a bar line: it says what already holds, until it is given another signature.
+    func markingSignature(at q: Double) -> TempoMap {
+        guard q > 0, !hasSignature(at: q) else { return self }
+        let s = signature(atBeat: q)
+        return with(signatures: signatures + [.init(at: q, numerator: s.numerator, denominator: s.denominator)])
+    }
+    func hasSignature(at q: Double) -> Bool { signatures.contains { abs($0.at - max(0, q)) < Self.epsilon } }
+
+    /// Marker `i` given another signature, in force until the next one. It stays even where it changes nothing.
+    func settingSignature(_ i: Int, _ numerator: Int, _ denominator: Int) -> TempoMap {
+        guard signatures.indices.contains(i) else { return self }
+        var list = signatures
+        list[i].numerator = numerator; list[i].denominator = denominator
+        return with(signatures: list)
     }
 
     /// Change `i` carried to the bar line nearest to `q`, the bars counted without it; the first one stays.
