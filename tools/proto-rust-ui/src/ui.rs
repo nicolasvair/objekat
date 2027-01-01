@@ -1,7 +1,11 @@
 //! La fenêtre : gestes, clavier, menus. Aucune règle d'édition ici, elles sont dans `edit`.
 pub mod bench;
+mod look;
+#[cfg(target_os = "macos")]
+mod mac;
 mod paint;
 mod pointer;
+mod symbols;
 
 use crate::edit::{Edge, Editor, MovePlan};
 use crate::layout::{self, Layout, View, Zone};
@@ -18,7 +22,8 @@ use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const RULER_H: f32 = 24.0;
+/// `MarkerBandGeometry.rulerCoreHeight`.
+const RULER_H: f32 = 50.0;
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const REDO_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
@@ -44,6 +49,7 @@ pub struct App {
     layout: Arc<Layout>,
     layout_revision: u64,
     waves: WaveStore,
+    look: look::Look,
     gesture: Option<Gesture>,
     rename: Option<Rename>,
     menu_on: Option<Id>,
@@ -59,10 +65,11 @@ pub struct App {
     message: String,
     show_report: bool,
     show_times: bool,
-    fit_next: bool,
     size: egui::Vec2,
     times: Times,
     bench: Option<bench::Bench>,
+    /// Image à écrire, et combien d'images attendre encore.
+    capture: Option<(PathBuf, u32)>,
 }
 
 /// Où arrive un fichier déposé.
@@ -107,6 +114,9 @@ pub fn setup(ctx: &egui::Context) {
 impl App {
     pub fn new(ctx: &egui::Context) -> Self {
         setup(ctx);
+        let look = look::Look::new(ctx);
+        let window = look.sys(look.system.window).c();
+        ctx.all_styles_mut(|s| s.visuals.panel_fill = window);
         let ctx = ctx.clone();
         let ed = Editor::new(Project::empty());
         Self {
@@ -115,6 +125,7 @@ impl App {
             ed,
             view: View::default(),
             waves: WaveStore::new(move || ctx.request_repaint()),
+            look,
             gesture: None,
             rename: None,
             menu_on: None,
@@ -126,10 +137,10 @@ impl App {
             message: "Déposez un projet ou un son sur la fenêtre.".into(),
             show_report: false,
             show_times: true,
-            fit_next: false,
             size: egui::Vec2::ZERO,
             times: Times::default(),
             bench: None,
+            capture: None,
         }
     }
 
@@ -154,7 +165,6 @@ impl App {
         self.rename = None;
         self.caret = (0.0, 0);
         self.view = View::default();
-        self.fit_next = saved.is_none();
         if let Some((pps, block, x, y)) = saved {
             self.view.pps = pps.clamp(layout::MIN_PPS, layout::MAX_PPS);
             self.view.row_h = (block + layout::GAP).clamp(layout::MIN_ROW, layout::MAX_ROW);
@@ -165,6 +175,36 @@ impl App {
 
     pub fn start_bench(&mut self, bench: bench::Bench) {
         self.bench = Some(bench);
+    }
+
+    /// Écrit la fenêtre dans un PNG puis quitte : deux tailles de blocs, un groupe ouvert, un objet sélectionné.
+    pub fn start_capture(&mut self, file: PathBuf) {
+        let of = |f: fn(&Object) -> bool| self.layout.entries.iter().find(|e| f(&e.obj)).map(|e| e.obj.id);
+        let (group, clip) = (of(|o| o.children().is_some() && !o.infinite), of(|o| matches!(o.kind, Kind::Clip(_))));
+        if let Some(id) = group.filter(|id| !self.ed.open.contains(id)) {
+            self.ed.toggle_open(&self.layout.clone(), id);
+        }
+        self.ed.selection.extend(clip);
+        (self.view.pps, self.view.row_h) = (36.0, 74.0);
+        self.capture = Some((file, 20));
+    }
+
+    fn capture_step(&mut self, ctx: &egui::Context) {
+        let Some((file, wait)) = &mut self.capture else { return };
+        ctx.request_repaint();
+        if self.waves.pending() > 0 {
+            return;
+        }
+        *wait = wait.saturating_sub(1);
+        if *wait == 1 {
+            let (file, ctx2) = (file.clone(), ctx.clone());
+            ctx.request_screenshot(move |image| {
+                if let Err(e) = write_png(&file, &image) {
+                    eprintln!("{} : {e}", file.display());
+                }
+                ctx2.send_viewport_cmd(egui::ViewportCommand::Close);
+            });
+        }
     }
 
     fn relayout(&mut self) {
@@ -194,6 +234,7 @@ impl App {
         if let Some(ms) = total_ms {
             Times::push(&mut self.times.total, ms);
         }
+        self.capture_step(&ctx);
         if let Some(b) = &mut self.bench {
             b.frame(interface, total_ms, self.times.blocks, self.waves.pending());
             if b.step(&mut self.view, &self.layout, self.size, ctx.pixels_per_point()) {
@@ -511,12 +552,6 @@ impl App {
         let (ruler, lanes) = all.split_top_bottom_at_y(all.top() + RULER_H);
         self.size = lanes.size();
         ui.ctx().data_mut(|d| d.insert_temp(UiId::unique("lignes"), lanes.min));
-        if std::mem::take(&mut self.fit_next) {
-            self.view.fit(&self.layout, f64::from(self.size.x));
-            // Un long projet resterait illisible d'un seul regard : on s'arrête à une échelle utile.
-            self.view.pps = self.view.pps.max(8.0);
-            self.view.t0 = self.layout.start.min(0.0) - 20.0 / self.view.pps;
-        }
         let canvas = ui.allocate_rect(lanes, Sense::click_and_drag());
         canvas.widget_info(|| {
             let what = format!("Timeline, {} blocs, {} sélectionnés", self.layout.entries.len(), self.ed.selection.len());
@@ -534,6 +569,7 @@ impl App {
             lanes,
             paint::Scene {
                 project: &self.ed.project,
+                look: &self.look,
                 open: &self.ed.open,
                 selection: &self.ed.selection,
                 layout: &self.layout,
@@ -673,6 +709,15 @@ impl App {
     }
 }
 
+fn write_png(file: &Path, image: &egui::ColorImage) -> Result<(), String> {
+    let out = std::fs::File::create(file).map_err(|e| e.to_string())?;
+    let mut png = png::Encoder::new(std::io::BufWriter::new(out), image.width() as u32, image.height() as u32);
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    let mut w = png.write_header().map_err(|e| e.to_string())?;
+    w.write_image_data(image.as_raw()).map_err(|e| e.to_string())
+}
+
 /// La fenêtre eframe.
 pub struct Window {
     pub app: App,
@@ -713,6 +758,10 @@ impl eframe::App for Window {
         let dragging = ui.input(|i| !i.raw.hovered_files.is_empty() || !i.raw.dropped_files.is_empty());
         let scale = ui.ctx().pixels_per_point();
         self.app.outside_pointer = dragging.then(|| pointer::in_window(frame, scale)).flatten();
+        #[cfg(target_os = "macos")]
+        {
+            self.app.look.p3 = mac::display_p3(frame);
+        }
         self.app.ui(ui, frame.info().cpu_usage.map(|s| f64::from(s) * 1e3));
     }
 }

@@ -160,7 +160,7 @@ impl Editor {
         Snap {
             enabled: p.snap != inverted,
             edges,
-            grid: grid::grid(view.pps, p.grid_in_bars, p.tempo, p.beats_per_bar).fine,
+            grid: grid::levels(view.pps, p.grid_in_bars, p.tempo, p.beats_per_bar).last().map_or(1.0, |l| l.step),
             tolerance: REACH_PX / view.pps,
         }
     }

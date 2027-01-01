@@ -263,15 +263,15 @@ impl Loader<'_> {
             o,
             C,
             &[
-                "id", "startTime", "duration", "lane", "volume", "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve",
+                "id", "startTime", "duration", "lane", "volume", "pan", "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve",
                 "isMuted", "stemID", "label", "colorIndex", "colorHex", "kind", "isInfinite", "loopEnabled",
-                "loopRangeStart", "loopRangeEnd", "video",
+                "loopRangeStart", "loopRangeEnd", "video", "definitionID", "channelMode",
             ],
             &[
-                "pan", "plugins", "instruments", "sends", "baseBPM", "chainInGainDb", "chainOutGainDb", "pianoRollOpen",
+                "plugins", "instruments", "sends", "baseBPM", "chainInGainDb", "chainOutGainDb", "pianoRollOpen",
                 "automation", "automationOpen", "automationTouch", "heldLength", "markers", "comments", "fileSize",
-                "channelMode", "araSource", "recordInput", "recordTakeMode", "recordMidiInput", "zoneInstruments",
-                "midiSequence", "midiExpressions", "mpe", "tuningRole", "videoEffects", "definitionID",
+                "araSource", "recordInput", "recordTakeMode", "recordMidiInput", "zoneInstruments",
+                "midiSequence", "midiExpressions", "mpe", "tuningRole", "videoEffects",
             ],
         );
         let start = self.bounded(o, C, "startTime", 0.0, -MAX_TIME, MAX_TIME);
@@ -279,6 +279,7 @@ impl Loader<'_> {
         let lane = self.bounded(o, C, "lane", 0.0, 0.0, MAX_LANE as f64) as i32;
         let mut out = Object::new(id, start, duration, lane, kind);
         out.volume_db = self.num(o, C, "volume", 0.0).min(24.0);
+        out.pan = self.num(o, C, "pan", 0.0).clamp(-1.0, 1.0);
         out.fade_in = self.bounded(o, C, "fadeIn", 0.0, 0.0, MAX_TIME);
         out.fade_out = self.bounded(o, C, "fadeOut", 0.0, 0.0, MAX_TIME);
         out.fade_in_curve = self.curve(o.get("fadeInCurve"));
@@ -299,6 +300,13 @@ impl Loader<'_> {
             out.loop_range = (b > a).then_some((a, b));
         }
         out.picture = o.get("video").is_some_and(|v| !v.is_null());
+        out.consolidated = o.get("definitionID").is_some_and(|v| !v.is_null());
+        out.channels = match self.text(o, C, "channelMode") {
+            Some("l") => Channels::Left,
+            Some("r") => Channels::Right,
+            Some("c") => Channels::Sum,
+            _ => Channels::Both,
+        };
         Some(out)
     }
 

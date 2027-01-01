@@ -45,3 +45,16 @@ jobs:
           mode=--banc; [ "$RUNNER_OS" = Windows ] && mode=--banc-court
           banc="cargo run --release --locked -- $mode $RUNNER_TEMP/gros/projet.objekat.json"
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1600x1000x24" $banc; else $banc; fi
+      - name: Image de la fenêtre
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          cargo run --release --locked -- --generer petit "$RUNNER_TEMP/petit"
+          shot="cargo run --release --locked -- --capture $RUNNER_TEMP/petit/projet.objekat.json fenetre.png"
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1600x1000x24" $shot; else $shot; fi
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: fenetre-${{ matrix.os }}
+          path: tools/proto-rust-ui/fenetre.png
+          retention-days: 7

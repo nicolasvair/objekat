@@ -182,7 +182,7 @@ impl Frame {
 pub const GAP: f64 = 4.0;
 pub const MIN_PPS: f64 = 0.01;
 pub const MAX_PPS: f64 = 20_000.0;
-pub const MIN_ROW: f64 = 14.0;
+pub const MIN_ROW: f64 = 16.0 + GAP;
 pub const MAX_ROW: f64 = 600.0;
 
 /// Ce que la fenêtre montre. Les positions sont relatives au coin haut gauche des lignes.
@@ -200,7 +200,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        Self { t0: 0.0, y0: 0.0, pps: 40.0, row_h: 68.0 }
+        Self { t0: 0.0, y0: 0.0, pps: 100.0, row_h: 121.5 + GAP }
     }
 }
 
@@ -236,15 +236,13 @@ impl View {
     }
 
     pub fn fit(&mut self, layout: &Layout, width: f64) {
-        let span = (layout.end - layout.start).max(1.0);
-        self.pps = ((width - 40.0).max(50.0) / span).clamp(MIN_PPS, MAX_PPS);
-        self.t0 = layout.start - 20.0 / self.pps;
+        self.pps = (width.max(50.0) / (layout.end.max(1.0) * 1.05)).clamp(MIN_PPS, MAX_PPS);
+        self.t0 = 0.0;
     }
 
-    /// Borne le défilement : un peu d'air avant le début, et toujours un bout du projet à l'écran.
+    /// Borne le défilement : rien avant zéro, comme l'app, et toujours un bout du projet à l'écran.
     pub fn clamp(&mut self, layout: &Layout, height: f64) {
-        let air = 40.0 / self.pps;
-        self.t0 = self.t0.min(layout.end.max(1.0)).max(layout.start.min(0.0) - air);
+        self.t0 = self.t0.min(layout.end.max(1.0)).max(0.0);
         let bottom = f64::from(layout.rows + 3) * self.row_h - height;
         self.y0 = self.y0.min(bottom).max(0.0);
     }

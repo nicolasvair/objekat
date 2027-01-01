@@ -11,12 +11,19 @@ description = "Prototype jetable : la timeline d'Objekat en Rust (egui/wgpu), le
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
 serde_json = "1"
+png = "0.18"
 symphonia = { version = "0.6.1", default-features = false, features = ["wav", "aiff", "pcm", "flac", "mp3", "aac", "isomp4", "alac", "adpcm"] }
 
 # Où est la souris pendant un glisser venu d'une autre application : winit 0.30 ne le dit pas (`ui/pointer.rs`).
-# Mêmes versions que celles déjà tirées par eframe. À retirer avec winit 0.31.
+# À retirer avec winit 0.31.
+# Sur Mac, aussi les couleurs, les symboles et l'espace Display P3 du système (`ui/mac.rs`). Mêmes versions qu'eframe.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2 = "0.6"
+objc2-app-kit = "0.3.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-quartz-core = "0.3.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }

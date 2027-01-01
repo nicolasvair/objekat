@@ -11,41 +11,59 @@ const STEP: usize = 4;
 pub struct Peaks {
     pub duration: f64,
     rate: f64,
-    /// (min, max) par case, tous canaux confondus.
-    levels: Vec<Vec<[i16; 2]>>,
+    /// Un canal, ou les deux d'un fichier stéréo ; au-delà, tous confondus.
+    lanes: Vec<Levels>,
 }
 
+/// (min, max) par case, du plus fin au plus grossier.
+type Levels = Vec<Vec<[i16; 2]>>;
+
 impl Peaks {
-    fn new(rate: f64, frames: usize, base: Vec<[i16; 2]>) -> Self {
-        let mut levels = vec![base];
-        while let Some(last) = levels.last().filter(|l| l.len() > 64) {
-            let next = last
-                .chunks(STEP)
-                .map(|c| [c.iter().map(|p| p[0]).min().unwrap_or(0), c.iter().map(|p| p[1]).max().unwrap_or(0)])
-                .collect();
-            levels.push(next);
-        }
-        Self { duration: frames as f64 / rate, rate, levels }
+    fn new(rate: f64, frames: usize, lanes: Vec<Vec<[i16; 2]>>) -> Self {
+        let pyramid = |base| {
+            let mut levels: Levels = vec![base];
+            while let Some(last) = levels.last().filter(|l| l.len() > 64) {
+                let next = last
+                    .chunks(STEP)
+                    .map(|c| [c.iter().map(|p| p[0]).min().unwrap_or(0), c.iter().map(|p| p[1]).max().unwrap_or(0)])
+                    .collect();
+                levels.push(next);
+            }
+            levels
+        };
+        Self { duration: frames as f64 / rate, rate, lanes: lanes.into_iter().map(pyramid).collect() }
+    }
+
+    pub fn lanes(&self) -> usize {
+        self.lanes.len()
     }
 
     /// L'enveloppe (−1…1) de la plage `[a, b]`, en secondes de fichier. Hors du fichier : rien.
     /// Coût borné : on lit le niveau dont quelques cases couvrent la plage.
-    pub fn envelope(&self, a: f64, b: f64) -> Option<(f32, f32)> {
+    pub fn envelope(&self, lane: usize, a: f64, b: f64) -> Option<(f32, f32)> {
         if b < 0.0 || a >= self.duration {
             return None;
         }
+        let levels = self.lanes.get(lane)?;
         let (fa, fb) = (a.max(0.0) * self.rate / BASE as f64, b * self.rate / BASE as f64);
         let mut level = 0;
         let mut size = 1.0;
-        while level + 1 < self.levels.len() && size * STEP as f64 <= fb - fa {
+        while level + 1 < levels.len() && size * STEP as f64 <= fb - fa {
             level += 1;
             size *= STEP as f64;
         }
-        let bins = &self.levels[level];
+        let bins = &levels[level];
         let first = ((fa / size) as usize).min(bins.len().checked_sub(1)?);
         let last = ((fb / size) as usize).clamp(first, bins.len() - 1);
         let (lo, hi) = bins[first..=last].iter().fold((i16::MAX, i16::MIN), |(l, h), p| (l.min(p[0]), h.max(p[1])));
         Some((f32::from(lo) / 32767.0, f32::from(hi) / 32767.0))
+    }
+
+    /// Tous les canaux à la fois.
+    pub fn merged(&self, a: f64, b: f64) -> Option<(f32, f32)> {
+        (0..self.lanes())
+            .filter_map(|l| self.envelope(l, a, b))
+            .reduce(|x, y| (x.0.min(y.0), x.1.max(y.1)))
     }
 
     pub fn read(path: &Path) -> Result<Self, String> {
@@ -70,7 +88,7 @@ impl Peaks {
             symphonia::default::get_codecs().make_audio_decoder(params, &Default::default()).map_err(err)?;
 
         let (mut rate, mut frames) = (0.0, 0);
-        let mut base: Vec<[i16; 2]> = vec![];
+        let mut base: Vec<Vec<[i16; 2]>> = vec![];
         let mut samples: Vec<f32> = vec![];
         // Une fin tronquée ne jette pas ce qui a été lu.
         while let Ok(Some(packet)) = format.next_packet() {
@@ -86,12 +104,16 @@ impl Peaks {
             rate = f64::from(buf.spec().rate());
             samples.resize(buf.samples_interleaved(), 0.0);
             buf.copy_to_slice_interleaved(&mut samples);
+            let lanes = if channels == 2 { 2 } else { 1 };
+            base.resize(lanes.max(base.len()), vec![]);
             for frame in samples.chunks_exact(channels) {
-                if frames % BASE == 0 {
-                    base.push([i16::MAX, i16::MIN]);
-                }
-                if let Some(bin) = base.last_mut() {
-                    for s in frame {
+                for (lane, bins) in base.iter_mut().enumerate() {
+                    if frames % BASE == 0 {
+                        bins.push([i16::MAX, i16::MIN]);
+                    }
+                    let Some(bin) = bins.last_mut() else { continue };
+                    let heard = if lanes == 2 { &frame[lane..=lane] } else { frame };
+                    for s in heard {
                         let v = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
                         *bin = [bin[0].min(v), bin[1].max(v)];
                     }
@@ -223,15 +245,17 @@ mod tests {
         let frames: Vec<[f32; 2]> = (0..16_000).map(|i| if i < 8_000 { [0.0; 2] } else { [0.5, -0.25] }).collect();
         write_wav(&path, 8_000, &frames).unwrap();
         let p = Peaks::read(&path).unwrap();
-        assert!((p.duration - 2.0).abs() < 1e-9 && p.levels.len() > 2);
+        assert!((p.duration - 2.0).abs() < 1e-9 && p.lanes() == 2 && p.lanes[0].len() > 2);
         for width in [0.001, 0.05, 0.4] {
             let near = |x: f32, y: f32| (x - y).abs() < 0.001;
-            let (lo, hi) = p.envelope(0.2, 0.2 + width).unwrap();
+            let (lo, hi) = p.merged(0.2, 0.2 + width).unwrap();
             assert!(near(lo, 0.0) && near(hi, 0.0), "silence, largeur {width}");
-            let (lo, hi) = p.envelope(1.5, 1.5 + width).unwrap();
+            let (lo, hi) = p.merged(1.5, 1.5 + width).unwrap();
             assert!(near(lo, -0.25) && near(hi, 0.5), "plateau, largeur {width}");
         }
-        assert!(p.envelope(2.5, 3.0).is_none() && p.envelope(-2.0, -1.0).is_none());
+        assert!(p.merged(2.5, 3.0).is_none() && p.merged(-2.0, -1.0).is_none());
+        let (left, right) = (p.envelope(0, 1.5, 1.6).unwrap(), p.envelope(1, 1.5, 1.6).unwrap());
+        assert!(left.0 > 0.49 && right.1 < -0.24, "un canal par voie");
         std::fs::remove_dir_all(d).unwrap();
     }
 

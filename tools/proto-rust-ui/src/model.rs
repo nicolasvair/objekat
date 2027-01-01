@@ -76,6 +76,14 @@ pub enum Kind {
     Midi { notes: Arc<Vec<Note>>, origin: f64 },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Channels {
+    Both,
+    Left,
+    Right,
+    Sum,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Object {
     pub id: Id,
@@ -85,6 +93,7 @@ pub struct Object {
     /// Ligne de BASE dans son conteneur ; la ligne affichée est l'affaire de `layout`.
     pub lane: i32,
     pub volume_db: f64,
+    pub pan: f64,
     pub fade_in: f64,
     pub fade_out: f64,
     pub fade_in_curve: FadeCurve,
@@ -100,6 +109,10 @@ pub struct Object {
     pub loop_range: Option<(f64, f64)>,
     /// Une image (piste vidéo) : pas de forme d'onde.
     pub picture: bool,
+    /// Exemplaire d'un objet consolidé.
+    pub consolidated: bool,
+    /// Canaux écoutés d'un fichier stéréo.
+    pub channels: Channels,
     pub kind: Kind,
 }
 
@@ -111,6 +124,7 @@ impl Object {
             duration,
             lane,
             volume_db: 0.0,
+            pan: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             fade_in_curve: FadeCurve::LINEAR,
@@ -122,6 +136,8 @@ impl Object {
             infinite: false,
             loop_range: None,
             picture: false,
+            consolidated: false,
+            channels: Channels::Both,
             kind,
         }
     }
@@ -195,6 +211,26 @@ impl Object {
         Some(Reading { entry, dir, speed: c.speed, lap })
     }
 
+    /// Volume, panoramique et vitesse, quand ils diffèrent du neutre (`timelineMetaSummary`).
+    pub fn meta(&self) -> String {
+        let mut parts = vec![];
+        let v = self.volume_db;
+        if v <= -96.0 {
+            parts.push("-∞ dB".into());
+        } else if v.abs() >= 0.05 {
+            parts.push(if (v - v.round()).abs() < 0.05 { format!("{v:.0} dB") } else { format!("{v:.1} dB") });
+        }
+        if self.pan.abs() >= 0.01 {
+            parts.push(format!("{}{:.0}", if self.pan < 0.0 { "L" } else { "R" }, self.pan.abs() * 100.0));
+        }
+        if let Kind::Clip(c) = &self.kind
+            && (c.speed - 1.0).abs() >= 0.01
+        {
+            parts.push(format!("×{:.2}", c.speed));
+        }
+        parts.join(" · ")
+    }
+
     /// Décale l'objet et tout ce qu'il contient.
     pub fn shift(&mut self, dt: f64) {
         self.start += dt;
@@ -208,7 +244,7 @@ impl Object {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Lap {
-    x_in: f64,
+    pub x_in: f64,
     pub length: f64,
 }
 

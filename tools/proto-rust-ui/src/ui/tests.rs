@@ -24,7 +24,6 @@ impl Bench {
         let ctx = egui::Context::default();
         let mut app = App::new(&ctx);
         app.show(p);
-        app.fit_next = false;
         app.view = View { t0: 0.0, y0: 0.0, pps: 100.0, row_h: 50.0 };
         let mut b = Self { ctx, app, time: 0.0, mods: Modifiers::NONE, out: FullOutput::default(), origin: Pos2::ZERO };
         b.frame(vec![]);
