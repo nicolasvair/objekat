@@ -190,6 +190,35 @@ def zones():
         yield "zones au hasard %d" % graine, "complet", gestes + [lu]
 
 
+def reunions():
+    """Réunir, avec et sans zone ; éclater un clip."""
+    S, MIDI, KICK, AUX, INST, IMAGE, B, VIDE = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("64", "66", "68", "05", "69", "6A", "6D", "6B"))
+    INCONNU = "000000EE-0000-4000-8000-0000000000EE"; W = "<ici>/stereo.wav"; MAIN = "00000001-0000-4000-8000-000000000001"; tous = [S, MIDI, KICK, AUX, INST, IMAGE, B, G, VIDE]
+    z = lambda a, b, *l: ("timesel.set", dict(start=a, end=b, lanes=list(l))); tout = lambda a, b: ("timesel.set", dict(start=a, end=b, all_lanes=True)); colle = ("timesel.heal", {}); sel, lu = ("selection.get", {}), ("object.list", {})
+    cut = lambda t, *i, **p: ("object.split_at", dict(seconds=t, ids=list(i), **p)); unit = lambda *i: ("group.heal", dict(ids=list(i))); add = lambda **p: ("object.add", dict(path=W, **p)); gr = lambda *i: ("group.create", dict(ids=list(i), stem=MAIN)); vite = ("project.set_tempo_map", dict(points=VITE))
+    eclate = lambda i, c, l, **p: ("object.explode", dict(id=i, cuts=c, lanes=l, **p)); ouvre = lambda i: ("group.expand", dict(id=i, expanded=True)); annuler = [("edit.undo", {})] * 4 + [("edit.redo", {})] * 4; clip = lambda a, b, l: ("midi.create_clip", dict(start=a, end=b, lane=l)); note = lambda i, **p: ("midi.add_note", dict(id=i, **p))
+    for o, nom in ((S, "son"), (MIDI, "notes"), (KICK, "instance"), (INST, "instrument"), (AUX, "aux"), (B, "boucle"), (IMAGE, "image")):
+        yield "réunir " + nom, "complet", [unit(o), cut(1.5, o), tout(1.4, 1.6), colle, sel, cut(1, o), cut(2, o), tout(.5, 2.5), colle, sel, cut(1.2, o), tout(0, 1.2), colle, tout(1.2, 3), colle] + annuler
+    for dedans in (False, True):
+        yield "réunir un groupe coupé %s" % dedans, "complet", [cut(1.5, G, window_only=dedans), tout(1.4, 1.6), colle, sel, lu, cut(1, G, window_only=dedans), cut(2, G, window_only=dedans), tout(.5, 2.5), colle, lu, vite, cut(1.3, G, window_only=dedans), tout(1, 2), colle, lu] + annuler
+    yield "réunir des sons", "complet", [add(lane=40, start=0), add(lane=40, start=2), unit("$1", "$2"), unit("$1"), unit("$1", INCONNU), unit("$1", "$1"), ("group.heal", {}), cut(.5, "$1"), unit("$1", "$2"), unit("$1", MIDI), unit(S, MIDI), unit(G, S), unit(B, "$1"), unit(INFINI, G), unit("$1", SON), colle, z(90, 91, 0), colle,
+        ("object.set_fade", {"id": "$1", "in": .1, "out": .2}), ("object.set_gain", dict(db=-6, ids=["$1"])), tout(.4, .6), colle, ("object.set_reversed", dict(id="$1")), cut(.7, "$1"), tout(.6, .8), colle, ("object.set_speed", dict(id="$1", ratio=1.7)), cut(.3, "$1"), tout(.2, .5), colle, lu] + annuler
+    yield "réunir des clips MIDI", "complet", [("edit.undo", {}), clip(20, 22, 40), clip(23, 25, 40), clip(24, 26, 41), ("object.list", {}), tout(21, 24), colle, lu] + annuler
+    for par in (False, True):
+        for f in (0, 20, 900):
+            p = dict(group_lanes=par, fade_ms=f)
+            yield "éclater %s %d" % (par, f), "complet", [add(lane=40, start=3), eclate("$1", [3.2, 3.7, 4.1], [0, 1, 0, 2], names=["a", "b", "c"], group_name="tout", **p), lu, ("edit.undo", {}), ("object.set_speed", dict(id="$1", ratio=.5)), eclate("$1", [3.5, 4.321], [0, 1, 2], **p), lu, ("edit.undo", {}), ("object.set_reversed", dict(id="$1")), eclate("$1", [3.5], [0, 3], **p), lu] + annuler
+    yield "éclater, refus", "complet", [add(lane=40, start=3)] + [eclate(*a, **p) for a, p in ((("$1", [], [0]), {}), (("$1", [3.2], [0]), {}), (("$1", [3.2, 3.1], [0, 1, 2]), {}), (("$1", [3], [0, 1]), {}), (("$1", [3.003], [0, 1]), {}), (("$1", [90], [0, 1]), {}), (("$1", ["x"], [0, 1]), {}), (("$1", [3.2], ["x", 1]), {}), (("$1", [3.2], [0, 1]), dict(names=["a"])), (("$1", [3.2], [0, 1]), dict(names=[1, 2])),
+        (("$1", [3.2], [0, 1]), dict(fade_ms=-1)), ((INCONNU, [3.2], [0, 1]), {}), ((G, [3.2], [0, 1]), {}), ((MIDI, [3.2], [0, 1]), {}), ((S, [1], [0, 1]), {}), ((B, [1], [0, 1]), {}), (("$1", [4.56], [0, 1]), {}))] + [lu]
+    for graine in range(40):
+        r = random.Random(2100 + graine); t = lambda a=0, b=8: round(r.uniform(a, b), 3); un = lambda: r.choice(tous + ["$1", "$2"]); gestes = ([vite] if graine % 3 == 0 else []) + [add(lane=40, start=0), add(lane=40, start=2)]
+        for i in range(16):
+            o, x = un(), t()
+            gestes += r.choice([lambda: [cut(x, o, window_only=r.random() < .5)] + ([r.choice([lambda: ("object.set_gain", dict(db=-3, ids=[un()])), lambda: ("object.move", dict(id=un(), start=t())), lambda: ("object.set_fade", {"id": o, "out": .2}), lambda: ("object.set_mute", dict(ids=[un()]))])()] if r.random() < .5 else []) + [tout(max(0, x - r.choice([.1, 2])), x + r.choice([.1, 2])), colle],
+                lambda: [cut(x, o), cut(t(), o)], lambda: [unit(un(), un())], lambda: [tout(x, x + 3), colle], lambda: [ouvre(r.choice([G, VIDE]))], lambda: [("object.set_speed", dict(id=o, ratio=round(r.uniform(.5, 2), 2)))], lambda: [("edit.undo", {})] * 2, lambda: [("edit.redo", {})]])()
+        yield "réunir au hasard %d" % graine, "complet", [(c, json.loads(json.dumps(p))) for c, p in gestes]
+
+
 def suites():
     temps = [-1, 0, 2.25, 8.5, 30]
     un_tempo = [("project.set_tempo", dict(bpm=b)) for b in (90, 90, 97.123456, 5, 900, 0, "x")]
@@ -224,7 +253,7 @@ def suites():
     yield from reglages()
     yield from coupes()
     yield from groupes()
-    yield from zones()
+    yield from zones(); yield from reunions()
 
 
 def ranger(x):
@@ -268,6 +297,7 @@ def main():
                         r = dict(id=app.ask("selection.get")["ids"][0], members=len(json.loads(vrai)["ids"])); poses[app].append(r["id"])
                     if cmd == "group.disband": r.pop("released", None)                                           # elle compte au mauvais étage un groupe imbriqué
                     if cmd == "midi.add_note" and NOTES in vrai: r = {}                                           # elle rend une autre note d'une prise partagée
+                    if cmd == "timesel.heal" and "hasard" in nom and "error" in r: r["error"] = r["error"].split(":")[0]      # sur plusieurs lignes, elle donne la raison d'une ligne tirée au hasard
                     if "zone" in nom: ranger(fait)
                     return normal(json.loads(json.dumps([r, fait]).replace(app.home, "<ici>")), connus)
                 a, b = vu(swift), vu(rust)

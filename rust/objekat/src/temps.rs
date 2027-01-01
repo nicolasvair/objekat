@@ -2,7 +2,7 @@
 
 use crate::commands::{Answer, done, identifiant};
 use crate::gestes::{mauvais, refus};
-use crate::groupes::stem_du_groupe;
+use crate::groupes::{reunir_les_suites, stem_du_groupe};
 use crate::language::Text;
 use crate::objets::{existants, impossible, selection};
 use crate::places::{atelier, choix, plugins_des_copies, textes, verifier_la_suite};
@@ -13,7 +13,7 @@ use objekat_edition::coupe::{self, Cote};
 use objekat_edition::place::{Cibles, aimanter};
 use objekat_edition::temps::{self, Pose, Quoi};
 use objekat_edition::zone::{self, PRES, Portee, Zone};
-use objekat_edition::{Atelier, Boucle, notes, tempo, trous};
+use objekat_edition::{Atelier, Boucle, notes, reunir, tempo, trous};
 use objekat_modele::{Document, Id, montre};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
@@ -214,6 +214,13 @@ pub fn all() -> Vec<Command<Session>> {
             params: &[STEM],
             undo: Undo::Handled,
             run: grouper,
+        },
+        Command {
+            name: "timesel.heal",
+            summary: "Joins the objects the time selection straddles: those the range crosses on its lanes whose JUNCTION (the whole gap between two, if there is one) the range covers, by the rules of `group.heal`. What has no partner there is left alone. Refused with `invalid_state` if nothing there can be joined.",
+            params: &[],
+            undo: Undo::Handled,
+            run: reunir_la_zone,
         },
         Command {
             name: "object.duplicate",
@@ -757,6 +764,13 @@ fn grouper(s: &mut Session, _: &R, p: &Params) -> Answer {
     s.project.selection.prendre(&[neuf]);
     s.project.reperes.zone = None;
     done(json!({"id": neuf.to_string()}))
+}
+
+fn reunir_la_zone(s: &mut Session, _: &R, _: &Params) -> Answer {
+    let (zone, doc) = (la_zone(s)?, &s.project.doc);
+    let ids = Portee::des_lignes(doc, &zone.lignes).touches(doc, &zone.temps());
+    let suites = reunir::suites(doc, &ids, Some(&zone.temps())).map_err(refus)?;
+    reunir_les_suites(s, &suites)
 }
 
 fn glisser(s: &mut Session, _: &R, p: &Params) -> Answer {

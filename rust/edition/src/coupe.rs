@@ -144,7 +144,7 @@ pub fn moities(a: &mut Atelier, o: &Objet, t: f64, cadre: &Cadre) -> (Objet, Obj
     (gauche, droite)
 }
 
-fn couper_les_courbes(courbes: &Liste<Courbe>, s: f64) -> (Liste<Courbe>, Liste<Courbe>) {
+pub(crate) fn couper_les_courbes(courbes: &Liste<Courbe>, s: f64) -> (Liste<Courbe>, Liste<Courbe>) {
     let (mut g, mut d) = (courbes.clone(), courbes.clone());
     for (i, c) in courbes.iter().enumerate().filter(|(_, c)| !c.points.is_empty()) {
         (g[i], d[i]) = c.couper(s);
@@ -153,7 +153,7 @@ fn couper_les_courbes(courbes: &Liste<Courbe>, s: f64) -> (Liste<Courbe>, Liste<
 }
 
 /// Une région que la coupe traverse est coupée avec l'objet.
-fn couper_les_marqueurs(marqueurs: &Liste<Marqueur>, s: f64, a: &mut Atelier) -> (Liste<Marqueur>, Liste<Marqueur>) {
+pub(crate) fn couper_les_marqueurs(marqueurs: &Liste<Marqueur>, s: f64, a: &mut Atelier) -> (Liste<Marqueur>, Liste<Marqueur>) {
     let (mut g, mut d) = (marqueurs.clone(), marqueurs.clone());
     g.garder(|m| m.time < s);
     d.garder(|m| m.time >= s || (m.est_region() && m.time + m.duration > s));

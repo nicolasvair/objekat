@@ -79,6 +79,11 @@ impl<'a> Atelier<'a> {
         self.dans_sa_liste(id, |liste, _| liste.garder(|o| o.id != id));
     }
 
+    /// Un aux a pu partir sans passer par [`Atelier::oter`].
+    pub fn nettoyer_les_envois(&mut self) {
+        self.aux_partis = true;
+    }
+
     /// Change la liste où est l'objet `id`, à son rang.
     pub fn dans_sa_liste(&mut self, id: Id, f: impl FnOnce(&mut Liste<Arc<Objet>>, usize)) {
         let parent = chemin(&self.doc, id).iter().rev().nth(1).map(|g| g.id);
@@ -357,6 +362,17 @@ impl Attente {
 
 /// Les envois et les clés qui visaient un objet copié visent sa copie (M-EDI-25).
 pub fn viser_les_copies(o: &mut Objet, copies: &Paires) {
+    if copies.is_empty() {
+        return;
+    }
+    viser(o, copies);
+    if let Genre::Groupe(g) = &mut o.kind {
+        g.children.iter_mut().for_each(|e| viser_les_copies(Arc::make_mut(e), copies));
+    }
+}
+
+/// La même chose pour cet objet seul.
+pub(crate) fn viser(o: &mut Objet, copies: &Paires) {
     fn cles(chaine: &mut Liste<Plugin>, copies: &Paires) {
         for p in chaine.iter_mut() {
             if let Some(c) = &mut p.sidechain {
@@ -368,9 +384,6 @@ pub fn viser_les_copies(o: &mut Objet, copies: &Paires) {
             p.series_mut().iter_mut().for_each(|s| cles(s, copies));
         }
     }
-    if copies.is_empty() {
-        return;
-    }
     o.chaines_mut().for_each(|c| cles(c, copies));
     for s in o.sends.iter_mut() {
         s.aux_id = *copies.get(&s.aux_id).unwrap_or(&s.aux_id);
@@ -379,8 +392,5 @@ pub fn viser_les_copies(o: &mut Objet, copies: &Paires) {
         if let Some(a) = &mut c.aux_id {
             *a = *copies.get(a).unwrap_or(a);
         }
-    }
-    if let Genre::Groupe(g) = &mut o.kind {
-        g.children.iter_mut().for_each(|e| viser_les_copies(Arc::make_mut(e), copies));
     }
 }

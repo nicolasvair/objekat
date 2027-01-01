@@ -8,6 +8,7 @@ pub mod bords;
 pub mod copie;
 pub mod coupe;
 pub mod croises;
+pub mod eclate;
 pub mod groupes;
 pub mod historique;
 pub mod midi;
@@ -16,6 +17,7 @@ pub mod objets;
 pub mod place;
 pub mod recouvre;
 pub mod reglages;
+pub mod reunir;
 pub mod selection;
 pub mod tempo;
 pub mod temps;
@@ -60,6 +62,20 @@ pub enum Refus {
     ParentsDifferents,
     /// M-EDI-20
     TempsDansUneBoucle,
+    /// M-EDI-21 à 23
+    ReunirDeux,
+    ReunirParents,
+    ReunirPasASuivre,
+    ReunirGenres,
+    ReunirObstacle,
+    ReunirSons,
+    ReunirImpossible,
+    /// Il faudrait écrire dans les notes la hauteur que la référence leur donne (lot 5).
+    ReunirAccord,
+    EclaterBoucle,
+    EclaterCoupes,
+    EclaterLignes,
+    EclaterCourt,
 }
 
 impl Refus {
@@ -69,6 +85,11 @@ impl Refus {
             self,
             Self::ObjetInconnu(_) | Self::ClipInconnu(_) | Self::GroupeInconnu(_) | Self::MidiInconnu(_) | Self::SansBoucle(_)
         )
+    }
+
+    /// C'est la demande qui est fausse, pas l'état du projet.
+    pub fn mal_demande(&self) -> bool {
+        matches!(self, Self::EclaterCoupes | Self::EclaterLignes | Self::EclaterCourt)
     }
 
     /// La raison en un mot, pour un script.
@@ -110,6 +131,22 @@ impl fmt::Display for Refus {
             }
             Self::ParentsDifferents => f.write_str("the objects are not in the same group"),
             Self::TempsDansUneBoucle => f.write_str("no time is inserted or removed inside a looping group"),
+            Self::ReunirDeux => f.write_str("at least two objects are needed to join"),
+            Self::ReunirParents => f.write_str("the objects do not share the same parent"),
+            Self::ReunirPasASuivre => {
+                f.write_str("the objects cannot be joined (they must follow each other on one lane, without overlapping)")
+            }
+            Self::ReunirGenres => f.write_str("objects of different kinds cannot be joined"),
+            Self::ReunirObstacle => f.write_str("another object lies between them on the lane"),
+            Self::ReunirSons => f.write_str("audio clips join only when they are one source, continuous and touching"),
+            Self::ReunirImpossible => f.write_str("a looping object, an infinite bus, a consolidated group, an open session, an ARA source or a render under way prevents the join"),
+            Self::ReunirAccord => f.write_str("an MPE clip that follows the tuning reference cannot be joined to one that does not yet"),
+            Self::EclaterBoucle => f.write_str("a looping object cannot be exploded"),
+            Self::EclaterCoupes => f.write_str("'cuts' must be strictly increasing and strictly inside the object"),
+            Self::EclaterLignes => {
+                f.write_str("'lanes' (and 'names', if given) must match the number of pieces/sub-lanes")
+            }
+            Self::EclaterCourt => f.write_str("a resulting piece would be shorter than 5 ms"),
         }
     }
 }

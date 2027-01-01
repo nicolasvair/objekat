@@ -2,11 +2,12 @@
 
 use objekat_edition::copie::Choix;
 use objekat_edition::croises::{self, Blocage, Demande};
+use objekat_edition::eclate::Rangement;
 use objekat_edition::historique::{Historique, PAS, meme};
 use objekat_edition::objets::{self, Place};
 use objekat_edition::zone::Zone;
 use objekat_edition::{
-    Atelier, Refus, Selection, allure, arbre, coupe, groupes, midi, place, recouvre, reglages, tempo, temps, zone,
+    Atelier, Refus, Selection, allure, arbre, coupe, eclate, groupes, midi, place, recouvre, reglages, reunir, tempo, temps, zone,
 };
 use objekat_modele::document::Grille;
 use objekat_modele::montre::{self, Mots};
@@ -690,7 +691,7 @@ fn a_thousand_gestures_keep_the_project_sound() {
             d.parcourir(&mut |o| tous.push(o.id));
             let Some(qui) = (!tous.is_empty()).then(|| tous[hasard(tous.len() as u64) as usize]) else { break };
             let (t, ligne, duree) = (hasard(14000) as f64 / 1000.0 - 1.0, hasard(5) as i64, 0.02 + hasard(5000) as f64 / 1000.0);
-            let (geste, mut suite) = (hasard(18), vec![qui]);
+            let (geste, mut suite) = (hasard(21), vec![qui]);
             let (debut, mut lignes) = (t.max(0.0), std::collections::BTreeSet::from([ligne]));
             lignes.extend((0..hasard(4) as i64).map(|i| ligne + i));
             let zone = Zone { debut, fin: debut + duree, lignes, regle: hasard(4) == 0 };
@@ -734,6 +735,25 @@ fn a_thousand_gestures_keep_the_project_sound() {
                         _ => _ = zone::glisser(&mut a, &zone, t - 5.0, ligne - 2, reunir),
                     }
                     suite.clear();
+                }
+                17 | 18 => {
+                    let zone = (geste == 17).then(|| zone.temps());
+                    let ids: Vec<Id> = match &zone {
+                        Some(z) => zone::Portee::des_lignes(&a.doc, &(0..9).collect()).touches(&a.doc, z),
+                        None => vec![qui, tous[hasard(tous.len() as u64) as usize]],
+                    };
+                    suite.clear();
+                    if let Ok(suites) = reunir::suites(&a.doc, &ids, zone.as_ref()) {
+                        _ = reunir::reunir(&mut a, &suites);
+                    }
+                }
+                19 => {
+                    let rangement =
+                        Rangement { lignes: vec![0, 1, 0], par_ligne: hasard(2) == 0, fondu: 0.05, ..Default::default() };
+                    suite.clear();
+                    if a.doc.trouver(qui).is_some_and(|o| o.clip().is_some()) {
+                        _ = eclate::eclater(&mut a, qui, &[t, t + duree / 2.0], &rangement, Some(44100.0));
+                    }
                 }
                 _ => {
                     let son: Value =

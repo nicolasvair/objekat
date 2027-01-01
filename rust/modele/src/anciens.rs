@@ -256,23 +256,28 @@ impl Vivants {
     }
 
     fn retirer_les_morts(&self, o: &mut Objet) {
-        let partis: Vec<Id> = o.sends.iter().map(|s| s.aux_id).filter(|a| self.mort(*a)).collect();
-        let mut plugins = HashSet::new();
-        if !partis.is_empty() {
-            o.sends.iter().filter(|s| partis.contains(&s.aux_id)).flat_map(|s| s.plugins.iter()).for_each(|p| {
-                plugins.insert(p.id);
-            });
-            o.sends.garder(|s| !partis.contains(&s.aux_id));
-            retirer_reperes(&mut o.plugins, &|a| partis.contains(&a));
-        }
-        let vit = |c: &Cible| match c.parametre() {
-            Parametre::Envoi(aux) => !self.mort(aux),
-            Parametre::Plugin(id, _) => !plugins.contains(&id),
-            _ => true,
-        };
-        o.automation.garder(|c| vit(&c.param));
-        o.automation_touch.garder(vit);
+        retirer_les_envois(o, &|aux| self.mort(aux));
     }
+}
+
+/// Retire les envois vers ces aux, avec leurs plugins, leurs repères et leurs courbes (M-MIX-23).
+pub fn retirer_les_envois(o: &mut Objet, part: &dyn Fn(Id) -> bool) {
+    let mut plugins = HashSet::new();
+    for s in o.sends.iter().filter(|s| part(s.aux_id)) {
+        plugins.extend(s.plugins.iter().map(|p| p.id));
+    }
+    let partis: Vec<Id> = o.sends.iter().map(|s| s.aux_id).filter(|a| part(*a)).collect();
+    if !partis.is_empty() {
+        o.sends.garder(|s| !partis.contains(&s.aux_id));
+        retirer_reperes(&mut o.plugins, &|a| partis.contains(&a));
+    }
+    let vit = |c: &Cible| match c.parametre() {
+        Parametre::Envoi(aux) => !part(aux),
+        Parametre::Plugin(id, _) => !plugins.contains(&id),
+        _ => true,
+    };
+    o.automation.garder(|c| vit(&c.param));
+    o.automation_touch.garder(vit);
 }
 
 /// Après la suppression d'un aux : les envois vers ceux qui ne sont plus là partent, avec leurs plugins, leurs repères et leurs courbes

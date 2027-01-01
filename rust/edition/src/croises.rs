@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 /// L'écart toléré entre un fondu et la part commune.
 pub const ECART: f64 = 1e-4;
+/// Un crossfade ouvert au plus large reste un crossfade.
+const ARRONDI: f64 = 1e-9;
 
 /// `gauche` et `droite` forment un crossfade, dans cet ordre.
 pub fn se_croisent(gauche: &Objet, droite: &Objet) -> bool {
@@ -75,8 +77,8 @@ pub fn refaire(doc: &mut Document, gauche: Id, droite: Id) {
             && commun > ECART
             && d.start_time > g.start_time
             && fin_d > fin_g
-            && commun <= g.duration - g.fade_in.max(RESTE_MIN)
-            && commun <= d.duration - d.fade_out.max(RESTE_MIN);
+            && commun <= g.duration - g.fade_in.max(RESTE_MIN) + ARRONDI
+            && commun <= d.duration - d.fade_out.max(RESTE_MIN) + ARRONDI;
         tient.then_some(commun)
     });
     let Some(commun) = commun else {

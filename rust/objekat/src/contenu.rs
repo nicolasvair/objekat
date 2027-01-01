@@ -73,7 +73,7 @@ pub fn raison(disque: bool) -> &'static str {
     if disque { "volumeOffline" } else { "absent" }
 }
 
-fn absent(p: &Projet, o: &Objet) -> Option<bool> {
+pub fn absent(p: &Projet, o: &Objet) -> Option<bool> {
     p.absents.get(&o.clip()?.file_path).copied()
 }
 

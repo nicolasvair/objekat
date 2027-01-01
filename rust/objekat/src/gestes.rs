@@ -133,7 +133,12 @@ pub fn mauvais(message: impl Into<String>) -> Error {
 }
 
 pub fn refus(r: Refus) -> Error {
-    let e = Error::new(if r.introuvable() { Code::NotFound } else { Code::InvalidState }, r.to_string());
+    let code = match &r {
+        r if r.introuvable() => Code::NotFound,
+        r if r.mal_demande() => Code::BadParams,
+        _ => Code::InvalidState,
+    };
+    let e = Error::new(code, r.to_string());
     if let Some(raison) = r.raison() { e.with(json!({"reason": raison})) } else { e }
 }
 

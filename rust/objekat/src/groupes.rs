@@ -4,13 +4,13 @@ use crate::commands::{Answer, done, identifiant, opt_identifiant};
 use crate::gestes::{mauvais, refus};
 use crate::language::Text;
 use crate::objets::{borne, existants, identifiants, impossible, objet};
-use crate::places::atelier;
+use crate::places::{atelier, textes};
 use crate::projet::id;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::allure;
 use objekat_edition::objets::{Place, poser};
-use objekat_edition::{Refus, arbre, groupes, midi, recouvre, tempo};
+use objekat_edition::{Refus, arbre, groupes, midi, recouvre, reunir, tempo};
 use objekat_modele::objet::{Midi, MotMidi};
 use objekat_modele::{Genre, Id, Objet, montre};
 use serde_json::{Value, json};
@@ -45,6 +45,13 @@ pub fn all() -> Vec<Command<Session>> {
             params: &[Param { name: "id", kind: "uuid", required: true, doc: "Group to ungroup." }],
             undo: Undo::Handled,
             run: dissoudre,
+        },
+        Command {
+            name: "group.heal",
+            summary: "Joins objects that follow each other into ONE (\"Réunir\"). `ids`: two or more objects of one kind (groups, MIDI clips, finite auxes, audio clips), same parent and lane. A GAP between them is allowed and stays a silence (refused if another object lies in it); an overlap is refused, except for MIDI clips, whose notes mix; audio clips join only when they are one source, continuous and touching. The result keeps the LEFT one's id, name, settings, instrument, plugins and sends; its window is the union; the fade-in is the left's, the fade-out the last one's, none at a junction. Curves are joined; one only the right one carried is kept, held at the left one's setting until then. Notes masked behind the two outer edges stay masked, a note a cut went through is whole again. Two groups: their children are cropped to their piece at the junction, then what touches there with the same settings is joined too (a window-only cut is restored exactly). Refused with `invalid_state`: fewer than two objects, different parents, lanes or kinds, a looping object, an infinite bus, a consolidated group, an ARA source, a render under way. ONE undo point. Answers `merged` (the surviving ids), `absorbed` (the pieces gone), `removed_children` (children that vanished: glued or cropped away) and `glued` (how many pairs of children became one).",
+            params: &[Param { name: "ids", kind: "array<uuid>", required: true, doc: "The objects to join." }],
+            undo: Undo::Handled,
+            run: reunir,
         },
         Command {
             name: "group.expand",
@@ -386,4 +393,20 @@ fn ajouter_une_note(s: &mut Session, _: &R, p: &Params) -> Answer {
     borne(&mut reponse, "length_beats", Some(longueur), note.length_beats, 0.0);
     borne(&mut reponse, "velocity", force.map(|f| f as f64), note.velocity as f64, 0.0);
     done(reponse)
+}
+
+// Réunir
+
+fn reunir(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let ids = existants(s, p, "ids")?;
+    let suites = reunir::suites(&s.project.doc, &ids, None).map_err(refus)?;
+    reunir_les_suites(s, &suites)
+}
+
+pub fn reunir_les_suites(s: &mut Session, suites: &[Vec<Id>]) -> Answer {
+    let r = atelier(s, |a| reunir::reunir(a, suites).map_err(refus))?;
+    s.project.selection.prendre(&r.restent);
+    done(
+        json!({"merged": textes(&r.restent), "absorbed": textes(&r.absorbes), "removed_children": textes(&r.partis), "glued": r.colles}),
+    )
 }

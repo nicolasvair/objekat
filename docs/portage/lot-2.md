@@ -122,6 +122,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | C | `memes_gestes.py` : 84 suites et 1907 gestes de plus (déplacer, rogner, couper, recouvrir, croiser, dont 1462 au hasard), pareil. Mille gestes au hasard en `cargo test` : toujours vrai après chacun, tout annulé, tout refait. `crossfade_grab` vert. |
 | D | `memes_gestes.py` : 53 suites et 1567 gestes de plus (grouper, dissoudre, entrer, sortir, boucler, infini, vitesse, clip MIDI, dont 1151 au hasard), pareil hors écarts ci-dessous. Les mille gestes au hasard en font autant. `object_add_group` et `object_loop_tempo` verts. |
 | E, première moitié (zones, curseur, boucle, insérer, refermer, dupliquer) | `memes_gestes.py` : 96 suites et 3048 gestes de plus, dont 2060 au hasard, pareil hors écarts ci-dessous. Les gestes de zone entrent dans les mille gestes au hasard. `test_insert_time` et `test_comment_carve` traduits. `duplicate_time` vert. |
+| E, réunir et éclater | `memes_gestes.py` : 58 suites et 1550 gestes de plus, dont 1155 au hasard, pareil. Réunir et éclater entrent dans les mille gestes au hasard. Parties « réunir » de `test_midi_content_window`, `test_midi_expressions` et `test_group_comments` traduites. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
 
@@ -165,10 +166,23 @@ dans le code, elle est maintenant dans la spec (I-GRP-04).
 - **Ordre** : l'app Swift pose ce qu'une zone emporte dans un ordre tiré au hasard, et le résultat en dépend quand ça se recouvre. L'app Rust
   suit l'ordre de l'écran.
 - **Réponse fausse de l'API Swift** : `timesel.duplicate_time` sur un objet caché dans un groupe fermé rend l'original comme si c'était la copie.
+- **Insérer un blanc** : l'app Swift n'amène pas la tête de lecture au curseur.
+- **Grouper une zone d'un groupe ouvert** : ce qui reste du groupe demeure ouvert ; l'app Swift le replie.
+- **Réunir deux plugins** dont les gains, la compensation ou le mono diffèrent : ils ne sont pas les mêmes, donc rien n'est collé. L'app Swift
+  ne les compare pas et perd ceux de droite. **À corriger dans `main`.**
+- **Réunir un clip MPE qui suit la référence et un clip qui ne la suit pas** : refusé jusqu'au lot 5 quand le projet a une référence, le temps
+  d'avoir le calcul des accords.
+- **Réunir une courbe de plugin qui n'existe qu'à droite** : à gauche, elle tient le réglage écrit dans le projet, sinon sa première valeur.
+  L'app Swift demande au plugin ; l'app Rust n'en a pas encore.
+- **Crossfade ouvert au plus large** : il reste un crossfade au geste suivant ; un arrondi pouvait le défaire.
+
+À trancher plus tard : M-CRB-20 dit que chaque objet garde **50 ms** à lui hors d'un crossfade ; les deux apps en gardent 10, comme pour un
+reste recouvert (M-EDI-10).
 
 À trancher plus tard : un infini qui **entre dans un groupe** le reste, dans les deux apps, alors que M-GRP-12 le réserve au premier niveau.
 
-Repoussés à l'étape E, avec « réunir » et le glisser : `object.explode`, `group.heal`, `object.duplicate`, `debug.move_drop`. À l'étape G : les cas
+Repoussés au lot 5, avec les menus : `selection.context_action`, `context_click`, `click`, donc le scénario `group_heal`, qui demande le menu. À
+l'étape G : `time_join_aux` (`aux.create`) et les cas
 7 à 11 de `test_speed_warp.swift` (points d'une courbe de vitesse).
 
 Coût, API comprise, 2 501 objets (L2-6) :
@@ -189,6 +203,8 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Vitesse | 0,10 ms | 0,3 Mo |
 | Rendre infini, tout en haut | 0,30 ms | 38 Mo |
 | Annuler | 0,06 ms au plus ; une zone, 0,08 ms | |
+| Réunir | 0,5 ms | 0,7 Mo |
+| Éclater | 0,33 ms | 0,4 Mo |
 | Zone d'une ligne : effacer, répéter, glisser | 0,6 à 0,9 ms | 1,5 Mo au plus |
 | Zone d'une ligne : refermer, insérer, dupliquer | 1,5 à 1,9 ms | 1,2 Mo au plus |
 | Zone de toutes les lignes | 8 à 30 ms | 60 Mo au plus (refermer : tout se déplace) |

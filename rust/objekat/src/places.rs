@@ -1,6 +1,7 @@
 //! Déplacer, rogner, couper, ouvrir un crossfade. Noms, textes et réponses sont ceux de l'app Swift.
 
 use crate::commands::{Answer, done, identifiant, opt_identifiant};
+use crate::contenu::absent;
 use crate::gestes::{mauvais, refus};
 use crate::objets::{borne, existants, impossible, objet};
 use crate::projet::id;
@@ -10,8 +11,10 @@ use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::copie::Choix;
 use objekat_edition::coupe::{self, Cote};
 use objekat_edition::croises::{self, Approche, Blocage, Demande, Tenu, Zone};
+use objekat_edition::eclate::{self, Rangement};
 use objekat_edition::{Atelier, arbre, objets, place};
 use objekat_modele::{Id, Objet};
+use objekat_systeme::son::Entete;
 use serde_json::{Value, json};
 
 type R = Registry<Session>;
@@ -50,6 +53,51 @@ pub fn all() -> Vec<Command<Session>> {
             ],
             undo: Undo::Bus,
             run: rogner,
+        },
+        Command {
+            name: "object.explode",
+            summary: "Cuts a plain audio clip at several instants and gathers the pieces into a fresh group, one sub-lane per piece — ONE undo for the whole thing. Refuses a group, a MIDI clip, a missing file, a looping object, cuts that are not strictly increasing and inside the object, or a piece shorter than 5 ms.",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "The clip to explode." },
+                Param {
+                    name: "cuts",
+                    kind: "array<number>",
+                    required: true,
+                    doc: "Absolute instants to cut at, strictly increasing, each strictly inside the object.",
+                },
+                Param {
+                    name: "lanes",
+                    kind: "array<int>",
+                    required: true,
+                    doc: "cuts.count + 1 values: the sub-lane (0-based, relative to the new group) each piece lands on.",
+                },
+                Param {
+                    name: "names",
+                    kind: "array<string>",
+                    required: false,
+                    doc: "One name per SUB-LANE (size = the highest value in 'lanes' + 1) — a piece takes the name of the lane it lands on.",
+                },
+                Param {
+                    name: "group_name",
+                    kind: "string",
+                    required: false,
+                    doc: "The new group's own label; absent = the composed name.",
+                },
+                Param {
+                    name: "group_lanes",
+                    kind: "bool",
+                    required: false,
+                    doc: "true = each sub-lane's pieces are gathered into a collapsed group of their own (named by 'names'): the new group then holds one block per sub-lane. Default false.",
+                },
+                Param {
+                    name: "fade_ms",
+                    kind: "number",
+                    required: false,
+                    doc: "A crossfade of this length (ms) on each internal cut, capped per cut at a third of the shorter neighbour: the pieces overlap by that length around the cut and carry a linear fade-out / fade-in, so the group sums to the original. Default 0 = bare edges. Ignored for a reversed clip.",
+                },
+            ],
+            undo: Undo::Handled,
+            run: eclater,
         },
         Command {
             name: "object.split_at",
@@ -192,6 +240,44 @@ pub fn atelier<T>(s: &mut Session, geste: impl FnOnce(&mut Atelier) -> Result<T,
 
 pub fn textes(ids: &[Id]) -> Vec<String> {
     ids.iter().map(Id::to_string).collect()
+}
+
+// Éclater
+
+fn eclater(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    fn liste<T>(p: &Params, cle: &str, quoi: &str, lire: impl Fn(&Value) -> Option<T>) -> Result<Vec<T>, Error> {
+        let lus: Option<_> = p.array(cle)?.iter().map(lire).collect();
+        lus.ok_or_else(|| mauvais(format!("'{cle}': a list of {quoi} was expected")))
+    }
+    let coupes = liste(p, "cuts", "numbers", Value::as_f64)?;
+    let lignes = liste(p, "lanes", "ints", |v| v.as_i64().or_else(|| v.as_f64().map(|n| n as i64)))?;
+    let noms = p.0.contains_key("names").then(|| liste(p, "names", "strings", |v| v.as_str().map(str::to_owned))).transpose()?;
+    let nom = p.opt_str("group_name")?.map(str::to_owned);
+    let par_ligne = p.opt_bool("group_lanes")?.unwrap_or(false);
+    let fondu = match p.0.get("fade_ms") {
+        None => 0.0,
+        Some(v) => v.as_f64().filter(|v| *v >= 0.0).ok_or_else(|| mauvais("'fade_ms': a number >= 0 was expected"))?,
+    };
+    let o = s.project.doc.trouver(id).ok_or_else(|| Error::new(Code::NotFound, "unknown object"))?;
+    let clip = o.clip().ok_or_else(|| mauvais("'id' must be a plain audio clip (not a group or a MIDI clip)"))?;
+    if absent(&s.project, o).is_some() {
+        return Err(impossible("the object's file is missing"));
+    }
+    let frequence = Entete::lire(std::path::Path::new(&clip.file_path)).ok().map(|e| e.frequence);
+    let rangement = Rangement { lignes, noms, nom, par_ligne, fondu: fondu / 1000.0 };
+    let r = atelier(s, |a| eclate::eclater(a, id, &coupes, &rangement, frequence).map_err(refus))?;
+    s.project.selection.prendre(&[r.groupe]);
+    let morceaux: Vec<Value> = r
+        .morceaux
+        .iter()
+        .map(|m| {
+            let (entree, sortie) = (m.entree * 1000.0, m.sortie * 1000.0);
+            json!({"id": m.id.to_string(), "start": m.debut, "duration": m.duree, "child_lane": m.ligne, "fade_in_ms": entree,
+                "fade_out_ms": sortie, "fade_applied_ms": entree.max(sortie)})
+        })
+        .collect();
+    done(json!({"group": r.groupe.to_string(), "lane_groups": textes(&r.lignes), "pieces": morceaux}))
 }
 
 // Déplacer, rogner
