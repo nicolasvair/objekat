@@ -1,6 +1,6 @@
 # Portage en Rust : ce qui existe, et par quoi commencer
 
-1er janvier 2027. **Base de travail, rien n'est décidé au-delà du point 1.** On précise ensuite domaine par domaine (point 7).
+1er janvier 2027. **Base de travail : les décisions sont aux points 1 et 6.** On précise ensuite domaine par domaine (point 7).
 Volumes et dépendances relevés dans le code ; les avis et l'ordre sont des propositions.
 
 ## 1. Décidé
@@ -71,20 +71,40 @@ Les prototypes restent jetables : on en reprend les idées et les tests, pas le 
 | Menus, panneaux, Finder, disques éjectés | AppKit | par système |
 | Raccourcis, polices, couleurs | ⌘, SF, palette P3 | Ctrl, police à choisir, sRGB ou P3 |
 
-## 6. À décider
+## 6. Tranché le 1er janvier 2027
 
-Avec une proposition à chaque fois.
+| N° | Décision |
+|---|---|
+| P-01 | Dans la branche du portage, l'app Rust remplace l'app Swift ; les deux n'y vivent pas ensemble. |
+| P-02 | **`main` continue d'évoluer**, nouveautés comprises. Ce que cela impose : voir ci-dessous. |
+| P-03 | On commence par la logique sans écran, vérifiée par les scénarios. |
+| P-04 | Mac d'abord ; macOS, Windows et Linux compilent et passent les tests dès le début. |
+| P-05 | Première version utilisable : ouvrir, éditer, écouter, mixer et exporter avec des plugins. Rien de plus. |
+| P-06 | Même format de projet, lisible par les deux apps. L'app Rust garde ce qu'elle ne comprend pas. |
+| P-07 | macOS 12 et Intel restent visés, si les mesures le permettent. |
+| P-10 | Même dépôt : la spec, le moteur et les scénarios servent aux deux. |
+| P-11 | Le code Swift est supprimé partie par partie, dès que la version Rust le remplace. |
+| P-12 | Quand deux objectifs se gênent, passent devant : la fluidité à l'écran, et le processeur laissé au son et aux plugins. |
+| P-13 | Un projet d'environ 2 500 objets doit rester fluide. |
+| P-14 | Un détail du rendu qui coûte cher est simplifié pendant le défilement et le zoom seulement ; à l'arrêt, le rendu est complet. |
+| P-15 | Aucune fonction n'est abandonnée pour alléger ; vidéo, Hydra, scripts, extensions et OSC ne se chargent qu'à l'usage. |
+
+### Suivre `main` (conséquence de P-02)
+
+- `main` est intégré régulièrement dans la branche, au moins à la fin de chaque lot : plus on attend, plus c'est cher.
+- Une nouveauté de `main` arrive par sa **règle de spec** et son **scénario**, dans le même commit que son code, comme le demande déjà
+  la spec. C'est cette liste qu'on porte, pas le code Swift.
+- Un fichier Swift modifié dans `main` et déjà supprimé dans la branche fait un conflit : il signale un changement à porter. On garde
+  la suppression et on note le changement dans la fiche du domaine.
+- Un changement du format de projet dans `main` se porte tout de suite : c'est la condition de P-06.
+
+### Encore ouvert
 
 | N° | Question | Proposition |
 |---|---|---|
-| P-02 | Que devient `main`, l'app Swift, pendant ce temps ? | Corrections seulement. Toute nouveauté serait à refaire. |
-| P-03 | Par où commencer ? | La logique sans interface, jugée par les scénarios ; l'interface vient sur une base prouvée. |
-| P-04 | Mac d'abord, ou les trois ensemble ? | Mac d'abord pour juger contre l'existant ; les trois compilent et passent les tests dès le début. |
-| P-05 | Qu'est-ce que la première version utilisable ? | Ouvrir, éditer, écouter, exporter un projet audio avec ses plugins. Sans vidéo, Melodyne ni scripts. |
-| P-06 | L'app Rust enregistre-t-elle dans le même format ? | Oui, même format 60, et elle garde ce qu'elle ne comprend pas. Elle n'écrase un projet qu'une fois l'aller-retour prouvé. |
-| P-07 | macOS 12 et Intel restent-ils visés (M-APP-01) ? | Oui si egui et wgpu le permettent : à mesurer tôt. |
 | P-08 | Versions minimales de Windows et de Linux ? | Windows 10 et Ubuntu LTS ; X11, et Wayland par XWayland au début. |
 | P-09 | Jusqu'où « le même rendu » hors du Mac ? | Mêmes mesures et couleurs ; autre police et symboles redessinés, la licence de SF l'impose. |
+| P-16 | Quels plafonds chiffrés de mémoire, de processeur au repos et de temps d'ouverture ? | Mesurer d'abord l'app actuelle sur le Mac de l'utilisateur, puis faire mieux. |
 
 ## 7. L'ordre proposé
 
@@ -116,7 +136,7 @@ Une séance par domaine, dans l'ordre des lots. Une fiche courte `docs/portage/<
 4. **Preuves** : scénarios et tests qui disent que c'est fini.
 5. **Questions** : numérotées, avec une proposition.
 
-**Première séance : trancher les questions P restantes, puis la fiche du lot 0.**
+**Première séance : P-16 (les plafonds), puis la fiche du lot 0.** P-08 et P-09 peuvent attendre le lot 5.
 
 ## 9. À vérifier avant de s'engager
 
