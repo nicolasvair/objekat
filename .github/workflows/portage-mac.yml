@@ -19,7 +19,7 @@ env:
   RUST: livraison/Objekat.app
 jobs:
   cote-a-cote:
-    runs-on: macos-latest
+    runs-on: macos-15          # a Xcode 26.2 ; les macOS 26 étaient saturés
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: swift-app
-          key: swift-${{ hashFiles('objekat/**', 'objekat.xcodeproj/project.pbxproj', 'tools/moteur-rust-proto/**', 'tools/scripts/**', '.gitmodules') }}
+          key: swift-macos15-${{ hashFiles('objekat/**', 'objekat.xcodeproj/project.pbxproj', 'tools/moteur-rust-proto/**', 'tools/scripts/**', '.gitmodules') }}
       - name: App Swift (Release, cette machine seulement)
         if: steps.garde.outputs.cache-hit != 'true'
         run: |
