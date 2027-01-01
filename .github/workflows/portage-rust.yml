@@ -64,13 +64,10 @@ jobs:
       - name: Scénarios attendus verts
         if: runner.os != 'Windows'
         run: python3 tools/run_scenarios.py --app "$APP" --work "$RUNNER_TEMP/scenarios" --liste tools/portage/scenarios.json
-      # Le relais de run_scenarios.py est un script sh : sous Windows, la liste est lancée à la main.
+      # Le relais de run_scenarios.py est un script sh : Windows a son lanceur.
       - name: Scénarios attendus verts (Windows)
         if: runner.os == 'Windows'
-        run: |
-          for s in $(python3 -c 'import json; print(*json.load(open("tools/portage/scenarios.json"))["windows"])' | tr -d '\r'); do
-            echo "== $s"; python3 "tools/scenario_$s.py" "$APP"
-          done
+        run: python3 tools/portage/scenarios_windows.py "$APP"
       - name: Journal des scénarios
         if: failure()
         run: tail -n 100 "$RUNNER_TEMP"/scenarios/logs/* || true

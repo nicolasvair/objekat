@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Les scénarios attendus verts, un par un, là où le relais sh de run_scenarios.py ne tourne pas.
+
+    scenarios_windows.py APP [SYSTÈME]     (windows par défaut, dans scenarios.json)
+
+Un scénario reçoit l'app, ou l'adresse d'une instance neuve : son en-tête le dit.
+"""
+import json, os, re, shutil, subprocess, sys, time
+
+OUTILS = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, OUTILS)
+import app_launch
+
+app = os.path.abspath(sys.argv[1]); rouges = []
+with open(OUTILS + "/portage/scenarios.json", encoding="utf-8") as f: noms = json.load(f)[(sys.argv[2:] or ["windows"])[0]]
+for nom in noms:
+    print("== " + nom, flush=True); script = "%s/scenario_%s.py" % (OUTILS, nom)
+    with open(script, encoding="utf-8") as f: recoit = re.search(r"scenario_%s\.py (\S*)" % nom, f.read())
+    p = dossier = None; cible = app
+    try:
+        if recoit and "sock" in recoit[1]:
+            dossier = app_launch.temp_dir("objsc"); cible = os.path.join(dossier, "s" + app_launch.ADDRESS_EXT)
+            p = app_launch.launch(app, "--no-audio", "--language=en", "--socket=" + cible, env=app_launch.home_env(dossier))
+            fin = time.time() + 30
+            while not os.path.exists(cible) and time.time() < fin and p.poll() is None: time.sleep(.05)
+        if subprocess.run([sys.executable, script, cible], timeout=170).returncode: rouges.append(nom)
+    except subprocess.TimeoutExpired: rouges.append(nom + " (délai)")
+    finally:
+        if p: app_launch.stop(p); shutil.rmtree(dossier, ignore_errors=True)
+print("rouges : " + ", ".join(rouges) if rouges else "tous verts, %d" % len(noms)); sys.exit(bool(rouges))
