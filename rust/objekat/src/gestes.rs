@@ -5,7 +5,8 @@ use crate::projet::id;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::aimant::Aimant;
-use objekat_edition::{Refus, tempo};
+use objekat_edition::{Atelier, Refus, recouvre, tempo};
+use objekat_modele::montre::Mots;
 use objekat_modele::tempo::{BPM_MAX, BPM_MIN, Carte, Mesure, Point};
 use objekat_modele::{Document, Id};
 use serde_json::{Map, Value, json};
@@ -230,11 +231,22 @@ fn carte_de(doc: &Document, groupe: Option<Id>) -> Result<Carte, Error> {
 /// Pose une carte. `continuing` : la valeur suivante du même geste.
 fn poser(s: &mut Session, p: &Params, groupe: Option<Id>, carte: Carte) -> Result<(), Error> {
     let suite = p.opt_bool("continuing")?.unwrap_or(false);
+    let mots = &s.words;
     let cle = groupe.map_or("tempo".into(), |g| format!("tempo {g}"));
     s.project.suivre(&cle, suite, |d| match groupe {
-        Some(g) => tempo::changer_la_carte_du_groupe(d, g, carte, &mut id).map_err(refus),
+        Some(g) => {
+            tempo::changer_la_carte_du_groupe(d, g, carte, &mut id).map(|d| regler_ce_qu_il_recouvre(d, g, mots)).map_err(refus)
+        }
         None => Ok(tempo::changer_la_carte(d, carte, &mut id)),
     })
+}
+
+/// Un groupe dont la longueur a changé avec son tempo couvre peut-être son voisin.
+fn regler_ce_qu_il_recouvre(doc: Document, groupe: Id, mots: &Mots) -> Document {
+    let mut ids = id;
+    let mut a = Atelier::new(&doc, &mut ids, mots);
+    recouvre::regler(&mut a, groupe);
+    a.finir()
 }
 
 // Le tempo d'un groupe
@@ -249,8 +261,11 @@ fn donner_ou_retirer(s: &mut Session, _: &R, p: &Params) -> Answer {
     let g = identifiant(p, "id")?;
     tempo::groupe_reglable(&s.project.doc, g).map_err(refus)?;
     let oui = p.bool("on")?;
-    s.project
-        .faire(|d| if oui { tempo::donner_son_tempo(d, g) } else { tempo::retirer_son_tempo(d, g, &mut id) }.map_err(refus))?;
+    let mots = &s.words;
+    s.project.faire(|d| {
+        let pose = if oui { tempo::donner_son_tempo(d, g) } else { tempo::retirer_son_tempo(d, g, &mut id) };
+        pose.map(|d| regler_ce_qu_il_recouvre(d, g, mots)).map_err(refus)
+    })?;
     reponse_du_groupe(s, g, &[])
 }
 

@@ -230,30 +230,35 @@ fn suivre_le_nom(doc: &mut Document, sources: &[Id], nom: &str) {
     if nom.is_empty() || !doc.fx_links.iter().any(suit) {
         return;
     }
-    let mut utiles = HashSet::new();
-    {
-        let mut voir = |p: &Plugin| utiles.extend(p.fx_block.as_ref().map(|b| b.link_id));
-        doc.parcourir(&mut |o| {
-            let chaines =
-                [&o.plugins, &o.instruments_clip, &o.instruments_groupe].into_iter().chain(o.sends.iter().map(|s| &s.plugins));
-            chaines.for_each(|c| Plugin::parcourir(c, &mut |p| voir(p)));
-        });
-        doc.stems.iter().for_each(|s| Plugin::parcourir(&s.plugins, &mut |p| voir(p)));
-    }
+    let utiles = liens_utiles(doc);
     let mut pris: HashSet<String> =
         doc.fx_links.iter().filter(|l| utiles.contains(&l.id) && !suit(l)).map(|l| l.name.clone()).collect();
     for l in doc.fx_links.iter_mut().filter(|l| suit(l)) {
-        let mut neuf = nom.to_owned();
-        let mut n = 2;
-        while pris.contains(&neuf) {
-            neuf = format!("{nom} {n}");
-            n += 1;
-        }
+        let neuf = nom_libre(nom, &pris);
         if utiles.contains(&l.id) {
             pris.insert(neuf.clone());
         }
         l.name = neuf;
     }
+}
+
+/// Les FX links que quelque chose porte encore.
+pub fn liens_utiles(doc: &Document) -> HashSet<Id> {
+    let mut utiles = HashSet::new();
+    let mut voir = |p: &Plugin| utiles.extend(p.fx_block.as_ref().map(|b| b.link_id));
+    doc.parcourir(&mut |o| {
+        let chaines =
+            [&o.plugins, &o.instruments_clip, &o.instruments_groupe].into_iter().chain(o.sends.iter().map(|s| &s.plugins));
+        chaines.for_each(|c| Plugin::parcourir(c, &mut |p| voir(p)));
+    });
+    doc.stems.iter().for_each(|s| Plugin::parcourir(&s.plugins, &mut |p| voir(p)));
+    utiles
+}
+
+/// `nom`, ou `nom 2`, `nom 3`… s'il est pris.
+pub fn nom_libre(nom: &str, pris: &HashSet<String>) -> String {
+    let suivants = (2..).map(|n| format!("{nom} {n}"));
+    std::iter::once(nom.to_owned()).chain(suivants).find(|n| !pris.contains(n)).unwrap_or_default()
 }
 
 fn un(doc: &Document, id: Id, f: impl FnOnce(&mut Objet)) -> Result<Document, Refus> {

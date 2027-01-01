@@ -7,6 +7,7 @@ use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::objets::{self, Place};
 use objekat_edition::reglages::{self, GAIN, Teinte};
+use objekat_edition::{Atelier, recouvre};
 use objekat_modele::courbes::{Forme, FormeFondu};
 use objekat_modele::objet::{Canaux, Clip, Couleur, MotClip};
 use objekat_modele::{Document, Genre, Id, Objet, montre};
@@ -262,7 +263,7 @@ fn identifiants(p: &Params, cle: &str) -> Result<Vec<Id>, Error> {
     lus.ok_or_else(|| mauvais(format!("parameter '{cle}': a list of UUIDs was expected")))
 }
 
-fn existants(s: &Session, p: &Params, cle: &str) -> Result<Vec<Id>, Error> {
+pub fn existants(s: &Session, p: &Params, cle: &str) -> Result<Vec<Id>, Error> {
     let ids = identifiants(p, cle)?;
     let inconnu = ids.iter().find(|id| s.project.doc.trouver(**id).is_none());
     inconnu.map_or(Ok(()), |id| Err(refus(objekat_edition::Refus::ObjetInconnu(*id))))?;
@@ -275,16 +276,16 @@ fn cibles(s: &Session, p: &Params) -> Result<Vec<Id>, Error> {
     if ids.is_empty() { Err(impossible("no target object")) } else { Ok(ids) }
 }
 
-fn impossible(pourquoi: &str) -> Error {
+pub fn impossible(pourquoi: &str) -> Error {
     Error::new(Code::InvalidState, pourquoi)
 }
 
-fn objet(s: &Session, id: Id) -> Result<&Objet, Error> {
+pub fn objet(s: &Session, id: Id) -> Result<&Objet, Error> {
     s.project.doc.trouver(id).ok_or_else(|| refus(objekat_edition::Refus::ObjetInconnu(id)))
 }
 
 /// Dit ce qui a été borné : demandé, gardé, et ce que l'arrondi explique (M-APP-06).
-fn borne(reponse: &mut Value, nom: &str, demande: Option<f64>, garde: f64, arrondi: f64) {
+pub fn borne(reponse: &mut Value, nom: &str, demande: Option<f64>, garde: f64, arrondi: f64) {
     if demande.is_some_and(|d| (d - garde).abs() > arrondi + 1e-5 * garde.abs().max(1.0)) {
         reponse["limited"][nom] = garde.into();
     }
@@ -364,7 +365,13 @@ fn ajouter(s: &mut Session, _: &R, p: &Params) -> Answer {
     let mut o = Objet::nouveau(neuf, debut, duree, Genre::Clip(clip));
     o.file_size = i64::try_from(disque.len()).ok();
     o.label = p.opt_str("name")?.filter(|n| !n.is_empty()).map(str::to_owned);
-    s.project.faire(|d| objets::poser(d, o, place).map_err(refus))?;
+    let (mots, mut ids) = (&s.words, id);
+    s.project.faire(|d| {
+        let pose = objets::poser(d, o, place).map_err(refus)?;
+        let mut a = Atelier::new(&pose, &mut ids, mots);
+        recouvre::regler(&mut a, neuf);
+        Ok::<_, Error>(a.finir())
+    })?;
     let o = objet(s, neuf)?;
     let parent = objekat_edition::arbre::chemin(&s.project.doc, neuf).iter().rev().nth(1).map(|g| g.id.to_string());
     done(json!({"id": neuf.to_string(), "lane": o.lane, "start": o.start_time, "duration": o.duration, "parent": parent}))

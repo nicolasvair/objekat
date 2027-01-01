@@ -1,5 +1,6 @@
 //! Atteindre un objet dans le document, et ne recopier que le chemin qui y mène.
 
+use objekat_modele::montre::montre_ses_enfants;
 use objekat_modele::{Document, Genre, Id, Objet};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -79,5 +80,40 @@ pub fn decaler_le_contenu(o: &mut Objet, delta: f64) {
     o.comments.iter_mut().for_each(|c| c.start_time += delta);
     if let Some(t) = &mut o.own_tempo {
         Arc::make_mut(t).origin += delta;
+    }
+}
+
+/// Un seul groupe déplié par ligne (I-GRP-04) : celui que le geste vient d'ouvrir ou d'apporter, sinon le premier.
+pub fn un_groupe_ouvert_par_ligne(doc: &mut Document, avant: &Document) {
+    fn de_trop(liste: &[Arc<Objet>], avant: &Document, out: &mut Vec<Id>) {
+        let mut ouverts: Vec<(&Objet, Option<bool>)> = vec![];
+        for o in liste.iter().filter(|o| o.est_groupe()) {
+            de_trop(o.enfants(), avant, out);
+            if !montre_ses_enfants(o) {
+                continue;
+            }
+            let Some(rival) = ouverts.iter_mut().find(|(r, _)| r.lane == o.lane) else {
+                ouverts.push((o, None));
+                continue;
+            };
+            // On ne regarde le document d'avant que s'il y a à choisir.
+            let neuf = |o: &Objet| avant.trouver(o.id).is_none_or(|o| !montre_ses_enfants(o));
+            let tient = *rival.1.get_or_insert_with(|| neuf(rival.0));
+            if !tient && neuf(o) {
+                out.push(rival.0.id);
+                *rival = (o, Some(true));
+            } else {
+                out.push(o.id);
+            }
+        }
+    }
+    let mut fermes = vec![];
+    de_trop(&doc.items, avant, &mut fermes);
+    for id in fermes {
+        modifier(doc, id, |o| {
+            if let Genre::Groupe(g) = &mut o.kind {
+                g.is_expanded = false;
+            }
+        });
     }
 }

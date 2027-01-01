@@ -4,14 +4,19 @@
 pub mod aimant;
 pub mod arbre;
 pub mod bords;
+pub mod copie;
+pub mod coupe;
 pub mod croises;
 pub mod historique;
 pub mod midi;
 pub mod objets;
+pub mod place;
+pub mod recouvre;
 pub mod reglages;
 pub mod selection;
 pub mod tempo;
 
+pub use copie::Atelier;
 pub use historique::Historique;
 use objekat_modele::Id;
 pub use selection::Selection;
@@ -33,6 +38,9 @@ pub enum Refus {
     GroupeInstrument(&'static str),
     /// M-GRP-14
     LigneInfinie,
+    /// Un bus infini ne va que sur une ligne libre.
+    LigneOccupee(i64),
+    TempsVerrouille,
     AraInverse,
 }
 
@@ -63,6 +71,8 @@ impl fmt::Display for Refus {
             Self::PasDeTempoPropre => f.write_str("the group has no tempo of its own: group.set_own_tempo first"),
             Self::GroupeInstrument(_) => f.write_str("refused by an instrument group"),
             Self::LigneInfinie => f.write_str("the row of an infinite bus takes nothing else"),
+            Self::LigneOccupee(l) => write!(f, "lane {l} is not free for an infinite bus"),
+            Self::TempsVerrouille => f.write_str("time is locked: only the lane can move"),
             Self::AraInverse => f.write_str("an ARA source cannot be used on a reversed object"),
         }
     }

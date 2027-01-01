@@ -1,5 +1,6 @@
 //! Annuler et refaire (M-EDI-26 à 28). Un pas est le document d'avant : il ne coûte que ce que le geste a changé, le reste est partagé.
 
+use crate::arbre::un_groupe_ouvert_par_ligne;
 use objekat_modele::json::Liste;
 use objekat_modele::{Document, Genre, Objet};
 use std::collections::VecDeque;
@@ -60,8 +61,9 @@ impl Historique {
     }
 
     /// Un geste fini. Rend faux, et ne pose aucun pas, s'il ne change rien.
-    pub fn faire(&mut self, doc: &mut Document, nouveau: Document) -> bool {
+    pub fn faire(&mut self, doc: &mut Document, mut nouveau: Document) -> bool {
         self.geste = None;
+        un_groupe_ouvert_par_ligne(&mut nouveau, doc);
         if meme(doc, &nouveau) {
             *doc = nouveau; // le dernier réglage touché a pu changer
             return false;
@@ -82,7 +84,8 @@ impl Historique {
             self.geste = Some(Geste { cle: cle.into(), depart: doc.clone(), pose: false, refaits: vec![] });
         }
         let mut geste = self.geste.take().expect("posé juste au-dessus");
-        let nouveau = f(&geste.depart)?;
+        let mut nouveau = f(&geste.depart)?;
+        un_groupe_ouvert_par_ligne(&mut nouveau, &geste.depart);
         let revenu = meme(&geste.depart, &nouveau);
         if !revenu && !geste.pose {
             geste.refaits = self.refaits.clone();

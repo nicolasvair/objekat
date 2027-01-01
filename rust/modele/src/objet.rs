@@ -221,6 +221,28 @@ impl Objet {
         }
     }
 
+    /// Une boucle qui joue, en secondes depuis le bord gauche.
+    pub fn boucle(&self) -> Option<(f64, f64)> {
+        self.loop_range_start.zip(self.loop_range_end).filter(|(a, b)| self.loop_enabled && b > a)
+    }
+
+    /// Un groupe en boucle : une fenêtre sur un motif, sans bord à lui.
+    pub fn est_hublot(&self) -> bool {
+        self.est_groupe() && !self.is_infinite && self.boucle().is_some_and(|(a, b)| b - a > 0.001)
+    }
+
+    /// Le motif d'un groupe en boucle, vu d'un bord gauche posé à l'instant `t`. `ouvrir` : le bord peut remonter avant le premier tour.
+    pub fn hublot(&self, t: f64, ouvrir: bool) -> Option<Hublot> {
+        let (a, b) = self.boucle().filter(|_| self.est_hublot())?;
+        let (periode, entree) = (b - a, self.start_time + a);
+        let origine = self.start_time.min(entree);
+        let x = (t - origine) / periode;
+        let tour = if ouvrir && (x - x.round()).abs() < 1e-9 { x.round() } else { x.floor() };
+        let neuve = origine + if ouvrir { tour } else { tour.max(0.0) } * periode;
+        let debut = neuve - t + 0.0; // jamais −0
+        Some(Hublot { deplace: neuve - entree, debut, fin: debut + periode })
+    }
+
     pub fn instruments(&self) -> &Liste<Plugin> {
         if self.est_groupe() { &self.instruments_groupe } else { &self.instruments_clip }
     }
@@ -306,6 +328,14 @@ impl Objet {
         self.definition_id.is_some()
             && self.clip().is_some_and(|c| c.file_duration > 0.0 && c.source_offset >= c.file_duration - 1e-6)
     }
+}
+
+/// Le tour d'un motif qui joue sous un nouveau bord : de combien il se déplace, et ses bornes depuis ce bord.
+#[derive(Clone, Copy, Debug)]
+pub struct Hublot {
+    pub deplace: f64,
+    pub debut: f64,
+    pub fin: f64,
 }
 
 /// Une couleur libre, `"#RRGGBB"` ; lue aussi sans dièse, ou comme un entier.

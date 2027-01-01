@@ -24,6 +24,9 @@ CMDS = READS + ["project.open", "project.save", "project.save_as", "project.new"
                 "project.set_grid_mode", "object.get", "object.list_markers", "debug.save_menu", "app.info", "app.dialogs", "app.set_dialog_policy"]
 
 
+PRES = 0                                  # memes_gestes.py : un calcul peut finir au dernier chiffre près
+
+
 def diff(a, b, at=""):
     if any(re.search(v, at) for v in VOULU): return []
     if isinstance(a, dict) and isinstance(b, dict):
@@ -38,6 +41,7 @@ def diff(a, b, at=""):
     if isinstance(a, float) and re.search(r"/(pressure|bend|timbre)/", at): a, b = (struct.pack("f", x) for x in (a, b))   # un `Float` de Swift
     if isinstance(a, (int, float)) and "/midiExpressions/" in at: b = round(b, 5)           # l'app Swift arrondit en écrivant, pas l'app Rust
     if isinstance(a, int) and isinstance(b, int) and a > 2 ** 53 - 1: a, b = float(a), float(b)                              # un nombre JSON de Swift
+    if PRES and isinstance(a, float) and isinstance(b, (int, float)) and abs(a - b) <= PRES * max(1, abs(a)): return []
     return [] if a == b and isinstance(a, bool) == isinstance(b, bool) else ["%s: %.90r | %.90r" % (at, a, b)]
 
 

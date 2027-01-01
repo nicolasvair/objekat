@@ -7,6 +7,7 @@ Sur Mac. Ni fenêtre, ni son, ni vraie carte ; dossier d'utilisateur jetable. Ch
 celles d'aller_retour.py. Dans un geste, « <ici> » est le dossier de l'app (les sons d'essai y sont) et « $1 » le premier objet que la suite a posé.
 """
 import json, os, random, re, shutil, subprocess, sys, wave
+import aller_retour
 from aller_retour import App, FIX, diff, normal
 
 G, SON, INFINI, NOTES = ("000000%02X-0000-4000-8000-0000000000%02X" % (n, n) for n in (0x67, 0x64, 0x6C, 0x66))
@@ -70,6 +71,47 @@ def reglages():
         yield "réglages au hasard %d" % graine, "complet", gestes
 
 
+def coupes():
+    """Déplacer, rogner, couper, recouvrir, croiser."""
+    S, MIDI, KICK, AUX, INST, IMAGE, B, VIDE = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("64", "66", "68", "05", "69", "6A", "6D", "6B"))
+    INCONNU = "000000EE-0000-4000-8000-0000000000EE"; W = "<ici>/stereo.wav"; tous = [S, MIDI, KICK, INST, IMAGE, B, G, VIDE]
+    add = lambda **p: ("object.add", p); move = lambda i, **p: ("object.move", dict(id=i, **p)); trim = lambda i, a, d: ("object.trim", dict(id=i, start=a, duration=d))
+    fin = lambda i, d: ("object.set_duration", dict(id=i, duration=d)); cut = lambda t, *i, **p: ("object.split_at", dict(seconds=t, ids=list(i), **p)); liste = ("crossfade.list", {})
+    annuler = [("edit.undo", {})] * 4 + [("edit.redo", {})] * 4
+    for mode in ("bpm", "time"):
+        yield "déplacer " + mode, "complet", [("project.set_grid_mode", dict(mode=mode)), move(S, start=3.3), move(S, lane=9), move(S), move(INCONNU, lane=1), move(KICK, start=2.513, lane=2), move(G, start=2), move(G, start=-4, lane=-3), move(MIDI, start=-1.2),
+            move(INFINI, lane=8), move(INFINI, lane=0), move(AUX, lane=5), move(AUX, start=3), move(S, lane=5), move(B, start=2.97, snap=True), move(B, start=9.02, snap=True), move(KICK, start=3.1, snap=True), ("project.set_time_lock", dict(locked=True)), move(B, start=7), move(B, lane=12),
+            ("project.set_time_lock", dict(locked=False)), ("project.set_tempo_map", dict(points=VITE)), move(G, start=5), move(MIDI, start=7), move(MIDI, start=7, lane=4), ("group.set_own_tempo", dict(id=G, on=False)), move(G, start=1.1), move(MIDI, start=1.3)] + annuler
+    yield "rogner", "complet", [trim(S, 1, 2), trim(S, -3, 5), trim(S, 2, 0), trim(KICK, 2.25, .5), trim(KICK, 1.5, 3), trim(MIDI, 1.5, 1), trim(MIDI, .5, 3), fin(MIDI, 4), fin(MIDI, .3), trim(G, 1, 4), fin(G, 30), fin(G, 0), trim(AUX, 1, 1), trim(IMAGE, 13, 1), fin(IMAGE, 5), trim(INST, 9.5, 1), fin(INCONNU, 1)] + annuler
+    for plugins in ("link", "copy", "none"):
+        for i, t in ((S, 1), (G, 2.25), (G, 1.5), (INST, 10), (IMAGE, 13), (B, 3.5), (AUX, .5), (MIDI, 2)):
+            yield "couper %s %s %s" % (plugins, i[6:8], t), "complet", [("selection.set", dict(ids=[i])), cut(t, i, copied_plugins=plugins), ("selection.get", {}), cut(t + .2, i, "$1", copied_plugins=plugins) if 0 else cut(t - .25, i, copied_plugins=plugins)] + annuler[2:6]
+    yield "couper à un côté", "complet", [cut(1, S, keep="left"), cut(.5, S, keep="right"), cut(2.5, G, keep="left"), cut(1.5, G, keep="right"), cut(3.5, B, keep="milieu"), cut(3.5, B, copied_plugins="x"), cut(3.5, B, mapping_on_cut="x"), cut(3.5), ("object.split_at", dict(seconds=3.5)), cut(50, B), cut(3.5, B, INST, INCONNU)] + annuler
+    yield "couper la fenêtre", "complet", [cut(2.5, G, MIDI, window_only=True), cut(1.25, G, KICK, window_only=True, keep="left"), cut(2.5, KICK, MIDI, B)] + annuler
+    yield "recouvrir", "complet", [add(path=W, start=.5), add(path=W, start=2, duration=.3), add(path=W, start=11.5), add(path=W, start=13.2, duration=.4), add(path=W, lane=1, start=2.2, duration=.5), add(path=W, group=G, lane=0, start=1.4, duration=.3), add(path=W, group=G, lane=1, start=1.5),
+        add(path=W, lane=1, start=7.5), add(path=W, lane=1, start=-1), add(path=W, lane=5, start=.2, duration=.5), ("object.list", {})] + annuler * 2
+    w = lambda l, r, **p: ("crossfade.open", dict(left=l, right=r, **p)); A, C, D = "$1", "$2", "$3"
+    pose = [add(path=W, lane=30, start=10), add(path=W, lane=30, start=20), add(path=W, lane=30, start=30), trim(A, 10.3, .9), trim(C, 20.3, .9), trim(D, 30.3, .9), move(A, start=10), move(C, start=10.9), move(D, start=11.8)]
+    yield "croiser", "complet", pose + [w(A, C, width=.2), liste, w(C, D, width=5), liste, w(C, A, width=.1, start=10.8), w(A, C, width=.3, start=10.7, pin="start"), w(A, C, width=.3, start=10.7, pin="end"), w(A, C, width=.3, pin="end"), w(A, C, width=.3, start=10.7, pin="x"), w(A, C, width=-1), w(A, C), w(A, D, width=.1), w(A, S, width=.1),
+        w(A, INCONNU, width=.1), ("crossfade.open", dict(at=10.9, width=.1, lane=30)), ("crossfade.open", dict(at=10.9, width=.1, lane=29)), ("crossfade.open", dict(width=.1)), ("crossfade.open", dict(at=1, width=.1, container=G)), ("crossfade.open", dict(at=1, width=.1, container=INCONNU)), liste, move(C, start=10.8), liste, trim(C, 10.7, 1), fin(A, 1), liste,
+        cut(10.4, A), cut(11.2, C), liste, ("crossfade.close", dict(left=A, right=C)), ("crossfade.close", dict(at=11.8, lane=30)), liste, move(D, start=14), w(C, D, width=.1), w(C, D, width=.1, cross_gap="left"), w(C, D, width=.1, cross_gap="right"), w(C, D, width=.1, cross_gap="x")] + annuler * 2
+    sel = lambda l, r, **p: ("crossfade.select", dict(left=l, right=r, **p)); vu = ("crossfade.selection", {}); suppr = ("crossfade.delete_selected", {})
+    yield "sélection des croisés", "complet", pose + [w(A, C, width=.2), w(C, D, width=.2), vu, suppr, sel(A, C), sel(C, D, toggle=True), sel(A, C, toggle=True), ("selection.get", {}), ("selection.set", dict(ids=[S])), vu, sel(D, C, extend=True), suppr, liste, ("edit.undo", {}), sel(A, C), sel(C, D, extend=True), ("selection.clear", {}), vu, sel(A, D), sel(A, C), suppr] + annuler
+    for graine in range(12):                             # des crossfades qu'on tire dans tous les sens ; rien ne s'y pose en travers
+        r = random.Random(900 + graine); gestes = list(pose); d = lambda a, b: round(r.uniform(a, b), 3); paire = lambda: dict(zip(("left", "right"), r.choice([(A, C), (C, D), (C, A)])))
+        for i in range(25):
+            gestes.append(r.choice([lambda: ("crossfade.open", dict(width=d(0, .6), **paire())), lambda: ("crossfade.open", dict(width=d(0, .6), start=d(10, 12), pin=r.choice(["start", "end"]), **paire())), lambda: ("crossfade.open", dict(width=d(0, .6), cross_gap=r.choice(["left", "right"]), **paire())), lambda: ("crossfade.close", paire()),
+                lambda: move(r.choice([A, C, D]), start=d(9.5, 12.5)), lambda: trim(r.choice([A, C, D]), d(9.5, 12.5), d(.1, 1.5)), lambda: fin(r.choice([A, C, D]), d(.1, 1.5)), lambda: cut(d(10, 12), A, C, D), lambda: liste, lambda: ("edit.undo", {})])())
+        yield "croisés au hasard %d" % graine, "complet", gestes
+    for graine in range(40):
+        r = random.Random(500 + graine); gestes = [("project.set_grid_mode", dict(mode=r.choice(["bpm", "time"])))] + ([("project.set_tempo_map", carte(r))] if graine % 3 == 0 else []); t = lambda a=-1, b=14: round(r.uniform(a, b), 3)
+        for i in range(25):
+            gestes.append(r.choice([lambda: cut(t(0, 12), *r.sample(tous, r.randint(1, 3)), **r.choice([{}, {}, dict(window_only=True), dict(keep=r.choice(["left", "right"]))]), copied_plugins=r.choice(["link", "link", "copy", "none"])), lambda: cut(t(0, 12), *r.sample(tous, 4)),
+                lambda: add(path=W, lane=r.randint(0, 4), start=t(), duration=round(r.uniform(.05, 2), 3)), lambda: add(path=W, group=G, lane=r.randint(0, 2), start=t(0, 8), duration=round(r.uniform(.05, 2), 3)), lambda: move(r.choice(tous), start=t(), lane=r.randint(0, 4)), lambda: move(r.choice(tous), start=t()),
+                lambda: trim(r.choice(tous), t(), round(r.uniform(.02, 6), 3)), lambda: fin(r.choice(tous), round(r.uniform(.02, 6), 3)), lambda: liste, lambda: ("edit.undo", {}), lambda: ("edit.redo", {})])())
+        yield "coupes au hasard %d" % graine, "complet", gestes
+
+
 def suites():
     temps = [-1, 0, 2.25, 8.5, 30]
     un_tempo = [("project.set_tempo", dict(bpm=b)) for b in (90, 90, 97.123456, 5, 900, 0, "x")]
@@ -102,10 +144,11 @@ def suites():
                                         lambda: ("group.set_own_tempo", dict(id=G, on=r.random() < .6))])())
             yield "hasard %d %s" % (graine, mode), "complet", gestes
     yield from reglages()
+    yield from coupes()
 
 
 def main():
-    swift, rust = App(sys.argv[1], "Swift"), App(sys.argv[2], "Rust"); bad = gestes = 0
+    aller_retour.PRES = 1e-12; swift, rust = App(sys.argv[1], "Swift"), App(sys.argv[2], "Rust"); bad = gestes = 0
     try:
         vues = set(); sons(swift.home); sons(rust.home)
         for n, (nom, projet, suite) in enumerate(suites()):
@@ -118,13 +161,15 @@ def main():
                 ici = "%s/s%d" % (app.home, n); os.makedirs(ici); shutil.copy("%s/%s.objekat" % (FIX, projet), ici + "/a.objekat")
                 app.ask("project.open", path=ici + "/a.objekat", repair_plugin_ids=False)
             faux = 0; poses = {swift: [], rust: []}
+            garde = False
             for i, (cmd, p) in enumerate(suite):
+                garde |= "keep" in p
                 def vu(app):
                     vrai = re.sub(r"\$(\d+)", lambda m: poses[app][int(m[1]) - 1], json.dumps(p).replace("<ici>", app.home)); r = app.ask(cmd, **json.loads(vrai))
                     if cmd == "object.add" and "id" in r: poses[app].append(r["id"])
-                    if cmd.startswith("selection."): r = {k: sorted(v) if isinstance(v, list) else v for k, v in r.items()}          # l'app Swift les rend au hasard
+                    if cmd.startswith(("selection.", "object.split", "crossfade.sel")): r = {k: sorted(v, key=str) if isinstance(v, list) else v for k, v in r.items()}          # l'app Swift les rend au hasard
                     return normal(json.loads(json.dumps([r, app.ask("project.get_state")]).replace(app.home, "<ici>")), connus)
-                d = diff(vu(swift), vu(rust)); gestes += 1
+                d = [x for x in diff(vu(swift), vu(rust)) if "/fileSize: '(rien)'" not in x and not (garde and x.endswith("isExpanded: False | True"))]; gestes += 1     # l'app Swift l'oublie sur une copie, et replie un groupe pour un morceau qu'elle retire
                 if d:
                     faux += 1; print("  %s, geste %d : %s %s" % (nom, i, cmd, json.dumps(p)[:150])); [print("      " + x) for x in d[:8]]
                     break                                                                     # la suite partirait de deux projets différents

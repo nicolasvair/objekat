@@ -1,6 +1,7 @@
 //! Courbes d'automation, fondus, marqueurs et commentaires.
 
 use crate::json::{Curseur, Json, Liste};
+use crate::vitesse::progression;
 use crate::{Id, mots, objet};
 
 objet! {
@@ -90,6 +91,44 @@ objet! {
 }
 
 impl Courbe {
+    /// Le même son vu d'un bord gauche posé `delta` plus loin : les points passent derrière lui, aucun ne se perd.
+    pub fn decaler(&mut self, delta: f64) {
+        self.points.iter_mut().for_each(|p| p.t -= delta);
+    }
+
+    /// Les deux côtés d'une coupe à `s` ; chacun garde la valeur et la courbure qu'il avait là.
+    pub fn couper(&self, s: f64) -> (Self, Self) {
+        let mut tries: Vec<Point> = self.points.iter().cloned().collect();
+        tries.sort_by(|a, b| a.t.total_cmp(&b.t));
+        let (mut gauche, mut droite) = (self.clone(), self.clone());
+        let j = tries.partition_point(|p| p.t <= s); // le premier après la coupe
+        let avant = tries.partition_point(|p| p.t < s);
+        let Some(bout) = tries.get(j.saturating_sub(1)).cloned() else { return (gauche, droite) };
+        let (mut v, mut c) = (bout.v, if avant > 0 { tries[avant - 1].c } else { 0.0 });
+        if let (1.., Some(q)) = (j, tries.get(j))
+            && bout.t < s
+        {
+            let (u, courbure) = ((s - bout.t) / (q.t - bout.t), f64::from(bout.c));
+            v = (f64::from(bout.v) + (f64::from(q.v) - f64::from(bout.v)) * progression(u, courbure)) as f32;
+            tries[j - 1].c = sous_courbure(courbure, 0.0, u) as f32;
+            c = sous_courbure(courbure, u, 1.0) as f32;
+        }
+        let point = |t, c| Point { t, v, c, reste: Default::default() };
+        let mut a = tries[..avant].to_vec();
+        if a.is_empty() {
+            a.push(point(0.0, 0.0));
+        } else if avant < tries.len() {
+            a.push(point(s, 0.0));
+        }
+        let mut b = tries[avant..].to_vec();
+        b.iter_mut().for_each(|p| p.t -= s);
+        if b.first().is_none_or(|p| p.t > 1e-9) {
+            b.insert(0, point(0.0, c));
+        }
+        (*gauche.points, *droite.points) = (a, b);
+        (gauche, droite)
+    }
+
     /// La même sur une matière jouée à l'envers : la courbure d'un point est celle du segment qu'il ouvre, elle recule donc d'un point et
     /// change de signe.
     pub fn retourner(&mut self, duree: f64) {
@@ -99,6 +138,21 @@ impl Courbe {
             let c = self.points.get(i + 1).map_or(0.0, |avant| -avant.c);
             let p = &mut self.points[i];
             (p.t, p.c) = (duree - p.t, c);
+        }
+    }
+}
+
+/// La courbure du morceau `a`..`b` d'un passage : bout à bout, les morceaux redonnent la courbe entière.
+fn sous_courbure(c: f64, a: f64, b: f64) -> f64 {
+    let (a, b) = (a.clamp(0.0, 1.0), b.clamp(0.0, 1.0));
+    match c {
+        _ if b <= a || c == 0.0 => 0.0,
+        c if c >= 1.0 => f64::from(b >= 1.0),
+        c if c <= -1.0 => -f64::from(a <= 0.0),
+        c => {
+            let r = (1.0 + c) / (1.0 - c);
+            let r = (a + (1.0 - a) * r) / (b + (1.0 - b) * r);
+            (r - 1.0) / (r + 1.0)
         }
     }
 }

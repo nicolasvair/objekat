@@ -1,0 +1,197 @@
+//! Deux objets d'une ligne ne se recouvrent pas : celui qu'on pose gagne (M-EDI-09, M-EDI-10).
+
+use crate::arbre::{chemin, modifier};
+use crate::bords::{face_neuve, serrer_les_fondus};
+use crate::copie::{Atelier, Choix};
+use crate::coupe::couper_un;
+use crate::{bords, croises, midi, tempo};
+use objekat_modele::tempo::Cadre;
+use objekat_modele::{Genre, Id, Objet};
+use std::sync::Arc;
+
+/// Un reste plus court disparaît.
+pub const RESTE_MIN: f64 = 0.01;
+/// Ce qui ne se voit ni ne s'entend (`SliverFloor`).
+const MIETTE: f64 = 1e-6;
+
+enum Reste {
+    Rien,
+    /// De là à là.
+    Un(f64, f64),
+    /// Des deux côtés de celui qu'on pose.
+    Deux,
+}
+
+fn reste(o: &Objet, de: f64, a: f64) -> Reste {
+    let (debut, fin) = (o.start_time, o.start_time + o.duration);
+    let gauche = de > debut && (de - debut) >= RESTE_MIN;
+    let droite = a < fin && (fin - a) >= RESTE_MIN;
+    match (gauche, droite) {
+        (true, true) => Reste::Deux,
+        (true, false) => Reste::Un(debut, de),
+        (false, true) => Reste::Un(a, fin),
+        (false, false) => Reste::Rien,
+    }
+}
+
+/// Règle ce que l'objet `id` recouvre parmi ses frères. Un crossfade n'est pas un recouvrement ; un bus infini ne recouvre rien.
+pub fn regler(a: &mut Atelier, id: Id) {
+    let chemin = chemin(&a.doc, id);
+    let Some(pose) = chemin.last().copied().cloned() else { return };
+    let freres = chemin.iter().rev().nth(1).map_or(&a.doc.items[..], |g| g.enfants());
+    if pose.est_bus_infini() {
+        return;
+    }
+    let (de, jusqu) = (pose.start_time, pose.start_time + pose.duration);
+    let dessous: Vec<Arc<Objet>> = freres
+        .iter()
+        .filter(|o| o.id != id && o.lane == pose.lane && !o.est_bus_infini())
+        .filter(|o| jusqu > o.start_time && de < o.start_time + o.duration)
+        .filter(|o| !croises::se_croisent(o, &pose) && !croises::se_croisent(&pose, o))
+        .cloned()
+        .collect();
+    if dessous.is_empty() {
+        return;
+    }
+    let ids: Vec<Id> = dessous.iter().map(|o| o.id).collect();
+    let mut paires = croises::autour(&a.doc, &ids);
+    let mut change_de_main = |de: Id, vers: Id| paires.iter_mut().filter(|p| p.0 == de).for_each(|p| p.0 = vers);
+    let choix = std::mem::replace(&mut a.choix, Choix::Lier);
+    // Les sons d'abord : l'ordre des objets du projet est celui de l'app Swift.
+    let (sons, autres): (Vec<_>, Vec<_>) = dessous.into_iter().partition(|o| o.clip().is_some());
+    for o in sons {
+        match reste(&o, de, jusqu) {
+            Reste::Rien => a.oter(o.id),
+            Reste::Un(debut, fin) => {
+                modifier(&mut a.doc, o.id, |o| recadrer(o, debut, fin));
+            }
+            Reste::Deux => change_de_main(o.id, trouer(a, &o, de, jusqu)),
+        }
+    }
+    for o in autres {
+        match reste(&o, de, jusqu) {
+            Reste::Rien => a.oter(o.id),
+            Reste::Un(debut, fin) if fin < o.start_time + o.duration => a.finir_a(o.id, fin - debut),
+            Reste::Un(debut, fin) => a.rogner(o.id, debut, fin - debut),
+            Reste::Deux => {
+                let Some(droite) = couper_un(a, o.id, jusqu, false) else {
+                    a.finir_a(o.id, de - o.start_time);
+                    continue;
+                };
+                change_de_main(o.id, droite);
+                if !o.est_hublot() {
+                    creuser(a, o.id, de, jusqu);
+                }
+                modifier(&mut a.doc, o.id, |g| (g.duration, g.fade_out) = (de - o.start_time, 0.0));
+            }
+        }
+    }
+    // Leurs autres crossfades suivent ; celui qui n'en est plus un est un recouvrement comme un autre (M-CRB-16).
+    for (g, d) in paires {
+        croises::refaire(&mut a.doc, g, d);
+        regler(a, d);
+    }
+    a.choix = choix;
+}
+
+/// Un son ne montre plus que `de`..`a` ; sa matière ne bouge pas.
+fn recadrer(o: &mut Objet, de: f64, a: f64) {
+    bords::cadrer(o, de, a - de);
+    serrer_les_fondus(o);
+}
+
+/// Un son recouvert en son milieu : le morceau droit est un nouvel objet.
+fn trouer(a: &mut Atelier, o: &Objet, de: f64, jusqu: f64) -> Id {
+    let droite = morceau_droit(a, o, jusqu);
+    let neuf = droite.id;
+    modifier(&mut a.doc, o.id, |o| {
+        face_neuve(&mut o.fade_out, &mut o.fade_out_curve);
+        recadrer(o, o.start_time, de);
+    });
+    a.dans_sa_liste(o.id, |liste, _| liste.push(Arc::new(droite)));
+    neuf
+}
+
+fn morceau_droit(a: &mut Atelier, o: &Objet, de: f64) -> Objet {
+    let mut r = a.deriver(o);
+    let fin = o.start_time + o.duration;
+    bords::cadrer(&mut r, de, fin - de);
+    face_neuve(&mut r.fade_in, &mut r.fade_in_curve);
+    serrer_les_fondus(&mut r);
+    r
+}
+
+/// Vide `de`..`jusqu` du contenu d'un groupe, à toute profondeur. Sa fenêtre ne change pas.
+fn creuser(a: &mut Atelier, groupe: Id, de: f64, jusqu: f64) {
+    let Some(g) = a.doc.trouver(groupe) else { return };
+    let enfants = g.enfants().to_vec();
+    let cadre = tempo::cadre_dans(&a.doc, groupe);
+    let mut out = vec![];
+    for e in enfants {
+        let (debut, fin) = (e.start_time, e.start_time + e.duration);
+        if fin.min(jusqu) - debut.max(de) < MIETTE {
+            out.push(e);
+            continue;
+        }
+        let (tete, queue) = (debut >= de - MIETTE, fin <= jusqu + MIETTE);
+        if tete && queue {
+            a.oter(e.id);
+            continue;
+        }
+        if e.est_groupe() {
+            creuser(a, e.id, de, jusqu);
+        }
+        let mut o = a.doc.trouver(e.id).unwrap_or(&e).clone();
+        let simple = o.clip().is_some() || o.est_midi();
+        if !tete && !queue && simple {
+            let (g, d) = troue(a, &o, de, jusqu, &cadre);
+            out.extend([Arc::new(g), Arc::new(d)]);
+            continue;
+        }
+        if !tete && queue {
+            garder_la_tete(a, &mut o, de, &cadre);
+        } else if tete && !queue {
+            bords::cadrer(&mut o, jusqu, fin - jusqu);
+            if simple {
+                o.fade_in = 0.0;
+                serrer_les_fondus(&mut o);
+            }
+            if o.est_midi() {
+                midi::morceau(&mut o, debut, jusqu - debut, None, &cadre, &a.doc.midi_sequences, a.ids);
+            }
+        }
+        out.push(Arc::new(o));
+    }
+    modifier(&mut a.doc, groupe, |g| {
+        if let Genre::Groupe(g) = &mut g.kind {
+            *g.children = out;
+        }
+    });
+}
+
+fn garder_la_tete(a: &mut Atelier, o: &mut Objet, fin: f64, cadre: &Cadre) {
+    let (debut, duree) = (o.start_time, fin - o.start_time);
+    bords::cadrer(o, debut, duree);
+    if o.clip().is_some() || o.est_midi() {
+        o.fade_out = 0.0;
+        serrer_les_fondus(o);
+    }
+    if o.est_midi() {
+        midi::morceau(o, debut, 0.0, Some(duree), cadre, &a.doc.midi_sequences, a.ids);
+    }
+}
+
+/// Un enfant percé : les deux côtés, chacun avec ses courbes et ses marqueurs.
+fn troue(a: &mut Atelier, o: &Objet, de: f64, jusqu: f64, cadre: &Cadre) -> (Objet, Objet) {
+    let (mut g, mut d) = crate::coupe::moities(a, o, de, cadre);
+    // Le droit commence plus loin que la coupe.
+    let fin = o.start_time + o.duration;
+    let avant = d.start_time;
+    bords::cadrer(&mut d, jusqu, fin - jusqu);
+    if d.est_midi() {
+        midi::morceau(&mut d, avant, jusqu - avant, None, cadre, &a.doc.midi_sequences, a.ids);
+    }
+    serrer_les_fondus(&mut g);
+    serrer_les_fondus(&mut d);
+    (g, d)
+}

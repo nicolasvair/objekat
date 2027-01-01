@@ -1,6 +1,12 @@
-//! Les bords d'un objet et ses fondus.
+//! Les bords d'un objet et ses fondus (M-EDI-03, M-EDI-13).
 
-use objekat_modele::Objet;
+use crate::copie::Atelier;
+use crate::{Ids, midi, tempo};
+use objekat_modele::courbes::FormeFondu;
+use objekat_modele::midi::Sequence;
+use objekat_modele::tempo::Cadre;
+use objekat_modele::{Genre, Id, Objet};
+use std::sync::Arc;
 
 /// La plus courte durée d'un objet qu'un geste règle.
 pub const DUREE_MIN: f64 = 0.01;
@@ -17,5 +23,77 @@ pub fn finir_a(o: &mut Objet, duree: f64) {
     o.duration = duree;
     if let Some(l) = lecture {
         o.prendre_la_matiere(&l, 0.0);
+    }
+}
+
+/// La fenêtre de l'objet va de `debut`, `duree` de long. Sa matière, ses courbes et ses marqueurs restent où ils sont dans le temps ; ses
+/// fondus ne sont pas touchés.
+pub fn cadrer(o: &mut Objet, debut: f64, duree: f64) {
+    let (lecture, delta) = (o.lecture(), debut - o.start_time);
+    (o.start_time, o.duration) = (debut, duree);
+    if delta != 0.0 {
+        o.automation.iter_mut().for_each(|c| c.decaler(delta));
+        o.markers.iter_mut().for_each(|m| m.time -= delta);
+    }
+    if let Some(l) = lecture {
+        o.prendre_la_matiere(&l, delta);
+    }
+}
+
+/// Le bord gauche va à `debut`. Le fondu du bord droit tient d'abord.
+fn commencer_a(o: &mut Objet, debut: f64, duree: f64, cadre: &Cadre, sequences: &[Sequence], ids: Ids) {
+    let (avant, duree) = (o.start_time, duree.max(DUREE_MIN));
+    let delta = debut - avant;
+    let hublot = if delta.abs() > 1e-12 { o.hublot(debut, true) } else { None };
+    if duree < o.fade_out {
+        (o.fade_in, o.fade_out) = (0.0, duree);
+    } else if duree < o.fade_in + o.fade_out {
+        o.fade_in = duree - o.fade_out;
+    }
+    cadrer(o, debut, duree);
+    if let Some(h) = hublot {
+        decaler_le_motif(o, h.deplace, cadre, sequences, ids);
+        (o.loop_range_start, o.loop_range_end) = (Some(h.debut), Some(h.fin));
+    }
+    if o.est_midi() && !midi::regarder(o, cadre.noires(avant, avant + delta), cadre, sequences, ids) {
+        midi::morceau(o, avant, delta, None, cadre, sequences, ids);
+    }
+}
+
+/// Le contenu d'un groupe en boucle porté de `delta` ; ses notes gardent leurs instants.
+fn decaler_le_motif(o: &mut Objet, delta: f64, cadre: &Cadre, sequences: &[Sequence], ids: Ids) {
+    if delta == 0.0 {
+        return;
+    }
+    crate::arbre::decaler_le_contenu(o, delta);
+    let suit = o.own_tempo.is_none();
+    if let (true, Genre::Groupe(g)) = (suit, &mut o.kind) {
+        g.children.iter_mut().for_each(|e| *e = Arc::new(tempo::recompter(e, cadre, cadre, delta, sequences, ids)));
+    }
+}
+
+/// Un bord qu'on vient d'ouvrir n'a pas de fondu, ni sa forme (M-EDI-12).
+pub fn face_neuve(fondu: &mut f64, forme: &mut FormeFondu) {
+    (*fondu, *forme) = (0.0, FormeFondu::droite());
+}
+
+/// Ramène les fondus dans un objet qu'on vient de raccourcir.
+pub fn serrer_les_fondus(o: &mut Objet) {
+    o.fade_out = o.fade_out.min(o.duration).max(0.0);
+    o.fade_in = o.fade_in.min(o.duration - o.fade_out).max(0.0);
+}
+
+impl Atelier<'_> {
+    /// Le bord droit de l'objet va à `duree` de son début.
+    pub fn finir_a(&mut self, id: Id, duree: f64) {
+        self.avec(id, |o, cadre, sequences, ids| {
+            finir_a(o, duree);
+            midi::regarder(o, 0.0, cadre, sequences, ids);
+        });
+    }
+
+    /// Sa fenêtre va de `debut`, `duree` de long ; son contenu ne bouge pas.
+    pub fn rogner(&mut self, id: Id, debut: f64, duree: f64) {
+        self.avec(id, |o, cadre, sequences, ids| commencer_a(o, debut, duree, cadre, sequences, ids));
     }
 }

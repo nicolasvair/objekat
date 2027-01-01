@@ -5,7 +5,7 @@ use crate::contenu::{self, raison};
 use crate::language::Text;
 use crate::projet::{Echec, Projet, fichier_choisi};
 use crate::session::Session;
-use crate::{gestes, objets};
+use crate::{gestes, objets, places};
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
 use objekat_modele::document::{FORMAT, Grille};
 use objekat_modele::{Id, doublons, montre, notice};
@@ -175,6 +175,7 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(contenu::all());
     all.extend(gestes::all());
     all.extend(objets::all());
+    all.extend(places::all());
     all
 }
 
@@ -556,6 +557,16 @@ mod tests {
         ask(s, "edit.undo", json!({})).unwrap();
         let vu = ask(s, "object.get", json!({"id": o["id"]})).unwrap();
         assert_eq!((&vu["name"], &vu["volume_db"]), (&json!("Bip"), &json!(40.0)));
+
+        // Déplacer, rogner, couper : la sélection suit le plus court morceau (M-EDI-14).
+        ask(s, "selection.set", json!({"ids": o["id"]})).unwrap();
+        ask(s, "object.move", json!({"id": o["id"], "start": 2})).unwrap();
+        let r = ask(s, "object.trim", json!({"id": o["id"], "start": 2, "duration": 90})).unwrap();
+        assert_eq!((&r["duration"], &r["limited"]), (&json!(90.0), &Value::Null));
+        let r = ask(s, "object.split_at", json!({"seconds": 91})).unwrap();
+        assert_eq!((&r["count"], &r["selection"][0]), (&json!(2), &r["ids"][1]));
+        let e = ask(s, "object.split_at", json!({"seconds": 3, "keep": "both"})).unwrap_err();
+        assert_eq!((e.code, e.message.as_str()), (Code::BadParams, "'keep': 'left' or 'right' was expected"));
 
         // Ce qui ne se lit pas encore est refusé, et dit pourquoi.
         let e = ask(s, "object.add", json!({"path": concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")}));

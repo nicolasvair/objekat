@@ -16,7 +16,7 @@ pub enum Place {
     Groupe(Id, Option<i64>),
 }
 
-/// Pose `o` à son heure. Ce qu'il recouvre n'est pas encore réglé (étape C).
+/// Pose `o` à son heure. Ce qu'il recouvre se règle après : [`crate::recouvre::regler`].
 pub fn poser(doc: &Document, mut o: Objet, place: Place) -> Result<Document, Refus> {
     let groupe = match place {
         Place::Montree(ligne) => {

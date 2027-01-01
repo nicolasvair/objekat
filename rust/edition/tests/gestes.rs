@@ -1,13 +1,17 @@
 //! Les gestes sur de petits projets écrits ici ; les mêmes, comparés à l'app Swift : tools/portage/memes_gestes.py.
 
+use objekat_edition::copie::Choix;
+use objekat_edition::croises::{self, Blocage, Demande};
 use objekat_edition::historique::{Historique, PAS, meme};
 use objekat_edition::objets::{self, Place};
-use objekat_edition::{Refus, Selection, arbre, reglages, tempo};
+use objekat_edition::{Atelier, Refus, Selection, arbre, coupe, place, recouvre, reglages, tempo};
 use objekat_modele::document::Grille;
-use objekat_modele::montre::Mots;
+use objekat_modele::montre::{self, Mots};
+use objekat_modele::objet::Plugin;
 use objekat_modele::tempo::{Carte, Point};
 use objekat_modele::{Document, Id, Objet};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 fn neuf() -> impl FnMut() -> Id {
@@ -324,4 +328,261 @@ fn select_all_takes_the_group_one_is_in() {
     assert_eq!((s.objets(&d).len(), s.effectifs(&d)), (2, vec![id(9)]));
     // Ce qui n'est plus là n'est plus sélectionné.
     assert!(s.objets(&objets::enlever(&d, &[id(9)])).is_empty());
+}
+
+// Déplacer, rogner, couper, recouvrir, croiser
+
+/// Un geste à l'atelier, sans passer par l'API.
+fn atelier(d: &Document, geste: impl FnOnce(&mut Atelier)) -> Document {
+    let (mots, mut ids) = (Mots::de("en"), neuf());
+    let mut a = Atelier::new(d, &mut ids, &mots);
+    geste(&mut a);
+    a.finir()
+}
+
+/// Un son dont le fichier dure dix secondes, lu à partir de `de`.
+fn lu(n: u8, debut: f64, duree: f64, de: f64) -> Value {
+    let clip = json!({"type": "clip", "filePath": "/nulle/part.wav", "fileDuration": 10, "sourceOffset": de});
+    objet(n, 0, debut, duree, clip)
+}
+
+fn source(o: &Objet) -> f64 {
+    o.clip().unwrap().source_offset
+}
+
+#[test]
+fn a_cut_leaves_no_fade_on_the_faces_it_opens_and_loses_nothing() {
+    let courbe = json!([{"param": {"type": "volume"}, "points": [{"t": 0, "v": -12}, {"t": 4, "v": 0}]}]);
+    let o = avec(
+        lu(1, 2.0, 4.0, 1.0),
+        json!({"fadeIn": 0.5, "fadeOut": 1, "automation": courbe, "markers": [{"time": 1, "duration": 2}]}),
+    );
+    let d = projet(json!([o]));
+    let mut neuf = None;
+    let r = atelier(&d, |a| neuf = coupe::couper_un(a, id(1), 5.0, false));
+    let (g, o) = (r.trouver(id(1)).unwrap(), r.trouver(neuf.unwrap()).unwrap());
+    assert_eq!(
+        [(g.start_time, g.duration, source(g)), (o.start_time, o.duration, source(o))],
+        [(2.0, 3.0, 1.0), (5.0, 1.0, 4.0)]
+    );
+    assert_eq!([(g.fade_in, g.fade_out), (o.fade_in, o.fade_out)], [(0.5, 0.0), (0.0, 1.0)]);
+    let points = |o: &Objet| o.automation[0].points.iter().map(|p| (p.t, p.v)).collect::<Vec<_>>();
+    assert_eq!((points(g), points(o)), (vec![(0.0, -12.0), (3.0, -3.0)], vec![(0.0, -3.0), (1.0, 0.0)]));
+    assert_eq!((g.markers[0].duration, o.markers.len()), (2.0, 0));
+    // À un bord, ou dehors, rien n'est coupé.
+    for t in [2.0, 6.0, 7.0] {
+        assert!(meme(&d, &atelier(&d, |a| assert!(coupe::couper_un(a, id(1), t, false).is_none()))));
+    }
+    // Ne garder que la gauche emporte ce que la matière retirée avait du fondu (M-EDI-13).
+    let r = atelier(&d, |a| _ = coupe::couper(a, &[id(1)], 5.5, Some(coupe::Cote::Gauche), false));
+    assert_eq!((r.items.len(), r.items[0].fade_out), (1, 0.5));
+}
+
+#[test]
+fn what_is_laid_wins_over_what_it_covers() {
+    let d = projet(json!([lu(1, 0.0, 6.0, 0.0), son(2, 0, 20.0, 1.0)]));
+    let pose = |debut: f64, duree: f64| {
+        atelier(&d, |a| {
+            arbre::modifier(&mut a.doc, id(2), |o| (o.start_time, o.duration) = (debut, duree));
+            recouvre::regler(a, id(2));
+        })
+    };
+    let r = pose(4.0, 3.0);
+    assert_eq!((voir(&r, 1), r.items.len()), ((0.0, 4.0), 2));
+    let r = pose(-1.0, 3.0);
+    assert_eq!((voir(&r, 1), source(r.trouver(id(1)).unwrap())), ((2.0, 4.0), 2.0));
+    let r = pose(2.0, 1.0);
+    assert_eq!((voir(&r, 1), r.items.len()), ((0.0, 2.0), 3));
+    assert_eq!((r.items[2].start_time, r.items[2].duration, source(&r.items[2])), (3.0, 3.0, 3.0));
+    // Un reste de moins d'un centième disparaît.
+    assert!(pose(0.005, 9.0).trouver(id(1)).is_none());
+    assert_eq!(pose(6.0, 1.0).items.len(), 2);
+}
+
+#[test]
+fn a_crossfade_follows_its_two_objects() {
+    let d = projet(json!([lu(1, 0.0, 4.0, 2.0), lu(2, 4.0, 4.0, 2.0)]));
+    let largeur = |d: &Document| croises::zone(d, id(1), id(2)).map(|z| z.fin - z.debut);
+    let ouvert = atelier(&d, |a| croises::ouvrir(a, id(2), id(1), Demande { largeur: 1.0, ..Demande::default() }).unwrap());
+    assert_eq!((voir(&ouvert, 1), voir(&ouvert, 2), largeur(&ouvert)), ((0.0, 4.5), (3.5, 4.5), Some(1.0)));
+    let r = atelier(&ouvert, |a| place::deplacer(a, id(2), None, Some(4.0), false).unwrap());
+    assert_eq!(largeur(&r), Some(0.5));
+    let r = atelier(&ouvert, |a| place::deplacer(a, id(2), None, Some(9.0), false).unwrap());
+    assert_eq!((largeur(&r), r.trouver(id(1)).unwrap().fade_out), (None, 0.0));
+    let r = atelier(&ouvert, |a| croises::fermer(a, id(1), id(2)).unwrap());
+    assert!(meme(&d, &r));
+    // Chacun ne donne que ce que son fichier a derrière le bord.
+    let r = atelier(&d, |a| croises::ouvrir(a, id(1), id(2), Demande { largeur: 90.0, ..Demande::default() }).unwrap());
+    assert!(largeur(&r).unwrap() < 8.0 && source(r.trouver(id(2)).unwrap()) >= 0.0);
+    let plein = projet(json!([lu(1, 0.0, 10.0, 0.0), lu(2, 10.0, 10.0, 0.0)]));
+    let refus = |d: &Document| {
+        let mut b = None;
+        atelier(d, |a| b = croises::ouvrir(a, id(1), id(2), Demande { largeur: 1.0, ..Demande::default() }).err());
+        b
+    };
+    assert_eq!(refus(&plein), Some(Blocage::SansMatiere));
+    assert_eq!(refus(&projet(json!([lu(1, 0.0, 1.0, 0.0), lu(2, 4.0, 1.0, 0.0)]))), Some(Blocage::Ecart));
+}
+
+#[test]
+fn a_copy_shares_its_plugins_has_its_own_or_has_none() {
+    let plugin = |n: u8| json!({"id": id(n).to_string(), "name": "p", "manufacturer": "m", "identifier": "i", "formatName": "AudioUnit", "isEnabled": true});
+    let d = projet(json!([avec(lu(1, 0.0, 4.0, 0.0), json!({"plugins": [plugin(50), plugin(51)], "label": "Basse"}))]));
+    let couper = |choix| {
+        atelier(&d, |a| {
+            a.choix = choix;
+            coupe::couper_un(a, id(1), 2.0, false).unwrap();
+        })
+    };
+    let r = couper(Choix::Lier);
+    let bac = |i: usize| r.items[i].plugins[0].fx_block.clone().unwrap();
+    assert_eq!((r.fx_links.len(), &*r.fx_links[0].name), (1, "Basse"));
+    assert_eq!((bac(0).link_id, bac(1).link_id), (r.fx_links[0].id, r.fx_links[0].id));
+    assert_eq!(bac(0).plugins.iter().map(|p| p.id).collect::<Vec<_>>(), [id(50), id(51)]); // l'original garde les siens
+    assert_eq!(bac(0).plugins[1].link_group_id, bac(1).plugins[1].link_group_id);
+    assert_eq!(bac(1).plugins[1].link_group_id, Some(r.fx_links[0].plugins[1].id));
+    let r = couper(Choix::Copier);
+    assert_eq!((r.fx_links.len(), r.items[1].plugins.len(), r.items[1].plugins[0].id == id(50)), (0, 2, false));
+    assert!(couper(Choix::Rien).items[1].plugins.is_empty());
+}
+
+#[test]
+fn the_magnet_takes_an_edge_then_a_mark_closer_than_the_grid() {
+    let mut d = projet(json!([son(1, 0, 4.03, 1.0), son(2, 1, 20.0, 0.5)]));
+    d.regler_grille(Grille::Temps);
+    let portee = 5.0 / d.zoom();
+    let sauf = [id(2)].into();
+    let vers = |t| place::aimanter(&d, tempo::cadre_du_projet(&d), &place::Cibles::montrees(&d, &sauf), t, Some(0.5));
+    let a = vers(4.03 + portee * 0.9);
+    assert_eq!((a.debut, a.sur_une_cible, a.par_la_fin), (4.03, true, false));
+    let a = vers(3.53 + portee * 0.5);
+    assert!((a.debut - 3.53).abs() < 1e-9 && a.par_la_fin && a.guide == 4.03);
+    assert!(!vers(9.0).sur_une_cible);
+}
+
+#[test]
+fn nothing_goes_before_zero_nor_on_the_row_of_an_infinite_bus() {
+    let bus = avec(objet(4, 5, 0.0, 1.0, json!({"type": "aux"})), json!({"isInfinite": true}));
+    let mut d = projet(json!([son(1, 0, 1.0, 1.0), son(2, 1, -2.0, 1.0), bus]));
+    let va = |d: &Document, n: u8, ligne: Option<i64>, debut: Option<f64>| {
+        let mut refus = None;
+        let r = atelier(d, |a| refus = place::deplacer(a, id(n), ligne, debut, false).err());
+        refus.map_or_else(|| Ok((voir(&r, n).0, r.trouver(id(n)).unwrap().lane)), Err)
+    };
+    assert_eq!(va(&d, 1, None, Some(-3.0)), Ok((0.0, 0)));
+    assert_eq!(va(&d, 2, None, Some(-3.0)), Ok((-3.0, 1))); // il y est déjà
+    assert_eq!(va(&d, 1, Some(5), None), Err(Refus::LigneInfinie));
+    assert_eq!(va(&d, 4, Some(0), None), Err(Refus::LigneOccupee(0)));
+    assert_eq!(va(&d, 4, Some(7), None), Ok((0.0, 7)));
+    d.regler_verrou_du_temps(true);
+    assert_eq!((va(&d, 1, None, Some(3.0)), va(&d, 1, Some(3), None)), (Err(Refus::TempsVerrouille), Ok((1.0, 3))));
+}
+
+#[test]
+fn one_open_group_per_row() {
+    let g =
+        |n: u8, debut: f64, ouvert: bool| objet(n, 0, debut, 1.0, json!({"type": "group", "children": [], "isExpanded": ouvert}));
+    let (mut h, mut d) = (Historique::default(), projet(json!([g(1, 0.0, true), g(2, 2.0, false)])));
+    let mut ouvre = d.clone();
+    arbre::modifier(&mut ouvre, id(2), |o| {
+        if let objekat_modele::Genre::Groupe(g) = &mut o.kind {
+            g.is_expanded = true;
+        }
+    });
+    h.faire(&mut d, ouvre);
+    let ouverts: Vec<bool> = d.items.iter().map(|o| montre::est_deplie(o)).collect();
+    assert_eq!(ouverts, [false, true]);
+}
+
+/// Ce qui est vrai après tout geste qui règle ce qu'il recouvre.
+fn verifier(d: &Document, geste: &str) {
+    fn liste(l: &[Arc<Objet>], geste: &str) {
+        for (i, o) in l.iter().enumerate().filter(|(_, o)| !o.est_bus_infini()) {
+            assert!(o.duration > 1e-6, "{geste} : {} dure {}", o.id, o.duration);
+            for p in l[i + 1..].iter().filter(|p| p.lane == o.lane && !p.est_bus_infini()) {
+                let commun = (o.start_time + o.duration).min(p.start_time + p.duration) - o.start_time.max(p.start_time);
+                let croise = croises::se_croisent(o, p) || croises::se_croisent(p, o);
+                assert!(commun < 1e-6 || croise, "{geste} : {} et {} ont {commun} s en commun", o.id, p.id);
+            }
+            assert!(o.fade_in + o.fade_out <= o.duration + 1e-9, "{geste} : les fondus de {}", o.id);
+            liste(o.enfants(), geste);
+        }
+    }
+    liste(&d.items, geste);
+    let (mut objets, mut plugins, mut aux) = (HashSet::new(), HashSet::new(), HashSet::new());
+    d.parcourir(&mut |o| {
+        assert!(objets.insert(o.id), "{geste} : {} deux fois", o.id);
+        aux.extend(o.est_aux().then_some(o.id));
+        for c in [&o.plugins, o.instruments()].into_iter().chain(o.sends.iter().map(|s| &s.plugins)) {
+            Plugin::parcourir(c, &mut |p| assert!(plugins.insert(p.id), "{geste} : plugin {} deux fois", p.id));
+        }
+    });
+    d.parcourir(&mut |o| assert!(o.sends.iter().all(|s| aux.contains(&s.aux_id)), "{geste} : un envoi dans le vide"));
+}
+
+/// Mille gestes au hasard, graine fixe : toujours vrai après chacun, et tout annuler rend le départ.
+#[test]
+fn a_thousand_gestures_keep_the_project_sound() {
+    let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/fixtures/projets/complet.objekat");
+    let depart = Document::lire(&std::fs::read(f).unwrap()).unwrap();
+    let (mots, mut graine, mut n) = (Mots::de("en"), 11u64, 0u32);
+    let mut ids = || {
+        n += 1;
+        let [a, b, c, d] = n.to_be_bytes();
+        Id::v4([0xdd, a, b, c, d, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+    };
+    let mut hasard = |n: u64| {
+        graine = graine.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (graine >> 33) % n
+    };
+    let modele = lu(0, 0.0, 1.0, 1.0);
+    for _ in 0..25 {
+        let (mut d, mut h) = (depart.clone(), Historique::default());
+        for _ in 0..40 {
+            let mut tous = vec![];
+            d.parcourir(&mut |o| tous.push(o.id));
+            let Some(qui) = (!tous.is_empty()).then(|| tous[hasard(tous.len() as u64) as usize]) else { break };
+            let (t, ligne, duree) = (hasard(14000) as f64 / 1000.0 - 1.0, hasard(5) as i64, 0.02 + hasard(5000) as f64 / 1000.0);
+            let (geste, mut suite) = (hasard(7), vec![qui]);
+            let mut a = Atelier::new(&d, &mut ids, &mots);
+            a.choix = [Choix::Lier, Choix::Copier, Choix::Rien][hasard(3) as usize];
+            match geste {
+                0 | 1 => {
+                    let garder = [None, None, Some(coupe::Cote::Gauche), Some(coupe::Cote::Droite)][hasard(4) as usize];
+                    suite = coupe::couper(&mut a, &[qui], t, garder, hasard(3) == 0).morceaux;
+                }
+                2 => _ = place::deplacer(&mut a, qui, Some(ligne), Some(t), hasard(2) == 0),
+                3 => croises::en_suivant(&mut a, &[qui], |a| a.rogner(qui, t.max(0.0), duree)),
+                4 => croises::en_suivant(&mut a, &[qui], |a| a.finir_a(qui, duree)),
+                5 => {
+                    let zone = croises::jointure(&a.doc, t, ligne, None);
+                    suite.clear();
+                    if let Some((g, d)) = zone {
+                        _ = croises::ouvrir(&mut a, g, d, Demande { largeur: duree / 5.0, ..Demande::default() });
+                        suite = vec![g, d];
+                    }
+                }
+                _ => {
+                    let son: Value =
+                        avec(modele.clone(), json!({"id": (a.ids)().to_string(), "startTime": t, "duration": duree}));
+                    let o = (*projet(json!([son])).items[0]).clone();
+                    suite = vec![o.id];
+                    if let Ok(pose) = objets::poser(&a.doc, o, Place::Montree(ligne)) {
+                        a.doc = pose;
+                    }
+                }
+            }
+            for id in suite {
+                recouvre::regler(&mut a, id);
+            }
+            let neuf = a.finir();
+            h.faire(&mut d, neuf);
+            verifier(&d, &format!("geste {geste} à {t}"));
+        }
+        let (arrivee, pas) = (d.texte(), h.profondeur());
+        while h.annuler(&mut d) {}
+        assert_eq!(d.texte(), depart.texte());
+        while h.refaire(&mut d) {}
+        assert_eq!((d.texte(), h.profondeur()), (arrivee, pas));
+    }
 }

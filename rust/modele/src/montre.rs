@@ -222,7 +222,8 @@ pub fn est_deplie(o: &Objet) -> bool {
     matches!(&o.kind, Genre::Groupe(g) if g.is_expanded)
 }
 
-fn montre_ses_enfants(o: &Objet) -> bool {
+/// Ses enfants ont leurs lignes sous la sienne.
+pub fn montre_ses_enfants(o: &Objet) -> bool {
     est_deplie(o) && !o.automation_open
 }
 

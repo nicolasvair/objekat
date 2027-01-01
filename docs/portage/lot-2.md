@@ -1,6 +1,6 @@
 # Lot 2 : éditer et annuler
 
-1er janvier 2027. **Acceptée en entier le 1er janvier 2027.** Étape A faite. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+1er janvier 2027. **Acceptée en entier le 1er janvier 2027.** Étapes A, B et C faites. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 Décidé d'avance : le **format 61** (carte de tempo) se porte en premier.
 
 **Fini quand** les scénarios du point 6 sont verts sur macOS, Linux et Windows ; qu'une même suite de gestes donne le même projet dans les
@@ -42,9 +42,9 @@ scénarios. Sauf : `object.render_isolated`, `stem.latency` et `set_latency` (lo
 
 Ce qui glisse d'une étape à l'autre :
 
-- **B → C** : un objet posé sur un autre ne le rogne pas encore.
-- **A → C** : après un tempo de groupe donné, réglé ou retiré, régler ce que le groupe chevauche alors.
-- **A → C et E** : la boucle et la zone de temps suivent le tempo (M-AUD-05).
+- **A et C → E** : la boucle de lecture et la zone de temps suivent le tempo (M-AUD-05).
+- **C → E** : `object.split_at_caret` et `debug.move_snap` lisent le curseur. L'aimant est écrit et testé ; `caret_move_snap` attend donc E.
+- **C → plus tard** : ce qu'une coupe fait des correspondances MIDI et OSC, et du solo. `mapping_on_cut` est vérifié, sans effet.
 - **A → B à F** : `time_signature`, `tempo_map` et `group_tempo` créent des objets ; leur part de l'étape A est dans `memes_gestes.py`.
 
 ## 3. Le point central : un geste, un document
@@ -119,6 +119,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 |---|---|
 | A | `memes_gestes.py` : 22 suites, 320 gestes de tempo, pareil après chacun. `aller_retour.py` : pareil sur les sept projets d'essai. |
 | B | `memes_gestes.py` : 16 suites et 416 gestes de plus (poser, sélectionner, régler, enlever, dont 240 au hasard), pareil après chacun. |
+| C | `memes_gestes.py` : 84 suites et 1907 gestes de plus (déplacer, rogner, couper, recouvrir, croiser, dont 1462 au hasard), pareil. Mille gestes au hasard en `cargo test` : toujours vrai après chacun, tout annulé, tout refait. `crossfade_grab` vert. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
 
@@ -129,6 +130,17 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 - **Fondu droit** : changer la courbure d'un fondu droit ne change rien, donc ne fait pas de pas d'annulation (l'app Swift en fait un).
 - `object.add` refuse ce qui n'est ni WAV, ni AIFF, ni FLAC (L2-4) ; `selection.delete` refuse `option` jusqu'à l'étape E.
 
+Écarts de l'étape C :
+
+- **Un objet posé en travers d'un crossfade** : l'app Swift peut y laisser deux objets superposés, ou un fondu orphelin. L'app Rust refait ou
+  referme le crossfade, et règle ce qui se recouvre encore (M-EDI-09, M-CRB-16). **À corriger dans `main`.**
+- **Taille du fichier** : la copie d'un son garde `fileSize` ; l'app Swift l'oublie.
+- **Ne garder qu'un côté d'un groupe ouvert** : il reste ouvert ; l'app Swift le replie.
+- **Calculs** : pareils à 1e-12 près, le dernier chiffre pouvant changer.
+
+`object.move` ne règle pas ce qu'il recouvre : c'est la règle de l'API, dans les deux apps. Un seul groupe ouvert par ligne : la règle existait
+dans le code, elle est maintenant dans la spec (I-GRP-04).
+
 Coût, API comprise, 2 501 objets (L2-6) :
 
 | Geste sur un objet | Temps | 50 pas d'annulation |
@@ -136,6 +148,10 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Gain | 0,06 ms | 0,6 Mo |
 | Poser | 0,15 ms | 0,7 Mo |
 | Enlever | 0,18 ms | trop peu pour se voir |
+| Déplacer | 0,09 ms | 0,8 Mo |
+| Rogner | 0,08 ms | 0,1 Mo |
+| Couper | 0,11 ms | 0,3 Mo |
+| Poser sur un autre | 0,19 ms | 0,8 Mo |
 | Annuler | 0,06 ms au plus | |
 
 Changer le tempo déplace tout : 0,75 ms et 2 Mo par pas pour 1 043 objets, soit 104 Mo pour 50 pas. Le plafond de 20 Mo vise les gestes sur un objet.
