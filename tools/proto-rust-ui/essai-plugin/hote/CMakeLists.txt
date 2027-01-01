@@ -21,6 +21,10 @@ endif()
 target_compile_definitions(hote PRIVATE ${COMMUN} JUCE_PLUGINHOST_VST3=1 $<$<PLATFORM_ID:Darwin>:JUCE_PLUGINHOST_AU=1>
   JUCE_STANDALONE_APPLICATION=0)
 target_link_libraries(hote PRIVATE juce::juce_audio_processors juce::juce_recommended_config_flags)
+if(APPLE)
+  # L'éditeur générique des Audio Units (AUGenericView), que JUCE ne déclare pas.
+  target_link_libraries(hote PRIVATE "-framework CoreAudioKit")
+endif()
 
 juce_add_plugin(Temoin PLUGIN_MANUFACTURER_CODE Objk PLUGIN_CODE Tmn0 FORMATS VST3 PRODUCT_NAME "Temoin"
   COMPANY_NAME "Objekat" BUNDLE_ID org.labelpeche.objekat.temoin COPY_PLUGIN_AFTER_BUILD FALSE)
