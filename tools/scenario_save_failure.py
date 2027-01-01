@@ -5,7 +5,7 @@ folder gone. The file already on disk stays whole and the project stays modified
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --language=en --socket=/tmp/o.sock
     ./scenario_save_failure.py /tmp/o.sock
 
-Makes (and detaches) a small disk image for the full disk.
+On a Mac, makes (and detaches) a small disk image for the full disk; elsewhere that case is skipped, and said.
 """
 import os, shutil, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,7 +34,7 @@ try:
             try: cmd(name, **p); return None
             except ObjekatError as e: return str(e)
         def dirty(): return cmd("app.info")["dirty"]
-        def modify(n=[120]): n[0] += 1; cmd("project.set_tempo", bpm=n[0])
+        def modify(on=[True]): on[0] = not on[0]; cmd("project.set_snap", enabled=on[0])
         def one_with_reason(label, d, name):
             check(label + ": announced once", len(d) == 1, d)
             parts = d[0]["info"].split("\n\n") if d else []
@@ -71,24 +71,26 @@ try:
             os.chmod(ro, 0o700)
 
         # 4. A full disk.
-        img = R + "/full.dmg"
-        subprocess.run(["hdiutil", "create", "-size", "4m", "-fs", "HFS+", "-volname", "objfull", img],
-                       check=True, capture_output=True)
-        os.mkdir(MOUNT)
-        subprocess.run(["hdiutil", "attach", img, "-nobrowse", "-mountpoint", MOUNT], check=True, capture_output=True)
-        g = MOUNT + "/full/full.objekat"
-        cmd("project.save_as", path=g); said()
-        before = read(g); modify()
-        with open(MOUNT + "/filler", "wb", buffering=0) as w:
-            for size in (65536, 512):
-                try:
-                    while True: w.write(b"x" * size)
-                except OSError: pass
-        r = cmd("debug.save_menu")
-        one_with_reason("full disk", said(), "full")
-        check("full disk: still modified, the file is whole", not r["saved"] and dirty() and read(g) == before)
-        os.remove(MOUNT + "/filler")
-        check("full disk: room again, the next save works", cmd("debug.save_menu")["saved"] and said() == [])
+        if sys.platform != "darwin": print("SKIP  full disk: not checked on this system (hdiutil)")
+        else:
+            img = R + "/full.dmg"
+            subprocess.run(["hdiutil", "create", "-size", "4m", "-fs", "HFS+", "-volname", "objfull", img],
+                           check=True, capture_output=True)
+            os.mkdir(MOUNT)
+            subprocess.run(["hdiutil", "attach", img, "-nobrowse", "-mountpoint", MOUNT], check=True, capture_output=True)
+            g = MOUNT + "/full/full.objekat"
+            cmd("project.save_as", path=g); said()
+            before = read(g); modify()
+            with open(MOUNT + "/filler", "wb", buffering=0) as w:
+                for size in (65536, 512):
+                    try:
+                        while True: w.write(b"x" * size)
+                    except OSError: pass
+            r = cmd("debug.save_menu")
+            one_with_reason("full disk", said(), "full")
+            check("full disk: still modified, the file is whole", not r["saved"] and dirty() and read(g) == before)
+            os.remove(MOUNT + "/filler")
+            check("full disk: room again, the next save works", cmd("debug.save_menu")["saved"] and said() == [])
 
         # 5. The folder is gone: its own message, once.
         cmd("project.save_as", path=f); said(); modify(); shutil.rmtree(d)

@@ -1,0 +1,113 @@
+{
+ "gridMode": "Time",
+ "inputChains": {
+  "audio": {
+   "0000005D-0000-4000-8000-00000000005D/1": {
+    "hostID": "00000140-0000-4000-8000-000000000140",
+    "plugins": [
+     {
+      "colorIndex": 3,
+      "formatName": "AudioUnit",
+      "id": "00000141-0000-4000-8000-000000000141",
+      "identifier": "AudioUnit:Effects/aufx,0321,Essa",
+      "isEnabled": true,
+      "manufacturer": "Essai",
+      "name": "Delay",
+      "stateXML": "<PLUGIN type=\"au\" n=\"321\" nom=\"é &amp; &quot;x&quot;\"/>"
+     }
+    ]
+   },
+   "1": {
+    "hostID": "00000142-0000-4000-8000-000000000142",
+    "plugins": []
+   }
+  }
+ },
+ "items": [
+  {
+   "automation": [
+    {
+     "param": {
+      "type": "pan"
+     },
+     "points": []
+    }
+   ],
+   "automationTouch": [
+    {
+     "paramID": "x",
+     "pluginKey": "0000005E-0000-4000-8000-00000000005E",
+     "type": "plugin"
+    }
+   ],
+   "duration": 4,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "id": "00000064-0000-4000-8000-000000000064",
+   "isMuted": false,
+   "kind": {
+    "fileDuration": 8,
+    "filePath": "/sons/a.wav",
+    "isReversed": false,
+    "sourceOffset": 0,
+    "speedRatio": 1,
+    "type": "clip"
+   },
+   "lane": 0,
+   "pan": 0,
+   "plugins": [],
+   "sends": [
+    {
+     "auxID": "00000005-0000-4000-8000-000000000005",
+     "enabled": true,
+     "followsMix": true,
+     "levelDb": -6,
+     "tap": "input"
+    }
+   ],
+   "startTime": 1,
+   "volume": 0
+  },
+  {
+   "duration": 20,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "id": "00000005-0000-4000-8000-000000000005",
+   "isMuted": false,
+   "kind": {
+    "type": "aux"
+   },
+   "label": "Réverb",
+   "lane": 4,
+   "pan": 0,
+   "plugins": [],
+   "startTime": 0,
+   "volume": 0
+  }
+ ],
+ "snapEnabled": true,
+ "stems": [
+  {
+   "colorIndex": 0,
+   "format": "stereo",
+   "id": "00000001-0000-4000-8000-000000000001",
+   "muted": false,
+   "name": "Main",
+   "plugins": [],
+   "routeToMain": true
+  },
+  {
+   "colorIndex": 7,
+   "format": "stereo",
+   "id": "00000002-0000-4000-8000-000000000002",
+   "muted": false,
+   "name": "Voix",
+   "plugins": [],
+   "routeToMain": true
+  }
+ ],
+ "tempo": 120,
+ "timeSigDenominator": 4,
+ "timeSigNumerator": 4,
+ "version": 59
+}

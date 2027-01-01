@@ -1,0 +1,489 @@
+OBJEKAT session — format 60. Sound object editor (musique concrète).
+
+PROJECT FOLDER — this file lives at its root; several versions can live side by side and
+share: samples/ (imported sounds), samples/consolidate/ (baked consolidated objects plus
+their sidecars *_objectstate.json — a project saved before format 16 keeps them in
+samples/objects/ instead, which the app still reads), samples/rec/ (audio recorded from the
+sound card, format 33), samples/video/ (the audio extracted from imported videos, format 39),
+waveforms/ (display caches, throwaway), luts/ (.cube tables of the LUT image effect, format 49).
+File paths are RELATIVE to that folder when the file lives in it: the folder can be
+moved. A path outside the folder stays absolute.
+
+items — a TREE, not a flat list. A group carries its children in kind.children;
+  a child never appears at the top level.
+kind.type — clip (filePath, sourceOffset, fileDuration, speedRatio, isReversed),
+  group (children, isExpanded), aux (receives sends, may send to another aux, holds no file),
+  midiClip (notes, lengthBeats; the virtual instrument lives in `instruments`).
+videoEffects (format 44) — on a picture or a GROUP: the IMAGE effects, [{ id, kind, isEnabled,
+  values: { key: 0…1 } }]; kind glitch (amount, rgbSplit, slices, scanlines, rate), and since format 47
+  blur (amount), color (exposure, saturation, hue), pixelate (amount), threshold (amount, level, invert),
+  mirror (amount, segments, angle), grain (amount, size). A missing key reads its default. Since format 47
+  the chain is the plugin chain's TREE: an entry with `rack: { voices: [[effect]], wetDb: [dB], voiceMutes:
+  [bool] }` is a PARALLEL BLOCK (its kind and values mean nothing): every branch from the same picture,
+  mixed back as a weighted average (weight = 10^(dB/20), a muted branch weighs nothing, an empty branch is
+  the dry picture). A group's chain applies to every picture inside it, after the picture's own. Absent =
+  none. A build before 44 ignores them; one before 47 reads a block as a plain glitch.
+  Since format 49: curves (amount) carries `curves: { master, red, green, blue: [{ x, y }] }` (encoded 0…1,
+  monotone cubic through the points, each channel then the master over it; absent = straight lines), and
+  lut (amount) carries `lut: { builtin } | { path }` — a built-in look (tealOrange, blackWhite, warm, cool,
+  faded, contrast, bleach, vintage) or a .cube file (3D or 1D), copied into luts/ at import and then
+  RELATIVE like a sound. Applied on sRGB-encoded values; amount = the mix with the dry picture. A build
+  before 49 cannot read these two kinds and drops the object's whole image chain.
+  Since format 53: vignette (light, size, softness, blur) — the corners darkened (light < 0.5) or
+  whitened (> 0.5), and blurred, inside an ellipse of the picture's shape. A build before 53 drops the
+  object's whole image chain.
+  Since format 55: datamosh (amount, motion, trail, blocks, noise) — the picture kept and pushed around by
+  the movement of what follows; `moshReset` cut | beat | bar | bars4 = when the clean picture comes back
+  (absent = never). On a group, the memory runs from one picture to the next. A build before 55 drops
+  the object's whole image chain.
+  Since format 56: hydra — `hydra: { code, working, mix, sliders: [{ name, value, min, max, step }] }`, a code in the
+  language of hydra.ojack.xyz. `code` is what was written; `working`, there only when `code` does not work,
+  is the last one that did, and the one drawn. `sliders` are the parameters the drawn code declares: their
+  values are in `values` under their NAME, 0…1 of min…max. A build before 56 drops the object's whole image chain.
+  Its language comes from an extension: absent, everything is kept and the picture goes through untouched.
+  `language`, optional: another language than hydra.
+  Since format 57: transform (width, height, x, y, angle) — zoom, position and angle, 0.5 = nothing done: a zoom
+  is 0…100 % on 0…0.5 then ×8^(2v−1); x and y are −2…+2 frames of the picture (right, up); angle −360…+360°,
+  clockwise. `proportions`: the padlock closed, height = width × it. On a group it moves the whole as one image.
+  A build before 57 drops the object's whole image chain.
+video (format 39) — on a CLIP only: the PICTURE of an imported video file. { pixelSize: { width, height },
+  nominalFPS }. The clip's `filePath` is the MOVIE (an .mp4 or .mov, referenced where it is: never
+  copied into the project), its window and `sourceOffset` are the picture's own. Such a clip makes no
+  sound and has no engine clip, no plugin, no send, no stem: it is a picture, shown in the preview
+  window. An import is a GROUP holding that picture and one ordinary audio clip per audio track of the
+  file (extracted to samples/video/, an .m4a kept from the file or a .wav; a track disabled or alternate
+  in the file is imported muted). A file with no audio is the picture alone. WRITTEN ONLY on a picture:
+  no key = an ordinary clip, which is every session written before format 39. A build from before
+  format 39 ignores the key and would show the picture as a clip of a file it cannot play.
+  The picture's fadeIn / fadeOut (and their curves) are its OPACITY, the audio's own curves; those of the
+  groups above it multiply. Its isMuted, its group's, its stem's and a solo elsewhere hide it, as they
+  would silence a sound at its place. Nothing of it is stored beside the ordinary clip fields.
+fileSize — the source file's size in bytes, on a clip only, written when it is known.
+  It settles which of two files carrying the same name is the right one when a broken
+  link is repaired. Absent = unknown (a session written before format 14), and a repair
+  then falls back on the name alone.
+channelMode — which channel(s) of a STEREO clip (exactly two channels) are heard, on a clip
+  only: "l" (the left channel alone, on both sides), "r" (the right alone, on both sides)
+  or "c" (the mono sum (L+R)/2, on both sides). Playback only, the file is never touched.
+  WRITTEN ONLY WHEN IT IS NOT the default: no key = both channels as they are ("lr"),
+  which is every session written before format 18 and every mono or multichannel clip.
+  A consolidated instance never carries one: the choice was baked into its wave.
+colorHex — an object's OWN colour, on any object (clip, midiClip, group, aux): "#RRGGBB" (sRGB,
+  opaque). The name band of the object's block is drawn in it, at 60 % over white (85 % when
+  selected); the body keeps the stem's colour. WRITTEN ONLY WHEN SET. It is the successor of
+  `colorIndex` (an index 0-15 into 16 pastels): a session written before format 24 only has
+  that, and keeps it — still read, drawn as before, never converted. An object holds ONE of
+  the two (setting one clears the other); `colorHex` wins if a hand-edited file carries both.
+  A build from before format 24 ignores the key: the object loses its colour, and saving from
+  that build drops it. Neither key = the object keeps only its stem's colour.
+
+araSource — on a clip only (never a consolidated instance): the object is played THROUGH an
+  ARA plugin (Melodyne VST3) instead of straight off its file. { plugin, archive? }.
+  `plugin` is a plugin entry (id, name, identifier = the .vst3 bundle path, format VST3) whose
+  `stateXML` stays empty: the state is `archive`, the plugin's notes and their corrections for
+  THIS object only — { data (base64, opaque, proprietary), sourceID, modificationID,
+  documentArchiveID, bytes }. It is NOT audio: the audio stays the clip's file. `archive` absent =
+  never captured (a fresh analysis at the next load). Treat `data` as opaque and copy it as
+  is; any copy of the object needs a NEW `plugin.id`. While it is there the clip's speed must be 1,
+  and it is neither reversed nor looped. A format earlier than 20 opens without a source.
+  `plugin.isEnabled` false = the source is BYPASSED: the clip plays its file, no plugin is loaded,
+  and the archive is kept as it is (switching it on loads the source from that archive).
+
+TIME — startTime, duration, fadeIn, fadeOut are in SECONDS. MIDI notes, on the other
+  hand, are in MUSICAL TIME (startBeat, lengthBeats): converted at the current tempo.
+  A note may carry `disabled: true` (format 51): kept, drawn greyed, never played nor rendered;
+  absent = enabled. A build before 51 ignores the key and plays the note.
+  Mixing the two up is this format's number one trap.
+lane — the model's row index. It is NOT the displayed row: an open group visually
+  shifts what follows without changing any `lane`.
+volume — in dB (0 = neutral). pan — -1 (left) to +1 (right). isMuted — bool.
+
+stems — the output buses. An object leaves through the bus named by its stemID; stemID
+  absent = the main bus. A stem has a colour (colorIndex, 0..8 in the app's palette; colorHex, 0xRRGGBB as an
+  integer, wins over it), a chain, a mute and routeToMain — NO LEVEL, the Main neither: a gain stage at the end
+  of its plugins gives it one. Up to format 56 a stem had a gainDb (opening the file turns it into that gain
+  stage) and the palette had a tenth colour at index 7 (kept as a colorHex; 8 and 9 became 7 and 8).
+  Since format 58 a bus also says where it leaves: outputPair, the pair of the sound card's outputs, counted from 0
+  (0 = outputs 1-2). For the main bus, absent = 0. For another stem it is read only when routeToMain is false: absent =
+  no output, the stem is computed and heard nowhere (what routeToMain false meant before 58). A pair the card does not
+  have stays written: the main bus then plays on 1-2, another stem is silent. latency: the « complex latency » chosen
+  for that bus, in samples (0 = the card's own; absent = 512), read only by an app that has the option on.
+sends — sends towards an aux object: { auxID, levelDb, enabled, tap?, refusal? }. ONE per (object, aux). Since
+  format 21 an object reaches ANY aux of its own stem or of the Main, in any group at any depth
+  (a send to an aux in another stem, to a non-aux, or that would make the aux's return run before
+  its own sender stays written, and since format 57 is turned OFF: `enabled` false plus `refusal`, the
+  reason (outOfStem, cycle, ancestorSource…); it stays off until somebody turns it on). A group's mute silences its
+  children's sends towards an aux OUTSIDE that group; its fader, effects and fades do not act on
+  them. A session of an earlier format opens unchanged — sends once silent only because the
+  old, narrower scope did not reach their aux now SOUND. A send naming an aux that no longer
+  exists is dropped at load, with its automation.
+  Since format 42 an AUX may send too (same scope; a send that would loop is off and says why). A build
+  before format 42 keeps such sends written but silent.
+  WHERE a send takes its signal: by default at the END of the object's chain. `tap` "input" (before every entry
+  of `plugins`) says otherwise; it is WRITTEN ONLY WHEN IT IS NOT the default. The third place, IN THE
+  CHAIN, is not a `tap` value: it is an entry of `plugins` carrying a `sendMarker` key (below).
+  `followsMix` (format 57, always written): the volume and the pan of the object, and of the groups between it and the
+  aux, act on the send. The window and the fades of all of them always do. A file without the key is older: `tap`
+  "preFader" (the end, without following), "input" and an in-chain send did not follow, the others did.
+  PLUGINS ON a send (format 23): `plugins` on a send entry is a mini-chain of plugin entries (the
+  same shape as an entry of the object's `plugins`), processed in order on what THIS object sends
+  to THIS aux — before the object's fades, window, volume and pan, then `levelDb` — and on nothing else: the
+  object's direct sound and the other senders' sends are untouched. Plain plugins only: no rack,
+  no `fxBlock`, no `sendMarker`, no instrument (the app drops such an entry at load). WRITTEN ONLY
+  WHEN NOT EMPTY. A plugin id there is as unique in the file as any other plugin's, and its
+  parameters are automated by the SENDING object's `automation` ({type:plugin, pluginKey, paramID}).
+  They are processed while the object plays (a delay or a reverb on a send stops with the object;
+  to let it ring, put it on the aux). A send switched off or at -inf keeps its plugins. A build
+  from before format 23 ignores the key: the send plays without its plugins, and saving from that
+  build loses them (their automation rows stay written, aimed at nothing).
+plugins / instruments — the effect chain, and virtual instruments at the head for MIDI.
+  A plugin can be a rack (parallel branches) and hold other plugins.
+  An entry with an `fxBlock` key is neither: it is the place an FX LINK (a bin of shared
+  plugins) takes in the chain — { linkID, isDetached?, plugins, local? }. `plugins` are THIS
+  object's own instances of the bin's plugins; each names the bin's definition plugin
+  through its linkGroupID (detachedLinkGroupID once detached). A reader that does not know
+  the key (a build from before format 17) cannot decode the entry: forward incompatibility.
+  An entry with a `sendMarker` key, { auxID }, is none of these either: it is where the send
+  towards that aux takes the signal on the chain — before the entries that follow it in `plugins`,
+  after the ones that precede it. It has an id of its own and no plugin identity (name, identifier
+  and format empty). Rules a hand-edited file must keep: at the TOP level of `plugins` only; a
+  marker if and only if the object has a send towards that aux (marker <-> send is a bijection,
+  at most one marker per aux); never on an aux object, a stem or the Main; a send that has its
+  marker leaves `tap` absent (the marker wins). The app repairs a file that breaks them at load
+  (a nested marker is hoisted after its top-level ancestor, an orphan or a duplicate is dropped).
+  A build from before format 22 reads the entry as a plugin it cannot find and drops it: forward
+  incompatibility, the send then falls back to post-fader.
+monoFold — on a leaf plugin: what a STEREO signal is folded into when the plugin has ONE main
+  input: "left" (the left channel only), "right", or "sum" = (L + R) / 2. The plugin's output
+  replaces the pair (a 1 → 1 plugin's mono result on both sides, the channel not taken cut). No
+  effect on a plugin that is not mono-in, nor on a mono signal. NO KEY = "sum" (since 21 October
+  2026: a plugin saved before format 28 used to read the left channel and let the right one pass
+  round a 1 → 1 plugin dry; such a project now sums, on purpose); a plugin inserted since format 28
+  is written "sum". An explicit "left" now cuts the right channel too. A copy keeps the
+  key of its original. Format 27 was never released (an unmerged branch took the number). A build
+  from before format 28 ignores the key and plays "left"; saving from it drops the key.
+channelPick — an entry of a chain (`plugins`, a rack's branch, a bin's `fxBlock.plugins`) that is none of
+  the above either: { mode } with mode "left", "right" or "sum" = (L + R) / 2. It is the choice of
+  channel written on a CABLE of the signal view: where it stands, the stereo signal is reduced to that
+  channel and played on both sides. It has an id of its own and no plugin identity (name, identifier and
+  format empty); the id is unique in the file like any plugin id. "Stereo" is the absence of an entry.
+  It stands immediately BEFORE the entry that follows it, ahead of the send markers of the same gap, and
+  there is at most one per gap (when two meet the upstream one wins). Never in `instruments`, nor in a
+  send's `plugins`. The choice of a cable that enters a plugin with ONE input used to be that plugin's
+  `monoFold`; a `monoFold` is still read when the cable carries no entry. The cable that leaves the audio
+  FILE of a stereo clip keeps its own key, `channelMode`, and has no entry. A build from before format 31
+  reads the entry as a plugin it cannot find and drops it: forward incompatibility.
+GAIN STAGES (format 25) — a plugin entry with formatName "TracktionInternal" and identifier
+  "objGainStage" (a gain) or "objGainPanMute" (gain + pan + mute) is a gain stage: an ordinary
+  leaf of a chain, whose stateXML <PLUGIN type=… gainDb=… pan=… muted=…/> holds its setting
+  (gain -24..+24 dB, pan -1..+1, muted 0/1). Its parameters, for automation, are "gain" (0..1
+  normalised over -24..+24 dB), "pan" and "mute". It has no bypass of its own.
+  Up to format 24 a chain had an input and an output TRIM (chainInGainDb / chainOutGainDb, on
+  objects, stems and the Main, automated as {type:chainInGain|chainOutGain}) and an FX link an
+  output section (fxLinks[].gainDb / pan / muted, fxBlock.local). Opening such a file turns
+  each non-neutral one into a gain stage at the same place and the same value — a trim in at
+  the HEAD of `plugins`, a trim out at its END, an FX output at the end of the bin (definition
+  and every attached member) — its curve moved onto the stage's "gain". A file written
+  since never carries those keys. A build from before format 25 does not know the stages:
+  it drops them (forward incompatibility).
+inputTrimDb / outputTrimDb (format 29) — on a plugin entry, the gains in dB applied just before
+  and just after that plugin (the editor bar's coupled trims, -24..+24 dB). Absent =
+  0, neutral. Not automatable; a bypassed plugin bypasses its trims too. A build from before
+  format 29 drops them (forward incompatibility: the plugin is then heard untrimmed).
+compensationDb (format 30) — on a plugin entry, a third gain in dB after its output trim: the
+  one the gain match sets (and nothing else; the coupled trim gesture keeps it), -24..+24 dB.
+  Absent = 0. Not automatable; bypassed with the plugin. A build from before format 30 drops it
+  (forward incompatibility: the plugin is then heard uncompensated).
+sidechain — on a plugin entry, { sourceID }: the object or stem whose sound feeds that plugin's
+  sidechain input, tapped after its fader and its window (what is heard of it). The source must
+  not contain the plugin's host, and no chain of keys may loop. A key whose source is gone or out
+  of scope stays written and is silent. Absent = no sidechain (every session before format 19).
+fxLinks — the registry of FX LINKS: { id, name, colorIndex, plugins, isEnabled, nameSourceID?,
+  userNamed? }. plugins are the DEFINITION, in the bin's order: leaves and (format 50) parallel
+  blocks (`rack`, their branches series of the same — a cut of an object whose chain branches links
+  it whole), whose ids the members' linkGroupID names (a member's own parallel block carries the
+  linkGroupID of the definition's). isEnabled is the bin's common on/off (off = every member's
+  block is bypassed). nameSourceID is the object whose name the bin follows, userNamed true
+  once the bin was named by hand (both absent before format 25). Its level, pan and mute are
+  a gain stage of the definition, like any of its plugins (see GAIN STAGES).
+  Editing the definition edits every ATTACHED member; a detached block (fxBlock.isDetached)
+  keeps an independent copy of the chain (and its own on/off, fxBlock.local.isEnabled).
+  Only the bins some block still refers to are written. Absent = none.
+  A bin is the ONLY way plugins of several objects share their parameters. Up to format 31 a
+  plugin could also be linked on its own to instances elsewhere (a linkGroupID on a plugin that
+  is NOT inside an fxBlock, or on an instrument, naming no definition): that link is gone. Opening
+  such a file clears linkGroupID and detachedLinkGroupID on every plugin outside a block (the
+  plugin stays, with its settings, and plays on its own); the members of a bin are untouched. A
+  file written since never carries them outside a block. A build from before format 32 reads the
+  file whole (forward compatibility: the formerly linked plugins are simply independent).
+
+automation — an object's curves, one entry per parameter: { param, points }.
+  param names the target: {type:volume|pan} (chainInGain|chainOutGain before format 25),
+  {type:send, auxID} or {type:plugin, pluginKey, paramID}, or {type:speed} (format 45) —
+  an audio clip's SPEED in semitones (-48..+48, 2^(v/12) = the ratio, duration AND pitch);
+  or {type:videoEffect, effectID, key} (format 47) — a parameter of one of the object's IMAGE
+  effects (videoEffects), 0..1, read by the picture's drawing only (never by the audio engine).
+  Unlike every other curve it shapes the object: the source range it plays is
+  W(duration), W(t) = integral of 2^(v/12) over 0..t (straight segments in semitones,
+  bent ones sampled into 32 straight pieces of their progress), and sourceOffset +
+  W(t) is what is heard at t (reversed: sourceOffset + W(duration) - W(t)); speedRatio
+  is kept but not heard while the curve exists. A looping clip takes one too: the pattern
+  goes round in SOURCE seconds and the curve runs over it, lap after lap. A build before
+  45 throws on this unknown param type: a file carrying one needs 45+.
+  points: { t, v, c }. t is in SECONDS RELATIVE TO THE START OF THE OBJECT (just as
+  MIDI notes are in relative beats) — moving or trimming the object leaves them alone.
+  v is in the parameter's own unit (dB for gains, -1..+1 for pan, 0..1 normalised for
+  a plugin parameter); c is the curvature of the outgoing segment, -1..+1, 0 = straight:
+  on the segment's progress u (0..1) the value moves by f(u) = u(1-c)/(1+c-2cu) of its
+  height — c > 0 holds the start value longer, c = +1 holds it to the end (a step), c = -1
+  jumps at once. Monotonic for every c, and reversing a segment is negating its c.
+  An entry with no point is never written: no point = no automation, and the field's
+  static value rules. As soon as there is one point, the curve is what counts WITHOUT
+  any offset: the static value stays written but is no longer heard (it becomes the
+  parameter's value again if the curve is removed). One exception only: an object that
+  is muted, or left out by a solo, stays silent — its volume curve is set aside for as
+  long as it is.
+
+objectDefinitions — the registry of CONSOLIDATED OBJECTS: content baked once, laid down as N
+  instances. The key keeps its historical name (a data contract already on every session
+  on disk; the app calls the concept 'consolidated' everywhere else, code and screen alike).
+  An item whose definitionID points here is an instance: its content is the definition's,
+  but everything else is its own — position, fades, window, volume / pan / mute, plugins,
+  sends, stem and automation. Each instance keeps ITS OWN mix: nothing is synchronised
+  between instances any more (only the colour and the name follow the definition).
+  An instance's plugins are ITS OWN too: they play after the shared wave and are never baked
+  into it (the plugins of the content are in the wave). A file never holds an instance
+  OPEN for editing: while one is open it is written as the closed instance it will become
+  (clip on the official wave, the stage's mix / plugins / window); a GROUP that carries a
+  definitionID is therefore not a valid file state, and is repaired into a closed instance
+  when the project loads. wasGroup false = the content is a lone clip (no wrapper group).
+  An entry is { id, name, wave, revision, wasGroup, rootIsContent, picture, dependsOn, closeMode }. It holds
+  NO volume / pan / mute (format 26): up to format 25 it carried a shared one, and an
+  instance an `independentAttrs` mask saying which of the three had left it. A file from
+  before simply has those keys read and dropped; no instance value is rewritten (the old
+  synchronisation kept each instance's own value equal to the shared one, or deliberately
+  apart for a detached attribute — both are exactly what the instance now plays).
+  rootIsContent: true when the baked subtree's ROOT is entirely content — its fader, its
+  window (trim), its fades and its loop are the content's own, baked into the wave — with
+  no send (written true by every bake since format 26); absent = false = a definition baked
+  by an older build, whose root still held the instance's mix and is neutralised when the
+  content is read back.
+  picture (format 57): { pixelSize, nominalFPS } when the content shows an image. The movie is beside the
+  wave, same base name, .mov (ProRes, image and sound); the sound played is still the wave's. Each
+  instance carries the same value under `video`, while its `filePath` stays the wave.
+  revision is bumped on every re-bake; dependsOn is what detects stale definitions.
+  closeMode (format 38) — what closing an edit session does when the content changed:
+  "ask" (ask first when other instances use the content), "propagate" (every instance
+  takes the new content) or "variant" (the instance that was opened leaves for a NEW
+  definition, written with a fresh id, revision 1 and its own wave + sidecar; the others keep
+  this one). It belongs to the consolidated object. Absent or unknown = "ask", which is every
+  session written before format 38; a build from before ignores it and always propagates.
+  Changing a definition updates the content of every one of its instances.
+
+viewport — timeline zoom and framing. Purely visual, with no effect on the sound.
+leftPanel — { width, tab }: the left panel's width in points and its active tab ("objet", "liste",
+  "sons" or "entrees"). Purely visual, like the viewport. Absent = a session written before: the
+  app's last used width and the list tab.
+imageSynoptics — the ids of the objects whose synoptic was left on its Image side; an object that
+  has picture and sound opens on Sound otherwise. Purely visual. Absent = none.
+snapEnabled — whether the snap was on when the project was saved. It belongs to the
+  PROJECT and not to the app: a session built off the grid reopens off the grid. Absent =
+  on, which is where the app and a fresh project start.
+timeLocked — true when time was locked (the toolbar's padlock: a move changes rows only,
+  never the start). The project's setting, like the snap. Absent = off.
+pitchGrid (optional) — { mode, snap }: what the piano roll of the MPE clips draws and holds to: "semitones",
+  "intervals" (the tuning kept under `extensions`), "reference" (the reference's chords) or "frequencies"; snap false = the hand is free. Purely visual.
+  Absent, or without a mode = the intervals when a tuning is chosen, else the semitones; snap absent = on.
+
+canvasSettings — what a script's editor window keeps IN THE PROJECT, under the key it remembers by:
+  { <key>: { monitorDB } }. monitorDB is the editor's LISTENING level, -20…+20 dB (absent = 0): it
+  changes what is heard in that window and nothing else — no file, nothing laid back. Purely a
+  preference, never part of the sound. Absent = none (every session written before this key).
+
+markerLanes — the rows of the marker band: { name, colorIndex, isVisible, markers }. A row
+  is a named layer one can show or hide; hiding it keeps everything on it, it is not a
+  deletion. Several rows let several readings of one project coexist.
+  A mark: { time, duration, name }. A REGION IS A MARKER THAT HAS AN END — duration 0 = a
+  point, > 0 = a span; there is no separate region type. Times in SECONDS, ABSOLUTE on the
+  timeline here.
+  An object can carry marks of its own (items[].markers, the same shape) — but THOSE times
+  are RELATIVE to the start of the object, exactly like its automation points, and they
+  follow its matter through a cut, a trim, a reverse, a varispeed and a ripple (a mark
+  pushed behind an edge keeps a NEGATIVE time and comes back if the edge is reopened).
+  An INFINITE bus keeps the start it was given, and its marks still count from it — whereas
+  its automation points count from the timeline's zero.
+  Same type, two frames of reference: that is this section's trap.
+  colorIndex on a mark is an EXCEPTION, and it is written only when there is one: with no
+  key, a mark takes the colour of what carries it — its row here, white inside an object.
+comments — free texts laid over a span of the timeline: { startTime, duration, lane, text,
+  colorIndex? }. The text is markdown (inline: bold, italic, code, links). A comment
+  carries no sound. No colorIndex = WHITE, which is not a hue of the object palette: a note
+  must never read as one more object laid on the lane. startTime is in SECONDS and
+  ABSOLUTE, always. lane is a BASE row, like items[].lane and not the visual row index:
+  what is unfolded above it (an open group, a piano roll, an automation band) pushes it
+  down on screen. This top-level `comments` holds the comments of the TIMELINE ONLY.
+  The comments laid in a GROUP's band are in that group's own items[].comments (same
+  shape; absent = none): startTime ABSOLUTE like its children's, lane a row of the
+  group's own band (0 = the first row under it). They ride with the group — a move or a
+  copy carries them, a trim of its edge leaves them where they are, a cut gives each one,
+  whole, to the side where it STARTS — and they are not drawn while the group is folded.
+  A session written before format 43 kept them in this top-level list, with a `parentID`
+  and a startTime RELATIVE to the group; the app moves them into their group when it
+  opens such a file (a comment whose group is gone is dropped). `parentID` is no longer
+  written.
+  Markers, regions and comments are purely visual — nothing here changes what is heard.
+
+recordInputs — the sound card's RECORDING INPUTS as this project names them: { deviceName?,
+  pairs?, names? }. The card's channels are numbered from 1 on screen (0-based in `pairs`).
+  pairs — the FIRST channel (0-based) of each declared stereo pair, ascending: [0, 2] = the
+  pairs 1-2 and 3-4. A pair takes the place of its two channels. Before format 59 pairs could overlap: the
+  first of the two is read, the other dropped. names — a custom name by input key: "3" for the mono input on
+  channel 3, "1-2" for the stereo pair of channels 1 and 2; an input with no entry is called
+  "In 3" / "In 1-2". deviceName is the card these were made on, INDICATIVE only: a project
+  opened on another card keeps the same channel numbers. Absent = no pair, no name (every
+  session written before format 33). Purely a setting: it is outside the undo history.
+inputChains — what each recording input carries, in the SAME format 36 (an optional key: a build that
+  does not know it simply ignores it): { audio?, midi? }. audio — FX on a card input, by the same key as
+  `recordInputs.names` ("3", "1-2"): { hostID, plugins }, plugins being ordinary plugins (same fields as an
+  object's). They colour what is HEARD of the input; a recording is taken from the device, before any of
+  them. midi — ONE instrument per MIDI input, by device id: { hostID, input: { id, name }, instrument?,
+  plugins? }, plugins being audio FX played after the instrument (same fields as an object's; absent =
+  none, every chain saved before they existed), heard only while that input is monitored (the device may
+  come back under another id: it is found again by its name). A chain is MOUNTED on the engine only
+  while its input is heard or open in an editor; the file keeps its plugin states either way. An empty
+  chain is not written. Part of the undo history.
+  groups (format 59, optional) — the INPUT GROUPS, several inputs taken together, top to bottom: [{ id, name,
+  inputs: [{ input: { first, count } } | { midi: { id, name } }], names? }]. names as in recordInputs, for this
+  group only. A group's own effects are in `audio` under its id, those of one of its inputs in `audio` / `midi`
+  under "<group id>/<input key>". A build before 59 loses the groups at its next save.
+recordInput — on a GROUP only: { first, count } the card input this group listens to when it is
+  armed for recording (first 0-based, count 1 = mono or 2 = stereo pair). A group with an input
+  is a RECORDING ZONE. Absent = none. The input is a channel number, not a device: if the card
+  no longer offers it, the assignment is kept and the group simply cannot be armed. Recordings
+  themselves go to samples/rec/ and are ordinary clips (RELATIVE paths, like consolidated waves).
+recordTakeMode (format 34) — on a GROUP that can record: what a NEW take does to the takes already in it.
+  "add" = nothing is muted, the older takes stay audible. Absent = "mute" (the default, and every
+  session written before format 34): the previous takes crossing the group's window are muted when the
+  recording starts. WRITTEN ONLY WHEN "add". Whatever the mode, the newest take goes on the TOP lane of
+  the group (the lowest `lane` among its children) and the older ones down by one. A build from before
+  format 34 ignores the key (the group mutes again) and saving from it drops the key.
+recordMidiInput (format 35) — on a GROUP only: { id, name } the MIDI input this group listens to when
+  it is armed (a MIDI RECORDING ZONE). EXCLUSIVE of recordInput: a zone has one source (if a file
+  carries both, recordInput wins). `id` is the device id the engine gave it, `name` the device's name
+  as it was: a project opened where the id differs finds the input again by its name when exactly one
+  present device bears it, else the input is "absent" and the assignment is kept.
+zoneInstruments (format 35, meaning changed in 36) — on a GROUP only: the virtual instrument of the group (a
+  list of at most one plugin, same shape as `instruments`; a group NEVER writes `instruments`). Since
+  format 36 it sits on the group's own container and plays the notes of the EMPTY `midiClip`s below it (a
+  clip with no instrument of its own), at any depth, up to the first group that carries one. Before 36 it
+  was heard only while a MIDI recording zone was armed and was copied into every take; a take is now an
+  empty clip. Takes are ordinary `midiClip` children whose notes before the clip's start have a negative
+  startBeat (the handles, like an audio take's). A build from before format 35 ignores both keys; a
+  format 35 build ignores the meaning (it keeps the instrument for the armed zone only).
+midiSequences + midiSequence (format 37, both optional: a build that does not know them ignores them and
+  reads every take as a classic clip) — a MIDI recording made THROUGH A LOOP is one continuous capture, the way
+  an audio one is one file: `midiSequences` is the document's list of those captures, { id, notes, expressions? }, the
+  notes in beats from the capture's origin (same fields as a midiClip's). A TAKE is an ordinary `midiClip`
+  that also carries `midiSequence`: { id, offsetBeats } — the sequence it looks through, and where its beat 0
+  is on it. Its `notes` hold ONLY its window (the sequence's notes that begin in
+  [offsetBeats, offsetBeats + its length), rebased on the clip: sequence beat = clip beat + offsetBeats), so
+  the clip plays from its own notes and needs the sequence only to REVEAL more when an edge is pulled out. The
+  first edit of the notes drops `midiSequence` (the clip becomes a classic one, then holding the WHOLE capture);
+  a sequence no clip names is not written. Sequences are never edited. A single-pass recording has none.
+midiExpressions (format 54, optional) — on a `midiClip` object, beside its notes: what the keyboard sent besides
+  them, one entry per kind, [ { kind, points } ]. kind: "bend" (value 0-16383, 8192 = centre), "pressure"
+  (channel), "poly<pitch>" (aftertouch of one pitch), "cc<n>" (a controller; all 0-127). points is FLAT:
+  [ beat, value, beat, value… ], beats from the clip's start like a note's; a value HOLDS until the next point;
+  a negative beat, or one past the end, lies behind an edge (kept; the last value before 0 is in force). The sustain pedal is "cc64"
+  since this format: before, a take had it folded into the length of its notes. `midiSequences` carry the
+  capture's under `expressions`, same shape. A build that does not know them plays the notes alone.
+mpe (format 60, optional; absent = false) — on a `midiClip` object: each note plays on a channel of its own, with its
+  curves. They are on the NOTES, optional: bend (semitones, -48…48), pressure and timbre (0…1), each FLAT:
+  [ beat, value, curvature, … ], beats from the start of the NOTE, curvature as in `automation`; a point before the note
+  or past its end is masked. Kept but silent while mpe is off. No channel is written: 15 notes at once per instrument.
+tuningRole (format 60, optional) — on a `midiClip` with mpe: "reference" = its notes dictate the heights of the project,
+  "follows" = its notes take theirs from the chord the reference plays where they start. Nothing is written of the
+  correction: it is computed again, the bends stay the notes' own. tuningDetached (true only) — on a note of a clip that
+  follows: it keeps its own height. Absent or unknown = free; a build that does not know them plays the notes' own heights.
+osc (format 46, optional) — the project's OSC: { enabled, listenPort, replyPort }. Listening on UDP listenPort
+  while enabled; the LEDs / values sent back go to the last sender, on replyPort. Absent = off, 8000 / 9000.
+editorLocks (format 52, optional) — the LOCKED editor windows (Esc and f + H pass over them), by the id of the
+  plugin, of the ARA source or of the image effect: { id: { x, y, open } } — the window's top-left corner in macOS
+  screen coordinates (y up), and whether it was open at the save: if so it reopens there with the project.
+  A copy of a plugin is not locked. Outside the undo history.
+audioLocks (format 57, optional) — the audio settings LOCKED to the project, taken again when it opens and while it is
+  the tab in front: { output, input: { uid, name }, sampleRate, bufferSize }, each optional = not locked. output is the
+  card's name; input.uid absent = the output card's own inputs. A locked output card that is not there leaves the
+  project silent: it is waited for, no other is taken. A build before 57 ignores the key. Outside the undo history.
+  Since format 58, other: { complexLatency, inputLatency } — the « complex latency » option and the latency of what is
+  heard live (samples, 0 = the card's own), locked together. Within format 59, isolation ("all", "unmonitored",
+  "chosen"; absent = off) and isolated ([identifier]): the plugins that live in another process.
+customScripts (format 48, optional) — the project's custom scripts (folder « Custom Scripts »), by script folder:
+  { folder: { enabled, controls: { name: source }, devices: [ { id, name } ], oscPrefixes: [ "/a", "/b/*" ] } }.
+  A named control is bound to a source (as in controlMappings); a whole device / an OSC prefix hands the script
+  everything it sends. Absent = none switched on. Outside the undo history.
+extensions (optional, added within format 57: a build before it ignores the key and LOSES it at its next save) —
+  what the extensions keep in this project, by extension folder: { folder: { name, tool?: { title, key? },
+  panel?: { title, open }, data? } }. data is the extension's own, any JSON: undone and redone with the objects.
+  The rest says what to show, greyed, when the extension is not installed (panel.open: its panel was left open),
+  and is outside the undo history. Written back AS IT IS, unknown fields included, when it is not installed.
+controlMappings (format 40, optional: a build that does not know it ignores the key and LOSES the list on its
+  next save) — which external control drives what: [ { id, source, target, mode?, takeover?, invert?, min?, max?,
+  feedback? } ]. NO mapping travels with a copy: targets are FIXED (UUIDs), so a duplicated object has none,
+  and nothing is copied between projects. Outside the undo history.
+  source — { type: "midiCC", device: { id, name }, channel, number } (channel 1-16, number 0-127), or
+  { type: "midiNote", device, channel, note }, or { type: "key", keyCode, modifiers?, display? } (the PHYSICAL
+  key code of the computer keyboard, modifiers a list of "alt" "cmd" "ctrl" "shift", display = the label shown
+  in lists). `device.id` is the id the engine gave the controller, `name` its name: a project opened where the
+  id differs finds the device again by its name; a controller that is not plugged in leaves the mapping inert.
+  Or (format 46) { type: "osc", address } — an OSC address (« /1/fader1 »), whoever sends it.
+  target — { type: "param", objectID, param } (param is a ParamRef, as in `automation[].param`: volume, pan, a
+  send, a plugin parameter of THAT object), or { type: "stemPlugin", stemID, pluginKey, paramID } (a parameter
+  of a plugin of a bus — a stem or the Main, which is the first stem — gain stages included), or
+  { type: "objectSwitch", objectID, kind: "mute" | "solo" }, or { type: "action", action } (a stable id of a closed
+  catalogue: transport.playStop, transport.play, transport.stop, transport.pause, transport.record,
+  transport.loop, transport.toStart, nav.nextMarker, nav.prevMarker, nav.zoomIn, nav.zoomOut, nav.scrollLeft,
+  nav.scrollRight). An id this build does not know is kept as it is and inert.
+  A mapping whose target no longer exists is an ORPHAN: it stays in the file, inert.
+  mode — "continuous" (the value follows the control; only a CC on a parameter), "toggle" (each press flips; a
+  parameter alternates between max and min) or "momentary" (pressed = max, released = min). WRITTEN ONLY WHEN IT
+  IS NOT "continuous". A note, a key, a switch or an action is always read as a button.
+  takeover — what happens when the control and the target disagree: "scaled" (the target catches up
+  proportionally; absent = this) or "jump" (the target takes the control's value at once).
+  min / max — the ends of the travel in the TARGET'S OWN units (dB for a volume or a send, -1..1 for a pan, 0..1
+  for a plugin parameter); linear between them, min > max runs it backwards. Absent = the target's default:
+  volume and send -96..0 dB, pan -1..1, plugin 0..1. invert — true reverses the travel (written only when
+  true). feedback — true asks the controller to be told the value back (written only when true).
+
+exportPrefs (format 41, optional; a prior build ignores the key and LOSES it at its next save) — the last
+  settings of the export window of THIS project, every field optional: { scope, deselectedRegions, format,
+  sampleRate, bitDepth, dithering, projectNameTemplate, regionsNameTemplate, folder, renderInBackground,
+  timeFieldUnit }. scope — "wholeProject", "inOut" or "regions" (a value this build does not know is
+  ignored: the window opens on its usual range). deselectedRegions — the ids of the regions the window has
+  UNTICKED (the exception; a region laid later is ticked), only regions that still exist, sorted. format —
+  "wav", "flac" or "mp3". timeFieldUnit — the unit of the IN/OUT fields (a gridMode). folder — RELATIVE
+  to the project folder if it lies inside it ("." for the folder itself), else absolute; a folder that does not exist or cannot be
+  written to is not used at the next opening. The two templates carry canonical English keys {project}
+  {region} {n:02} {date} {time} {format} {rate} {bits}; whatever else sits between braces is kept as it is
+  (an unknown key is text). Outside the undo history; changing it does not mark the project modified.
+
+IDS — every `id` in this file is UNIQUE in the whole project, whatever it names: items (at every
+  depth of the tree), plugins (plain ones, racks, `fxBlock` entries AND the instances they hold,
+  instruments, the plugins of stems), fxLinks and their definition plugins, stems,
+  objectDefinitions, marker rows, markers, comments (the timeline's and those of the groups), MIDI notes, control mappings.
+  A plugin's id is the key of ONE live instance in the audio engine. Two entries carrying the same
+  id fight over that one instance: only one of them gets the plugin, the other plays DRY, and
+  nothing on screen says why (the app detects it when it opens the file and offers a repair).
+  So copying a chain, a rack or an fxBlock from one object to another means giving a NEW id to
+  every plugin copied, at every depth — and pointing THAT object's own automation
+  (automation[].param.pluginKey, automationTouch[].pluginKey) at the new ids.
+  Only the fields that POINT at an id repeat it, and they are meant to: stemID, sends[].auxID,
+  definitionID (and objectDefinitions[].dependsOn[].definitionID), fxBlock.linkID, linkGroupID
+  and detachedLinkGroupID (shared by every member of a link on purpose), automation[].param
+  .pluginKey / .auxID, automationTouch[], controlMappings[].target (objectID, stemID,
+  pluginKey, param.pluginKey / .auxID), exportPrefs.deselectedRegions[] (marker ids). Never give a fresh id to one of those.
+
+TO ACT ON THIS PROJECT — prefer the app's command API (UNIX socket, JSON-lines, `help`
+  describes itself): it keeps the invariants this file does not state. Editing the JSON
+  by hand assumes the app is CLOSED on this project, otherwise the next save overwrites
+  it. See 'docs/command_api.md'.

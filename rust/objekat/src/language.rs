@@ -14,13 +14,73 @@ fn among(wanted: &[String]) -> &'static str {
     wanted.iter().find_map(known).unwrap_or("en")
 }
 
-/// Les textes arrivent avec leur catalogue (lot 5) ; celui-ci est le seul que l'API montre déjà.
-pub fn untitled(language: &str) -> &'static str {
-    match language {
-        "fr" => "Sans titre",
-        "es" => "Sin título",
-        _ => "Untitled",
+/// Ce que l'app dit d'un projet. Les textes d'`objekat/Resources/Localizable.xcstrings`, mot pour mot ; le catalogue entier arrive au lot 5.
+#[derive(Clone, Copy, Debug)]
+pub enum Text {
+    Untitled,
+    SaveFailed,
+    SaveFailedWhy,
+    FolderMissing,
+    NewerTitle,
+    NewerInfo,
+    NewerNoOverwrite,
+    SendsTitle,
+    SendsInfo,
+}
+
+/// Le texte, ses `%1`, `%2`… remplacés.
+pub fn say(language: &str, text: Text, values: &[&str]) -> String {
+    let [fr, en, es] = match text {
+        Text::Untitled => ["Sans titre", "Untitled", "Sin título"],
+        Text::SaveFailed => ["Échec de l'enregistrement", "Could Not Save", "No se pudo guardar"],
+        Text::SaveFailedWhy => [
+            "Le projet « %1 » n'a pas été enregistré.\n\n%2\n\nVos modifications sont toujours ouvertes dans Objekat. Libérez de la place ou utilisez « Enregistrer sous… » pour les enregistrer ailleurs.",
+            "The project “%1” was not saved.\n\n%2\n\nYour changes are still open in Objekat. Free some space, or use “Save As…” to save them elsewhere.",
+            "El proyecto «%1» no se ha guardado.\n\n%2\n\nSus cambios siguen abiertos en Objekat. Libere espacio o utilice «Guardar como…» para guardarlos en otro lugar.",
+        ],
+        Text::FolderMissing => [
+            "Le dossier du projet « %1 » est introuvable (supprimé, ou sur un disque débranché). Rien n'a été enregistré. Utilisez « Enregistrer sous… » pour l'enregistrer ailleurs.",
+            "The folder of “%1” can no longer be found (deleted, or on a disk that is not connected). Nothing was saved. Use “Save As…” to save it elsewhere.",
+            "No se encuentra la carpeta del proyecto «%1» (eliminada, o en un disco desconectado). No se ha guardado nada. Usa «Guardar como…» para guardarlo en otro lugar.",
+        ],
+        Text::NewerTitle => {
+            ["Projet d'une version plus récente", "Project from a newer version", "Proyecto de una versión más reciente"]
+        }
+        Text::NewerInfo => [
+            "« %1 » a été enregistré par une version plus récente d'Objekat. Certaines choses peuvent manquer ici.\n\nSon fichier ne sera pas modifié : ⌘S demandera où enregistrer.",
+            "“%1” was saved by a newer version of Objekat. Some things may be missing here.\n\nIts file will not be changed: ⌘S will ask where to save.",
+            "«%1» se guardó con una versión más reciente de Objekat. Aquí pueden faltar algunas cosas.\n\nSu archivo no se modificará: ⌘S preguntará dónde guardar.",
+        ],
+        Text::NewerNoOverwrite => [
+            "« %1 » vient d'une version plus récente d'Objekat : son fichier ne peut pas être remplacé. Choisissez un autre nom.",
+            "“%1” comes from a newer version of Objekat: its file cannot be replaced. Choose another name.",
+            "«%1» viene de una versión más reciente de Objekat: su archivo no se puede reemplazar. Elija otro nombre.",
+        ],
+        Text::SendsTitle => {
+            ["Des envois peuvent sonner autrement", "Some sends may sound different", "Algunos envíos pueden sonar distinto"]
+        }
+        Text::SendsInfo => [
+            "Les envois suivent maintenant le volume, le pan, les fondus et les bords des groupes qui contiennent leur objet, et leurs plugins passent avant le volume. Sur ces objets, le son envoyé peut changer :\n\n%1\n\nLe bouton « Suivre le volume et le pan » de chaque envoi permet de couper le suivi du volume et du pan.",
+            "Sends now follow the volume, pan, fades and edges of the groups that hold their object, and their plugins come before the volume. On these objects, what is sent may change:\n\n%1\n\nThe “Follow volume and pan” button of each send turns off following the volume and pan.",
+            "Los envíos siguen ahora el volumen, el paneo, los fundidos y los bordes de los grupos que contienen su objeto, y sus plugins pasan antes del volumen. En estos objetos, el sonido enviado puede cambiar:\n\n%1\n\nEl botón «Seguir el volumen y el paneo» de cada envío permite dejar de seguir el volumen y el paneo.",
+        ],
+    };
+    let text = match language {
+        "fr" => fr,
+        "es" => es,
+        _ => en,
+    };
+    // Morceau par morceau : une valeur qui contient « %2 » reste ce qu'elle est.
+    let mut parts = text.split('%');
+    let mut out = parts.next().unwrap_or("").to_owned();
+    for part in parts {
+        let value = part.chars().next().and_then(|c| c.to_digit(10)).and_then(|n| values.get(n as usize - 1));
+        match value {
+            Some(v) => (out.push_str(v), out.push_str(&part[1..])),
+            None => (out.push('%'), out.push_str(part)),
+        };
     }
+    out
 }
 
 #[cfg(test)]
@@ -34,6 +94,31 @@ mod tests {
         assert_eq!(pick(&["fr_FR.UTF-8"]), "fr");
         assert_eq!(pick(&["C.UTF-8"]), "en");
         assert_eq!(pick(&["fra"]), "en");
+    }
+
+    /// Les mêmes textes que l'app Swift, relus dans son catalogue.
+    #[test]
+    fn the_words_are_those_of_the_catalogue() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../objekat/Resources/Localizable.xcstrings");
+        let all: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let texts = [
+            (Text::Untitled, "project.untitled"),
+            (Text::SaveFailed, "tabs.saveTab.failed.title"),
+            (Text::SaveFailedWhy, "project.saveFailed.info"),
+            (Text::FolderMissing, "project.folder.missing.info"),
+            (Text::NewerTitle, "project.newerFormat.title"),
+            (Text::NewerInfo, "project.newerFormat.info"),
+            (Text::NewerNoOverwrite, "project.newerFormat.noOverwrite"),
+            (Text::SendsTitle, "load.sends57.title"),
+            (Text::SendsInfo, "load.sends57.info"),
+        ];
+        for (text, key) in texts {
+            for language in SUPPORTED {
+                let there = all["strings"][key]["localizations"][language]["stringUnit"]["value"].as_str().unwrap();
+                let there = there.replace("%1$@", "%1").replace("%2$@", "%2").replace("%@", "%1");
+                assert_eq!(say(language, text, &["%1", "%2"]), there, "{key} {language}");
+            }
+        }
     }
 
     #[test]

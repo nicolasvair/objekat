@@ -1,6 +1,6 @@
 # Lot 1 : le modèle, lire et écrire un projet
 
-1er janvier 2027. **Proposition, à accepter avant de coder.** Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+1er janvier 2027. **Acceptée en entier, codée** : résultat au point 8. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 
 **Fini quand** un projet ouvert puis enregistré sans y toucher garde tout (point 3), sur macOS, Linux et Windows ; que les deux apps lisent
 le fichier l'une de l'autre ; et que les scénarios du point 6 sont verts.
@@ -77,7 +77,7 @@ Un champ inconnu disparaît seulement avec ce qui le porte.
 
 ### Comment
 
-- Chaque type du modèle a ses champs, plus un `Option<Box<Map>>` pour le reste : 8 octets quand il n'y a rien, ce qui est le cas courant.
+- Chaque type du modèle a ses champs, plus un `Reste` pour ce qu'il ne comprend pas, en texte brut : 8 octets quand il n'y a rien, ce qui est le cas courant.
 - Le document se lit en une passe, sans arbre JSON intermédiaire du projet entier. Gain à mesurer, pas supposé.
 - Identifiants sur 16 octets, pas en texte. États de plugins partagés, jamais recopiés ni relus : le texte du fichier est rendu tel quel.
 
@@ -90,7 +90,6 @@ Un champ inconnu disparaît seulement avec ce qui le porte.
 | `modele::courbes` | courbes, fondus, marqueurs, commentaires | `Automation`, `FadeCurve`, `Marker` |
 | `modele::midi` | notes, MPE, expressions, séquences, entrées | `MidiExpressions`, `MidiSequenceWindow`, `RecordInputs`, `InputChains` |
 | `modele::image` | effets image : lus et gardés, rien de plus | `VideoFacet`, `VideoTimeMap` (`VideoEffect`), `VideoCurves` |
-| `modele::controle` | liaisons MIDI/OSC, scripts, extensions : lus et gardés | `ControlMapping`, `CustomScriptBinding`, `OSCSettings` |
 | `modele::anciens` | conversions et réparations à l'ouverture | `SessionFormatGate`, `StemFormat57`, `LegacyGainMigration`, `LegacyManualLinkMigration`, `GroupComments`, `EditViewModel+SendPurge`, `+ConsolidateGuards` |
 | `modele::chemins` | relatif, absolu, dossiers du projet | `ProjectPaths`, `ConsolidateFolders` |
 | `modele::notice` | le texte `_readme`, mot pour mot | `SessionSchema` |
@@ -100,7 +99,7 @@ Un champ inconnu disparaît seulement avec ce qui le porte.
 - `modele` ne lit aucun disque et ne connaît ni l'API ni l'écran.
 - **Partage** : le document est fait de morceaux partagés (`Arc`). Modifier un objet ne recopie que le chemin jusqu'à lui ; un pas d'annulation
   garde l'ancienne racine (L1-4). À poser dès ce lot, le lot 2 s'appuie dessus.
-- Dépendance nouvelle : `serde` et sa macro, qui ne sert qu'à la compilation. Dans `serde_json`, l'option `float_roundtrip` (nombres relus exacts).
+- Dépendance nouvelle : `serde`, sans sa macro ; `serde_json` l'apportait déjà. Il vérifie le JSON ; la lecture du document est à nous.
 
 ## 5. Preuves
 
@@ -124,7 +123,7 @@ Relevé des commandes que chaque scénario appelle. **Presque tous fabriquent le
 |---|---|
 | `api_addresses` | déjà : macOS, Linux ; **Windows** à ce lot (L0-4) |
 | `project_roundtrip`, **à écrire** : ouvre, enregistre, relit, avec les projets du point 5 | macOS, Linux, Windows |
-| `save_failure` | macOS, après une retouche : il change le tempo pour salir le projet, `project.set_snap` suffit. Linux : sans le disque plein (`hdiutil`), dit « non vérifié ». Windows : non (droits de dossier) |
+| `save_failure` | macOS, après une retouche : il change le tempo pour salir le projet, `project.set_snap` suffit. Linux : sans le disque plein (`hdiutil`), dit « not checked ». Windows : non (droits de dossier) |
 
 Plus tard, faute de commandes : `project_moved` (son, consolidés, onglets : lot 7), `tabs` (plugins, export : lot 7), `group_comments` et
 `markers` (lot 2, sauf leurs consolidés), `manual_link_migration`, `fxlink_duplicate_ids`, `fxlink_reopen`, `send_plugins_reopen` (lots 3 et 4),
@@ -142,3 +141,31 @@ Plus tard, faute de commandes : `project_moved` (son, consolidés, onglets : lot
 | L1-6 | Puis-je essayer l'aller-retour sur des **copies** de tes vrais projets, sur ce Mac ? | Oui ; ni nom ni contenu dans le dépôt, seulement « n projets, n différences ». Dis-moi quel dossier. |
 | L1-7 | Les onglets, à quel lot ? | Le 2 : coller entre projets en dépend. Le document est dès maintenant une valeur à part, pas un état global. |
 | L1-8 | Identifiants de plugins en double dans un fichier ? | Ce lot les détecte et les dit, sans rien changer ; la réparation vient au lot 4. |
+
+## 8. Résultat
+
+1er janvier 2027, sur ce Mac.
+
+| Preuve | Résultat |
+|---|---|
+| `cargo test` | 69 essais verts, dont l'aller-retour complet, un champ inconnu à chaque niveau, les formats 25, 31, 42, 56, 59 |
+| Les deux apps (`aller_retour.py`) | mêmes réponses, même fichier, chacune ouvre celui de l'autre : 8 projets synthétiques, dont celui de 2 501 objets |
+| Scénarios | `api_addresses`, `project_roundtrip`, `save_failure` verts ; `save_failure` retouché, vert aussi sur l'app Swift (Debug) |
+| 2 501 objets | ouverture 0,02 s (plafond 0,2), 8 Mo au repos (plafond 150), 0 % de processeur ; app vide : 2 Mo |
+| Exécutable | 1,3 Mo |
+
+**Pas fait** : l'essai sur de vrais projets (L1-6), faute de dossier donné.
+
+Décisions prises en codant :
+
+- Un consolidé resté ouvert dans le fichier le reste : le refermer demande son fichier, lot 3.
+- Liaisons MIDI/OSC, scripts, extensions, écoute, accordage : gardés en texte brut dans le document, sans module à eux. Chacun aura son type avec le
+  lot qui s'en sert.
+- Une valeur impossible (entrée de 5 canaux, canal négatif) compte comme illisible : ignorée, mais gardée. L'app Swift la jette.
+- `object.get` : `channels`, `source_*` valent `null`, `engine_channel_mode` manque, jusqu'au lot 3. `load_status` : `fx_link_divergence*` valent
+  `null`, et `absent` manque sur un plugin, jusqu'au lot 4. `output_absent` de `stem.list` est toujours faux sans carte.
+- Un objet de type inconnu a `kind: "unknown"`. Un plugin sans couleur a `color_index: null` ; l'app Swift en tire une au hasard.
+- Une image faite par une carte source (Hydra) porte le nom de son groupe, comme dans l'app Swift sans l'extension : lot 10.
+- `repair_plugin_ids: true` est refusé si le fichier a des doublons (lot 4). `project.open` avec `async` répond `loading`, mais l'ouverture est
+  déjà finie.
+- Un identifiant absent d'un marqueur, d'une note ou d'un commentaire n'est pas inventé à l'ouverture ; il le sera à sa première modification (lot 2).

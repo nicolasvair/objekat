@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """P-16 : ce que coûte l'app. Même mesure pour l'app Swift et pour l'app Rust.
 
-    mesure_app.py EXECUTABLE_OU_APP --work DIR [--fenetre] [--tours 2] [--secondes 6] [--json FICHIER] [--vide] [--plafonds]
+    mesure_app.py EXECUTABLE_OU_APP --work DIR [--fenetre] [--tours 2] [--secondes 6] [--json FICHIER] [--vide | --sans-lecture] [--plafonds]
 
 Deux projets : vide, et 2 501 objets synthétiques (60 WAV, 36 lignes, sans plugin). Pour chacun, une instance neuve par tour :
 temps jusqu'à la première réponse de l'API, temps d'ouverture du projet, puis mémoire et processeur au repos et en lecture.
 Carte simulée (`--virtual-audio`) : aucun son, la vraie carte n'est pas ouverte. Sans `--fenetre`, rien n'est dessiné.
-`--vide` : sans ouvrir de projet ni lire, pour une app qui ne sait pas encore le faire. `--plafonds` : sort en erreur si la taille ou le
+`--sans-lecture` : ouvre les projets sans les jouer, pour une app qui n'a pas encore de moteur ; `--vide` : sans en ouvrir non plus. `--plafonds` : sort en erreur si la taille ou le
 processeur au repos dépasse son plafond (docs/portage/lot-0.md, point 5) ; les autres, qui dépendent de la machine, sont seulement comparés.
 Mémoire = empreinte (`phys_footprint`, celle du Moniteur d'activité) sur Mac, mémoire résidente ailleurs. 100 % = un cœur.
 """
@@ -37,19 +37,21 @@ def write_project(folder, objects=2500, files=60, lanes=36):
     path = os.path.join(folder, "projet.objekat.json")
     if os.path.exists(path):
         return path
-    import numpy as np
-    r, rng = random.Random(0xBECA7), np.random.default_rng(0xBECA7)
+    r = random.Random(0xBECA7)
+    try: import numpy as np; rng = np.random.default_rng(0xBECA7)
+    except ImportError: np = None                         # des silences de même durée : sans moteur, personne ne les lit
     os.makedirs(folder + "/samples", exist_ok=True)
     sounds, made = [], [0]
     for i in range(files):
         n = int(r.uniform(1.5, 14) * 44100)
-        t = np.arange(n) / 44100
-        tone, noise = np.sin(t * r.uniform(60, 500) * 2 * math.pi), rng.uniform(-1, 1, n)
-        s = [tone * np.exp(-t * 1.5), noise * np.exp(-((t * 6) % 1) * 9), tone * (.4 + .3 * np.sin(t * 2.3))][i % 3] * .1
-        pcm = (np.stack([s, s * .8], 1) * 32767).astype("<i2")
+        pitch = r.uniform(60, 500); pcm = bytes(4 * n)
+        if np:
+            t = np.arange(n) / 44100; tone, noise = np.sin(t * pitch * 2 * math.pi), rng.uniform(-1, 1, n)
+            s = [tone * np.exp(-t * 1.5), noise * np.exp(-((t * 6) % 1) * 9), tone * (.4 + .3 * np.sin(t * 2.3))][i % 3] * .1
+            pcm = (np.stack([s, s * .8], 1) * 32767).astype("<i2").tobytes()
         name = "samples/son %02d.wav" % (i + 1)
         with wave.open(os.path.join(folder, name), "wb") as w:
-            w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100); w.writeframes(pcm.tobytes())
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100); w.writeframes(pcm)
         sounds.append((name, n / 44100))
     stems = ["00000000-0000-4000-A000-%012X" % i for i in range(6)]
 
@@ -116,7 +118,7 @@ def one_run(exe, project, seconds, window, log, play=True):
         if project:
             t = time.monotonic(); c.send("project.open", {"path": project}); out["ouverture_s"] = time.monotonic() - t
             c.send("wait_idle", {"timeout_ms": 60000, "settle_ms": 500})
-            out["census"] = c.send("perf.census")
+            if play: out["census"] = c.send("perf.census")
         time.sleep(3)                                     # laisser retomber ce qui suit l'ouverture
         out["repos_mo"], _, out["repos_cpu"] = sample(p.pid, seconds)
         if not play: c.close(); return out
@@ -136,7 +138,7 @@ def one_run(exe, project, seconds, window, log, play=True):
 def main():
     a = argparse.ArgumentParser(); a.add_argument("app"); a.add_argument("--work", required=True); a.add_argument("--fenetre", action="store_true")
     a.add_argument("--tours", type=int, default=2); a.add_argument("--secondes", type=float, default=6); a.add_argument("--json")
-    a.add_argument("--vide", action="store_true"); a.add_argument("--plafonds", action="store_true")
+    a.add_argument("--vide", action="store_true"); a.add_argument("--sans-lecture", action="store_true"); a.add_argument("--plafonds", action="store_true")
     o = a.parse_args(); bundle = os.path.abspath(o.app)
     exe = bundle + "/Contents/MacOS/objekat" if os.path.isdir(bundle) else bundle
     size = sum(os.lstat(os.path.join(d, f)).st_size for d, _, fs in os.walk(bundle) for f in fs) if os.path.isdir(bundle) else os.path.getsize(exe)
@@ -148,7 +150,7 @@ def main():
         for name, project in (("vide", None), ("2501 objets", big))[:1 if o.vide else 2]:
             runs = []
             for k in range(o.tours):
-                runs.append(one_run(exe, project, o.secondes, o.fenetre, log, not o.vide))
+                runs.append(one_run(exe, project, o.secondes, o.fenetre, log, not (o.vide or o.sans_lecture)))
                 print("  %s, tour %d : %s" % (name, k + 1, "  ".join("%s %.2f" % (q, v) for q, v in runs[-1].items() if isinstance(v, float))), flush=True)
             keys = [q for q, v in runs[0].items() if isinstance(v, float)]
             res[name] = {"mediane": {q: statistics.median(r[q] for r in runs) for q in keys}, "tours": runs}
@@ -161,6 +163,9 @@ def main():
                                          ("lancement, s", vide["lancement_s"], .5, False), ("mémoire au repos, Mo", vide["repos_mo"], 30, False)):
             over += hard and value > limit
             print("%-24s %8.2f  plafond %-4s %s" % (name, value, limit, ("ok" if value <= limit else "DÉPASSÉ") + ("" if hard else " (indicatif)")))
+        for name, key, limit in (("ouverture de 2501 objets, s", "ouverture_s", .2), ("mémoire au repos, 2501, Mo", "repos_mo", 150)) if big else ():
+            value = res["2501 objets"]["mediane"][key]
+            print("%-28s %8.2f  plafond %-4s %s (indicatif)" % (name, value, limit, "ok" if value <= limit else "DÉPASSÉ"))
         sys.exit(1 if over else 0)
 
 

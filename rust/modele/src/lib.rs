@@ -1,1 +1,20 @@
-//! Le document d'Objekat. Vide jusqu'au lot 1 (docs/plan_portage_rust.md, point 7) ; ne dépendra ni de l'écran ni du son.
+//! Le document (docs/portage/lot-1.md). Ne lit aucun disque, ne connaît ni l'API ni l'écran.
+//!
+//! Les champs portent le nom de leur clé dans le fichier ; la notice ([`notice`]) dit ce que chacun veut dire.
+
+pub mod anciens;
+pub mod chemins;
+pub mod courbes;
+pub mod document;
+pub mod doublons;
+mod id;
+pub mod image;
+pub mod json;
+pub mod midi;
+pub mod montre;
+pub mod notice;
+pub mod objet;
+
+pub use document::{Document, Stem};
+pub use id::Id;
+pub use objet::{Genre, Objet, Plugin};

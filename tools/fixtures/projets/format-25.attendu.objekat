@@ -1,0 +1,270 @@
+{
+ "comments": [
+  {
+   "duration": 1,
+   "id": "000000A2-0000-4000-8000-0000000000A2",
+   "lane": 2,
+   "startTime": 1,
+   "text": "libre"
+  }
+ ],
+ "gridMode": "Time",
+ "items": [
+  {
+   "automation": [
+    {
+     "param": {
+      "type": "volume"
+     },
+     "points": [
+      {
+       "c": 0,
+       "t": 0,
+       "v": -2
+      }
+     ]
+    }
+   ],
+   "duration": 4,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "id": "00000064-0000-4000-8000-000000000064",
+   "isMuted": false,
+   "kind": {
+    "fileDuration": 8,
+    "filePath": "/sons/a.wav",
+    "isReversed": false,
+    "sourceOffset": 0,
+    "speedRatio": 1,
+    "type": "clip"
+   },
+   "lane": 0,
+   "pan": 0,
+   "plugins": [
+    {
+     "colorIndex": 3,
+     "formatName": "AudioUnit",
+     "id": "0000006E-0000-4000-8000-00000000006E",
+     "identifier": "AudioUnit:Effects/aufx,0110,Essa",
+     "isEnabled": true,
+     "manufacturer": "Essai",
+     "name": "Delay",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"110\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+    },
+    {
+     "colorIndex": 3,
+     "formatName": "AudioUnit",
+     "id": "00000070-0000-4000-8000-000000000070",
+     "identifier": "AudioUnit:Effects/aufx,0112,Essa",
+     "isEnabled": true,
+     "manufacturer": "Essai",
+     "name": "Parallèle",
+     "rack": {
+      "voices": [
+       [
+        {
+         "colorIndex": 3,
+         "formatName": "AudioUnit",
+         "id": "00000071-0000-4000-8000-000000000071",
+         "identifier": "AudioUnit:Effects/aufx,0113,Essa",
+         "isEnabled": true,
+         "manufacturer": "Essai",
+         "name": "Delay",
+         "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"113\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+        }
+       ],
+       []
+      ]
+     },
+     "stateXML": "<PLUGIN type=\"au\" n=\"112\" nom=\"é &amp; &quot;x&quot;\"/>"
+    }
+   ],
+   "sends": [
+    {
+     "auxID": "00000005-0000-4000-8000-000000000005",
+     "enabled": true,
+     "followsMix": false,
+     "levelDb": -6,
+     "plugins": [
+      {
+       "colorIndex": 3,
+       "formatName": "AudioUnit",
+       "id": "00000072-0000-4000-8000-000000000072",
+       "identifier": "AudioUnit:Effects/aufx,0114,Essa",
+       "isEnabled": true,
+       "manufacturer": "Essai",
+       "name": "Delay",
+       "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"114\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+      }
+     ]
+    }
+   ],
+   "startTime": 1,
+   "volume": 0
+  },
+  {
+   "comments": [
+    {
+     "duration": 2,
+     "id": "000000A0-0000-4000-8000-0000000000A0",
+     "lane": 0,
+     "startTime": 10.5,
+     "text": "dedans"
+    }
+   ],
+   "duration": 5,
+   "fadeIn": 0,
+   "fadeInCurve": {
+    "amount": 1,
+    "shape": "convex"
+   },
+   "fadeOut": 0,
+   "id": "00000067-0000-4000-8000-000000000067",
+   "isMuted": false,
+   "kind": {
+    "children": [
+     {
+      "duration": 1,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "id": "00000068-0000-4000-8000-000000000068",
+      "isMuted": false,
+      "kind": {
+       "fileDuration": 8,
+       "filePath": "/sons/b.wav",
+       "isReversed": false,
+       "sourceOffset": 0,
+       "speedRatio": 1,
+       "type": "clip"
+      },
+      "lane": 0,
+      "pan": 0,
+      "plugins": [],
+      "startTime": 11,
+      "volume": 0
+     }
+    ],
+    "isExpanded": false,
+    "type": "group"
+   },
+   "lane": 1,
+   "pan": 0,
+   "plugins": [],
+   "startTime": 10,
+   "volume": 0
+  },
+  {
+   "duration": 20,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "id": "00000005-0000-4000-8000-000000000005",
+   "isMuted": false,
+   "kind": {
+    "type": "aux"
+   },
+   "label": "Réverb",
+   "lane": 4,
+   "pan": 0,
+   "plugins": [],
+   "startTime": 0,
+   "volume": 0
+  }
+ ],
+ "leftPanel": {
+  "tab": "liste",
+  "width": 308.69140625
+ },
+ "snapEnabled": true,
+ "stems": [
+  {
+   "colorIndex": 0,
+   "format": "stereo",
+   "id": "00000001-0000-4000-8000-000000000001",
+   "muted": false,
+   "name": "Main",
+   "plugins": [
+    {
+     "colorIndex": 5,
+     "formatName": "TracktionInternal",
+     "id": "80992295-0C6C-4CEE-9C2E-29477A02FB41",
+     "identifier": "objGainStage",
+     "isEnabled": true,
+     "manufacturer": "OBJEKAT",
+     "name": "Gain",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"objGainStage\" gainDb=\"-2.5\" pan=\"0\" muted=\"0\"/>\r\n"
+    }
+   ],
+   "routeToMain": true
+  },
+  {
+   "colorHex": 39027,
+   "colorIndex": 0,
+   "format": "stereo",
+   "id": "00000002-0000-4000-8000-000000000002",
+   "muted": false,
+   "name": "Basse",
+   "plugins": [],
+   "routeToMain": true
+  },
+  {
+   "colorIndex": 8,
+   "format": "stereo",
+   "id": "00000009-0000-4000-8000-000000000009",
+   "muted": false,
+   "name": "Fort",
+   "plugins": [
+    {
+     "colorIndex": 5,
+     "formatName": "TracktionInternal",
+     "id": "43974B3C-4100-4160-9C8E-6FEF0811A9C9",
+     "identifier": "objGainStage",
+     "isEnabled": true,
+     "manufacturer": "OBJEKAT",
+     "name": "Gain",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"objGainStage\" gainDb=\"24\" pan=\"0\" muted=\"0\"/>\r\n"
+    },
+    {
+     "colorIndex": 15,
+     "formatName": "TracktionInternal",
+     "id": "9216E427-B67B-4AF5-AACB-8CB8D0ADFFB5",
+     "identifier": "objGainStage",
+     "isEnabled": true,
+     "manufacturer": "OBJEKAT",
+     "name": "Gain",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"objGainStage\" gainDb=\"6.5\" pan=\"0\" muted=\"0\"/>\r\n"
+    }
+   ],
+   "routeToMain": true
+  },
+  {
+   "colorIndex": 7,
+   "format": "stereo",
+   "id": "0000000A-0000-4000-8000-00000000000A",
+   "muted": false,
+   "name": "Coupé",
+   "plugins": [
+    {
+     "colorIndex": 8,
+     "formatName": "TracktionInternal",
+     "id": "B29812AF-79CB-45A9-BCD2-E339E48D1494",
+     "identifier": "objGainPanMute",
+     "isEnabled": true,
+     "manufacturer": "OBJEKAT",
+     "name": "Gain · Pan",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"objGainPanMute\" gainDb=\"0\" pan=\"0\" muted=\"1\"/>\r\n"
+    }
+   ],
+   "routeToMain": true
+  }
+ ],
+ "tempo": 120,
+ "timeSigDenominator": 4,
+ "timeSigNumerator": 4,
+ "version": 60,
+ "viewport": {
+  "blockHeight": 40,
+  "pixelsPerSecond": 120.5,
+  "scrollX": 0,
+  "scrollY": 0
+ }
+}

@@ -1,0 +1,32 @@
+OBJEKAT - duplicated plugin ids: repair instructions
+====================================================
+
+File: {file}
+
+RULE. Every "id" in this file must be unique in the whole project. A plugin's id is the key of
+ONE live instance in the audio engine: when two entries carry the same id, only one of them gets
+the plugin and the others play dry. This file breaks the rule {copies} time(s): {ids} plugin id(s),
+carried by {entries} entries in all.
+
+DUPLICATED IDS (in file order; the entry marked KEEP is the first occurrence)
+
+{list}
+
+HOW TO FIX (touch nothing else)
+1. Quit OBJEKAT, or at least close this project, BEFORE editing: the app rewrites the file when it
+   saves, and would put the duplicates back.
+2. Keep a backup copy of the file.
+3. For every entry marked FIX: replace its "id" with a NEW random UUID (uppercase, like the others,
+   one new UUID per entry, never reused).
+4. In the SAME object as that entry (the object that owns the FIX path; a stem has no automation),
+   replace the old id with the new one wherever it appears as "pluginKey": in
+   automation[].param.pluginKey and in automationTouch[].pluginKey. Do not touch the automation
+   of any other object.
+5. Do NOT change anything else: not linkGroupID, detachedLinkGroupID, fxBlock.linkID, stateXML,
+   names, colours, the fxLinks registry, nor the entries marked KEEP. Keep the JSON valid and the
+   "_readme" key as it is.
+6. Reopen the project in OBJEKAT: it must open with no warning about duplicated plugins.
+
+The paths above are JSON paths from the root of the file (items[i].kind.children[j] descends into
+a group; .plugins / .instruments are chains; .sends[j].plugins are the plugins of a send; .araSource.plugin is an ARA source; .rack.voices[v] and .fxBlock.plugins hold nested
+plugins).

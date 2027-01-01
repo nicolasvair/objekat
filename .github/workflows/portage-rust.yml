@@ -3,7 +3,7 @@ name: portage-rust
 on:
   push:
     branches: [portage/rust, claude/portage-rust]
-    paths: ['rust/**', 'tools/*.py', 'tools/portage/**', '.github/workflows/portage-rust.yml']
+    paths: ['rust/**', 'tools/*.py', 'tools/portage/**', 'tools/fixtures/projets/**', 'objekat/Resources/Localizable.xcstrings', '.github/workflows/portage-rust.yml']
 permissions:
   contents: read
 concurrency:
@@ -64,11 +64,13 @@ jobs:
       - name: Scénarios attendus verts
         if: runner.os != 'Windows'
         run: python3 tools/run_scenarios.py --app "$APP" --work "$RUNNER_TEMP/scenarios" --liste tools/portage/scenarios.json
-      # L0-4 : sous Windows, les scénarios ne comptent qu'au lot 1. Celui-ci est lancé pour savoir.
-      - name: Scénario des adresses (Windows, indicatif)
+      # Le relais de run_scenarios.py est un script sh : sous Windows, la liste est lancée à la main.
+      - name: Scénarios attendus verts (Windows)
         if: runner.os == 'Windows'
-        continue-on-error: true
-        run: python3 tools/scenario_api_addresses.py "$APP"
+        run: |
+          for s in $(python3 -c 'import json; print(*json.load(open("tools/portage/scenarios.json"))["windows"])' | tr -d '\r'); do
+            echo "== $s"; python3 "tools/scenario_$s.py" "$APP"
+          done
       - name: Journal des scénarios
         if: failure()
         run: tail -n 100 "$RUNNER_TEMP"/scenarios/logs/* || true
@@ -76,7 +78,7 @@ jobs:
       # Bloquants : la taille et le processeur au repos. Le lancement et la mémoire d'une machine virtuelle sont indicatifs.
       - name: Taille et repos
         if: runner.os != 'Windows'
-        run: python3 tools/portage/mesure_app.py "$APP" --work "$RUNNER_TEMP/mesure" --vide --plafonds
+        run: python3 tools/portage/mesure_app.py "$APP" --work "$RUNNER_TEMP/mesure" --sans-lecture --plafonds
       - name: Taille (Windows)
         if: runner.os == 'Windows'
         run: ls -l "$APP"

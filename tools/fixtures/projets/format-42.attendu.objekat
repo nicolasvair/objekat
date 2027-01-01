@@ -1,0 +1,186 @@
+{
+ "gridMode": "Time",
+ "items": [
+  {
+   "duration": 2,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "id": "00000066-0000-4000-8000-000000000066",
+   "instruments": [
+    {
+     "colorIndex": 3,
+     "formatName": "AudioUnit",
+     "id": "0000007B-0000-4000-8000-00000000007B",
+     "identifier": "AudioUnit:Effects/aufx,0123,Essa",
+     "isEnabled": true,
+     "manufacturer": "Essai",
+     "name": "Synthé",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"123\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+    }
+   ],
+   "isMuted": false,
+   "kind": {
+    "lengthBeats": 4,
+    "notes": [
+     {
+      "id": "00000096-0000-4000-8000-000000000096",
+      "lengthBeats": 1,
+      "pitch": 60,
+      "startBeat": 0,
+      "velocity": 100
+     }
+    ],
+    "type": "midiClip"
+   },
+   "lane": 0,
+   "midiSequence": {
+    "id": "00000006-0000-4000-8000-000000000006",
+    "offsetBeats": 0
+   },
+   "pan": 0,
+   "plugins": [],
+   "startTime": 0,
+   "volume": 0
+  },
+  {
+   "comments": [
+    {
+     "duration": 2,
+     "id": "000000A0-0000-4000-8000-0000000000A0",
+     "lane": 0,
+     "startTime": 9,
+     "text": "avant"
+    }
+   ],
+   "duration": 5,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "id": "00000067-0000-4000-8000-000000000067",
+   "isMuted": false,
+   "kind": {
+    "children": [
+     {
+      "duration": 1,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "id": "00000068-0000-4000-8000-000000000068",
+      "isMuted": false,
+      "kind": {
+       "fileDuration": 8,
+       "filePath": "/sons/b.wav",
+       "isReversed": false,
+       "sourceOffset": 0,
+       "speedRatio": 1,
+       "type": "clip"
+      },
+      "lane": 0,
+      "pan": 0,
+      "plugins": [],
+      "sends": [
+       {
+        "auxID": "00000005-0000-4000-8000-000000000005",
+        "enabled": true,
+        "followsMix": true,
+        "levelDb": -6
+       }
+      ],
+      "startTime": 11,
+      "volume": 0
+     }
+    ],
+    "isExpanded": true,
+    "type": "group"
+   },
+   "lane": 1,
+   "pan": 0,
+   "plugins": [],
+   "recordInput": {
+    "count": 1,
+    "first": 0
+   },
+   "startTime": 10,
+   "volume": -4
+  },
+  {
+   "duration": 20,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "id": "00000005-0000-4000-8000-000000000005",
+   "isMuted": false,
+   "kind": {
+    "type": "aux"
+   },
+   "label": "Réverb",
+   "lane": 4,
+   "pan": 0,
+   "plugins": [],
+   "startTime": 0,
+   "volume": 0
+  }
+ ],
+ "leftPanel": {
+  "tab": "liste",
+  "width": 308.69140625
+ },
+ "midiSequences": [
+  {
+   "id": "00000006-0000-4000-8000-000000000006",
+   "notes": [
+    {
+     "id": "00000098-0000-4000-8000-000000000098",
+     "lengthBeats": 8,
+     "pitch": 61,
+     "startBeat": 0,
+     "velocity": 100
+    }
+   ]
+  }
+ ],
+ "recordInputs": {
+  "names": {
+   "1": "Micro"
+  }
+ },
+ "snapEnabled": true,
+ "stems": [
+  {
+   "colorIndex": 0,
+   "format": "stereo",
+   "id": "00000001-0000-4000-8000-000000000001",
+   "muted": false,
+   "name": "Main",
+   "plugins": [],
+   "routeToMain": true
+  },
+  {
+   "colorIndex": 3,
+   "format": "stereo",
+   "id": "00000002-0000-4000-8000-000000000002",
+   "muted": false,
+   "name": "Voix",
+   "plugins": [
+    {
+     "colorIndex": 9,
+     "formatName": "TracktionInternal",
+     "id": "DDE51630-D2E1-445D-AB11-5D1FACB76182",
+     "identifier": "objGainStage",
+     "isEnabled": true,
+     "manufacturer": "OBJEKAT",
+     "name": "Gain",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"objGainStage\" gainDb=\"-3\" pan=\"0\" muted=\"0\"/>\r\n"
+    }
+   ],
+   "routeToMain": true
+  }
+ ],
+ "tempo": 120,
+ "timeSigDenominator": 4,
+ "timeSigNumerator": 4,
+ "version": 60,
+ "viewport": {
+  "blockHeight": 40,
+  "pixelsPerSecond": 120.5,
+  "scrollX": 0,
+  "scrollY": 0
+ }
+}

@@ -39,6 +39,9 @@ impl Params {
     pub fn str(&self, key: &str) -> Result<&str, Error> {
         self.opt_str(key)?.ok_or_else(|| missing(key, "string"))
     }
+    pub fn bool(&self, key: &str) -> Result<bool, Error> {
+        self.opt_bool(key)?.ok_or_else(|| missing(key, "bool"))
+    }
     pub fn array(&self, key: &str) -> Result<&Vec<Value>, Error> {
         self.get(key, "array", Value::as_array)?.ok_or_else(|| missing(key, "array"))
     }

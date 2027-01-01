@@ -1,14 +1,17 @@
-//! Objekat. Lot 0 du portage : sans fenêtre, un projet vide, l'API (docs/portage/lot-0.md).
+//! Objekat. Lot 1 du portage : sans fenêtre, lire et écrire un projet par l'API (docs/portage/lot-1.md).
 
 mod arguments;
 mod commands;
+mod contenu;
 mod language;
+mod projet;
 mod server;
 mod session;
 
 use arguments::Arguments;
 use objekat_api::{Event, Registry};
 use session::Session;
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::channel;
 
@@ -29,15 +32,27 @@ fn main() -> ExitCode {
         return refuse("[headless] neither --api nor --exec: nothing to drive, stopping.".into());
     }
 
+    let mut session = Session::new(language::current(&arguments), !arguments.flag("no-recent"), Path::new(""));
+    if let Some(given) = arguments.value("project") {
+        let path = match (given.strip_prefix("~/"), std::env::home_dir()) {
+            (Some(rest), Some(home)) => home.join(rest),
+            _ => std::path::absolute(given).unwrap_or_else(|_| given.into()),
+        };
+        if let Err(why) = session.adopt(session.read(&path)) {
+            return refuse(format!("[headless] FAILED to open: {} ({why})", path.display()));
+        }
+        eprintln!("[headless] project opened: {}", path.display());
+    }
+
     let (events, inbox) = channel();
     let endpoint = match server::start(arguments.value("socket"), events.clone()) {
         Ok(endpoint) => endpoint,
         Err(why) => return refuse(format!("[API] could not start: {why}")),
     };
+    session.address = endpoint.path().display().to_string();
     if let Err(e) = objekat_systeme::on_stop(move || drop(events.send(Event::Stop))) {
         eprintln!("signals: {e}");
     }
-    let mut session = Session::new(language::current(&arguments), !arguments.flag("no-recent"), endpoint.path());
     objekat_api::run(&mut session, &Registry::new(commands::all()), &inbox);
     endpoint.remove_file();
     ExitCode::SUCCESS
