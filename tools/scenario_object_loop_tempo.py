@@ -24,8 +24,6 @@ Exit: 0 if every assertion passes, 1 otherwise.
 
 import os, struct, sys, tempfile
 
-import numpy as np
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from objekat_cli import ObjekatClient
@@ -59,10 +57,11 @@ def near(a, b, eps=1e-4):
 
 
 def write_ramp(path, seconds=1.0):
-    x = np.linspace(-0.8, 0.8, int(seconds * SR))
-    i = np.round(x * (2 ** 23 - 1)).astype(np.int32)
-    b = np.stack([i & 255, (i >> 8) & 255, (i >> 16) & 255], axis=1).astype(np.uint8)
-    data = np.repeat(b, 2, axis=0).tobytes()
+    n = int(seconds * SR)
+    step = 1.6 / (n - 1)
+    levels = (-0.8 + i * step for i in range(n - 1))
+    frames = (round(x * (2 ** 23 - 1)).to_bytes(3, "little", signed=True) * 2 for x in (*levels, 0.8))
+    data = b"".join(frames)
     with open(path, "wb") as f:
         f.write(b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVE")
         f.write(b"fmt " + struct.pack("<IHHIIHH", 16, 1, 2, SR, SR * 6, 6, 24))
