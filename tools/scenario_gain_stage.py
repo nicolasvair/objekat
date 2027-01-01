@@ -19,6 +19,7 @@ What it proves:
     the others; on a send's mini-chain it is accepted;
   • a cut leaves a stage on both halves, at the same values; a save and a reopen keep them;
   • on the Main it survives a reopen as a USER plugin (the master anchor stays neutral);
+  • a parallel block back to ONE branch keeps that branch's gain and mute, as a stage (M-PLG-13);
   • the plugin ids stay unique (`debug.plugin_id_audit`, DEBUG builds).
 
 Exit: 0 if every assertion passes, 1 otherwise.
@@ -237,6 +238,59 @@ try:
         sv2 = [stage(st["id"]) for h in halves for st in stages(h)]
         check("save + reopen: the stages and their values are back",
               len(sv2) == 2 and all(abs(v["gain_db"] + 3.0) < 1e-4 for v in sv2), str(sv2))
+
+        # ── a parallel block back to ONE branch keeps that branch's gain and mute (M-PLG-13) ───
+        cmd("project.new")
+        V = cmd("object.add", path=SRC, lane=0, start=0)["id"]
+        eqV = cmd("plugin.add", host=V, identifier="4bandEq", format="TracktionInternal")["plugin"]["id"]
+        idle()
+        one = level(render("branch_ref.wav"))
+
+        def fold(label, gain=None, muted=None, keep=0):
+            """A branch beside the EQ, branch `keep` set, the other one removed: the chain left behind."""
+            block = cmd("plugin.branch", host=V, plugin=eqV)["block"]
+            p = {k: v for k, v in (("gain_db", gain), ("muted", muted)) if v is not None}
+            if p:
+                cmd("plugin.set_voice", host=V, block=block, voice=keep, **p)
+            # the other branch silent: what is heard is the one that stays
+            cmd("plugin.set_voice", host=V, block=block, voice=1 - keep, muted=True)
+            idle()
+            before = level(render(label + "_before.wav"))
+            cmd("plugin.set_voice", host=V, block=block, voice=1 - keep, remove=True)
+            idle()
+            return before, level(render(label + "_after.wav")), chain(V)
+
+        def back(n):
+            for _ in range(n):
+                cmd("edit.undo")
+            idle()
+
+        b4, af, ch = fold("fold_gain", gain=-6.0)
+        check("the last branch at -6 dB: a stage at -6 after what it held",
+              [p["id"] for p in ch][:1] == [eqV] and len(ch) == 2 and ch[1].get("gain_stage") == "gain"
+              and abs(stage(ch[1]["id"])["gain_db"] + 6) < 1e-4, str(ch))
+        check("...and its sound does not change", abs(b4 - one + 6) <= 0.05 and abs(af - b4) <= 0.05,
+              "%.2f / %.2f / %.2f" % (one, b4, af))
+        back(1)
+        check("...one undo brings the block back, without the stage",
+              len(chain(V)) == 1 and chain(V)[0].get("is_rack") and stages(V) == [], str(chain(V)))
+        back(3)
+        check("...(the fixture is back to its EQ)", [p["id"] for p in chain(V)] == [eqV], str(chain(V)))
+        b4, af, ch = fold("fold_mute", gain=-3.0, muted=True)
+        st = stage(ch[-1]["id"]) if len(ch) == 2 else {}
+        check("the last branch muted: a stage holds its gain AND its mute",
+              st.get("muted") is True and abs(st.get("gain_db", 0) + 3) < 1e-4, "%s %s" % (ch, st))
+        check("...still silent", b4 < -90 and af < -90, "%.1f / %.1f" % (b4, af))
+        back(4)
+        b4, af, ch = fold("fold_neutral")
+        check("the last branch at 0 dB: no stage", [p["id"] for p in ch] == [eqV], str(ch))
+        check("...same sound", abs(af - b4) <= 0.05, "%.2f / %.2f" % (b4, af))
+        back(3)
+        b4, af, ch = fold("fold_empty", gain=-6.0, keep=1)
+        check("an EMPTY last branch at -6 dB leaves its stage alone",
+              len(ch) == 1 and ch[0].get("gain_stage") == "gain" and abs(af - b4) <= 0.05,
+              "%s %.2f / %.2f" % (ch, b4, af))
+        audit_clean("after the folded blocks")
 
         # ── an FX link: the stage joins the definition ─────────────────────────────────────────
         cmd("project.new")

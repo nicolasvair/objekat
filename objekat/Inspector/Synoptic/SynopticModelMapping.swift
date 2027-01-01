@@ -470,7 +470,17 @@ extension EditViewModel {
         }
     }
 
-    /// Removes branch `vi` from block `blockID` (and its gain). Fewer than 2 branches left → inline (un-parallel).
+    /// What a block that fell to one branch leaves in the series around it: the branch's content, then — when its
+    /// gain is not 0 dB or it is muted — a gain stage holding both, so that its sound does not change (M-PLG-13).
+    static func inlinedLastVoice(_ rack: PluginRack) -> [ObjectPlugin] {
+        guard let voice = rack.voices.first else { return [] }
+        let values = GainStageValues(gainDb: paddedWetDb(rack.wetDb, count: 1)[0],
+                                     muted: paddedMutes(rack.voiceMutes, count: 1)[0])
+        return values == .neutral ? voice : voice + [.makeGainStage(face: values.muted ? .gainPanMute : .gain, values: values)]
+    }
+
+    /// Removes branch `vi` from block `blockID` (and its gain). Fewer than 2 branches left → inline (un-parallel),
+    /// the last branch keeping its level (@see inlinedLastVoice).
     static func removingVoice(_ blockID: UUID, _ vi: Int, in plugins: [ObjectPlugin]) -> [ObjectPlugin] {
         plugins.flatMap { p -> [ObjectPlugin] in
             if p.id == blockID, var rack = p.rack, vi >= 0, vi < rack.voices.count {
@@ -478,7 +488,7 @@ extension EditViewModel {
                 var m = paddedMutes(rack.voiceMutes, count: rack.voices.count)
                 rack.voices.remove(at: vi); w.remove(at: vi); m.remove(at: vi)
                 rack.wetDb = w; rack.voiceMutes = m
-                if rack.voices.count < 2 { return rack.voices.first ?? [] }
+                if rack.voices.count < 2 { return inlinedLastVoice(rack) }
                 var np = p; np.rack = rack; return [np]
             }
             if p.isContainer { return [p.mappingChildSeries { removingVoice(blockID, vi, in: $0) }] }
@@ -626,7 +636,7 @@ extension EditViewModel {
             // has fewer than 2 branches (a branch being removed through removingVoice). Branches are
             // removed explicitly, never because they have become empty.
             let voices = rack.voices.map { simplifyTree($0) }
-            if voices.count < 2 { return voices.first ?? [] }
+            if voices.count < 2 { return inlinedLastVoice(PluginRack(voices: voices, wetDb: gains, voiceMutes: mutes)) }
             var np = p; np.rack = PluginRack(voices: voices, wetDb: gains, voiceMutes: mutes); return [np]
         }
     }

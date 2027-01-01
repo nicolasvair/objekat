@@ -6,7 +6,6 @@ Ceux du système de design : [ecarts_design.md](ecarts_design.md).
 
 - **E-MID-14** Type audio ou MIDI d'un groupe, et ligne de tête du synoptique (I-MID-44, 45, 48, M-MID-07, 46, 47, 50).
 - **E-MID-15** Une branche par instrument, emplacement vide gardé (I-MID-46, 47, M-MID-48 à 50, S-MID-11).
-- **E-PLG-05** Garder le gain et le mute de la dernière branche d'un bloc (M-PLG-13).
 - **E-PRJ-09** Déposer un projet dans un autre (I-PRJ-09 à 11, M-PRJ-21 à 27).
 
 ## Questions : à trancher
