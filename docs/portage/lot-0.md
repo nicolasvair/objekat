@@ -1,6 +1,6 @@
 # Lot 0 : squelette, API, `--headless`, intégration continue
 
-1er janvier 2027. **Proposé, pas encore accepté.** Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+1er janvier 2027. **Accepté par l'utilisateur le 1er janvier 2027** : plafonds et choix L0-1 à L0-4, tels que proposés. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 
 **Fini quand** `scenario_api_addresses.py` est vert (13/13) sur l'app Rust, lancé par la CI sous macOS et Linux, et que l'app
 compile et répond à `app.info` sous Windows.
@@ -81,7 +81,7 @@ télécharger. Deux vérifications de frugalité bloquantes : la taille de l'ex�
 `tools/portage/mesure_app.py`, MacBook Pro M1 Pro, 16 Go, version 0.4.0 (2567), Release, **sans fenêtre**, carte simulée à 48 kHz. Projet
 synthétique de 2 500 objets, 36 lignes, sans plugin. Deux tours, médiane ; d'autres programmes tournaient. 100 % = un cœur.
 
-| | App actuelle | Plafond proposé |
+| | App actuelle | Plafond |
 |---|---|---|
 | Lancement, jusqu'à la première réponse | 3,0 s | **0,5 s** |
 | Ouverture du gros projet | 0,21 s | **0,2 s** |
@@ -102,9 +102,9 @@ synthétique de 2 500 objets, 36 lignes, sans plugin. Deux tours, médiane ; d'a
 **Pas mesuré : l'app avec sa fenêtre**, donc ni la mémoire du dessin, ni la fluidité, ni le processeur de l'écran pendant la lecture. Ces plafonds-là
 s'ajoutent avant le lot 5.
 
-## 6. Questions
+## 6. Questions tranchées
 
-| N° | Question | Proposition |
+| N° | Question | Décision |
 |---|---|---|
 | L0-1 | Adresse de l'API sous Windows ? | Un port sur `127.0.0.1`, écrit dans un fichier du dossier de l'app. Python sous Windows n'ouvre pas de socket UNIX. Mais tout compte de la machine peut joindre un port : le fichier porte aussi un jeton, exigé à la connexion. |
 | L0-2 | Les plafonds du point 5 ? | Ceux du tableau. Un dépassement se discute, il ne passe pas en silence. |

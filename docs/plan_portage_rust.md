@@ -88,6 +88,7 @@ Les prototypes restent jetables : on en reprend les idées et les tests, pas le 
 | P-13 | Un projet d'environ 2 500 objets doit rester fluide. |
 | P-14 | Un détail du rendu qui coûte cher est simplifié pendant le défilement et le zoom seulement ; à l'arrêt, le rendu est complet. |
 | P-15 | Aucune fonction n'est abandonnée pour alléger ; vidéo, Hydra, scripts, extensions et OSC ne se chargent qu'à l'usage. |
+| P-16 | Plafonds chiffrés : [portage/lot-0.md](portage/lot-0.md), point 5. Ceux de l'app avec fenêtre restent à mesurer avant le lot 5. |
 
 ### Rattraper `main` (P-02)
 
@@ -101,7 +102,6 @@ Les prototypes restent jetables : on en reprend les idées et les tests, pas le 
 |---|---|---|
 | P-08 | Versions minimales de Windows et de Linux ? | Windows 10 et Ubuntu LTS ; X11, et Wayland par XWayland au début. |
 | P-09 | Jusqu'où « le même rendu » hors du Mac ? | Mêmes mesures et couleurs ; autre police et symboles redessinés, la licence de SF l'impose. |
-| P-16 | Quels plafonds chiffrés de mémoire, de processeur au repos et de temps d'ouverture ? | Mesurer d'abord l'app actuelle sur le Mac de l'utilisateur, puis faire mieux. |
 
 ## 7. L'ordre proposé
 
