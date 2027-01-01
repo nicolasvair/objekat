@@ -345,19 +345,20 @@ extension EditViewModel {
     /// @return true if something was laid down.
     @discardableResult
     func acceptPluginDrop(_ payload: PluginDragPayload, on targetID: UUID,
-                          modifiers flags: NSEvent.ModifierFlags) -> Bool {
+                          modifiers flags: NSEvent.ModifierFlags, branch: Int? = nil) -> Bool {
         // A drop on an input's rectangle whose chain was not held mounted: the chain is mounted for the edit (the compile
         // does it and leaves it in `openInputHosts`) and let go again, the plugins' live states captured.
         let wasOpen = openInputHosts.contains(targetID)
         defer { if isInputHost(targetID), !wasOpen { closeInputHost(targetID) } }
-        return performPluginDrop(payload, on: targetID, at: .hostEnd, modifiers: flags)
+        return performPluginDrop(payload, on: targetID, at: .hostEnd, modifiers: flags, branch: branch)
     }
 
     /// Resolves the drop (@see pluginDropOutcome) and carries out what it answers: ONE undo point for
     /// the gesture, whatever it takes.
     @discardableResult
+    /// `branch`: an instrument let go on the slot of one of several.
     func performPluginDrop(_ payload: PluginDragPayload, on targetID: UUID, at site: PluginDropSite,
-                           modifiers flags: NSEvent.ModifierFlags) -> Bool {
+                           modifiers flags: NSEvent.ModifierFlags, branch: Int? = nil) -> Bool {
         let outcome = pluginDropOutcome(payload, toHost: targetID, at: site, flags: flags)
         switch outcome {
         case .refuse(let why):
@@ -375,7 +376,7 @@ extension EditViewModel {
                 transferInstrument(sourceObjectID: payload.sourceObjectID,
                                    pluginID: payload.pluginID,
                                    targetObjectID: targetID,
-                                   copy: outcome != .move)
+                                   copy: outcome != .move, branch: branch)
                 return true
             }
             var place: (SeriesLocation, Int)? = nil

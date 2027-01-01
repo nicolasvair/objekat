@@ -28,8 +28,10 @@ struct SynopticView: View {
     var frameColor: Color? = nil
     /// A MIDI clip: shows the 'MIDI' zone (the instrument) at the head instead of the Source pill.
     var isMIDI: Bool = false
-    /// The instruments of the MIDI zone, played in parallel (empty = the '+' slot).
-    var midiInstruments: [SynopticPlugin] = []
+    /// The instruments of the MIDI zone, one per branch, nil where the slot is empty ([] = no branch: the '+' slot).
+    var midiInstruments: [SynopticPlugin?] = []
+    /// Non-nil ⇒ a group: its head line, at the top of the frame.
+    var groupHead: SynopticGroupHead? = nil
     /// A group whose instrument slot is closed (the rule refuses): the slot greys and this is its tooltip.
     var instrumentSlotRefusal: String? = nil
     /// An orange triangle on the empty slot: a MIDI recording zone with no instrument (its takes would be muted).
@@ -99,8 +101,8 @@ struct SynopticView: View {
     /// The wire under the pointer that has a channel menu of its own (@see hoveredChannelWire): read by the
     /// canvas' right click. Nothing is written over it (request of 20 October 2026: the tooltip hid everything).
     @State private var hoveredWire: HoveredWire? = nil
-    /// An instrument is being held over the (empty) instrument slot: its dashed border turns accent.
-    @State private var instrumentSlotTargeted = false
+    /// An instrument is being held over the (empty) slot of this branch: its dashed border turns accent.
+    @State private var targetedInstrumentSlot: Int? = nil
     /// This slot's key for the band at the bottom of the timeline (@see PluginDropHint): one per view, since an
     /// object's signal view and an input's popup can both be open.
     @State private var instrumentSlotHintID = UUID()
@@ -191,7 +193,11 @@ struct SynopticView: View {
                 }
             }
             if let mz = d.midiZone {
-                midiZoneView(mz, slot: d.instrumentSlot)
+                midiZoneView(mz, slots: d.instrumentSlots)
+            }
+            if let gh = d.groupHead, let head = groupHead {
+                GroupHeadView(rect: gh, head: head, infinite: infinite, loop: loop, ownTempo: ownTempo, actions: actions)
+            } else if d.midiZone != nil {
             } else if let az = d.audioZone, let af = audioFile {
                 audioFileZoneView(az, file: af, folded: d.audioZoneFolded)
             } else if let bh = d.busHeadZone {
@@ -582,7 +588,8 @@ struct SynopticView: View {
     /// `available` = the visible width the content spreads in (I-PLG-22).
     private func diagram(available: CGFloat?) -> SynopticLayout.Diagram {
         SynopticLayout.diagram(for: root,
-                               midi: isMIDI, audioFile: audioFile != nil,
+                               midi: isMIDI, groupHead: groupHead != nil, playedAbove: groupHead?.playedBy != nil,
+                               audioFile: audioFile != nil,
                                araCardWidth: audioFile?.ara.map { SynopticLayout.araCardWidth(name: $0.name) }, mix: mix != nil,
                                stems: stems != nil || groupRouting != nil,
                                input: recordInput != nil,
@@ -897,12 +904,12 @@ struct SynopticView: View {
             .position(x: rect.midX, y: rect.midY)
     }
 
-    /// The 'MIDI' zone at the head of the chain (a MIDI clip): a titled box holding the instrument
-    /// card, or a '+' button if no instrument is assigned.
+    /// The 'MIDI' zone: the instruments side by side, one per branch, and a '+' for one more. Head of a MIDI clip or of a MIDI
+    /// input, or under the head line of a MIDI group — where a sub-group only says who plays it.
     @ViewBuilder
-    private func midiZoneView(_ rect: CGRect, slot: CGRect?) -> some View {
+    private func midiZoneView(_ rect: CGRect, slots: [CGRect]) -> some View {
         ZStack(alignment: .top) {
-            // OPAQUE: the zone straddles the object frame's top edge (§B.5), which must not show through.
+            // OPAQUE: a clip's zone straddles the object frame's top edge (§B.5), which must not show through.
             RoundedRectangle(cornerRadius: 10)
                 .fill(Color.accentColor.opacity(0.06))
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
@@ -911,143 +918,101 @@ struct SynopticView: View {
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)
 
-            Text(L("synoptic.midi"))
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .position(x: rect.midX, y: rect.minY + 11)
-
-            if let lp = loop {
-                Button { actions.onToggleLoop?() } label: {
-                    Image(systemName: "repeat")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(lp.isOn ? Color.accentColor : Color.secondary)
-                        .padding(4)
-                        .background(Circle()
-                            .fill((lp.isOn ? Color.accentColor : Color.secondary).opacity(lp.isOn ? 0.18 : 0.10)))
+            if let playedBy = groupHead?.playedBy {
+                Text(verbatim: playedBy)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(width: rect.width - 16, height: rect.height)
+                    .help(playedBy)
+                    .position(x: rect.midX, y: rect.midY)
+            } else {
+                Text(L("synoptic.midi"))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .position(x: rect.midX, y: rect.minY + 11)
+                if groupHead == nil, let lp = loop {
+                    HeadOptionButton(icon: "repeat", isOn: lp.isOn, help: L("synoptic.loop")) { actions.onToggleLoop?() }
+                        .position(x: rect.maxX - 14, y: rect.minY + 12)
                 }
-                .buttonStyle(.plain)
-                .help(L("synoptic.loop"))
-                .position(x: rect.maxX - 14, y: rect.minY + 11)
-            }
-
-            // A GROUP's head is this zone too, so the 'infinite' option it used to carry sits here, beside the loop.
-            if let inf = infinite {
-                Button { actions.onToggleInfinite?() } label: {
-                    Image(systemName: "infinity")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(inf.isOn ? Color.accentColor : Color.secondary)
-                        .padding(4)
-                        .background(Circle()
-                            .fill((inf.isOn ? Color.accentColor : Color.secondary).opacity(inf.isOn ? 0.18 : 0.10)))
-                }
-                .buttonStyle(.plain)
-                .help(L("synoptic.infinite.help", inf.kindLabel))
-                .position(x: rect.maxX - (loop != nil ? 40 : 14), y: rect.minY + 11)
-            }
-
-            if let own = ownTempo {
-                Button { actions.onToggleOwnTempo?() } label: {
-                    Image(systemName: "metronome")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(own.isOn ? Color.accentColor : Color.secondary)
-                        .padding(4)
-                        .background(Circle()
-                            .fill((own.isOn ? Color.accentColor : Color.secondary).opacity(own.isOn ? 0.18 : 0.10)))
-                }
-                .buttonStyle(.plain)
-                .disabled(own.refusal != nil)
-                .opacity(own.refusal != nil ? 0.4 : 1)
-                .help(own.refusal ?? L("tempo.own.help"))
-                .accessibilityLabel(L("tempo.own"))
-                .position(x: rect.maxX - 14 - (loop != nil ? 26 : 0) - (infinite != nil ? 26 : 0), y: rect.minY + 11)
-                if own.isOn {
-                    OwnTempoRow(own: own, handle: actions.ownTempo, onSignature: { actions.onOwnSignature?($0, $1) },
-                                onOtherSignature: { actions.onOwnOtherSignature?() })
-                        .position(x: rect.midX, y: rect.minY + 22 + SynopticLayout.tempoRowH / 2)
+                if !midiInstruments.isEmpty, instrumentSlotRefusal == nil {
+                    HeadOptionButton(icon: "plus", isOn: false, help: L("synoptic.addInstrument.parallel")) { actions.onAddInstrument?(nil) }
+                        .position(x: rect.minX + 14, y: rect.minY + 12)
                 }
             }
 
-            if let slot {
-                if !midiInstruments.isEmpty {
-                    // Several instruments play IN PARALLEL: their cards share the slot side by side, and a small
-                    // '+' in the zone's corner adds one more (@see EditViewModel.addInstrument).
-                    let n = CGFloat(midiInstruments.count), gap: CGFloat = 4
-                    let share = (slot.width - gap * (n - 1)) / n
-                    // A card takes of its share what its name needs; the row of them stays centred.
-                    let widths = midiInstruments.map { min(share, SynopticLayout.wholeCardWidth(for: $0)) }
-                    let left = slot.midX - (widths.reduce(0, +) + gap * (n - 1)) / 2
-                    ForEach(Array(midiInstruments.enumerated()), id: \.element.id) { i, inst in
-                        let w = widths[i]
-                        SynopticCardView(
-                            plugin: inst,
-                            isSelected: selectedInstrumentID == inst.id,
-                            onSelect: { selectedInstrumentID = inst.id; selection = [] },
-                            onOpenEditor: actions.onOpenInstrumentEditor.map { f in { f(inst.id) } },
-                            onToggleBypass: { actions.onToggleInstrumentBypass?(inst.id) },
-                            onRemove: { actions.onRemoveInstrument?(inst.id) },
-                            // The same drag handle as the FX cards: the name. Dropped on another MIDI
-                            // clip in the timeline, the instrument takes the instrument slot there
-                            // (⌥ = a copy) — @see EditViewModel.transferInstrument.
-                            dragProvider: actions.dragProvider.map { f in { f(inst.id) } },
-                            // An instrument let go on the filled slot takes the place of these (the card's
-                            // own drop layer: a drop on a drag source's ancestor is not delivered).
-                            dropOutcome: { actions.instrumentSlotDropOutcome?($0) ?? nil },
-                            onDropPlugin: instrumentSlotRefusal == nil ? actions.onInstrumentSlotDrop : nil,
-                            actions: actions,
-                            width: w
-                        )
-                        .contextMenu { SynopticIsolationMenuItem(plugin: inst.id, actions: actions) }
-                        .frame(width: w, height: slot.height)
-                        .position(x: left + widths[..<i].reduce(0, +) + CGFloat(i) * gap + w / 2, y: slot.midY)
-                    }
-                    if instrumentSlotRefusal == nil {
-                        Button { actions.onAddInstrument?() } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Color.secondary)
-                                .padding(4)
-                                .background(Circle().fill(Color.secondary.opacity(0.10)))
-                        }
-                        .buttonStyle(.plain)
-                        .help(L("synoptic.addInstrument.parallel"))
-                        .position(x: rect.minX + 14, y: rect.minY + 11)
-                    }
+            ForEach(Array(slots.enumerated()), id: \.offset) { i, slot in WithPerceptionTracking {
+                if midiInstruments.indices.contains(i), let inst = midiInstruments[i] {
+                    instrumentCard(inst, branch: i, slot: slot)
                 } else {
-                    let closed = instrumentSlotRefusal != nil
-                    Button { actions.onAddInstrument?() } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: instrumentWarning && !closed ? "exclamationmark.triangle" : "plus")
-                                .foregroundStyle(instrumentWarning && !closed ? Color.orange : Color.secondary)
-                            Text(L("synoptic.instrument"))
-                        }
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .frame(width: SynopticLayout.cardW, height: slot.height)
-                        .background(RoundedRectangle(cornerRadius: 6)
-                            .strokeBorder(instrumentSlotTargeted
-                                            ? Color.accentColor
-                                            : (instrumentWarning && !closed ? Color.orange : Color.secondary).opacity(0.5),
-                                          style: StrokeStyle(lineWidth: instrumentSlotTargeted ? 2 : 1, dash: [3, 3])))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(closed)
-                    .opacity(closed ? 0.5 : 1)
-                    .help(instrumentSlotRefusal
-                          ?? (instrumentWarning ? L("synoptic.input.instrument.warning") : L("synoptic.addInstrument")))
-                    // An instrument dropped on the empty slot (laid BEFORE `.position`, which would otherwise
-                    // widen the target to the whole zone). A closed slot (the group rule) accepts nothing: with
-                    // no type to accept, no drop is ever offered to it.
-                    .onDrop(of: closed ? [] : [UTType.plainText],
-                            delegate: PluginDropDelegate(
-                                isTargeted: $instrumentSlotTargeted,
-                                hintKey: "instrumentSlot:\(instrumentSlotHintID.uuidString)",
-                                outcome: { actions.instrumentSlotDropOutcome?($0) ?? nil },
-                                onDrop: { payload, flags in actions.onInstrumentSlotDrop?(payload, flags) }))
-                    .position(x: slot.midX, y: slot.midY)
+                    emptyInstrumentSlot(branch: i, slot: slot)
                 }
-            }
+            } }
         }
+    }
+
+    private func instrumentCard(_ inst: SynopticPlugin, branch: Int, slot: CGRect) -> some View {
+        let w = min(slot.width, SynopticLayout.wholeCardWidth(for: inst))
+        return SynopticCardView(
+            plugin: inst,
+            isSelected: selectedInstrumentID == inst.id,
+            onSelect: { selectedInstrumentID = inst.id; selection = [] },
+            onOpenEditor: actions.onOpenInstrumentEditor.map { f in { f(inst.id) } },
+            onToggleBypass: { actions.onToggleInstrumentBypass?(inst.id) },
+            onRemove: { actions.onRemoveInstrument?(inst.id) },
+            // The same drag handle as the FX cards: the name. Dropped on another MIDI
+            // clip in the timeline, the instrument takes the instrument slot there
+            // (⌥ = a copy) — @see EditViewModel.transferInstrument.
+            dragProvider: actions.dragProvider.map { f in { f(inst.id) } },
+            // An instrument let go on a filled slot takes its place (the card's
+            // own drop layer: a drop on a drag source's ancestor is not delivered).
+            dropOutcome: { actions.instrumentSlotDropOutcome?($0) ?? nil },
+            onDropPlugin: instrumentSlotRefusal == nil
+                ? actions.onInstrumentSlotDrop.map { f in { payload, flags in f(payload, flags, branch) } } : nil,
+            actions: actions,
+            width: w
+        )
+        .contextMenu { SynopticIsolationMenuItem(plugin: inst.id, actions: actions) }
+        .frame(width: w, height: slot.height)
+        .position(x: slot.midX, y: slot.midY)
+    }
+
+    /// '+ Instrument': the only slot of a chain with no instrument, or a branch that lost its own (orange: it is silent, I-MID-47).
+    private func emptyInstrumentSlot(branch: Int, slot: CGRect) -> some View {
+        let closed = instrumentSlotRefusal != nil, lost = !midiInstruments.isEmpty
+        let warns = !closed && (lost || instrumentWarning), targeted = targetedInstrumentSlot == branch
+        let help: String = instrumentSlotRefusal
+            ?? (lost ? L("synoptic.instrument.emptyBranch")
+                : instrumentWarning ? L("synoptic.input.instrument.warning") : L("synoptic.addInstrument"))
+        return Button { actions.onAddInstrument?(lost ? branch : nil) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: warns ? "exclamationmark.triangle" : "plus")
+                    .foregroundStyle(warns ? Color.orange : Color.secondary)
+                Text(L("synoptic.instrument"))
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .frame(width: min(slot.width, SynopticLayout.cardW), height: slot.height)
+            .background(RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(targeted ? Color.accentColor : (warns ? Color.orange : Color.secondary).opacity(0.5),
+                              style: StrokeStyle(lineWidth: targeted ? 2 : 1, dash: [3, 3])))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(closed)
+        .opacity(closed ? 0.5 : 1)
+        .help(help)
+        // An instrument dropped on the empty slot (laid BEFORE `.position`, which would otherwise
+        // widen the target to the whole zone). A closed slot (the group rule) accepts nothing: with
+        // no type to accept, no drop is ever offered to it.
+        .onDrop(of: closed ? [] : [UTType.plainText],
+                delegate: PluginDropDelegate(
+                    isTargeted: Binding(get: { targetedInstrumentSlot == branch },
+                                        set: { if $0 { targetedInstrumentSlot = branch } else if targetedInstrumentSlot == branch { targetedInstrumentSlot = nil } }),
+                    hintKey: "instrumentSlot:\(instrumentSlotHintID.uuidString):\(branch)",
+                    outcome: { actions.instrumentSlotDropOutcome?($0) ?? nil },
+                    onDrop: { payload, flags in actions.onInstrumentSlotDrop?(payload, flags, branch) }))
+        .position(x: slot.midX, y: slot.midY)
     }
 
     /// The 'audio file' zone at the head of the chain (an audio clip): speed / semitones / bpm.

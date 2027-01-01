@@ -739,6 +739,108 @@ struct ClipMixZoneView: View {
     }
 }
 
+/// One option of a group's head line or of the MIDI zone: a round icon, lit when it is on.
+struct HeadOptionButton: View {
+    let icon: String
+    let isOn: Bool
+    let help: String
+    var label: String? = nil
+    var isEnabled = true
+    let action: () -> Void
+
+    var body: some View {
+        let tint = isOn ? Color.accentColor : Color.secondary
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(tint.opacity(isOn ? 0.18 : 0.10)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
+        .help(help)
+        .accessibilityLabel(label ?? help)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// The head line of a group (I-MID-44): its name, Audio or MIDI, then infinite, loop, own tempo.
+struct GroupHeadView: View {
+    let rect: CGRect
+    let head: SynopticGroupHead
+    let infinite: SynopticInfinite?
+    let loop: SynopticLoop?
+    let ownTempo: SynopticOwnTempo?
+    let actions: SynopticActions
+
+    var body: some View { WithPerceptionTracking { perceivedBody } }
+
+    @ViewBuilder private var perceivedBody: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text(verbatim: head.name)
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(head.name)
+                Spacer(minLength: 0)
+                typeChoice
+                if let inf = infinite {
+                    HeadOptionButton(icon: "infinity", isOn: inf.isOn, help: L("synoptic.infinite.help", inf.kindLabel),
+                                     label: L("synoptic.infinite")) { actions.onToggleInfinite?() }
+                }
+                if let lp = loop {
+                    HeadOptionButton(icon: "repeat", isOn: lp.isOn, help: lp.heldByARA ? L("ara.refusal.groupLoop") : L("synoptic.loop"),
+                                     label: L("synoptic.loop.label"), isEnabled: !lp.heldByARA) { actions.onToggleLoop?() }
+                }
+                if let own = ownTempo {
+                    HeadOptionButton(icon: "metronome", isOn: own.isOn, help: own.refusal ?? L("tempo.own.help"),
+                                     label: L("tempo.own"), isEnabled: own.refusal == nil) { actions.onToggleOwnTempo?() }
+                }
+            }
+            .frame(height: SynopticLayout.pillH)
+            if let own = ownTempo, own.isOn {
+                OwnTempoRow(own: own, handle: actions.ownTempo, onSignature: { actions.onOwnSignature?($0, $1) },
+                            onOtherSignature: { actions.onOwnOtherSignature?() })
+                    .frame(height: SynopticLayout.tempoRowH, alignment: .top)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(width: rect.width, height: rect.height, alignment: .top)
+        // OPAQUE: it lies on the frame's top edge.
+        .background(RoundedRectangle(cornerRadius: SynopticLayout.objectFrameCorner).fill(Color(nsColor: .controlBackgroundColor)))
+        .position(x: rect.midX, y: rect.midY)
+    }
+
+    private var typeChoice: some View {
+        HStack(spacing: 0) { segment(.audio); segment(.midi) }
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.10)))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.3), lineWidth: 0.5))
+            .fixedSize()
+    }
+
+    private func segment(_ type: GroupType) -> some View {
+        let on = head.type == type, closed = !on && head.refusal != nil
+        return Button { if !on { actions.onSetGroupType?(type) } } label: {
+            Text(type == .audio ? L("groupType.audio") : L("groupType.midi"))
+                .font(.system(size: 10, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                .padding(.horizontal, 7)
+                .frame(height: 20)
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.accentColor.opacity(0.18) : Color.clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(closed)
+        .opacity(closed ? 0.4 : 1)
+        .help(closed ? head.refusal ?? "" : (type == .audio ? L("groupType.audio.help") : L("groupType.midi.help")))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 /// A bus's chain head (aux / group): 'source', the infinite option, and — for an aux —
 /// the list of the sends it receives (the incoming signal comes from there).
 struct BusHeadZoneView: View {
@@ -931,12 +1033,17 @@ struct RecordInputZoneView: View {
         func card(_ choices: [SynopticRecordInputChoice]) -> [SelectorEntry] {
             choices.map { c in .choice(c.name, isOn: c.ref == input.ref) { actions.onAssignRecordInput?(c.ref) } }
         }
-        if input.monoChoices.isEmpty && input.stereoChoices.isEmpty { out.append(.header(L("synoptic.input.noCard"))) }
-        section(L("synoptic.input.section.stereo"), card(input.stereoChoices))
-        section(L("synoptic.input.section.mono"), card(input.monoChoices))
-        section(L("synoptic.input.section.midi"), input.midiChoices.map { c in
-            .choice(c.name, isOn: c.ref.id == input.midi?.ref.id) { actions.onAssignMidiInput?(c.ref) }
-        })
+        switch input.type {
+        case .audio:
+            if input.monoChoices.isEmpty && input.stereoChoices.isEmpty { out.append(.header(L("synoptic.input.noCard"))) }
+            section(L("synoptic.input.section.stereo"), card(input.stereoChoices))
+            section(L("synoptic.input.section.mono"), card(input.monoChoices))
+        case .midi:
+            if input.midiChoices.isEmpty { out.append(.header(L("synoptic.input.noMidi"))) }
+            section(L("synoptic.input.section.midi"), input.midiChoices.map { c in
+                .choice(c.name, isOn: c.ref.id == input.midi?.ref.id) { actions.onAssignMidiInput?(c.ref) }
+            })
+        }
         return out + [.divider, .choice(L("synoptic.input.none"), isOn: input.ref == nil && input.midi == nil) {
             actions.onAssignRecordInput?(nil)
         }]

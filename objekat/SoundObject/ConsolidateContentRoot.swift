@@ -90,6 +90,7 @@ extension SoundObject {
         // 0, so its rows are already the stage's.
         out.comments += kids[0].comments
         if let own = kids[0].ownTempo { out.ownTempo = own }
+        out.groupType = kids[0].groupType
         return out
     }
 

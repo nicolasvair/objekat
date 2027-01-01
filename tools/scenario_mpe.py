@@ -279,7 +279,7 @@ try:
         path = next(os.path.join(r, f) for r, _, fs in os.walk(os.path.join(tmp, "q")) for f in fs if f.endswith(".objekat"))
         d = json.load(open(path))
         it = next(o for o in d["items"] if o["id"] == m)
-        check("E8 the file: format 61, mpe, flat curves", d["version"] == 61 and it.get("mpe") is True and len(it["kind"]["notes"][0]["bend"]) == 3
+        check("E8 the file: format 62, mpe, flat curves", d["version"] == 62 and it.get("mpe") is True and len(it["kind"]["notes"][0]["bend"]) == 3
               and "bend" not in it["kind"]["notes"][1], it["kind"]["notes"])
         was = notes(m)
         c.send("project.open", {"path": path})

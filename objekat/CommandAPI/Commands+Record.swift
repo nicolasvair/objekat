@@ -388,7 +388,7 @@ extension CommandRegistry {
                  running (`invalid_state`: the zone's input is frozen at the press, like the stereo pairs). \
                  One undo point, none when nothing changes. Taking the input away disarms the zone. A MIDI \
                  input: `midi` (an id from `input.list.midi_inputs`) in place of `first`; a zone has ONE source, \
-                 the new one replaces the other kind (and a MIDI zone's instrument goes with its MIDI input).
+                 a MIDI group refuses an audio input (`group.set_type` first), a MIDI input turns an audio group to MIDI when its content allows it.
                  """,
                  params: [ParamSpec("group", "uuid", "The group."),
                           ParamSpec("midi", "string", required: false, "A MIDI input id, instead of first / count."),

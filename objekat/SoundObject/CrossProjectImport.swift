@@ -247,7 +247,8 @@ enum CrossProjectImport {
                                              isEnabled: p.isEnabled,
                                              rack: PluginRack(voices: rack.voices.map(cloneSeries),
                                                               wetDb: rack.wetDb,
-                                                              voiceMutes: rack.voiceMutes),
+                                                              voiceMutes: rack.voiceMutes,
+                                                              instrumentSlots: rack.instrumentSlots),
                                              colorIndex: p.colorIndex,
                                              monoFold: p.monoFold).withTrims(of: p)]
                     }

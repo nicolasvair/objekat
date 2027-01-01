@@ -452,6 +452,7 @@ extension EditViewModel {
         // (the transport's record button reads it): undoing an assignment rebuilds nothing.
         probe.recordInput = new.recordInput
         probe.recordMidiInput = new.recordMidiInput
+        probe.groupType = new.groupType
         probe.recordTakeMode = new.recordTakeMode   // same class: a setting of the zone the engine never reads
         // Image effects: the engine never reads them (the preview re-reads the index from `items`).
         probe.videoEffects = new.videoEffects

@@ -188,7 +188,7 @@ enum GroupInstrumentRuleTest {
             check("carriesInstrument: MIDI clip", GroupInstrumentRule.carriesInstrument(midi(withInstrument: true)))
             check("carriesInstrument: not an empty clip", !GroupInstrumentRule.carriesInstrument(midi()))
             check("isEmptyClip", GroupInstrumentRule.isEmptyClip(midi()) && !GroupInstrumentRule.isEmptyClip(midi(withInstrument: true)) && !GroupInstrumentRule.isEmptyClip(group()))
-            check("every refusal has its own raw value", Set(GroupInstrumentRefusal.allCases.map(\.rawValue)).count == 7)
+            check("every refusal has its own raw value", Set(GroupInstrumentRefusal.allCases.map(\.rawValue)).count == GroupInstrumentRefusal.allCases.count)
         }
 
         print("\n\(total - fails.count)/\(total) assertions pass")

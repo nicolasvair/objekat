@@ -24,13 +24,13 @@ extension PluginCategory {
 enum SynopticSheetKind: Identifiable {
     // `category`: the colour tab the browser opens on (a '+' direction bound to a category); nil = "All".
     case insert(location: SeriesLocation, index: Int, category: Int? = nil)   // a series '+' inside a target series
-    case instrument                                      // the '+' of the instruments zone (a MIDI clip)
+    case instrument(branch: Int?)                        // the MIDI zone: into the empty slot of a branch, or (nil) one more
     case insertSend(aux: UUID, index: Int?, category: Int? = nil)   // a '+' of a send's mini-chain (INC 3); nil = its end
 
     var id: String {
         switch self {
         case .insert(let loc, let i, _): return "insert-\(loc.key)-\(i)"
-        case .instrument:             return "instrument"
+        case .instrument(let branch): return "instrument-\(branch.map(String.init) ?? "new")"
         case .insertSend(let aux, let i, _): return "insertSend-\(aux.uuidString)-\(i.map(String.init) ?? "end")"
         }
     }
@@ -89,12 +89,15 @@ struct SynopticBoundView: View {
         let absent = viewModel.absentPluginIDs
         let root = absent.isEmpty ? present : present.markingAbsent(absent, reason: L("plugins.absent.reason"))
 
-        let instLeaves = viewModel.chainInstruments(objectID).map { SynopticMapping.leaf($0) }
-            .map { absent.contains($0.id) ? $0.asAbsent(L("plugins.absent.reason")) : $0 }
-        // The instrument slot at the chain's head: a MIDI clip's, and now a GROUP's (a consolidated instance has none).
-        // A group where no instrument can go keeps the slot, greyed, with the reason in its tooltip.
+        let instLeaves: [SynopticPlugin?] = (obj?.instrumentsByBranch ?? viewModel.chainInstruments(objectID)).map { p in
+            p.map { SynopticMapping.leaf($0) }.map { absent.contains($0.id) ? $0.asAbsent(L("plugins.absent.reason")) : $0 }
+        }
+        // A group says what it takes, and only a MIDI one has the zone of the instruments (I-MID-44, 45).
+        let groupHead = viewModel.synopticGroupHead(objectID)
+        // The instrument slot at the chain's head: a MIDI clip's, a MIDI group's (a consolidated instance has none).
+        // Where no instrument can go the slot stays, greyed, with the reason in its tooltip.
         // A MIDI input's chain (the Inputs panel) has it too: the instrument, then the FX behind it.
-        let showsInstrumentSlot = obj.map { $0.isMIDI || ($0.isGroup && !$0.isConsolidateInstance) }
+        let showsInstrumentSlot = obj.map { $0.isMIDI || groupHead?.type == .midi }
             ?? viewModel.isMidiInputHost(objectID)
         let instrumentSlotRefusal = obj.flatMap { viewModel.instrumentSlotRefusalText(of: $0.id) }
         // A MIDI recording zone with no instrument records MUTED takes: the slot says so in orange.
@@ -183,7 +186,7 @@ struct SynopticBoundView: View {
                 takeMode: o.recordTakeMode ?? .mute,
                 locked: viewModel.isRecording,
                 monoChoices: named.filter { !$0.ref.isStereo }, stereoChoices: named.filter { $0.ref.isStereo },
-                midiChoices: midiChoices, midi: midiSide)
+                type: groupHead?.type ?? .audio, midiChoices: midiChoices, midi: midiSide)
         }
         widthFlow.recordInputWidth = recordInput?.ref?.count
 
@@ -287,7 +290,7 @@ struct SynopticBoundView: View {
                             embeddedViewport: embeddedViewport,
                             // The object's frame takes the block's own colour (§B.5, D7); a bus has none.
                             frameColor: obj.map { $0.customColor ?? viewModel.stemColor(for: $0.id) },
-                            isMIDI: showsInstrumentSlot, midiInstruments: instLeaves,
+                            isMIDI: showsInstrumentSlot, midiInstruments: instLeaves, groupHead: groupHead,
                             instrumentSlotRefusal: instrumentSlotRefusal,
                             instrumentWarning: instrumentWarning,
                             fxPassive: obj.map { o in viewModel.isChainPassive(o, ancestors: { viewModel.ancestorChain(of: o.id) }) } ?? false,
@@ -387,7 +390,8 @@ struct SynopticBoundView: View {
                 }
             },
             onBeginGainEdit: { viewModel.pushUndo() },
-            onAddInstrument: { activeSheet = .instrument },
+            onAddInstrument: { activeSheet = .instrument(branch: $0) },
+            onSetGroupType: { viewModel.setGroupType($0, of: objectID) },
             onRemoveInstrument: { instID in
                 if viewModel.find(id: objectID) != nil {
                     viewModel.removeInstrument(objectID: objectID, pluginID: instID)
@@ -409,10 +413,10 @@ struct SynopticBoundView: View {
                 }
                 return viewModel.pluginDropOutcome(p, toHost: objectID, at: .hostEnd, flags: flags)
             },
-            onInstrumentSlotDrop: { p, flags in
+            onInstrumentSlotDrop: { p, flags, branch in
                 guard viewModel.isInstrument(p.pluginID, of: p.sourceObjectID) else { return }
                 // Mounts an input's chain for the edit if need be; one undo point.
-                viewModel.acceptPluginDrop(p, on: objectID, modifiers: flags)
+                viewModel.acceptPluginDrop(p, on: objectID, modifiers: flags, branch: branch)
             },
             onSetSpeed: time.onSetSpeed,
             onSetBaseBPM: time.onSetBaseBPM,
@@ -682,13 +686,13 @@ struct SynopticBoundView: View {
                             category: category) { available in
                     viewModel.synopticInsert(objectID: objectID, available: available, into: location, at: index)
                 }
-            case .instrument:
+            case .instrument(let branch):
                 pickerSheet(instrumentsOnly: true) { available in
                     // An object that already has one: the new instrument plays BESIDE it (in parallel).
-                    if let o = viewModel.find(id: objectID), !o.instruments.isEmpty {
+                    if branch == nil, let o = viewModel.find(id: objectID), !o.instrumentSlots.isEmpty {
                         viewModel.addInstrument(objectID: objectID, available: available)
                     } else {
-                        viewModel.setInstrument(objectID: objectID, available: available)
+                        viewModel.setInstrument(objectID: objectID, available: available, branch: branch)
                     }
                 }
             case .insertSend(let aux, let index, let category):

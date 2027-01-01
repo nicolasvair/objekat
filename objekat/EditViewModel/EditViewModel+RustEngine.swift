@@ -192,10 +192,9 @@ extension EditViewModel {
                     tempo = tempo ?? RustTempo(map: place.map, origin: place.origin)
                     tempo?.turns = [chain.id.uuidString: [s, s + r.start, s + r.end]]
                 }
-                root.plugins = []; root.automation = root.automation.filter { lane in
-                    if case .plugin(let key, _) = lane.param { return root.instruments.contains { $0.id == key } }
-                    return false
-                }
+                // The instruments and their branches are inside the loop, the common effects outside.
+                chain.plugins.removeAll(where: \.isInstrumentBlock)
+                root = Self.keepingInstrumentsOnly(root, automation: root.automation)
                 chain.kind = .group(children: [root], isExpanded: false)
                 root = chain
             } else {
@@ -205,17 +204,15 @@ extension EditViewModel {
         // A MIDI object with no instrument of its own is played by the group above that has one: of that group, only this.
         if let host {
             var frame = host
-            frame.stemID = nil; frame.plugins = []; frame.sends = []; frame.volume = 0; frame.pan = 0; frame.isMuted = false
+            frame = Self.keepingInstrumentsOnly(host, automation: host.automation)
+            frame.stemID = nil; frame.sends = []; frame.volume = 0; frame.pan = 0; frame.isMuted = false
             frame.fadeIn = 0; frame.fadeOut = 0; frame.loopEnabled = false; frame.channelMode = .lr
-            frame.automation = host.automation.filter { lane in
-                if case .plugin(let key, _) = lane.param { return host.instruments.contains { $0.id == key } }
-                return false
-            }.shiftedInTime(by: host.automationOrigin)      // an infinite bus counts from the project's zero
+            frame.automation = frame.automation.shiftedInTime(by: host.automationOrigin)      // an infinite bus counts from the project's zero
             frame.isInfinite = true
             let inside = self.frame(inside: host, above: tempoFrame(of: host.id))
             if inside != place {                                 // a group between the two has its own, or the copy plays elsewhere
                 var own = frame
-                own.id = UUID(); own.instruments = []; own.automation = []; own.ownTempo = place
+                own.id = UUID(); own.instruments = []; own.plugins = []; own.automation = []; own.ownTempo = place
                 own.kind = .group(children: [root], isExpanded: false)
                 root = own
             }
@@ -224,6 +221,17 @@ extension EditViewModel {
             root = frame
         }
         return (root, tempo)
+    }
+
+    /// `o` with its instruments, their branches and their curves, and none of its common effects.
+    private static func keepingInstrumentsOnly(_ o: SoundObject, automation: [AutomationLane]) -> SoundObject {
+        var r = o
+        r.automation = automation.filter { lane in
+            if case .plugin(let key, _) = lane.param { return o.isOfInstruments(key) }
+            return false
+        }
+        r.plugins = o.instrumentBlock.map { [$0] } ?? []
+        return r
     }
 
     /// Hands the current document over, and listens for its next change.

@@ -1,13 +1,13 @@
-// The rule of a GROUP THAT CARRIES AN INSTRUMENT — pure, no engine, no view model (docs/plan_groupes_midi.md, E2).
+// The rule of a MIDI GROUP, with or without an instrument (M-MID-07, 46, 47) — pure, no engine, no view model (docs/plan_groupes_midi.md, E2).
 //
 // A group can host a virtual instrument (AU/VSTi), mounted on its container engine-side. The MIDI clips
 // inside it carry no instrument of their own ("empty clips"): their notes go UP the container chain and the
 // FIRST ancestor group that carries an instrument plays them. That only holds if nothing else sounds in the
 // same container (the instrument overwrites the audio of everything below it), hence the refusals:
 //
-//   - an audio clip, a consolidated instance or an aux, at ANY depth under an instrument group;
+//   - an audio clip, a consolidated instance or an aux, at ANY depth under a MIDI group;
 //   - a MIDI clip or a sub-group that carries an instrument of its own (a second instrument);
-//   - an audio recording source on an instrument group (the take would be audio, there is no use for it).
+//   - an audio recording source on a MIDI group (the take would be audio, there is no use for it).
 //
 // and, in the other direction, an instrument cannot be put on a group whose subtree already holds one of
 // those, nor UNDER a group that already has one.
@@ -34,8 +34,14 @@ enum GroupInstrumentRefusal: String, CaseIterable, Equatable {
     case consolidatedChild
     /// An audio recording source on an instrument group.
     case audioInput
-    /// An instrument put on a group that already sits under an instrument group.
+    /// An instrument put on a group that already sits under a MIDI group.
     case insideInstrumentGroup
+    /// Turning to audio a group that still carries an instrument.
+    case instrumentLeft
+    /// Turning to audio a group that has no instrument left but still has their branches.
+    case branchesLeft
+    /// Turning to audio a group whose sub-chain is that of a MIDI group above it.
+    case insideMIDIGroup
     /// Not an instrument's rule, but it is asked at the same doors: the row of an infinite bus takes nothing (M-GRP-14).
     case infiniteRow
 }
@@ -47,6 +53,11 @@ enum GroupInstrumentRule {
     /// True if `object` is a group or a MIDI clip that carries an instrument.
     static func carriesInstrument(_ object: SoundObject) -> Bool {
         (object.isGroup || object.isMIDI) && !object.instruments.isEmpty
+    }
+
+    /// Is `group` MIDI: by itself, or because a group above it is (M-MID-46)?
+    static func isMIDI(_ group: SoundObject, ancestors: [SoundObject]) -> Bool {
+        group.isGroup && !group.isConsolidateInstance && (group.isMIDIGroup || ancestors.contains(where: \.isMIDIGroup))
     }
 
     /// True if `object` is a MIDI clip with no instrument of its own — the notes it holds are played by a host (or by nobody).
@@ -66,12 +77,12 @@ enum GroupInstrumentRule {
 
     /// Why `objects` cannot be put in the group at the head of `chain` (target first, then its ancestors) — nil if they can.
     ///
-    /// The rule only bites when SOME group of the chain carries an instrument: otherwise the target is an ordinary
+    /// The rule only bites when SOME group of the chain is MIDI: otherwise the target is an ordinary
     /// group and anything goes. Groups added are read down to the leaves, the first fault found (in the order of
     /// `objects`, depth first) is the one reported. A gesture that accepts only part of a selection must refuse
     /// the whole of it: the caller asks once with everything.
     static func refusal(adding objects: [SoundObject], toChain chain: [SoundObject]) -> GroupInstrumentRefusal? {
-        guard chain.contains(where: { $0.isGroup && !$0.instruments.isEmpty }) else { return nil }
+        guard chain.contains(where: \.isMIDIGroup) else { return nil }
 
         for object in objects {
             if let r = firstFault(inSubtreeOf: object) { return r }
@@ -85,29 +96,33 @@ enum GroupInstrumentRule {
     static func refusal(puttingInstrumentOn group: SoundObject, ancestors: [SoundObject]) -> GroupInstrumentRefusal? {
         guard group.isGroup else { return nil }
 
-        if ancestors.contains(where: { $0.isGroup && !$0.instruments.isEmpty }) { return .insideInstrumentGroup }
-        if group.isConsolidateInstance { return .consolidatedChild }
+        if ancestors.contains(where: \.isMIDIGroup) { return .insideInstrumentGroup }
         if group.recordInput != nil { return .audioInput }
+        return refusal(turning: group, to: .midi, ancestors: ancestors)
+    }
 
-        if case .group(let children, _) = group.kind {
-            for child in children {
-                if let r = firstFault(inSubtreeOf: child) { return r }
-            }
+    /// Why `group` cannot become of type `type` (M-MID-47) — nil if it can, or if it is already. Its input of the other kind is
+    /// no reason: it goes with the type.
+    static func refusal(turning group: SoundObject, to type: GroupType, ancestors: [SoundObject]) -> GroupInstrumentRefusal? {
+        guard case .group(let children, _) = group.kind else { return nil }
+        if group.isConsolidateInstance { return .consolidatedChild }
+
+        switch type {
+        case .midi:
+            return children.lazy.compactMap { firstFault(inSubtreeOf: $0) }.first
+        case .audio:
+            if ancestors.contains(where: \.isMIDIGroup) { return .insideMIDIGroup }
+            if !group.instruments.isEmpty { return .instrumentLeft }
+            return group.instrumentBlock == nil ? nil : .branchesLeft
         }
-
-        return nil
     }
 
     /// Why an audio source cannot be assigned to the recording zone `group` — nil if it can. Refused when the group
-    /// itself, or any group above it, carries an instrument.
+    /// itself, or any group above it, is MIDI.
     static func refusal(settingAudioInputOn group: SoundObject, ancestors: [SoundObject]) -> GroupInstrumentRefusal? {
         guard group.isGroup else { return nil }
 
-        if !group.instruments.isEmpty || ancestors.contains(where: { $0.isGroup && !$0.instruments.isEmpty }) {
-            return .audioInput
-        }
-
-        return nil
+        return isMIDI(group, ancestors: ancestors) ? .audioInput : nil
     }
 
     // MARK: Silence

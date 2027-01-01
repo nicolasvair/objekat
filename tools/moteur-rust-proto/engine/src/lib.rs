@@ -216,6 +216,9 @@ fn voices_of(f: &OPFx) -> Vec<&'static [OPFx]> {
     }).collect()
 }
 
+/// Un instrument dans la chaîne, ou en tête d'une de ses branches.
+fn plays(fx: &[OPFx]) -> bool { fx.iter().any(|f| f.kind == 2 || voices_of(f).into_iter().any(plays)) }
+
 fn latency_of(fx: &[OPFx], n: usize) -> i64 {
     fx.iter().map(|f| if f.kind == RACK { voices_of(f).into_iter().map(|v| latency_of(v, n)).max().unwrap_or(0) }
                       else { f.latency as i64 + if f.host >= 0 { n as i64 } else { 0 } }).sum()
@@ -1062,7 +1065,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     let mut live: Vec<bool> = nodes.iter().map(|x| x.kind == INPUT || x.kind == KEYS).collect();
     for &i in &order { if live[i] { for &t in &consumers[i] { live[t] = true; } } }
     // Où passent des messages : du clip ou du clavier jusqu'à l'instrument.
-    let has = |x: &OPNode| sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2);
+    let has = |x: &OPNode| plays(sl(x.fx, x.num_fx));
     let mut notey: Vec<bool> = nodes.iter().map(|x| x.kind == MIDI || x.kind == KEYS || has(x)).collect();
     for &i in &order { if notey[i] && !has(&nodes[i]) && nodes[i].parent >= 0 { notey[nodes[i].parent as usize] = true; } }
     // La latence déjà traversée à l'entrée de chaque nœud (pour `compat`).
@@ -1117,7 +1120,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         }
         let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if c.compat != 0 { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if c.compat != 0 { n as i64 } else { 0 }, edge: 0, cut: if c.compat != 0 { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: Default::default(), src: x.source as u32, sent: None, now: 0,
             passes: sl(x.passes, x.num_passes).iter().enumerate().map(|(k, p)| (dsp::to_samples(p.at, sr), if k == 0 { vec![] } else { sl(p.midi, p.num).to_vec() })).collect() });
-        let player = sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2).then(Player::default);
+        let player = plays(sl(x.fx, x.num_fx)).then(Player::default);
         let gate = (c.compat != 0 && player.is_some() && env.is_some()).then(|| { let mut e = Envelope::new(x.start, x.start + x.duration, sr, 0.0, 0.0, 0, 0, 0.0, 0.0); e.s_in = e.s_in.div_euclid(n as i64) * n as i64; e });
         let folds = sl(x.folds, x.num_folds).iter().map(|f| {
             let (inn, len, from) = (dsp::to_samples(f.loop_in, sr), dsp::to_samples(f.loop_out, sr) - dsp::to_samples(f.loop_in, sr), f.start.min(f.loop_in));
@@ -1254,7 +1257,9 @@ pub unsafe extern "C" fn op_adopt(dst: *mut Engine, src: *mut Engine, clock: i64
 #[no_mangle]
 pub unsafe extern "C" fn op_handoff(dst: *mut Engine, src: *mut Engine) {
     let (d, s): (&Shared, &Shared) = (&(*dst).s, &(*src).s);
-    let instrument = |fx: &[Slot]| fx.iter().find(|x| matches!(x.fx, Fx::Instrument(..) | Fx::Remote { post: Some(_), .. })).map(|x| x.print);
+    fn instrument(fx: &[Slot]) -> Option<u64> {
+        fx.iter().find_map(|x| match &x.fx { Fx::Instrument(..) | Fx::Remote { post: Some(_), .. } => Some(x.print), Fx::Rack { voices, .. } => voices.iter().find_map(|v| instrument(&v.fx)), _ => None })
+    }
     for a in &d.nodes {
         let a = &mut *a.get();
         let Some(p) = instrument(&a.fx).filter(|_| a.player.is_some()) else { continue };

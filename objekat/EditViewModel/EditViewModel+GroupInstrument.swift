@@ -28,6 +28,9 @@ extension EditViewModel {
         case .consolidatedChild:      return L("groupInstrument.refused.consolidatedChild")
         case .audioInput:             return L("groupInstrument.refused.audioInput")
         case .insideInstrumentGroup:  return L("groupInstrument.refused.insideInstrumentGroup")
+        case .instrumentLeft:         return L("groupType.refused.instrumentLeft")
+        case .branchesLeft:           return L("groupType.refused.branchesLeft")
+        case .insideMIDIGroup:        return L("groupType.refused.insideMIDIGroup")
         case .infiniteRow:            return L("infinite.row.taken")
         }
     }
@@ -93,8 +96,8 @@ extension EditViewModel {
         if object.isGroup {
             return GroupInstrumentRule.refusal(puttingInstrumentOn: object, ancestors: ancestors)
         }
-        // A MIDI clip below an instrument group would be a second instrument on the same chain.
-        if object.isMIDI, ancestors.contains(where: { $0.isGroup && !$0.instruments.isEmpty }) {
+        // A MIDI clip below a MIDI group has no instrument of its own.
+        if object.isMIDI, ancestors.contains(where: \.isMIDIGroup) {
             return .childWithInstrument
         }
         return nil
@@ -103,7 +106,7 @@ extension EditViewModel {
     /// `object` (and its subtree) with the instrument `pluginID` taken off the object `sourceID`, wherever that one sits.
     private static func removingInstrument(_ pluginID: UUID, of sourceID: UUID, in object: SoundObject) -> SoundObject {
         var o = object
-        if o.id == sourceID { o.instruments.removeAll { $0.id == pluginID } }
+        if o.id == sourceID { o.takeInstrument(pluginID) }
         if case .group(let children, let expanded) = o.kind {
             o.kind = .group(children: children.map { removingInstrument(pluginID, of: sourceID, in: $0) }, isExpanded: expanded)
         }
@@ -144,12 +147,12 @@ extension EditViewModel {
         return refusesInfiniteRow(rootRows, leaving: leaving)
     }
 
-    /// Is `id` an empty clip or a sub-group living under an instrument group? Consolidating it would bake the host's
+    /// Is `id` an empty clip or a sub-group living under a MIDI group? Consolidating it would bake the host's
     /// notes into a wave that then sits among the host's children: the wave violates the rule (E6). The menu hides the
     /// entry, the doors call `refusesConsolidating`.
     func isUnderInstrumentHost(_ id: UUID) -> Bool {
         guard let object = find(id: id), object.isGroup || GroupInstrumentRule.isEmptyClip(object) else { return false }
-        return ancestorChain(of: id).contains { $0.isGroup && !$0.instruments.isEmpty }
+        return ancestorChain(of: id).contains(where: \.isMIDIGroup)
     }
 
     func refusesConsolidating(_ id: UUID) -> Bool {
@@ -162,6 +165,37 @@ extension EditViewModel {
         return groupInstrumentRefusal
     }
 
+    // MARK: Audio or MIDI (M-MID-46, 47)
+
+    /// What the group `id` takes, a group above it included; nil for anything that has no type (not a group, or an instance).
+    func groupType(of id: UUID) -> GroupType? {
+        guard let g = find(id: id), g.isGroup, !g.isConsolidateInstance else { return nil }
+        return GroupInstrumentRule.isMIDI(g, ancestors: ancestorChain(of: id)) ? .midi : .audio
+    }
+
+    /// Why the group `id` cannot become of type `type` — nil if it can, or if it is already.
+    func groupTypeRefusal(_ type: GroupType, of id: UUID) -> GroupInstrumentRefusal? {
+        guard let g = find(id: id), groupType(of: id) != type else { return nil }
+        return GroupInstrumentRule.refusal(turning: g, to: type, ancestors: ancestorChain(of: id))
+    }
+
+    /// The hand's choice, one undo step; the input of the old type goes with it, the effects stay. Refused whole (and said so),
+    /// nothing while a recording runs. Returns whether the group is of that type now.
+    @discardableResult
+    func setGroupType(_ type: GroupType, of id: UUID) -> Bool {
+        guard let now = groupType(of: id) else { return false }
+        if now == type { return true }
+        if isRecording || refuseGroupInstrument(groupTypeRefusal(type, of: id)) { return false }
+        let hadSource = find(id: id)?.recordSource != nil
+        pushUndo()
+        if hadSource { applyRecordSource(nil, toGroup: id) }
+        update(id: id) { o in
+            if type == .midi { o.becomeMIDIGroup() } else { o.groupType = .audio }
+        }
+        isDirty = true
+        return true
+    }
+
     // MARK: What the synoptic shows (E7)
 
     /// Why the instrument slot of the group `id` is closed, as a sentence — nil when an instrument can be put there
@@ -170,6 +204,20 @@ extension EditViewModel {
         guard let object = find(id: id), object.isGroup, object.instruments.isEmpty else { return nil }
         return GroupInstrumentRule.refusal(puttingInstrumentOn: object, ancestors: ancestorChain(of: id))
             .map { Self.refusalText($0) }
+    }
+
+    /// The head line of a group (I-MID-44, 48); nil for anything else, a consolidated instance included.
+    func synopticGroupHead(_ id: UUID) -> SynopticGroupHead? {
+        guard let g = find(id: id), let type = groupType(of: id) else { return nil }
+        let above = ancestorChain(of: id).filter { $0.isGroup && $0.isMIDIGroup }
+        var playedBy: String? = nil
+        if let top = above.last {
+            playedBy = above.first { !$0.instruments.isEmpty }.map { L("synoptic.midi.playedBy", $0.displayName) }
+                ?? L("synoptic.midi.noHost", top.displayName)
+        }
+        return SynopticGroupHead(name: g.displayName, type: type,
+                                 refusal: groupTypeRefusal(type == .audio ? .midi : .audio, of: id).map { Self.refusalText($0) },
+                                 playedBy: playedBy)
     }
 
     /// The name of the group that plays the notes of the empty clip `object` (nil = nobody: it is muted).

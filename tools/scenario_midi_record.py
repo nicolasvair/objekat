@@ -245,14 +245,19 @@ try:
         c.send("edit.undo")
         check("undo removes both zones", zone_status(c, r["drops"][0]["group"]) is None)
         zx = make_zone(c, VID, 20, 24, 4)
+        check("rec.assign: an audio input on a MIDI group is refused (M-MID-07)",
+              refused(c, "rec.assign", group=zx, first=0) == "invalid_state")
+        c.send("group.set_type", {"id": zx, "type": "audio"})
+        check("turned to audio, the group loses its MIDI input", zone_status(c, zx) is None)
         c.send("rec.assign", {"group": zx, "first": 0})
-        check("rec.assign: the audio source replaces the MIDI one",
+        check("rec.assign: an audio input on the audio group",
               zone_status(c, zx)["source"] == "audio", zone_status(c, zx))
         c.send("rec.assign", {"group": zx, "midi": VID})
         check("... and back to MIDI", zone_status(c, zx)["source"] == "midi")
         c.send("rec.assign", {"group": zx})
         check("rec.assign with no source clears the zone", zone_status(c, zx) is None)
-        c.send("edit.undo"); c.send("edit.undo"); c.send("edit.undo"); c.send("edit.undo")
+        for _ in range(5):
+            c.send("edit.undo")
 
         # ── C ----------------------------------------------------------------------------------------
         section("C  listening: arming is not hearing (armed = silent too)")
@@ -506,7 +511,7 @@ try:
                         raw += open(os.path.join(dp, f), errors="ignore").read()
                     except OSError:
                         pass
-        check("the file is session format 61", "OBJEKAT session — format 61." in raw)
+        check("the file is session format 62", "OBJEKAT session — format 62." in raw)
         check("... with recordMidiInput on the zone", '"recordMidiInput"' in raw)
         check("... and the zone's instrument under zoneInstruments", '"zoneInstruments"' in raw)
         c.send("project.open", {"path": path})

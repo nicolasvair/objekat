@@ -240,7 +240,8 @@ static void addKnobs (Plan& p, FxDef& f, const juce::String& plugin, std::initia
 static FxDef gainFx (float db, float pan = 0, bool muted = false) { FxDef f; f.kind = OP_FX_GAIN; f.p[0] = db; f.p[1] = pan; f.p[2] = muted; return f; }
 static int foldOf (const juce::String& m) { return 1 + std::max (0, juce::StringArray { "left", "right", "sum" }.indexOf (m)); }
 // Une série du projet. Les racks gardent leur forme ; un bac FX est déplié à sa place, éteint d'un coup par son propre interrupteur.
-static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list, bool instrument = false) {
+// `heads` : les instruments de l'objet. Les branches qui les portent (`instrumentSlots`) commencent chacune par le sien ; une branche vide reste muette.
+static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list, bool instrument = false, const juce::var* heads = nullptr) {
     bool picked = false;                            // un choix de canal juste avant : la paire est déjà L = R
     for (int i = 0; i < list.size(); ++i) {
         const auto& q = list[i];
@@ -249,8 +250,10 @@ static void addPlugins (Plan& p, std::vector<FxDef>& out, const juce::var& list,
         const bool after = std::exchange (picked, false);
         if (const auto r = q["rack"]; r.isObject()) {
             FxDef f; f.kind = OP_FX_RACK; f.uid = q["id"].toString();
+            int head = 0;
             for (int v = 0; v < r["voices"].size(); ++v) {
-                f.voices.emplace_back(); addPlugins (p, f.voices.back(), r["voices"][v], instrument);
+                f.voices.emplace_back(); if (heads && (bool) r["instrumentSlots"][v]) addPlugins (p, f.voices.back(), juce::Array<juce::var> ((*heads)[head++]), true);
+                addPlugins (p, f.voices.back(), r["voices"][v], instrument);
                 const bool m = v < r["voiceMutes"].size() && (bool) r["voiceMutes"][v];
                 f.voices.back().push_back (gainFx (m ? -96.0f : v < r["wetDb"].size() ? (float) (double) r["wetDb"][v] : 0.0f));
             }
@@ -330,6 +333,14 @@ struct FxBuild {
         return true;
     }
 };
+// Les instruments d'une chaîne, ceux des branches compris.
+template <typename F> static void eachInstrument (const OPFx* f, int n, F&& see) {
+    for (int i = 0; i < n; ++i) {
+        if (f[i].kind == OP_FX_INSTRUMENT) see (f[i]);
+        const OPFx* v = f[i].voices; for (int k = 0; k < f[i].num_voices; v += f[i].counts[k++]) eachInstrument (v, f[i].counts[k], see);
+    }
+}
+static bool holdsInstrument (const std::vector<FxDef>& l) { for (auto& f : l) { if (f.kind == OP_FX_INSTRUMENT) return true; for (auto& v : f.voices) if (holdsInstrument (v)) return true; } return false; }
 static bool onHost (const OPFx* f, int n, int host) {
     for (int i = 0; i < n; ++i) {
         if (f[i].host == host) return true;
@@ -450,10 +461,10 @@ static OPNode midiNode (Plan& p, const juce::var& it, OPNode n) {
 }
 
 // La queue d'un objet MIDI (règle de l'app, midiTailForKey:) : le synthé sonne encore après la fin, 3 s s'il n'annonce rien, 10 au plus, et 50 ms pour fermer.
-// La fenêtre du nœud s'allonge, celle de ses notes non. `tailOf (i)` : ce qu'annonce l'instrument du nœud i.
+// La fenêtre du nœud s'allonge, celle de ses notes non. `tailOf (i, a)` : `a` reçoit ce qu'annonce chaque instrument du nœud i, la plus longue queue l'emporte.
 template <typename F> static void openTails (Plan& p, F&& tailOf) {
     for (int i : p.tails) {
-        const double said = tailOf (i), tail = said > 0 && std::isfinite (said) ? std::min (10.0, said) : 3.0;
+        double tail = 0; tailOf (i, [&] (double said) { tail = std::max (tail, said > 0 && std::isfinite (said) ? std::min (10.0, said) : 3.0); }); if (tail <= 0) tail = 3.0;
         auto longer = [&] (OPNode& n) { n.duration += tail; n.fade_out = std::min (0.05, tail); n.curve_out = 0; };
         longer (p.nodes[(size_t) i]); for (auto& s : p.sends) if (s.from == i && s.bare) longer (p.nodes[(size_t) s.to]);
     }
@@ -476,6 +487,7 @@ static std::vector<OPKnot> speedKnots (const juce::var& lane) {
 
 // Un groupe range le sien sous une autre clé.
 static juce::var instrumentsOf (const juce::var& it) { const auto a = it["instruments"]; return a.size() > 0 ? a : it["zoneInstruments"]; }
+static bool hasInstrumentBranches (const juce::var& plugins) { for (int i = 0; i < plugins.size(); ++i) if (plugins[i]["rack"]["instrumentSlots"].isArray()) return true; return false; }
 // Un objet enregistré deux fois au même endroit sous le même identifiant (vu dans un vrai projet) n'est joué qu'une fois, comme sous Tracktion.
 static bool isRepeated (const juce::var& it, std::set<juce::String>& heard) { const auto id = it["id"].toString(); return id.isNotEmpty() && ! heard.insert (id).second; }
 
@@ -578,9 +590,10 @@ static void addItem (Plan& p, const juce::var& it, int parent, bool underHost = 
         p.plugins.push_back (d); FxDef f; f.plugins.push_back ((int) p.plugins.size() - 1); fx.push_back (f);
     }
     if (const int m = juce::StringArray { "l", "r", "c" }.indexOf (it["channelMode"].toString()); m >= 0) { FxDef f; f.kind = OP_FX_PICK; f.id = m + 1; fx.push_back (f); }
-    addPlugins (p, fx, instrumentsOf (it), true);
+    const auto heads = instrumentsOf (it); const bool branched = hasInstrumentBranches (it["plugins"]);
+    if (! branched) addPlugins (p, fx, heads, true);
     // Un sous-groupe sous un instrument ne porte que des notes : ses effets dorment.
-    if (type != "group" || host || ! underHost) addPlugins (p, fx, it["plugins"]);
+    if (type != "group" || host || ! underHost) addPlugins (p, fx, it["plugins"], false, branched ? &heads : nullptr);
     if (type == "midiClip") { auto m = midiNode (p, it, n); m.parent = me; p.names[(size_t) addNode (p, m)] = it["id"].toString() + "/midi"; if (n.fade_out <= 0) p.tails.push_back (me); }
     for (int i = 0; i < it["sends"].size(); ++i) {
         const auto& s = it["sends"][i]; const auto tap = s["tap"].toString();
@@ -1085,7 +1098,7 @@ int main (int argc, char** argv) {
         if (! built.make (plan.fx[i], fx[i], leaf)) { cleanup(); return 3; }
         plan.nodes[i].fx = fx[i].data(); plan.nodes[i].num_fx = (int) fx[i].size();
     }
-    openTails (plan, [&] (int i) { for (auto& f : fx[(size_t) i]) if (f.kind == OP_FX_INSTRUMENT) return f.host >= 0 ? hp[(size_t) f.host].r->slots[f.slot].tail : ctx.plugins[(size_t) f.id]->getTailLengthSeconds(); return 0.0; });
+    openTails (plan, [&] (int i, auto&& say) { auto& l = fx[(size_t) i]; eachInstrument (l.data(), (int) l.size(), [&] (const OPFx& f) { say (f.host >= 0 ? hp[(size_t) f.host].r->slots[f.slot].tail : ctx.plugins[(size_t) f.id]->getTailLengthSeconds()); }); });
     if (a.count ("params")) for (auto& p : ctx.plugins) if (p.p) { printf ("PARAMS prog %d/%d lat %d in %d out %d", p.p->getCurrentProgram(), p.p->getNumPrograms(), p.p->getLatencySamples(), p.p->getTotalNumInputChannels(), p.p->getTotalNumOutputChannels()); for (auto* q : p.p->getParameters()) printf (" | %s=%.5f", q->getName (24).toRawUTF8(), q->getValue()); printf ("\n"); }
     // `--pump=MS` : la boucle d'événements du fil principal, où certains plugins finissent d'appliquer leur état.
     if (const double ms = opt ("pump", a.count ("amorce") ? 300 : 0)) CFRunLoopRunInMode (kCFRunLoopDefaultMode, ms / 1000, false);

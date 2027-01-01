@@ -355,6 +355,11 @@ struct ObjectPlugin: Identifiable, Codable, Equatable {
     }
 }
 
+/// What a group takes (M-MID-46): sounds, or the notes of empty MIDI clips.
+enum GroupType: String, Codable, CaseIterable {
+    case audio, midi
+}
+
 // MARK: - Parallel block (rack)
 
 /// The dB gain the engine treats as EXACT silence: it is the bottom of its range, and there
@@ -373,11 +378,15 @@ struct PluginRack: Codable, Equatable {
     var wetDb: [Float]? = nil
     /// Mute per branch: silences a branch without losing its gain. nil/short ⇒ not muted.
     var voiceMutes: [Bool]? = nil
+    /// Non-nil ⇒ the branches of a MIDI clip's or a group's INSTRUMENTS, one entry per branch: does it hold one? Format 62.
+    /// @see InstrumentBranches
+    var instrumentSlots: [Bool]? = nil
 
-    init(voices: [[ObjectPlugin]], wetDb: [Float]? = nil, voiceMutes: [Bool]? = nil) {
+    init(voices: [[ObjectPlugin]], wetDb: [Float]? = nil, voiceMutes: [Bool]? = nil, instrumentSlots: [Bool]? = nil) {
         self.voices = voices
         self.wetDb  = wetDb
         self.voiceMutes = voiceMutes
+        self.instrumentSlots = instrumentSlots
     }
 }
 
@@ -570,11 +579,13 @@ struct SoundObject: Identifiable, Codable, Equatable {
     var isMuted: Bool
     var stemID: UUID?
     var plugins: [ObjectPlugin]
-    /// A MIDI clip's virtual instruments (AU/VSTi), at the HEAD of the chain (before the `plugins`
-    /// FX). Empty for audio clips / groups / auxes. Step A: 0 or 1 instrument (ahead of the
-    /// chain). An array from now on so as to prepare for several
-    /// instruments in parallel (an instrument rack with MIDI fan-out), not implemented engine-side in step A.
-    var instruments: [ObjectPlugin] = []
+    /// The virtual instruments (AU/VSTi) of a MIDI clip or a group, ahead of the `plugins` FX; empty on anything else. Several
+    /// play in parallel, each through its own branch (@see InstrumentBranches, the only door to change them).
+    var instruments: [ObjectPlugin] = [] { didSet { if !instruments.isEmpty { becomeMIDIGroup() } } }
+    /// What a GROUP takes (M-MID-46), format 62. Read through `isMIDIGroup`; meaningless on anything else. Chosen once, when
+    /// the group is made (`init`: MIDI when it holds nothing but empty MIDI clips) or read from an older file (`init(from:)`),
+    /// then by hand — an instrument or a MIDI input laid on it makes it MIDI by itself.
+    var groupType: GroupType = .audio
     /// DECODE-ONLY: the pre / post FX trims of a file written before format 25 (`chainInGainDb` /
     /// `chainOutGainDb`). Never encoded, never read by anything but `LegacyGainMigration`, which turns a
     /// non-neutral one into a gain stage at load and zeroes it (plan_synoptic_rework D1).
@@ -690,7 +701,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
     /// of `recordInput` (a zone has one source; `recordSource`). A MIDI zone's INSTRUMENT is `instruments`
     /// (written under the key `zoneInstruments` for a group): since format 36 a group's instrument sits on its
     /// container and plays the empty MIDI clips below it, takes included. TOP LEVEL like `recordInput`: `derivedCopy` carries it, `CrossProjectImport` clears it.
-    var recordMidiInput: MidiInputRef? = nil
+    var recordMidiInput: MidiInputRef? = nil { didSet { if recordMidiInput != nil { becomeMIDIGroup() } } }
     /// What a new take does to the takes already in this recording zone — session format 34. nil = the
     /// default, `.mute` (the previous takes crossing the window are muted at the press); `.add` = they
     /// stay audible. Meaningful only for a group with a `recordInput`. Stored as ABSENT for the default
@@ -731,6 +742,51 @@ struct SoundObject: Identifiable, Codable, Equatable {
     var liveMidiSequence: MidiSequenceRef? {
         guard let ref = midiSequence, case .midiClip(let notes, _) = kind, ref.matches(notes) else { return nil }
         return ref
+    }
+
+    /// A group that takes the notes of empty MIDI clips, never a sound (M-MID-07). A sub-group of one is MIDI as well,
+    /// whatever it says itself (@see GroupInstrumentRule.isMIDI). Never an instance of a consolidated object: it is a sound.
+    var isMIDIGroup: Bool { isGroup && !isConsolidateInstance && (groupType == .midi || !instruments.isEmpty) }
+
+    /// Makes this group MIDI, and its sub-groups with it. Nothing on any other object.
+    mutating func becomeMIDIGroup() {
+        guard isGroup, groupType != .midi else { return }
+        setMIDIType()
+    }
+
+    private mutating func setMIDIType() {
+        groupType = .midi
+        guard case .group(var children, let expanded) = kind, children.contains(where: \.isGroup) else { return }
+        for i in children.indices where children[i].isGroup { children[i].setMIDIType() }
+        kind = .group(children: children, isExpanded: expanded)
+    }
+
+    /// May `self` go into a MIDI group: empty MIDI clips, and groups of nothing else, at any depth (M-MID-07)?
+    var fitsInMIDIGroup: Bool {
+        if isConsolidateInstance { return false }
+        switch kind {
+        case .clip, .aux:             return false
+        case .midiClip:               return instruments.isEmpty
+        case .group(let children, _): return instruments.isEmpty && recordInput == nil && children.allSatisfy(\.fitsInMIDIGroup)
+        }
+    }
+
+    /// The type a group made of `children` is born with (M-MID-46).
+    static func bornType(of children: [SoundObject]) -> GroupType {
+        func holdsClip(_ o: SoundObject) -> Bool {
+            if case .group(let c, _) = o.kind { return c.contains(where: holdsClip) }
+            return o.isMIDI
+        }
+        return children.allSatisfy(\.fitsInMIDIGroup) && children.contains(where: holdsClip) ? .midi : .audio
+    }
+
+    /// The type of a group written before format 62 (M-MID-50): MIDI with an instrument or a MIDI input, its sub-groups too. A
+    /// MIDI input over content that forbids it goes, and the group is audio.
+    private mutating func settleLegacyGroupType() {
+        guard case .group(let children, _) = kind else { return }
+        if !instruments.isEmpty { setMIDIType(); return }
+        guard recordMidiInput != nil else { groupType = .audio; return }
+        if children.allSatisfy(\.fitsInMIDIGroup) { setMIDIType() } else { recordMidiInput = nil; groupType = .audio }
     }
 
     /// What this group listens to when it records: its card input, or its MIDI input (nil = not a zone).
@@ -1517,6 +1573,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         self.comments   = comments
         self.channelMode = channelMode
         self.kind       = kind
+        if case .group(let children, _) = kind { groupType = instruments.isEmpty ? Self.bornType(of: children) : .midi }
     }
 
     // MARK: Derived copy
@@ -1610,6 +1667,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         derived.araSource = inheritedARA
         derived.video = video
         if case .group = kind { derived.ownTempo = ownTempo }      // a caller that carries the content elsewhere carries this too
+        if isGroup, case .group = kind { derived.groupType = isMIDIGroup ? .midi : groupType }
         derived.heldLength = heldLength
         derived.videoEffects = videoEffects
         derived.recordInput = recordInput
@@ -1665,7 +1723,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         case isMuted, stemID, plugins, instruments, label, colorIndex, colorHex, sends, baseBPM, kind
         case chainInGainDb, chainOutGainDb, pianoRollOpen
         case isInfinite, automation, automationOpen, automationTouch, loopEnabled
-        case loopRangeStart, loopRangeEnd, ownTempo, countedIn, heldLength, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, mpe, tuningRole, video, videoEffects
+        case loopRangeStart, loopRangeEnd, ownTempo, countedIn, heldLength, markers, comments, fileSize, channelMode, araSource, recordInput, recordTakeMode, recordMidiInput, zoneInstruments, midiSequence, midiExpressions, mpe, tuningRole, video, videoEffects, groupType
         // The Swift identifier is "consolidated" (@see plan_consolidate.md); the JSON key stays
         // "definitionID" — a data contract, not a name a reader sees, and every session on disk
         // already carries it under that key (cas E7: rename the code, never the key).
@@ -1714,6 +1772,7 @@ struct SoundObject: Identifiable, Codable, Equatable {
         try c.encodeIfPresent(loopRangeStart, forKey: .loopRangeStart)
         try c.encodeIfPresent(loopRangeEnd,   forKey: .loopRangeEnd)
         if isGroup { try c.encodeIfPresent(ownTempo, forKey: .ownTempo) }
+        if isGroup { try c.encode(isMIDIGroup ? .midi : groupType, forKey: .groupType) }
         try c.encodeIfPresent(countedIn, forKey: .countedIn)
         try c.encodeIfPresent(heldLength,     forKey: .heldLength)
         if !markers.isEmpty { try c.encode(markers, forKey: .markers) }
@@ -1810,6 +1869,11 @@ struct SoundObject: Identifiable, Codable, Equatable {
         // Absent (or a value this build does not know) = the default, `.mute`; stored as nil.
         recordTakeMode = (try? c.decodeIfPresent(RecordTakeMode.self, forKey: .recordTakeMode))?.stored
         kind       = try c.decode(Kind.self, forKey: .kind)
+        // Absent (a file before format 62), or a type this build does not know: read from what the group holds.
+        if isGroup {
+            if let t = try? c.decodeIfPresent(GroupType.self, forKey: .groupType) { groupType = t } else { settleLegacyGroupType() }
+        }
+        settleInstrumentBranches()
         // The signature is not in the file: it is what the notes held here say, read now.
         if case .midiClip(let notes, _) = kind,
            let ref = try? c.decodeIfPresent(MidiSequenceRef.self, forKey: .midiSequence) {

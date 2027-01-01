@@ -44,7 +44,9 @@ enum SynopticMapping {
                     vnode.voiceMuted  = mutes[vi]   // the branch's mute → a UI button
                     return vnode
                 }
-                return SynopticNode(id: p.id, kind: .parallel(voices))
+                var node = SynopticNode(id: p.id, kind: .parallel(voices))
+                node.isInstrumentBlock = p.isInstrumentBlock
+                return node
             }
             if let block = p.fxBlock {
                 // A bin's block: a series of its instances, framed and controlled as ONE thing.
@@ -266,7 +268,7 @@ extension EditViewModel {
             let leaves = p.isContainer && !p.isSendMarker ? flattenLeaves([p]) : []
             let selected = selection.contains(p.id)
                 || (!leaves.isEmpty && leaves.allSatisfy { selection.contains($0.id) })
-            return SynopticBranchRun.Element(id: p.id, isBarrier: p.isSendMarker, isSelected: selected)
+            return SynopticBranchRun.Element(id: p.id, isBarrier: p.isSendMarker || p.isInstrumentBlock, isSelected: selected)
         }
     }
 
@@ -312,8 +314,8 @@ extension EditViewModel {
         }
     }
 
-    /// Removes a branch from a parallel block (along with its gain). If the block falls below 2
-    /// branches, it is inlined (back to a series).
+    /// Removes a branch from a parallel block (along with its gain, and its instrument for an instruments' block: M-MID-49).
+    /// If the block falls below 2 branches, it is inlined (back to a series).
     func removeVoice(objectID: UUID, blockID: UUID, voiceIndex: Int) {
         // A parallel block of an ATTACHED bin (format 50): the branch goes out of the definition, for every member.
         if let def = fxDefinition(ofInstance: blockID, on: objectID) {
@@ -322,7 +324,18 @@ extension EditViewModel {
         }
         guard let plugins = chainPlugins(objectID) else { return }
         pushUndo()
-        updateChainPlugins(objectID) { $0 = Self.removingVoice(blockID, voiceIndex, in: plugins) }
+        let ofInstruments = find(id: objectID)?.instrumentBlock?.id == blockID
+        if ofInstruments {
+            update(id: objectID) {
+                $0.takeInstrument(ofBranch: voiceIndex)
+                $0.plugins = Self.removingVoice(blockID, voiceIndex, in: $0.plugins)
+                $0.settleInstrumentBranches()
+            }
+            if let updated = find(id: objectID) { syncInstruments(updated) }
+            refreshPassiveChains()
+        } else {
+            updateChainPlugins(objectID) { $0 = Self.removingVoice(blockID, voiceIndex, in: plugins) }
+        }
         compileRack(objectID: objectID)
         isDirty = true
     }
@@ -487,6 +500,7 @@ extension EditViewModel {
                 var w = paddedWetDb(rack.wetDb, count: rack.voices.count)
                 var m = paddedMutes(rack.voiceMutes, count: rack.voices.count)
                 rack.voices.remove(at: vi); w.remove(at: vi); m.remove(at: vi)
+                if rack.instrumentSlots?.indices.contains(vi) == true { rack.instrumentSlots?.remove(at: vi) }
                 rack.wetDb = w; rack.voiceMutes = m
                 if rack.voices.count < 2 { return inlinedLastVoice(rack) }
                 var np = p; np.rack = rack; return [np]
@@ -637,7 +651,7 @@ extension EditViewModel {
             // removed explicitly, never because they have become empty.
             let voices = rack.voices.map { simplifyTree($0) }
             if voices.count < 2 { return inlinedLastVoice(PluginRack(voices: voices, wetDb: gains, voiceMutes: mutes)) }
-            var np = p; np.rack = PluginRack(voices: voices, wetDb: gains, voiceMutes: mutes); return [np]
+            var np = p; np.rack = PluginRack(voices: voices, wetDb: gains, voiceMutes: mutes, instrumentSlots: rack.instrumentSlots); return [np]
         }
     }
 }

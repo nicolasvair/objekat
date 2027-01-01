@@ -909,7 +909,7 @@ That is end-of-process noise, with no effect on the result.
 | `selection.*` | all, clear, set, read, **context_click** (the decision of a right click on an object or an empty lane, minus the menu) |
 | `object.*` | add, delete, move, duplicate, cut, gain, pan, mute, **colour**, fades **and their shapes**, speed, direction, duration, trim, slip, rename, **infinite**, detail |
 | `tool.*` | the timeline's active tool: `tool.set` arms selection / cut / volume / pan / aux / stem, LOCKED as ⇧ + the key does (a script holds no key), `tool.get` reads it |
-| `group.*` | create, dissolve, open/close, bring in, take out |
+| `group.*` | create, dissolve, open/close, bring in, take out, **audio or MIDI** (`set_type`, see below) |
 | `stem.*` | list, create, delete, rename, recolour, **reorder**, assign, gain, mute, routing to the Main, level |
 | `solo.*` | the confirmed solo: read, set / unset objects, clear — and which windows a direct solo holds open; the held "s" key (hold, click, release) |
 | `plugin.*` / `instrument.*` | catalogue, chain, add, remove, bypass, move, copy, link, unlink, parameters, **a selection of several cards** |
@@ -1040,6 +1040,20 @@ latency_ms?}` adds `objKeyProbe` (output left = direct signal, right = the key, 
 measures by export) or `latencyTester` through the normal model path; `debug.set_plugin_property
 {plugin, property, value}` sets a numeric property on a live plugin (the latency tester's `time`, in
 seconds).
+
+### A group is audio or MIDI, and one branch per instrument
+
+`object.get` answers `group_type` (`audio` / `midi`, null on anything that is not a group). `group.set_type {id, type}`
+changes it: the input of the other type goes, the effects stay, one undo point. Refused (`invalid_state`, `details.reason`)
+when the content forbids MIDI (`audioChild`, `auxChild`, `consolidatedChild`, `childWithInstrument`), or, towards audio,
+while an instrument (`instrumentLeft`) or several branches (`branchesLeft`) remain, or inside a MIDI group
+(`insideMIDIGroup`). `instrument.set` / `instrument.add` and `rec.assign {midi}` turn an audio group to MIDI by themselves.
+
+With several instruments each has a BRANCH: an ordinary parallel block, first in the chain. `instrument.list` answers
+`block` (its id, null with one branch) and `branches` (the instrument of each, null where the slot is empty);
+`plugin.set_voice` sets a branch's gain and mute or removes it with its instrument, `plugin.drop_at` lays effects in it.
+`instrument.set {branch}` chooses the branch (default: the first empty one, else the first); `instrument.remove` leaves
+the branch and its effects, silent.
 
 ### An ARA source (Melodyne)
 

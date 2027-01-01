@@ -18,7 +18,7 @@ enum SessionSchema {
 
     /// Version of the session format. THIS is where it gets bumped, along with the text that
     /// describes it.
-    static let formatVersion = 61
+    static let formatVersion = 62
 
     /// One entry per line: JSON has no multi-line string, and an array stays readable in the raw
     /// file where one long string full of `\n` does not.
@@ -398,13 +398,23 @@ enum SessionSchema {
         "  as it was: a project opened where the id differs finds the input again by its name when exactly one",
         "  present device bears it, else the input is \"absent\" and the assignment is kept.",
         "zoneInstruments (format 35, meaning changed in 36) — on a GROUP only: the virtual instrument of the group (a",
-        "  list of at most one plugin, same shape as `instruments`; a group NEVER writes `instruments`). Since",
+        "  list of plugins, same shape as `instruments`; a group NEVER writes `instruments`). Since",
         "  format 36 it sits on the group's own container and plays the notes of the EMPTY `midiClip`s below it (a",
         "  clip with no instrument of its own), at any depth, up to the first group that carries one. Before 36 it",
         "  was heard only while a MIDI recording zone was armed and was copied into every take; a take is now an",
         "  empty clip. Takes are ordinary `midiClip` children whose notes before the clip's start have a negative",
         "  startBeat (the handles, like an audio take's). A build from before format 35 ignores both keys; a",
         "  format 35 build ignores the meaning (it keeps the instrument for the armed zone only).",
+        "groupType (format 62) — on a GROUP: \"audio\" or \"midi\". A midi group holds, at any depth, only empty midiClips and",
+        "  groups of them (each midi as well), and has no recordInput; its `zoneInstruments` play their notes. Absent (an older",
+        "  file): midi with an instrument or a MIDI input, its sub-groups too, audio otherwise; a MIDI input over a content that",
+        "  is not MIDI is dropped. A build before 62 ignores it.",
+        "instrumentSlots (format 62) — in the `rack` of the FIRST entry of `plugins`, on a midiClip or a group with several",
+        "  instruments: one boolean per voice, true where that voice begins with an instrument. The instruments stay in",
+        "  `instruments` / `zoneInstruments`, in the order of the true voices; every one gets all the notes, its sound goes",
+        "  through its own voice only (plugins, wetDb, voiceMutes), the voices are summed before the entries that follow. A",
+        "  false voice is silent and keeps its plugins. Several instruments without it (an older file): bare voices at 0 dB. A",
+        "  build before 62 sums the instruments first, then sends the sum through every voice.",
         "midiSequences + midiSequence (format 37, both optional: a build that does not know them ignores them and",
         "  reads every take as a classic clip) — a MIDI recording made THROUGH A LOOP is one continuous capture, the way",
         "  an audio one is one file: `midiSequences` is the document's list of those captures, { id, notes, expressions? }, the",

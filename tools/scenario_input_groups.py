@@ -102,7 +102,7 @@ def run(c):
             except ObjekatError:
                 pass
             time.sleep(0.25)
-        k = next(p["index"] for p in c.send("plugin.get_params", {"plugin": pid})["params"] if "cutoff" in p["name"].lower())
+        k = next(p["index"] for p in c.send("plugin.get_params", {"plugin": pid})["params"] if any(w in p["name"].lower() for w in ("cutoff", "coupure")))
         c.send("plugin.set_param", {"plugin": pid, "index": k, "value": 0.003})
 
     path = os.path.join(WORK, "p", "p.objekat.json")
@@ -217,7 +217,7 @@ def run(c):
     c.send("project.save")
     doc = json.load(open(path))
     saved = doc["inputChains"]["groups"]
-    check("D format 61, two groups", doc["version"] == 61 and [x["name"] for x in saved] == ["Batterie", "Keys"], saved)
+    check("D format 62, two groups", doc["version"] == 62 and [x["name"] for x in saved] == ["Batterie", "Keys"], saved)
     kept = [(x["name"], members(x), x["fx_count"], [i["fx_count"] for i in x["inputs"]], [i["instrument"] for i in x["inputs"]]) for x in groups()]
     c.send("project.new")
     check("D a new project has none", groups() == [])

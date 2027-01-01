@@ -70,7 +70,8 @@ extension EditViewModel {
 
     /// A plugin outside every FX link, in the object or in what it holds. A gain stage is not a plugin.
     static func hasPluginsToCopy(_ o: SoundObject) -> Bool {
-        if o.plugins.contains(where: { $0.rack != nil || (!$0.isContainer && !$0.isGainStage) }) { return true }
+        if let block = o.instrumentBlock, block.childSeries.contains(where: { $0.contains { !$0.isGainStage && !$0.isSendMarker } }) { return true }
+        if o.plugins.contains(where: { ($0.rack != nil && !$0.isInstrumentBlock) || (!$0.isContainer && !$0.isGainStage) }) { return true }
         if case .group(let children, _) = o.kind { return children.contains(where: hasPluginsToCopy) }
         return false
     }
@@ -109,9 +110,10 @@ extension EditViewModel {
         return CopiedPluginsAccessory(self)
     }
 
-    /// The chain of a copy that takes « nothing »: its gain stages and its sends' places.
+    /// The chain of a copy that takes « nothing »: its gain stages, its sends' places, and the instruments' branches (bare too).
     static func chainWithoutPlugins(_ plugins: [ObjectPlugin]) -> [ObjectPlugin] {
-        plugins.filter { $0.isSendMarker || $0.isGainStage }
+        plugins.filter { $0.isSendMarker || $0.isGainStage || $0.isInstrumentBlock }
+            .map { $0.isInstrumentBlock ? $0.mappingChildSeries(chainWithoutPlugins) : $0 }
     }
 }
 

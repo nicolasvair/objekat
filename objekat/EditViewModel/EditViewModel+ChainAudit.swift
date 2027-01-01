@@ -20,9 +20,20 @@ extension EditViewModel {
     /// The differences between the model's chain of `host` and what the engine laid (empty = in step; nil =
     /// no chain or no engine to compare with).
     func chainAudit(host: UUID) -> [String]? {
-        guard let plugins = chainPlugins(host),
+        guard var plugins = chainPlugins(host),
               let raw = engine?.engineChain(forObjectID: engineHostKey(host).uuidString) as? [[String: Any]]
         else { return nil }
+        // The engine's branches begin with their instruments, which the model holds aside (@see InstrumentBranches).
+        if let object = find(id: host) {
+            if let i = plugins.firstIndex(where: \.isInstrumentBlock), var rack = plugins[i].rack {
+                for (v, instrument) in object.instrumentsByBranch.enumerated() where rack.voices.indices.contains(v) {
+                    if let instrument { rack.voices[v].insert(instrument, at: 0) }
+                }
+                plugins[i].rack = rack
+            } else {
+                plugins = object.instruments + plugins
+            }
+        }
         // A plugin this machine has not got is in the model only, on purpose (M-PLG-12).
         let laid = absentPluginIDs.isEmpty ? plugins : Self.removingPlugins(absentPluginIDs, from: plugins)
         return ChainAudit.compare(model: Self.chainAuditNodes(laid), engine: ChainAudit.engineNodes(raw))

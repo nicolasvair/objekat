@@ -1612,8 +1612,9 @@ extension CommandRegistry {
         // MARK: instruments (MIDI clips)
 
         register("instrument.set",
-                 summary: "Sets the virtual instrument of a MIDI clip or of a GROUP (it plays the notes of the empty MIDI clips below it, a recorded take included), or of a MIDI input's chain (its `host_id`, @see input.host). Replaces the previous one.",
+                 summary: "Sets the virtual instrument of a MIDI clip or of a GROUP (it plays the notes of the empty MIDI clips below it, a recorded take included), or of a MIDI input's chain (its `host_id`, @see input.host). With several branches, `branch` says which; without it, the first empty one, else the first. Replaces the instrument there, the branch keeps its effects.",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip, group or MIDI input host."),
+                          ParamSpec("branch", "int", required: false, "Branch (0 = first) of several instruments."),
                           ParamSpec("identifier", "string", required: false, "Exact identifier."),
                           ParamSpec("name", "string", required: false, "Name, failing an identifier."),
                           ParamSpec("format", "string", required: false, "Format to settle ties.")],
@@ -1624,8 +1625,15 @@ extension CommandRegistry {
                 throw CommandError(code: .not_found, message: "unknown MIDI clip, group or MIDI input host: \(id.uuidString)")
             }
             let available = try CommandAdapters.resolvePlugin(p, in: vm)
-            vm.setInstrument(objectID: id, available: available)
-            guard let instrument = vm.chainInstrument(id) else {
+            let branch = try p.optionalInt("branch")
+            let slots = vm.find(id: id)?.instrumentSlots ?? []
+            if let branch, !slots.indices.contains(branch) {
+                throw CommandError(code: .bad_params, message: "no such branch: \(branch) (of \(slots.count))")
+            }
+            let at = branch ?? slots.firstIndex(of: false) ?? 0
+            vm.setInstrument(objectID: id, available: available, branch: branch)
+            let byBranch = vm.find(id: id)?.instrumentsByBranch ?? [vm.chainInstrument(id)]
+            guard byBranch.indices.contains(at), let instrument = byBranch[at] else {
                 throw CommandError(code: .engine_error,
                                    message: "the engine could not instantiate '\(available.name)'")
             }
@@ -1634,7 +1642,7 @@ extension CommandRegistry {
         }
 
         register("instrument.add",
-                 summary: "Adds an instrument BESIDE those of a MIDI clip or a group: all of them receive its notes and their outputs are summed (the engine lays a parallel block at the head of the chain, one branch per instrument). The first one is `instrument.set`. Answers `instruments` (in order).",
+                 summary: "Adds an instrument BESIDE those of a MIDI clip or a group: all of them receive its notes and each goes through a branch of its own, at 0 dB, an ordinary parallel block at the head of the chain (`plugin.set_voice`, `plugin.move` … act on it): `instrument.list` names it. The first one is `instrument.set`. Answers `instruments` (in order).",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip or group."),
                           ParamSpec("identifier", "string", required: false, "Exact identifier."),
                           ParamSpec("name", "string", required: false, "Name, failing an identifier."),
@@ -1671,17 +1679,19 @@ extension CommandRegistry {
         }
 
         register("instrument.list",
-                 summary: "The instruments of a MIDI clip, a group or a MIDI input's chain, in order (several play in parallel).",
+                 summary: "The instruments of a MIDI clip, a group or a MIDI input's chain, in order (several play in parallel). `branches`: the instrument of each branch, null where the slot is empty; `block`: their parallel block, null with one branch.",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip, group or MIDI input host.")],
                  undo: .none) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let id = try p.uuid("id")
             return .object(["id": .string(id.uuidString),
+                            "block": .stringOrNull(vm.find(id: id)?.instrumentBlock?.id.uuidString),
+                            "branches": .array((vm.find(id: id)?.instrumentsByBranch ?? []).map { .stringOrNull($0?.id.uuidString) }),
                             "instruments": .array(vm.chainInstruments(id).map { CommandAdapters.pluginPayload($0) })])
         }
 
         register("instrument.remove",
-                 summary: "Removes the virtual instrument from a MIDI clip, a group or a MIDI input's chain (its `host_id`). `plugin` removes only that one of several instruments played in parallel; without it, all go.",
+                 summary: "Removes the virtual instrument from a MIDI clip, a group or a MIDI input's chain (its `host_id`). `plugin` removes only that one of several instruments played in parallel; without it, all go. Their branches stay, empty (the branch itself goes with `plugin.set_voice`).",
                  params: [ParamSpec("id", "uuid", "Target MIDI clip, group or MIDI input host."),
                           ParamSpec("plugin", "uuid", required: false, "One instrument of several.")],
                  undo: .handled) { p in

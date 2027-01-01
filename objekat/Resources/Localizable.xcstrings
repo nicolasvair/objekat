@@ -12635,19 +12635,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A group that carries an instrument only takes empty MIDI clips: a sound cannot go in."
+            "value": "A MIDI group only takes empty MIDI clips: a sound cannot go in."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un grupo que lleva un instrumento solo recibe clips MIDI vacíos: un sonido no puede entrar."
+            "value": "Un grupo MIDI solo recibe clips MIDI vacíos: un sonido no puede entrar."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un groupe qui porte un instrument ne reçoit que des clips MIDI vides : un son ne peut pas y entrer."
+            "value": "Un groupe MIDI ne reçoit que des clips MIDI vides : un son ne peut pas y entrer."
           }
         }
       }
@@ -12658,19 +12658,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "An audio input cannot be set on a group that carries an instrument, nor under one."
+            "value": "An audio input does not go with a MIDI group: pick a MIDI input, or an audio group."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se puede conectar una entrada de audio a un grupo que lleva un instrumento, ni debajo de uno."
+            "value": "Una entrada de audio no va con un grupo MIDI: elige una entrada MIDI o un grupo de audio."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une entrée audio ne peut pas être branchée sur un groupe qui porte un instrument, ni sous lui."
+            "value": "Une entrée audio ne va pas avec un groupe MIDI : choisir une entrée MIDI, ou un groupe audio."
           }
         }
       }
@@ -12681,19 +12681,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A group that carries an instrument only takes empty MIDI clips: an aux object cannot go in."
+            "value": "A MIDI group only takes empty MIDI clips: an aux object cannot go in."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un grupo que lleva un instrumento solo recibe clips MIDI vacíos: un objeto aux no puede entrar."
+            "value": "Un grupo MIDI solo recibe clips MIDI vacíos: un objeto aux no puede entrar."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un groupe qui porte un instrument ne reçoit que des clips MIDI vides : un objet aux ne peut pas y entrer."
+            "value": "Un groupe MIDI ne reçoit que des clips MIDI vides : un objet aux ne peut pas y entrer."
           }
         }
       }
@@ -12704,19 +12704,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A chain has one instrument only: this clip or group already carries its own, or a group above it has one."
+            "value": "In a MIDI group, only the top group carries instruments: this clip or group has, or would get, its own."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Una cadena solo tiene un instrumento: este clip o grupo ya lleva el suyo, o un grupo por encima tiene uno."
+            "value": "En un grupo MIDI, solo el grupo superior lleva instrumentos: este clip o grupo tiene, o recibiría, el suyo."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un groupe n'a qu'un instrument par chaîne : ce clip ou ce groupe porte déjà le sien, ou un groupe au-dessus a le sien."
+            "value": "Dans un groupe MIDI, seul le groupe du haut porte des instruments : ce clip ou ce groupe a ou recevrait le sien."
           }
         }
       }
@@ -12727,19 +12727,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A consolidated object cannot go into a group that carries an instrument."
+            "value": "A consolidated object is a sound: it can neither go into a MIDI group nor become MIDI."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un objeto consolidado no puede entrar en un grupo que lleva un instrumento."
+            "value": "Un objeto consolidado es un sonido: no puede entrar en un grupo MIDI ni volverse MIDI."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un objet consolidé ne peut pas entrer dans un groupe qui porte un instrument."
+            "value": "Un objet consolidé est un son : il ne peut ni entrer dans un groupe MIDI, ni devenir MIDI."
           }
         }
       }
@@ -12750,19 +12750,180 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This group already sits under a group that carries an instrument: a chain has one instrument only."
+            "value": "This group is inside a MIDI group: the instrument goes on the top group."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este grupo ya está bajo un grupo que lleva un instrumento: una cadena solo tiene uno."
+            "value": "Este grupo está dentro de un grupo MIDI: el instrumento va en el grupo superior."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce groupe est déjà sous un groupe qui porte un instrument : il n'en a qu'un par chaîne."
+            "value": "Ce groupe est dans un groupe MIDI : l'instrument se pose sur le groupe du haut."
+          }
+        }
+      }
+    },
+    "groupType.audio": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio"
+          }
+        }
+      }
+    },
+    "groupType.audio.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio group: it takes sounds"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grupo de audio: recibe sonidos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groupe audio : il reçoit des sons"
+          }
+        }
+      }
+    },
+    "groupType.midi": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MIDI"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MIDI"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MIDI"
+          }
+        }
+      }
+    },
+    "groupType.midi.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MIDI group: its instruments play the MIDI clips inside it"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grupo MIDI: sus instrumentos tocan los clips MIDI que contiene"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groupe MIDI : ses instruments jouent les clips MIDI qu'il contient"
+          }
+        }
+      }
+    },
+    "groupType.refused.branchesLeft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group has several instrument branches: delete them to turn to audio."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este grupo tiene varias ramas de instrumento: elimínalas para pasar a audio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce groupe a plusieurs branches d'instrument : les supprimer pour passer en audio."
+          }
+        }
+      }
+    },
+    "groupType.refused.insideMIDIGroup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group is inside a MIDI group: it is MIDI as well."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este grupo está dentro de un grupo MIDI: también es MIDI."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce groupe est dans un groupe MIDI : il est MIDI lui aussi."
+          }
+        }
+      }
+    },
+    "groupType.refused.instrumentLeft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group carries an instrument: remove it to turn to audio."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este grupo lleva un instrumento: quítalo para pasar a audio."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce groupe porte un instrument : le retirer pour passer en audio."
           }
         }
       }
@@ -31535,6 +31696,29 @@
         }
       }
     },
+    "synoptic.input.noMidi": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No MIDI input"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ninguna entrada MIDI"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune entrée MIDI"
+          }
+        }
+      }
+    },
     "synoptic.input.none": {
       "extractionState": "manual",
       "localizations": {
@@ -31761,6 +31945,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Instrument"
+          }
+        }
+      }
+    },
+    "synoptic.instrument.emptyBranch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This branch has no instrument left: it is silent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta rama ya no tiene instrumento: está en silencio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette branche n'a plus d'instrument : elle est silencieuse"
           }
         }
       }
@@ -32129,6 +32336,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "MIDI"
+          }
+        }
+      }
+    },
+    "synoptic.midi.noHost": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No instrument on “%@”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ningún instrumento en «%@»"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun instrument dans « %@ »"
+          }
+        }
+      }
+    },
+    "synoptic.midi.playedBy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Played by %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocado por %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joué par %@"
           }
         }
       }

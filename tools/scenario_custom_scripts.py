@@ -324,7 +324,7 @@ def body(c):
     with open(path) as f:
         doc = json.load(f)
     cs = doc.get("customScripts", {}).get("probe", {})
-    check("H1 format 61, the binding saved", doc.get("version") == 61 and cs.get("enabled") is True
+    check("H1 format 62, the binding saved", doc.get("version") == 62 and cs.get("enabled") is True
           and cs.get("controls", {}).get("volume", {}).get("number") == 20
           and cs.get("controls", {}).get("pan", {}).get("address") == "/pan" and cs.get("oscPrefixes") == ["/tw/*"], cs)
     c.send("project.new")

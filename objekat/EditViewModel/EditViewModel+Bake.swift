@@ -149,7 +149,8 @@ extension EditViewModel {
                                         isEnabled: p.isEnabled,
                                         rack: PluginRack(voices: rack.voices.map { freshPlugins($0) },
                                                          wetDb: rack.wetDb,
-                                                         voiceMutes: rack.voiceMutes),
+                                                         voiceMutes: rack.voiceMutes,
+                                                         instrumentSlots: rack.instrumentSlots),
                                                          monoFold: p.monoFold).withTrims(of: p)
                 }
                 return ObjectPlugin(id: UUID(), name: p.name, manufacturer: p.manufacturer,

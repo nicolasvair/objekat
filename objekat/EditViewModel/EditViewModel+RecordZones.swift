@@ -171,15 +171,23 @@ extension EditViewModel {
         guard !isRecording else { return false }
         guard let item = find(id: id), Self.isRecordableZone(item) else { return false }
         if item.recordSource == source { return true }
-        // An AUDIO source on a zone that carries (or sits under) an instrument is refused (E5).
-        if case .audio = source, refusesAudioInput(on: id) { return false }
+        if let source, refusesInput(source, on: id) { return false }
         pushUndo()
         applyRecordSource(source, toGroup: id)
         return true
     }
 
+    /// An input gives its group its type: a card's is refused on a MIDI group, a MIDI one turns an audio group to MIDI when its
+    /// content allows it (M-MID-47).
+    private func refusesInput(_ source: RecordSource, on id: UUID) -> Bool {
+        switch source {
+        case .audio: return refusesAudioInput(on: id)
+        case .midi:  return refuseGroupInstrument(groupTypeRefusal(.midi, of: id))
+        }
+    }
+
     /// The change itself, for a caller that owns the undo point (a drop of several inputs makes ONE).
-    private func applyRecordSource(_ source: RecordSource?, toGroup id: UUID) {
+    func applyRecordSource(_ source: RecordSource?, toGroup id: UUID) {
         update(id: id) { o in o.recordSource = source }
         if source == nil { armedGroupIDs.remove(id); monitoredGroupIDs.remove(id) }
         syncArmedInputs()   // an armed zone changed input: the hidden tracks follow
@@ -309,7 +317,7 @@ extension EditViewModel {
         guard !chain.isNothing else { return }
         var instrumentName: String? = nil
         if let inst = chain.instrument, !refusesInstrument(on: id) {
-            update(id: id) { $0.instruments = [inst] }
+            update(id: id) { $0.placeInstrument(inst) }
             if let updated = find(id: id) { syncInstruments(updated) }
             refreshPassiveChains()
             instrumentName = inst.name
@@ -343,12 +351,12 @@ extension EditViewModel {
         guard !plans.isEmpty else { return (plans, groups) }
         if RecordZonePlanner.isRefused(plans) { refuseRecordDrop(plans); return (plans, groups) }
 
-        // An instrument group takes no audio source (E5): the whole drop is refused, whole, before any undo point.
+        // A MIDI group takes no audio input, and a MIDI input none of the content that forbids it: the whole drop is refused
+        // before any undo point.
         for (i, plan) in plans.enumerated() {
-            guard case .audio = refs[i] else { continue }
             switch plan {
             case .assign(let id):
-                if find(id: id)?.recordSource != refs[i], refusesAudioInput(on: id) { return (plans, groups) }
+                if find(id: id)?.recordSource != refs[i], refusesInput(refs[i], on: id) { return (plans, groups) }
             case .create(let start, let end, _):
                 var zone = SoundObject(startTime: start, duration: end - start, lane: displayLane + i,
                                        label: nil, kind: .group(children: [], isExpanded: false))

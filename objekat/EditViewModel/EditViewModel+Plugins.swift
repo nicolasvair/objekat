@@ -121,7 +121,7 @@ extension EditViewModel {
             return written
         }
         if find(id: hostID)?.isPicture == true { return false }
-        return update(id: hostID) { f(&$0.plugins); Self.settlingChannelPicks(&$0.plugins) }
+        return update(id: hostID) { f(&$0.plugins); Self.settlingChannelPicks(&$0.plugins); $0.settleInstrumentBranches() }
     }
 
     /// Every edit of a chain goes through here, so the cable picks are put back in order once it is done:
@@ -530,54 +530,54 @@ extension EditViewModel {
         }
     }
 
-    /// Assigns a virtual instrument to a MIDI clip or to a group (replacing any current one), then pushes it
-    /// to the engine. No effect on any other object.
-    func setInstrument(objectID: UUID, available: AvailablePlugin) {
+    /// Lays a virtual instrument on a MIDI clip or a group: in the branch `branch` of several, by default the first empty one, or in
+    /// place of the (first) one it has. The branch's effects stay (M-MID-49). No effect on any other object.
+    func setInstrument(objectID: UUID, available: AvailablePlugin, branch: Int? = nil) {
         // A MIDI input's chain holds an instrument too (inputs panel): no group rule applies to it.
         if case .midi? = inputHostKind(objectID) { setInputInstrument(hostID: objectID, available: available); return }
-        guard let obj = find(id: objectID), obj.isMIDI || obj.isGroup, engine != nil else { return }
-        // One instrument per chain, none below an instrument group, none over audio (E5): refused before the undo point.
-        if refusesInstrument(on: objectID) { return }
-        let inst = freshPlugin(available)      // its type's default preset, if one is set
-        pushUndo()
-        update(id: objectID) { $0.instruments = [inst] }
-        if let updated = find(id: objectID) { syncInstruments(updated) }
-        refreshPassiveChains()      // a host appeared: the FX of the sub-groups below it go passive
-        isDirty = true
+        changeInstruments(objectID) { [inst = freshPlugin(available)] in $0.placeInstrument(inst, inBranch: branch) }
     }
 
-    /// Adds an instrument BESIDE those already there: they all receive the object's notes and their outputs are
-    /// summed (a layer — a pad under a piano). The first instrument goes through `setInstrument`. A MIDI clip or a group;
-    /// a MIDI input's chain keeps one instrument. Same refusals as `setInstrument`, before the undo point.
+    /// Adds an instrument BESIDE those already there, on a branch of its own at 0 dB: they all receive the object's notes (M-MID-48).
+    /// The first one is laid on the common chain. A MIDI clip or a group; a MIDI input's chain keeps one instrument.
     func addInstrument(objectID: UUID, available: AvailablePlugin) {
+        changeInstruments(objectID) { [inst = freshPlugin(available)] in $0.addInstrument(inst) }
+    }
+
+    /// The one door of an instrument laid by hand, one undo step. The group rule is asked before it.
+    private func changeInstruments(_ objectID: UUID, _ change: (inout SoundObject) -> Void) {
         guard let obj = find(id: objectID), obj.isMIDI || obj.isGroup, engine != nil else { return }
-        if obj.instruments.isEmpty { setInstrument(objectID: objectID, available: available); return }
-        let inst = freshPlugin(available)
+        if refusesInstrument(on: objectID) { return }
         pushUndo()
-        update(id: objectID) { $0.instruments.append(inst) }
-        if let updated = find(id: objectID) { syncInstruments(updated) }
+        update(id: objectID) { change(&$0) }
+        instrumentsChanged(objectID)
+    }
+
+    /// The engine after the instruments of an object changed, its branches with them.
+    private func instrumentsChanged(_ objectID: UUID) {
+        if let updated = find(id: objectID) {
+            syncInstruments(updated)
+            if updated.instrumentBlock != nil { compileRack(objectID: objectID) }
+        }
+        refreshPassiveChains()      // a host may have appeared or gone: the FX of the sub-groups below it follow
         isDirty = true
     }
 
-    /// Removes ONE of the instruments of an object (the others keep playing). The last one = `removeInstrument`.
+    /// Removes ONE of the instruments of an object: its branch stays, with its effects (M-MID-49).
     func removeInstrument(objectID: UUID, pluginID: UUID) {
         guard let obj = find(id: objectID), obj.instruments.contains(where: { $0.id == pluginID }) else { return }
-        if obj.instruments.count == 1 { removeInstrument(objectID: objectID); return }
         pushUndo()
-        update(id: objectID) { $0.instruments.removeAll { $0.id == pluginID } }
-        if let updated = find(id: objectID) { syncInstruments(updated) }
-        isDirty = true
+        update(id: objectID) { $0.takeInstrument(pluginID) }
+        instrumentsChanged(objectID)
     }
 
-    /// Removes the instrument(s) of a MIDI clip or of a group (model + engine).
+    /// Removes the instrument(s) of a MIDI clip or of a group. Their branches stay.
     func removeInstrument(objectID: UUID) {
         if case .midi? = inputHostKind(objectID) { removeInputInstrument(hostID: objectID); return }
         guard find(id: objectID) != nil, engine != nil else { return }
         pushUndo()
-        update(id: objectID) { $0.instruments = [] }
-        engine?.removeInstrument(forObjectID: objectID.uuidString)
-        refreshPassiveChains()      // the host is gone: the FX below it come back
-        isDirty = true
+        update(id: objectID) { $0.takeAllInstruments() }
+        instrumentsChanged(objectID)
     }
 
     /// Toggles the bypass of a MIDI clip's INSTRUMENT. It does not live in the FX chain
@@ -643,7 +643,7 @@ extension EditViewModel {
     }
 
     /// Dragging an instrument onto another instrument slot — a MIDI clip's, a group's (E5), a MIDI input's — takes the place of
-    /// the target's instrument (a slot holds only one, @see setInstrument). The SOURCE is read by host: an object's slot or a
+    /// the target's instrument: the one of `branch` when it has several (@see setInstrument). The SOURCE is read by host: an object's slot or a
     /// MIDI input's (its popup in the Inputs tab). `copy` (⌥) leaves the original in place, otherwise the source ends up with no
     /// instrument — the same convention as `copyPlugin` / `movePlugin` for the FX chain; a MIDI input that loses its instrument
     /// stops being heard (nothing plays it any more). The instance's current state is captured along the way: the target
@@ -651,7 +651,7 @@ extension EditViewModel {
     /// No effect if the target takes none (the group rule is asked before the undo point; `pluginDropOutcome` already told
     /// the cursor).
     func transferInstrument(sourceObjectID: UUID, pluginID: UUID, targetObjectID: UUID,
-                            copy: Bool) {
+                            copy: Bool, branch: Int? = nil) {
         guard let engine,
               let inst = chainInstruments(sourceObjectID).first(where: { $0.id == pluginID }),
               sourceObjectID != targetObjectID else { return }
@@ -683,8 +683,8 @@ extension EditViewModel {
             if let chainKey = inputChains.midiKey(ofHost: sourceObjectID) {
                 takeInstrumentOffInput(chainKey: chainKey)
             } else {
-                // Only the instrument carried leaves: the others of a parallel set stay and play on.
-                update(id: sourceObjectID) { $0.instruments.removeAll { $0.id == pluginID } }
+                // Only the instrument carried leaves: the others of a parallel set stay and play on, its branch stays.
+                update(id: sourceObjectID) { $0.takeInstrument(pluginID) }
                 if let src = find(id: sourceObjectID) { syncInstruments(src) }
             }
         }
@@ -694,7 +694,7 @@ extension EditViewModel {
             inputChains.midi[key]?.instrument = placed
             syncInputChains()
         } else {
-            update(id: targetObjectID) { $0.instruments = [placed] }
+            update(id: targetObjectID) { $0.placeInstrument(placed, inBranch: branch) }
             // syncInstruments creates the engine instance: the link can only arm AFTER
             // (setPluginLinkGroup returns doing nothing if the key is not in the `_pluginMap`).
             if let updated = find(id: targetObjectID) { syncInstruments(updated) }
@@ -1168,7 +1168,8 @@ extension EditViewModel {
                                             isEnabled: p.isEnabled,
                                             rack: PluginRack(voices: rack.voices.map { copySeries($0, topLevel: false) },
                                                              wetDb: rack.wetDb,
-                                                             voiceMutes: rack.voiceMutes),
+                                                             voiceMutes: rack.voiceMutes,
+                                                             instrumentSlots: rack.instrumentSlots),
                                                              monoFold: p.monoFold).withTrims(of: p))
                 } else {
                     out.append(copyLeaf(p))

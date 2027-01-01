@@ -99,7 +99,10 @@ struct SynopticActions {
     var onBeginGainEdit: (() -> Void)? = nil
 
     // MIDI zone (a MIDI clip): the instrument at the head of the chain.
-    var onAddInstrument: (() -> Void)? = nil           // the '+' of the MIDI zone (empty, or one more in parallel)
+    /// The '+' of the MIDI zone: into the empty slot of a branch, or (nil) one more instrument, in parallel.
+    var onAddInstrument: ((_ branch: Int?) -> Void)? = nil
+    /// A group's choice, Audio or MIDI (M-MID-47).
+    var onSetGroupType: ((GroupType) -> Void)? = nil
     var onRemoveInstrument: ((UUID) -> Void)? = nil
     var onOpenInstrumentEditor: ((UUID) -> Void)? = nil
     // Bypassing the instrument — an action separate from `onToggleBypass`: the instrument does
@@ -109,8 +112,8 @@ struct SynopticActions {
     /// and the band: an instrument moves or copies in, anything else is refused. nil = no drag in flight to answer
     /// for (or the slot does not receive: the demo).
     var instrumentSlotDropOutcome: ((_ flags: NSEvent.ModifierFlags) -> PluginDropOutcome?)? = nil
-    /// An instrument let go on the slot: the host's instrument takes it (⌥ = a copy). nil = the slot does not receive.
-    var onInstrumentSlotDrop: ((_ payload: PluginDragPayload, _ flags: NSEvent.ModifierFlags) -> Void)? = nil
+    /// An instrument let go on the slot of a branch: it takes it (⌥ = a copy). nil = the slot does not receive.
+    var onInstrumentSlotDrop: ((_ payload: PluginDragPayload, _ flags: NSEvent.ModifierFlags, _ branch: Int) -> Void)? = nil
 
     // The 'audio file' zone (an audio clip): speed / semitones / bpm.
     var onSetSpeed: ((Double) -> Void)? = nil          // the new speed ratio
@@ -437,10 +440,22 @@ struct SynopticRecordInput: Equatable {
     /// What the menu lists, in two sections: the stereo pairs FIRST, then the monos ("None" last).
     let monoChoices: [SynopticRecordInputChoice]
     let stereoChoices: [SynopticRecordInputChoice]
-    /// The MIDI inputs the menu offers in a third section (the zone's source may be one of them).
+    /// What the zone's group takes: the menu lists its inputs only (I-MID-45).
+    var type: GroupType = .audio
+    /// The MIDI inputs the menu of a MIDI group offers (the zone's source may be one of them).
     var midiChoices: [SynopticMidiChoice] = []
     /// Set when the zone's source is a MIDI input (then `ref` is nil): the zone also shows its instrument row.
     var midi: SynopticMidiInput? = nil
+}
+
+/// The head line of a group: what it is, and what it takes (I-MID-44).
+struct SynopticGroupHead: Equatable {
+    let name: String
+    let type: GroupType
+    /// Why it cannot be of the other type; nil: it can.
+    var refusal: String? = nil
+    /// A sub-group of a MIDI group: who plays it, in full (I-MID-48).
+    var playedBy: String? = nil
 }
 
 /// A bus's 'infinite' option (a top-level aux / group), carried by the chain's head.

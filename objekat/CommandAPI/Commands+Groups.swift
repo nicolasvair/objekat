@@ -168,6 +168,26 @@ extension CommandRegistry {
             return tempoAnswer(vm, id)
         }
 
+        register("group.set_type",
+                 summary: "Turns a group to `audio` or `midi`. Its input of the other type is removed, its effects stay. `invalid_state` "
+                        + "with `details.reason`: to midi, its content forbids it (a sound, an aux, a consolidated object, another "
+                        + "instrument, at any depth); to audio, it still carries an instrument (`instrumentLeft`), several branches of "
+                        + "them (`branchesLeft`), or sits in a MIDI group (`insideMIDIGroup`).",
+                 params: [ParamSpec("id", "uuid", "Target group."), ParamSpec("type", "string", "'audio' or 'midi'.")],
+                 undo: .handled) { p in
+            let vm = try CommandContext.shared.requireViewModel()
+            let id = try p.uuid("id")
+            guard vm.groupType(of: id) != nil else {
+                throw CommandError(code: .not_found, message: "unknown group: \(id.uuidString)")
+            }
+            guard let type = GroupType(rawValue: try p.string("type")) else {
+                throw CommandError(code: .bad_params, message: "type: 'audio' or 'midi'")
+            }
+            guard !vm.isRecording else { throw CommandError(code: .invalid_state, message: "recording") }
+            if !vm.setGroupType(type, of: id), let why = vm.takeGroupInstrumentRefusal() { throw CommandRegistry.refusalError(why) }
+            return .object(["id": .string(id.uuidString), "type": .string(vm.groupType(of: id)?.rawValue ?? "")])
+        }
+
         register("group.reparent",
                  summary: "Moves objects into a group, at their current position.",
                  params: [ParamSpec("ids", "array<uuid>", "Objects to move in."),

@@ -28,7 +28,9 @@ extension EditViewModel {
         // Played by the group above it: the copy, which leaves that group, takes its instruments along.
         if source.instruments.isEmpty, source.isMIDI || source.isGroup,
            let host = ancestorChain(of: liveID).first(where: { $0.isGroup && !$0.instruments.isEmpty }) {
-            source.instruments = withCapturedPluginStates(host).instruments
+            let held = withCapturedPluginStates(host)
+            source.instruments = held.instruments
+            if let block = held.instrumentBlock { source.plugins.insert(block, at: 0) }
         }
         let copy = deepFreshCopy(Self.shiftingStarts(source, by: shift))
         let work = self.work

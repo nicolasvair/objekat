@@ -93,6 +93,8 @@ extension EditViewModel {
     static func isFXLinkEligible(_ p: ObjectPlugin) -> Bool {
         // A parallel block goes in WHOLE: its branches hold plugins, parallel blocks and the channel choices
         // of their cables (a choice in a branch is the bin's, every member's) — never a send's marker nor a bin.
+        // The instruments' branches belong to the object, no bin takes them.
+        if p.isInstrumentBlock { return false }
         if let rack = p.rack {
             return rack.voices.allSatisfy { $0.allSatisfy { $0.isChannelPick || isFXLinkEligible($0) } }
         }

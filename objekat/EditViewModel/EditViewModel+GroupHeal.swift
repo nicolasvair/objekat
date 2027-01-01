@@ -207,7 +207,8 @@ extension EditViewModel {
             return .notJointive
         }
         switch (l.kind, r.kind) {
-        case (.group, .group), (.aux, .aux): break
+        case (.group, .group):               if groupType(of: l.id) != groupType(of: r.id) { return .mixedKinds }
+        case (.aux, .aux):                   break
         case (.midiClip, .midiClip):         break
         case (.clip, .clip):
             guard l.isPicture == r.isPicture else { return .mixedKinds }
@@ -774,6 +775,7 @@ extension EditViewModel {
         if b.fxBlock != nil { return false }
         if let ra = a.rack {
             guard let rb = b.rack, ra.wetDb == rb.wetDb, ra.voiceMutes == rb.voiceMutes,
+                  ra.instrumentSlots == rb.instrumentSlots,
                   ra.voices.count == rb.voices.count else { return false }
             for (x, y) in zip(ra.voices, rb.voices)
             where !healPluginsEquivalent(x, y, map, ignoringState: ignoringState) { return false }

@@ -130,7 +130,7 @@ struct Session {
             return true;
         });
         for (auto& v : D->fx) printFx (v);
-        openTails (plan, [&] (int i) { for (auto& f : D->fx[(size_t) i]) if (f.kind == OP_FX_INSTRUMENT) return D->owned[(size_t) f.id]->getTailLengthSeconds(); return 0.0; });
+        openTails (plan, [&] (int i, auto&& say) { auto& l = D->fx[(size_t) i]; eachInstrument (l.data(), (int) l.size(), [&] (const OPFx& f) { say (D->owned[(size_t) f.id]->getTailLengthSeconds()); }); });
         const auto p = prints (plan); for (size_t i = 0; i < p.size(); ++i) plan.nodes[i].print = p[i];
         docs.push_back (D); return D;
     }
@@ -142,7 +142,7 @@ struct Session {
     // Ce qui donne des messages à celui du dessus : un clip MIDI, et chaque groupe sans instrument qui en contient un.
     static std::vector<char> emitters (const Doc& D) {
         auto& plan = D.plan; std::vector<char> e (plan.nodes.size());
-        for (size_t i = 0; i < e.size(); ++i) if (plan.nodes[i].kind == OP_MIDI) { e[i] = 1; for (int g = plan.nodes[i].parent; g >= 0 && ! e[(size_t) g] && plan.nodes[(size_t) g].kind == OP_GROUP && (plan.fx[(size_t) g].empty() || plan.fx[(size_t) g][0].kind != OP_FX_INSTRUMENT); g = plan.nodes[(size_t) g].parent) e[(size_t) g] = 1; }
+        for (size_t i = 0; i < e.size(); ++i) if (plan.nodes[i].kind == OP_MIDI) { e[i] = 1; for (int g = plan.nodes[i].parent; g >= 0 && ! e[(size_t) g] && plan.nodes[(size_t) g].kind == OP_GROUP && ! holdsInstrument (plan.fx[(size_t) g]); g = plan.nodes[(size_t) g].parent) e[(size_t) g] = 1; }
         return e;
     }
     // Le bloc d'une latence : celui de la carte, doublé jusqu'à l'atteindre. Chaque étage est ainsi un multiple des suivants.

@@ -171,6 +171,8 @@ struct SynopticNode: Identifiable, Equatable {
     /// A `.series` node: the channel choices written on its cables, by cable index (the number of cards
     /// before the pick — @see ChannelPicks.picks). Stereo = no entry.
     var cablePicks: [Int: MonoFold] = [:]
+    /// The parallel block of the INSTRUMENTS' branches: fed by the cards of the MIDI zone, one wire each (@see InstrumentBranches).
+    var isInstrumentBlock = false
 
     indirect enum Kind: Equatable {
         case plugin(SynopticPlugin)

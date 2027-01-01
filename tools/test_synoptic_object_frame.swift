@@ -92,7 +92,7 @@ struct Main {
             if let z = d.audioZone { check(z == head, "\(tag): the audio zone is the head rect") }
             if let z = d.midiZone {
                 check(z == head, "\(tag): the MIDI zone is the head rect")
-                if let s = d.instrumentSlot { check(samePixel(s.midX, f.midX) && f.contains(CGPoint(x: s.midX, y: f.minY)),
+                if let s = d.instrumentSlots.first { check(samePixel(s.midX, f.midX) && f.contains(CGPoint(x: s.midX, y: f.minY)),
                                                    "\(tag): the instrument card is centred in the frame") }
             }
             if let z = d.busHeadZone { check(z == head, "\(tag): the bus head is the head rect") }
@@ -123,6 +123,37 @@ struct Main {
             // the frame is as narrow as it can be: the widest of the chain + 2·fxPad, the head, the mixer
             let chainW = d.placement.cards.map(\.frame.maxX).max().map { $0 - d.placement.cards.map(\.frame.minX).min()! } ?? 0
             check(f.width >= chainW + 2 * SynopticLayout.fxPad - 1e-6, "\(tag): the frame holds the chain with its padding")
+        }
+        // A group's head line, the MIDI zone under it, one wire per instrument (I-MID-44, 46, 48)
+        do {
+            var block = SynopticNode.parallel([.series([b]), .series([]), .series([c])])
+            block.isInstrumentBlock = true
+            let root = SynopticNode.series([block, a])
+            func group(_ r: SynopticNode, midi: Bool, above: Bool = false, tempo: Bool = false) -> SynopticLayout.Diagram {
+                SynopticLayout.diagram(for: r, midi: midi, groupHead: true, playedAbove: above, mix: true, stems: true,
+                                       tempoRow: tempo, objectFrame: true)
+            }
+            let au = group(trunk, midi: false)
+            check(au.groupHead == au.sourcePill && au.midiZone == nil && au.instrumentSlots.isEmpty, "audio group: a head, no MIDI zone")
+            check(samePixel(group(trunk, midi: false, tempo: true).sourcePill.height, au.sourcePill.height + SynopticLayout.tempoRowH),
+                  "the group's own tempo: one more row in the head")
+            let one = group(trunk, midi: true)
+            check(one.midiZone!.minY > one.groupHead!.maxY && one.objectFrame!.contains(one.midiZone!), "MIDI group: the zone under the head, in the frame")
+            check(one.instrumentSlots.count == 1 && samePixel(one.instrumentSlots[0].midX, one.midiZone!.midX), "one instrument: one slot, centred")
+            let sub = group(trunk, midi: true, above: true)
+            check(sub.instrumentSlots.isEmpty && sub.midiZone!.height < one.midiZone!.height, "a sub-group: no slot, a short zone")
+            for (tag, d) in [("group", group(root, midi: true)), ("clip", object(root, midi: true))] {
+                let z = d.midiZone!, s = d.instrumentSlots
+                check(s.count == 3, "\(tag): a slot per branch, the empty one included")
+                check(s.allSatisfy { z.contains($0) }, "\(tag): the slots are in the zone")
+                check(zip(s, s.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 1e-6 }, "\(tag): the slots do not overlap")
+                let wires = d.placement.cables.filter { w in s.contains { samePixel($0.midX, w.from.x) } && samePixel(w.from.y, z.maxY) }
+                check(wires.count == 3 && wires.allSatisfy { samePixel($0.from.x, $0.to.x) && $0.to.y > $0.from.y }, "\(tag): one straight wire down from each")
+                check(d.placement.cards.allSatisfy { $0.frame.minY > z.maxY }, "\(tag): every effect is below the zone")
+                check(d.placement.inserts.allSatisfy { $0.plusRect.minY >= z.maxY - 1e-6 }, "\(tag): no '+' over the zone")
+                check(s.first.map { samePixel($0.midX, d.placement.cards.first { $0.plugin.name == "B" }!.frame.midX) } == true,
+                      "\(tag): an instrument stands over its effects")
+            }
         }
         // the frame's width follows the widest of its contents
         check(near(object(trunk, audio: false).objectFrame!.width, SynopticLayout.clipZoneW),
