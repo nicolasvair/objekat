@@ -1,6 +1,7 @@
 //! La fenêtre : gestes, clavier, menus. Aucune règle d'édition ici, elles sont dans `edit`.
 pub mod bench;
 mod paint;
+mod pointer;
 
 use crate::edit::{Edge, Editor, MovePlan};
 use crate::layout::{self, Layout, View, Zone};
@@ -46,10 +47,14 @@ pub struct App {
     gesture: Option<Gesture>,
     rename: Option<Rename>,
     menu_on: Option<Id>,
-    /// Point d'insertion : un instant et une ligne affichée. Les fichiers déposés y arrivent.
+    /// Point d'insertion : un instant et une ligne affichée.
     caret: (f64, i32),
     /// Fichiers déposés dont la durée n'est pas encore lue.
     dropped: Vec<Arc<PathBuf>>,
+    /// Où ils iront : choisi au moment du dépôt, pas à la fin de la lecture.
+    target: Target,
+    /// La souris pendant un glisser venu d'une autre application (`pointer`). `None` : le système ne la donne pas.
+    pub outside_pointer: Option<Pos2>,
     report: Report,
     message: String,
     show_report: bool,
@@ -58,6 +63,21 @@ pub struct App {
     size: egui::Vec2,
     times: Times,
     bench: Option<bench::Bench>,
+}
+
+/// Où arrive un fichier déposé.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Target {
+    time: f64,
+    row: i32,
+    container: Option<Id>,
+    lane: i32,
+    on_edge: bool,
+}
+
+fn is_project(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    ext.eq_ignore_ascii_case("objekat") || ext.eq_ignore_ascii_case("json")
 }
 
 /// Les dernières images, en millisecondes.
@@ -100,6 +120,8 @@ impl App {
             menu_on: None,
             caret: (0.0, 0),
             dropped: vec![],
+            target: Target::default(),
+            outside_pointer: None,
             report: Report::default(),
             message: "Déposez un projet ou un son sur la fenêtre.".into(),
             show_report: false,
@@ -187,10 +209,10 @@ impl App {
         let files: Vec<PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         for f in files {
-            let ext = f.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
-            if ext == "objekat" || ext == "json" {
+            if is_project(&f) {
                 self.open(&f);
             } else {
+                self.target = self.drop_target(ctx);
                 let f = Arc::new(f);
                 self.waves.get(&f);
                 self.dropped.push(f);
@@ -209,16 +231,72 @@ impl App {
         }
         let n = ready.len();
         if n > 0 {
-            // Toujours au premier niveau : une ligne prise dans un groupe ouvert donne la suivante.
-            let frame = layout::Frame::new(&self.ed.project.items, &self.layout, &self.ed.open, None);
-            let lane = frame.map_or(0, |f| f.lane(self.caret.1));
-            self.ed.add_clips(ready, self.caret.0, lane);
+            let t = self.target;
+            self.ed.add_clips(ready, t.time, t.container, t.lane);
         }
         self.message = if refused.is_empty() {
-            format!("{n} son(s) posé(s) au point d'insertion.")
+            format!("{n} son(s) posé(s).")
         } else {
             format!("{n} son(s) posé(s). Non lus : {}.", refused.join(", "))
         };
+    }
+
+    /// Sous la souris, aimanté ; au point d'insertion si le système ne dit pas où elle est.
+    fn drop_target(&self, ctx: &egui::Context) -> Target {
+        let origin = ctx.data(|d| d.get_temp::<Pos2>(UiId::unique("lignes"))).unwrap_or_default();
+        let lanes = Rect::from_min_size(origin, self.size);
+        let (time, row, on_edge) = match self.outside_pointer.filter(|p| lanes.contains(*p)) {
+            Some(p) => {
+                let at = p - origin;
+                let inverted = ctx.input(|i| i.modifiers.command);
+                let snap = self.ed.snap(&self.layout, &self.view, &HashSet::new(), inverted);
+                let l = snap.time(self.view.t(f64::from(at.x)).max(0.0));
+                (l.time, self.view.row(f64::from(at.y)).max(0), l.on_edge)
+            }
+            None => (self.caret.0, self.caret.1, false),
+        };
+        let container = self.layout.container_at(row, &HashSet::new()).map(|e| e.obj.id);
+        let frame = layout::Frame::new(&self.ed.project.items, &self.layout, &self.ed.open, container);
+        let lane = frame.as_ref().map_or(0, |f| f.lane(row));
+        Target { time, row: frame.map_or(row, |f| f.row(lane)), container, lane, on_edge }
+    }
+
+    /// Pendant le survol : un fantôme par fichier, à sa vraie longueur dès qu'elle est lue.
+    fn drop_ghosts(&mut self, ui: &Ui, lanes: Rect) {
+        let files: Vec<Option<PathBuf>> = ui.input(|i| i.raw.hovered_files.iter().map(|f| f.path.clone()).collect());
+        if files.is_empty() {
+            return;
+        }
+        // Le système n'envoie aucun mouvement pendant ce glisser : sans cela, le repère resterait sur place.
+        ui.ctx().request_repaint();
+        let p = ui.painter().with_clip_rect(lanes);
+        p.rect_stroke(lanes.shrink(2.0), 4.0, (2.0, egui::Color32::WHITE), egui::StrokeKind::Inside);
+        let note = |text| {
+            p.text(lanes.center(), Align2::CENTER_CENTER, text, FontId::proportional(20.0), egui::Color32::WHITE);
+        };
+        if files.iter().flatten().any(|f| is_project(f)) {
+            note("Ouvrir ce projet");
+            return;
+        }
+        let t = self.drop_target(ui.ctx());
+        if self.outside_pointer.is_none() {
+            note("Poser au point d'insertion");
+        }
+        let x = self.view.x(t.time);
+        let frame = layout::Frame::new(&self.ed.project.items, &self.layout, &self.ed.open, t.container);
+        for (i, f) in files.into_iter().enumerate() {
+            let length = match f.map(|f| self.waves.get(&Arc::new(f))) {
+                Some(Wave::Ready(w)) => w.duration * self.view.pps,
+                _ => 60.0,
+            };
+            let row = frame.as_ref().map_or(t.row, |f| f.row(t.lane + i as i32));
+            let y = self.view.y(row);
+            let r = rect_at(lanes.min, (x, (x + length).min(f64::from(self.size.x) + 10.0)), (y, y + self.view.block_h()));
+            let fill = egui::Color32::from_white_alpha(50);
+            p.rect(r, 2.0, fill, (1.0, egui::Color32::WHITE), egui::StrokeKind::Inside);
+        }
+        let c = if t.on_edge { egui::Color32::WHITE } else { egui::Color32::from_gray(130) };
+        p.vline(lanes.left() + x as f32, lanes.y_range(), (1.0, c));
     }
 
     // --- Clavier ---
@@ -465,11 +543,7 @@ impl App {
             },
             &mut self.waves,
         );
-        if ui.ctx().input(|i| !i.raw.hovered_files.is_empty()) {
-            let p = ui.painter();
-            p.rect_stroke(lanes.shrink(2.0), 4.0, (2.0, egui::Color32::WHITE), egui::StrokeKind::Inside);
-            p.text(lanes.center(), Align2::CENTER_CENTER, "Poser au point d'insertion", FontId::proportional(20.0), egui::Color32::WHITE);
-        }
+        self.drop_ghosts(ui, lanes);
     }
 
     fn scroll(&mut self, ui: &Ui, canvas: &egui::Response) {
@@ -636,6 +710,9 @@ impl eframe::App for Window {
     }
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        let dragging = ui.input(|i| !i.raw.hovered_files.is_empty() || !i.raw.dropped_files.is_empty());
+        let scale = ui.ctx().pixels_per_point();
+        self.app.outside_pointer = dragging.then(|| pointer::in_window(frame, scale)).flatten();
         self.app.ui(ui, frame.info().cpu_usage.map(|s| f64::from(s) * 1e3));
     }
 }

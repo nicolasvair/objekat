@@ -297,6 +297,17 @@ fn dropped_files_land_on_the_caret_and_a_project_opens() {
     assert_eq!((o.start, o.lane, o.duration), (9.0, 2, 0.5));
     assert!(b.app.message.contains("b.txt"));
 
+    // La souris est connue : sous elle, ici dans le groupe ouvert (ligne 2), aimanté au bord de 3 (2 s).
+    b.app.ed.toggle_open(&b.app.layout.clone(), 2);
+    b.app.ed.project.snap = true;
+    b.frame(vec![]);
+    b.app.outside_pointer = Some(b.at(2.03, 120.0));
+    b.input(RawInput { dropped_files: vec![drop(&sound)], ..Default::default() });
+    assert_eq!(b.app.target, Target { time: 2.0, row: 2, container: Some(2), lane: 0, on_edge: true });
+    b.app.outside_pointer = None;
+    b.frame(vec![]);
+    assert_eq!(b.app.layout.get(11).map(|e| (e.parent, e.obj.start)), Some((Some(2), 2.0)));
+
     let project = crate::generate::project(&dir, &crate::generate::Size { files: 1, ..crate::generate::SMALL }).unwrap();
     b.input(RawInput { dropped_files: vec![drop(&project)], ..Default::default() });
     b.frame(vec![]);

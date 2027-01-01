@@ -63,13 +63,15 @@ Aspect, confort des gestes, dépôt réel depuis le Finder : **non vus**.
 
 ## Différences entre les trois systèmes
 
-- **Dépôt de fichiers** : winit 0.30 ne donne **pas la position** du dépôt, sur aucun système. Les fichiers arrivent donc au
-  point d'insertion. Sous **Wayland**, winit 0.30 ne transmet aucun dépôt (XWayland requis).
+- **Dépôt de fichiers** : winit 0.30 ne donne pas la position. Elle est demandée au système (`ui/pointer.rs`, une fonction par
+  système) : les fichiers arrivent sous la souris, aimantés, avec un fantôme pendant le survol, y compris dans un groupe
+  ouvert. Vérifié par un vrai dépôt sous Linux/X11 ; sur Mac et Windows, seule la compilation l'est. Sous **Wayland**,
+  winit 0.30 ne transmet aucun dépôt (XWayland requis). winit 0.31, encore en bêta, règle les deux.
 - **⌃ clic sur Mac** n'est pas un clic droit pour winit ni egui : corrigé ici (`control_click`), à vérifier.
 - **Barre de menus** : dans la fenêtre partout. Sur Mac ce n'est donc pas celle du haut de l'écran.
 - **Touches mortes** : essayées sous X11. Sur Mac et Windows elles passent par la composition du système, simulée en test.
 - Rendu : Metal, Direct3D 12 ou Vulkan, choisi par wgpu, sans code à part. Linux demande un pilote Vulkan.
-- Le reste du code est commun : une seule ligne dépend du système (`cfg!(target_os = "macos")`).
+- Le reste du code est commun : seuls `ui/pointer.rs` et le ⌃ clic dépendent du système.
 
 ## Mesures
 

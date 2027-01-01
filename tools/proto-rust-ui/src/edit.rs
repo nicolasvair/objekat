@@ -303,7 +303,7 @@ impl Editor {
     }
 
     /// Plusieurs fichiers : même départ, une ligne chacun (I-TIM-44). Un seul pas d'annulation.
-    pub fn add_clips(&mut self, files: Vec<(PathBuf, f64)>, at: f64, lane: i32) -> bool {
+    pub fn add_clips(&mut self, files: Vec<(PathBuf, f64)>, at: f64, container: Option<Id>, lane: i32) -> bool {
         let mut items = self.project.items.clone();
         self.selection.clear();
         for (i, (path, duration)) in files.into_iter().enumerate() {
@@ -311,7 +311,8 @@ impl Editor {
             self.project.next_id += 1;
             let clip = Clip { path: Arc::new(path), offset: 0.0, file_duration: duration, speed: 1.0, reversed: false };
             let duration = duration.max(MIN_DURATION);
-            items.push(Arc::new(Object::new(id, at.max(0.0), duration, lane + i as i32, Kind::Clip(clip))));
+            let clip = Object::new(id, at.max(0.0), duration, lane + i as i32, Kind::Clip(clip));
+            insert(&mut items, container, Arc::new(clip));
             self.selection.insert(id);
         }
         self.commit(items)
@@ -584,7 +585,7 @@ mod tests {
         assert!(e.toggle_mute() && e.object(2).unwrap().muted);
         assert!(e.delete() && e.project.items.is_empty());
         e.undo();
-        assert!(e.add_clips(vec![("a.wav".into(), 2.0), ("b.wav".into(), 3.0)], -4.0, 5));
+        assert!(e.add_clips(vec![("a.wav".into(), 2.0), ("b.wav".into(), 3.0)], -4.0, None, 5));
         assert_eq!((e.project.items.len(), e.project.items[3].lane, e.project.items[3].start), (4, 6, 0.0));
         e.undo();
         assert!(e.project.items.len() == 2 && e.selection.is_empty());
