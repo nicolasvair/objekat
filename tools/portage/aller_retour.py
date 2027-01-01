@@ -28,9 +28,12 @@ def diff(a, b, at=""):
     if any(re.search(v, at) for v in VOULU): return []
     if isinstance(a, dict) and isinstance(b, dict):
         return [d for k in sorted(set(a) | set(b)) for d in diff(a.get(k, "(rien)"), b.get(k, "(rien)"), at + "/" + k)]
+    if at.endswith("/objectDefinitions") and isinstance(a, list) and isinstance(b, list):       # l'app Swift les écrit dans un ordre au hasard
+        a, b = (sorted(x, key=lambda d: d["id"]) for x in (a, b))
     if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
         return [d for i, (x, y) in enumerate(zip(a, b)) for d in diff(x, y, "%s/%d" % (at, i))]
     if isinstance(a, str) and isinstance(b, str) and at.endswith("/stateXML"):
+        if 'type="vst"' in a[:200] and 'type="vst"' in b[:200]: return []                         # un plugin chargé rend son état à lui : lot 4
         a, b = (re.sub(r"^<\?xml.*?\?>\s*", "", x).strip().replace("&#233;", "é") for x in (a, b))
     if isinstance(a, float) and re.search(r"/(pressure|bend|timbre)/", at): a, b = (struct.pack("f", x) for x in (a, b))   # un `Float` de Swift
     if isinstance(a, int) and isinstance(b, int) and a > 2 ** 53 - 1: a, b = float(a), float(b)                              # un nombre JSON de Swift

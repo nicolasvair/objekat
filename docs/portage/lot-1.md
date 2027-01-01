@@ -153,8 +153,10 @@ Plus tard, faute de commandes : `project_moved` (son, consolidés, onglets : lot
 | Scénarios | `api_addresses`, `project_roundtrip`, `save_failure` verts ; `save_failure` retouché, vert aussi sur l'app Swift (Debug) |
 | 2 501 objets | ouverture 0,02 s (plafond 0,2), 8 Mo au repos (plafond 150), 0 % de processeur ; app vide : 2 Mo |
 | Exécutable | 1,3 Mo |
+| Vrais projets (L1-6), sur des copies | 5 projets, formats 55, 57 et 59 : 0 différence, sauf le numéro de format ; mêmes réponses que l'app Swift |
 
-**Pas fait** : l'essai sur de vrais projets (L1-6), faute de dossier donné.
+La comparaison des deux apps laisse de côté l'état des plugins chargés, que l'app Swift leur redemande (lot 4), et l'ordre des consolidés,
+qu'elle écrit au hasard.
 
 Décisions prises en codant :
 
