@@ -227,7 +227,7 @@ def marks():
     l = pick(l)
     l2 = send("marker_lane.create", name="M"); l2 = pick(l2)
     m = act("marker.add", at=1.0, lane=l, name="x", again=False)
-    m = pick(m.get("marker") or {k: v for k, v in m.items() if k != "lane"})
+    m = m["marker"]
     act("marker.move", lane=l, marker=m, at=2.0)
     act("marker.rename", lane=l, marker=m, name="y")
     act("marker.set_color", lane=l, marker=m, color_index=3)

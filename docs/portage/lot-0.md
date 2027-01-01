@@ -1,6 +1,6 @@
 # Lot 0 : squelette, API, `--headless`, intégration continue
 
-1er janvier 2027. **Fait, à vérifier sur le Mac (point 8).** **Accepté par l'utilisateur le 1er janvier 2027** : plafonds et choix L0-1 à L0-4, tels que proposés. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+1er janvier 2027. **Fait, vérifié sur le Mac (point 9).** **Accepté par l'utilisateur le 1er janvier 2027** : plafonds et choix L0-1 à L0-4, tels que proposés. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 
 **Fini quand** `scenario_api_addresses.py` est vert (13/13) sur l'app Rust, lancé par la CI sous macOS et Linux, et que l'app
 compile et répond à `app.info` sous Windows.
@@ -119,7 +119,7 @@ Code : [`rust/`](../../rust/README.md). CI : `.github/workflows/portage-rust.yml
 |---|---|---|
 | `scenario_api_addresses.py` | **13/13** sur macOS et Linux ; 13/13 aussi sous Windows, lancé à titre indicatif (L0-4) | CI |
 | `app.info` | répond sur les trois systèmes, et sur la moitié Intel de l'app Mac (par Rosetta) | CI |
-| Les 8 commandes et les arguments du point 1 | mêmes champs, textes et codes d'erreur que le code Swift, **par lecture** : les deux apps n'ont pas été comparées en marche | 30 tests unitaires |
+| Les 8 commandes et les arguments du point 1 | mêmes champs, textes et codes d'erreur que le code Swift, et comparées en marche (point 9) | 30 tests unitaires, `verif_mac.py` |
 | Adresse par système, port et jeton (L0-1) | règles M-APP-05, 15 et 16 ; `objekat_cli.py` s'y connecte ; sans le jeton, refusé | tests, et CI sous Windows |
 | App Mac universelle, macOS 12, signée ad hoc | `tools/portage/app_mac.sh` ; à télécharger dans la CI (« Objekat-mac », 30 jours) | CI ; jamais lancée sous macOS 12 ni sur un vrai Intel |
 
@@ -130,11 +130,11 @@ Code : [`rust/`](../../rust/README.md). CI : `.github/workflows/portage-rust.yml
 - Deux apps lancées au même instant ne peuvent plus prendre la même adresse (un verrou, `objekat.lock`, dans le dossier de l'app).
 
 **Ce qui manque**
-- `project.save_as` écrit un projet vide au format 60, sans la notice `_readme` (facultative à la lecture). Relu par l'app Swift : pas essayé. La notice vient au lot 1.
+- `project.save_as` écrit un projet vide au format 60, sans la notice `_readme` (facultative à la lecture). L'app Swift l'ouvre sans rien en dire. La notice vient au lot 1.
 - Les travaux (`job.*`) existent et sont testés, mais aucune commande n'en ouvre : `job.status` répond `unknown_command`.
 - `build` vaut `?` dans l'app de la CI, qui n'a pas l'historique ; `app_mac.sh` le remplit sur un dépôt complet.
 
-**Mesures**, app vide, machines virtuelles de la CI. Aucune n'a été faite sur un vrai Mac, et l'app ne contient encore ni modèle, ni moteur, ni écran : à ne pas comparer à l'app actuelle.
+**Mesures**, app vide, machines virtuelles de la CI. Celles d'un vrai Mac sont au point 9. L'app ne contient encore ni modèle, ni moteur, ni écran : à ne pas comparer à l'app actuelle.
 
 | | macOS (arm64) | Linux | Plafond | En CI |
 |---|---|---|---|---|
@@ -147,7 +147,7 @@ Sous Windows : 0,5 Mo ; lancement, mémoire et repos ne sont pas mesurés (`mesu
 
 **Outils retouchés.** Un seul scénario : `scenario_api_addresses.py`, pour le rendre portable (dossiers, lancement et arrêt passent par
 `tools/app_launch.py`) ; ses 13 vérifications sont les mêmes. Aussi `objekat_cli.py`, dont tous les scénarios dépendent, `run_scenarios.py`
-(exécutable seul, `--liste`) et `mesure_app.py` (`--vide`, `--plafonds` ; sans eux, la mesure est la même). Aucun n'a été relancé sur l'app Swift.
+(exécutable seul, `--liste`) et `mesure_app.py` (`--vide`, `--plafonds` ; sans eux, la mesure est la même). Relancés sur l'app Swift : point 9.
 Les `/tmp` et `~/Library` en dur des autres scénarios sont laissés tels quels : chacun se retouche quand son lot le fait entrer dans la liste.
 
 **À trancher**
@@ -156,7 +156,7 @@ Les `/tmp` et `~/Library` en dur des autres scénarios sont laissés tels quels 
 |---|---|---|
 | L0-5 | Identifiant de l'app Mac en Rust ? | `org.labelpeche.objekat.rust`, déjà en place, pour ne pas se confondre avec l'app installée ; l'identifiant actuel au moment du remplacement. |
 
-## 8. À vérifier sur le Mac
+## 8. Les commandes de la vérification sur le Mac
 
 Aucune de ces commandes n'ouvre de fenêtre ni n'écrit dans les projets récents. `SWIFT` est l'app Swift compilée, `RUST` celle que fabrique la première ligne.
 
@@ -180,5 +180,37 @@ python3 tools/portage/verif_mac.py "$RUST" "$SWIFT"
 
 Si `empty_undo` ou `spec_mix` est rouge, le relancer avec les outils de `main` avant d'accuser les retouches.
 
-`verif_mac.py` n'a encore jamais tourné : un échec peut venir de lui. L'essai sur un Mac de GitHub est abandonné (machines saturées), rien
-n'y a été comparé. L'app Swift se compile avec Xcode 26.2 ; avec la 26.6, le compilateur renonce sur `RecordZoneOverlays.swift:90`.
+`spec_mix` demande une app Swift en **Debug** : il appelle `debug.export_keeps_solo`, absente en Release. L'app Swift se compile avec Xcode 26.2 ; avec la 26.6, le compilateur renonce sur `RecordZoneOverlays.swift:90`.
+
+## 9. Vérifié sur le Mac (1er janvier 2027)
+
+MacBook Pro M1 Pro (`MacBookPro18,3`), 16 Go, macOS 15.8.1, Xcode 26.2. Tout sans fenêtre, sans vraie carte. D'autres programmes tournaient.
+
+| Vérification | App Rust | App Swift |
+|---|---|---|
+| `scenario_api_addresses.py` | **13/13** | **13/13** |
+| `verif_mac.py`, les deux côte à côte | **tout est bon**, 33 vérifications, du premier coup : mêmes réponses, même projet vide, même langue ; l'app Swift ouvre le projet de l'app Rust | |
+| `empty_undo` | — | rouge, puis **502 vérifications, 0 échec** |
+| `spec_mix` | — | rouge en Release, **113 vérifications, 0 échec** en Debug |
+
+**Les deux rouges**, identiques avec les outils de `main` : ni les retouches ni l'app ne sont en cause.
+- `empty_undo` : `AttributeError: 'str' object has no attribute 'get'`. Le scénario lisait comme un objet l'identifiant que rend `marker.add`. Une ligne corrigée ici ; **`main` a toujours le défaut**.
+- `spec_mix` : `unknown command: debug.export_keeps_solo`. Cette commande n'est compilée qu'en Debug.
+
+**Mesures** (médiane de deux tours, Release)
+
+| | App Rust, vide | App Swift, vide | App Swift, 2 501 objets | Point 5 |
+|---|---|---|---|---|
+| Lancement | 0,02 s | 3,0 s | 3,1 s | 3,0 s |
+| Ouverture | — | — | 0,21 s | 0,21 s |
+| Mémoire au repos | 2,1 Mo | 27 Mo | 189 Mo | 27 et 195 Mo |
+| Mémoire en lecture | — | 28 Mo | 216 Mo | 220 Mo |
+| Processeur au repos | 0,00 % | 2,7 % | 11 % | 2,5 et 10 % |
+| Processeur en lecture | — | 2,7 % | 44 % | 38 % |
+| Taille | 1,2 Mo, universelle | 66 Mo, Apple Silicon seul | | 133 Mo, universelle |
+
+- App Rust : aucun plafond dépassé. Elle ne contient encore ni modèle, ni moteur, ni écran.
+- App Swift : proche du point 5, sauf le processeur en lecture, plus haut. Blocs en retard : 13 et 4. Cause non cherchée.
+- La commande de `CLAUDE.md`, en Release, ne compile que pour le processeur du Mac : d'où 66 Mo et non 133.
+
+**Pas vérifié** : macOS 12, un vrai Intel, l'app Swift avec sa fenêtre.
