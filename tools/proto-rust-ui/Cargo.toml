@@ -1,0 +1,19 @@
+[package]
+name = "objekat-proto-ui"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+description = "Prototype jetable : la timeline d'Objekat en Rust (egui/wgpu), lecture seule"
+
+[workspace]
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
+serde_json = "1"
+symphonia = { version = "0.6.1", default-features = false, features = ["wav", "aiff", "pcm", "flac", "mp3", "aac", "isomp4", "alac", "adpcm"] }
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2

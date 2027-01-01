@@ -1,0 +1,45 @@
+# Le prototype d'interface en Rust (tools/proto-rust-ui). Ne tourne que sur sa branche.
+name: proto-rust-ui
+on:
+  push:
+    branches: [proto/rust-ui, claude/proto-rust-ui]
+permissions:
+  contents: read
+concurrency:
+  group: proto-rust-ui-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: tools/proto-rust-ui
+jobs:
+  essais:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - run: rustup update stable --no-self-update && rustup default stable && rustc --version
+      - name: Essais sans fenêtre
+        run: cargo test --locked
+      - name: Binaire optimisé
+        run: cargo build --release --locked
+      - name: Projets synthétiques et rapport de lecture
+        run: |
+          cargo run --release --locked -- --generer gros "$RUNNER_TEMP/gros"
+          cargo run --release --locked -- --rapport "$RUNNER_TEMP/gros/projet.objekat.json"
+      # Indicatif : les machines d'essai n'ont pas de vrai GPU. Dit au moins si une fenêtre s'ouvre.
+      - name: Écran virtuel (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0
+      - name: Banc dans une vraie fenêtre (indicatif)
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          banc="cargo run --release --locked -- --banc $RUNNER_TEMP/gros/projet.objekat.json"
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1600x1000x24" $banc; else $banc; fi
