@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """P-16 : ce que coûte l'app. Même mesure pour l'app Swift et pour l'app Rust.
 
-    mesure_app.py EXECUTABLE_OU_APP --work DIR [--fenetre] [--tours 2] [--secondes 6] [--json FICHIER]
+    mesure_app.py EXECUTABLE_OU_APP --work DIR [--fenetre] [--tours 2] [--secondes 6] [--json FICHIER] [--vide] [--plafonds]
 
 Deux projets : vide, et 2 501 objets synthétiques (60 WAV, 36 lignes, sans plugin). Pour chacun, une instance neuve par tour :
 temps jusqu'à la première réponse de l'API, temps d'ouverture du projet, puis mémoire et processeur au repos et en lecture.
 Carte simulée (`--virtual-audio`) : aucun son, la vraie carte n'est pas ouverte. Sans `--fenetre`, rien n'est dessiné.
+`--vide` : sans ouvrir de projet ni lire, pour une app qui ne sait pas encore le faire. `--plafonds` : sort en erreur si la taille ou le
+processeur au repos dépasse son plafond (docs/portage/lot-0.md, point 5) ; les autres, qui dépendent de la machine, sont seulement comparés.
 Mémoire = empreinte (`phys_footprint`, celle du Moniteur d'activité) sur Mac, mémoire résidente ailleurs. 100 % = un cœur.
 """
 import argparse, ctypes, json, math, os, platform, random, shutil, statistics, struct, subprocess, sys, tempfile, time, wave
@@ -98,7 +100,7 @@ def sample(pid, seconds):
     return m1, peak, 100 * (c1 - c0) / (time.monotonic() - t0)
 
 
-def one_run(exe, project, seconds, window, log):
+def one_run(exe, project, seconds, window, log, play=True):
     sock = os.path.join("/tmp" if MAC else tempfile.gettempdir(), "obm%d.sock" % os.getpid())
     args = [exe, *([] if window else ["--headless"]), "--api", "--no-recent", "--virtual-audio", "--language=en", "--socket=" + sock]
     t0 = time.monotonic(); out = {}
@@ -117,6 +119,7 @@ def one_run(exe, project, seconds, window, log):
             out["census"] = c.send("perf.census")
         time.sleep(3)                                     # laisser retomber ce qui suit l'ouverture
         out["repos_mo"], _, out["repos_cpu"] = sample(p.pid, seconds)
+        if not play: c.close(); return out
         c.send("transport.seek", {"seconds": 10}); c.send("transport.play"); time.sleep(2)
         a = c.send("transport.state")
         out["lecture_mo"], out["lecture_pic_mo"], out["lecture_cpu"] = sample(p.pid, seconds)
@@ -133,23 +136,32 @@ def one_run(exe, project, seconds, window, log):
 def main():
     a = argparse.ArgumentParser(); a.add_argument("app"); a.add_argument("--work", required=True); a.add_argument("--fenetre", action="store_true")
     a.add_argument("--tours", type=int, default=2); a.add_argument("--secondes", type=float, default=6); a.add_argument("--json")
+    a.add_argument("--vide", action="store_true"); a.add_argument("--plafonds", action="store_true")
     o = a.parse_args(); bundle = os.path.abspath(o.app)
     exe = bundle + "/Contents/MacOS/objekat" if os.path.isdir(bundle) else bundle
     size = sum(os.lstat(os.path.join(d, f)).st_size for d, _, fs in os.walk(bundle) for f in fs) if os.path.isdir(bundle) else os.path.getsize(exe)
-    big = write_project(os.path.join(os.path.abspath(o.work), "gros"))
+    os.makedirs(o.work, exist_ok=True)
+    big = None if o.vide else write_project(os.path.join(os.path.abspath(o.work), "gros"))
     res = {"machine": platform.platform(), "fenetre": o.fenetre, "taille_mo": size / 1e6, "executable_mo": os.path.getsize(exe) / 1e6}
     print("app %.0f Mo, dont exécutable %.0f Mo" % (res["taille_mo"], res["executable_mo"]))
     with open(os.path.join(o.work, "app.log"), "w") as log:
-        for name, project in (("vide", None), ("2501 objets", big)):
+        for name, project in (("vide", None), ("2501 objets", big))[:1 if o.vide else 2]:
             runs = []
             for k in range(o.tours):
-                runs.append(one_run(exe, project, o.secondes, o.fenetre, log))
+                runs.append(one_run(exe, project, o.secondes, o.fenetre, log, not o.vide))
                 print("  %s, tour %d : %s" % (name, k + 1, "  ".join("%s %.2f" % (q, v) for q, v in runs[-1].items() if isinstance(v, float))), flush=True)
             keys = [q for q, v in runs[0].items() if isinstance(v, float)]
             res[name] = {"mediane": {q: statistics.median(r[q] for r in runs) for q in keys}, "tours": runs}
             print("%-12s %s" % (name, "  ".join("%s %.2f" % kv for kv in res[name]["mediane"].items())), flush=True)
     if o.json:
         with open(o.json, "w") as f: json.dump(res, f, ensure_ascii=False, indent=1)
+    if o.plafonds:
+        vide, over = res["vide"]["mediane"], 0
+        for name, value, limit, hard in (("taille, Mo", res["taille_mo"], 80, True), ("processeur au repos, %", vide["repos_cpu"], 1, True),
+                                         ("lancement, s", vide["lancement_s"], .5, False), ("mémoire au repos, Mo", vide["repos_mo"], 30, False)):
+            over += hard and value > limit
+            print("%-24s %8.2f  plafond %-4s %s" % (name, value, limit, ("ok" if value <= limit else "DÉPASSÉ") + ("" if hard else " (indicatif)")))
+        sys.exit(1 if over else 0)
 
 
 if __name__ == "__main__":

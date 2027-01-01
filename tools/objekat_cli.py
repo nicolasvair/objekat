@@ -6,7 +6,9 @@ Standard library only, no dependency: this file must stay copyable as it is
 into any Python 3 environment.
 
 The protocol is JSON-lines over a UNIX socket: one JSON request per line, one JSON
-response per line. This script is as much the usage documentation as it is the tool.
+response per line. On Windows the address is a `.port` file instead: a local port and a token,
+on two lines; the token is the first line to send, and the app answers it {"ok": true}.
+This script is as much the usage documentation as it is the tool.
 
     # what the app can do (the API describes itself)
     ./objekat_cli.py help
@@ -42,18 +44,29 @@ import os
 import socket
 import sys
 
-DEFAULT_SOCKET = os.path.expanduser(
-    "~/Library/Application Support/Objekat/objekat.sock"
-)
+ADDRESS_EXT = ".port" if os.name == "nt" else ".sock"
+
+
+def app_folder(env=os.environ):
+    """The app's folder, where the addresses are; `env` = the environment of the app."""
+    home = env.get("HOME") or os.path.expanduser("~")
+    if os.name == "nt":
+        return os.path.join(env.get("LOCALAPPDATA") or os.path.expanduser("~\\AppData\\Local"), "Objekat")
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library/Application Support/Objekat")
+    return os.path.join(env.get("XDG_DATA_HOME") or os.path.join(home, ".local/share"), "Objekat")
+
+
+DEFAULT_SOCKET = os.path.join(app_folder(), "objekat" + ADDRESS_EXT)
 
 
 def open_apps(folder=None):
     """Every OBJEKAT that answers: [{"socket", "name", "build", "project_name"…}], the usual address first."""
     folder = folder or os.path.dirname(DEFAULT_SOCKET)
     names = [n for n in (os.listdir(folder) if os.path.isdir(folder) else [])
-             if n == "objekat.sock" or (n.startswith("objekat-") and n.endswith(".sock"))]
+             if n == "objekat" + ADDRESS_EXT or (n.startswith("objekat-") and n.endswith(ADDRESS_EXT))]
     apps = []
-    for name in sorted(names, key=lambda n: (n != "objekat.sock", n)):
+    for name in sorted(names, key=lambda n: (n != "objekat" + ADDRESS_EXT, n)):
         path = os.path.join(folder, name)
         try:
             with ObjekatClient(path, timeout=5.0) as client:
@@ -86,6 +99,16 @@ class ObjekatClient:
     # -- life cycle ------------------------------------------------------
 
     def connect(self):
+        if os.name == "nt" or self.socket_path.endswith(".port"):
+            with open(self.socket_path, encoding="ascii") as handle:
+                port, token = handle.read().split()
+            self._sock = socket.create_connection(("127.0.0.1", int(port)), self.timeout)
+            self._sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self._sock.sendall(token.encode("ascii") + b"\n")
+            if not json.loads(self._read_line()).get("ok"):
+                self.close()
+                raise ConnectionRefusedError("the token of %s was refused" % self.socket_path)
+            return self
         self._sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._sock.settimeout(self.timeout)
         self._sock.connect(self.socket_path)
@@ -237,7 +260,7 @@ def main(argv):
         epilog="The command's parameters are passed as --key value.",
     )
     parser.add_argument("command", nargs="?", help="the command name (e.g. transport.play)")
-    parser.add_argument("--socket", default=DEFAULT_SOCKET, help="path of the UNIX socket")
+    parser.add_argument("--socket", default=DEFAULT_SOCKET, help="address of the app (UNIX socket, or .port file)")
     parser.add_argument("--list", action="store_true", help="list the open apps, with their project and socket")
     parser.add_argument("--batch", metavar="FILE.jsonl", help="replay a file of commands")
     parser.add_argument("--compact", action="store_true", help="output on a single line")

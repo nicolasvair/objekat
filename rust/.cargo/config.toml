@@ -1,0 +1,3 @@
+# M-APP-01 : macOS 12. Lu par cargo quand on le lance depuis rust/.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "12.0"

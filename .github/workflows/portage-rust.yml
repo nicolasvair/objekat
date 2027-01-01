@@ -1,0 +1,93 @@
+# Le portage en Rust (docs/plan_portage_rust.md). Ne tourne que sur ses branches.
+name: portage-rust
+on:
+  push:
+    branches: [portage/rust, claude/portage-rust]
+    paths: ['rust/**', 'tools/*.py', 'tools/portage/**', '.github/workflows/portage-rust.yml']
+permissions:
+  contents: read
+concurrency:
+  group: portage-rust-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  PYTHONUTF8: 1
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        working-directory: rust
+        run: rustup update stable --no-self-update && rustup default stable && rustc --version
+      - name: Mise en forme (Linux)
+        if: runner.os == 'Linux'
+        working-directory: rust
+        run: cargo fmt --check
+      - name: Relecture automatique
+        working-directory: rust
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        working-directory: rust
+        run: cargo test --locked
+
+      - name: App (Linux, Windows)
+        if: runner.os != 'macOS'
+        working-directory: rust
+        run: |
+          cargo build --release --locked -p objekat
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          echo "APP=rust/target/release/objekat${exe:-}" >> "$GITHUB_ENV"
+      - name: App universelle (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          tools/portage/app_mac.sh livraison
+          echo "APP=livraison/Objekat.app" >> "$GITHUB_ENV"
+
+      - name: app.info
+        run: python3 tools/portage/essai_app_info.py "$APP" name=objekat
+      - name: app.info, moitié Intel (macOS, par Rosetta)
+        if: runner.os == 'macOS'
+        run: |
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            printf '#!/bin/sh\nexec arch -x86_64 "%s/%s/Contents/MacOS/objekat" "$@"\n' "$PWD" "$APP" > intel.sh; chmod +x intel.sh
+            python3 tools/portage/essai_app_info.py ./intel.sh name=objekat
+          else echo "::warning::Rosetta absent : la moitié Intel n'a pas été lancée"; fi
+
+      - name: Scénarios attendus verts
+        if: runner.os != 'Windows'
+        run: python3 tools/run_scenarios.py --app "$APP" --work "$RUNNER_TEMP/scenarios" --liste tools/portage/scenarios.json
+      # L0-4 : sous Windows, les scénarios ne comptent qu'au lot 1. Celui-ci est lancé pour savoir.
+      - name: Scénario des adresses (Windows, indicatif)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: python3 tools/scenario_api_addresses.py "$APP"
+      - name: Journal des scénarios
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP"/scenarios/logs/* || true
+
+      # Bloquants : la taille et le processeur au repos. Le lancement et la mémoire d'une machine virtuelle sont indicatifs.
+      - name: Taille et repos
+        if: runner.os != 'Windows'
+        run: python3 tools/portage/mesure_app.py "$APP" --work "$RUNNER_TEMP/mesure" --vide --plafonds
+      - name: Taille (Windows)
+        if: runner.os == 'Windows'
+        run: ls -l "$APP"
+
+      # Un zip fait ici : upload-artifact perd les droits d'exécution.
+      - name: Emballer l'app Mac
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent "$APP" Objekat-mac.zip
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Objekat-mac
+          path: Objekat-mac.zip
+          retention-days: 30

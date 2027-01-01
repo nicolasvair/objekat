@@ -17,6 +17,11 @@ A `--headless` launch asks for it with `--api`.
 
 **Socket**: `~/Library/Application Support/Objekat/objekat.sock`, or `--socket=<path>`.
 
+**Rust app, on the other systems** (M-APP-15): on Linux, the same socket in `$XDG_DATA_HOME/Objekat` (default `~/.local/share/Objekat`).
+On Windows, `%LOCALAPPDATA%\Objekat\objekat.port`, a text file of two lines: a port on `127.0.0.1`, and a token. Connect to the port and
+send the token as the first line; the app answers `{"ok":true}`, then the protocol below applies. A wrong first line gets an error and
+the connection closes. A `--socket=` path ending in `.port` takes this form on every system. `tools/objekat_cli.py` handles both.
+
 **Several apps open**: each has its own socket and never touches another's. The first one has the usual address; the
 next ones take `objekat-<pid>.sock` in the same folder. A script launched from an app receives that app's address
 (`OBJEKAT_SOCKET`). From outside, `tools/objekat_cli.py --list` lists the open apps with their project and socket. An

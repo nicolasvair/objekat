@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """One API address per open app (M-APP-13). Headless instances on a throwaway HOME.
-Not covered: a windowed app quitting, which deletes its own file (a signal leaves it, the next app sweeps it).
+Not covered: a windowed app quitting, which deletes its own file (with the Swift app, a signal leaves it, the next app sweeps it).
 
-    python3 tools/scenario_api_addresses.py <objekat binary>
+    python3 tools/scenario_api_addresses.py <objekat binary, or objekat.app>
 """
-import os, shutil, signal, subprocess, sys, tempfile, time
+import os, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import app_launch
 import objekat_cli as cli
 
 BIN = sys.argv[1]
-HOME = tempfile.mkdtemp(prefix="obja", dir="/tmp")  # short: a socket path holds 103 bytes
-FOLDER = os.path.join(HOME, "Library/Application Support/Objekat")
-USUAL = os.path.join(FOLDER, "objekat.sock")
-ENV = dict(os.environ, HOME=HOME, CFFIXED_USER_HOME=HOME)
+HOME = app_launch.temp_dir("obja")
+ENV = app_launch.home_env(HOME)
+FOLDER = app_launch.app_folder(ENV)
+USUAL = app_launch.address(FOLDER)
 procs, results = [], []
 
 
@@ -22,14 +23,13 @@ def check(name, ok, info=""):
 
 
 def launch(*more):
-    p = subprocess.Popen([BIN, "--headless", "--api", "--no-audio", "--no-recent", *more],
-                         env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    p = app_launch.launch(BIN, "--no-audio", *more, env=ENV)
     procs.append(p)
     return p
 
 
 def pid_path(p):
-    return os.path.join(FOLDER, "objekat-%d.sock" % p.pid)
+    return app_launch.address(FOLDER, p.pid)
 
 
 def info(path, seconds=90):
@@ -44,17 +44,15 @@ def info(path, seconds=90):
             time.sleep(0.2)
 
 
-def stop(p, sig=signal.SIGTERM):
-    p.send_signal(sig)
-    p.wait(20)
+stop = app_launch.stop
 
 
 try:
     a = launch()
-    check("the first app has the usual address", (info(USUAL) or {}).get("api_socket", "").endswith("/objekat.sock"))
+    check("the first app has the usual address", os.path.basename((info(USUAL) or {}).get("api_socket", "")) == os.path.basename(USUAL))
     inode = os.stat(USUAL).st_ino
     b, c = launch(), launch()
-    check("the second has its own", (info(pid_path(b)) or {}).get("api_socket", "").endswith("-%d.sock" % b.pid))
+    check("the second has its own", os.path.basename((info(pid_path(b)) or {}).get("api_socket", "")) == os.path.basename(pid_path(b)))
     check("the third too", info(pid_path(c)) is not None)
     check("the first one's file is untouched", os.stat(USUAL).st_ino == inode)
 
@@ -77,8 +75,8 @@ try:
     e = launch()
     check("the usual address, free again, goes to the next app", info(USUAL) is not None)
 
-    stop(c, signal.SIGKILL)
-    stop(e, signal.SIGKILL)
+    stop(c, kill=True)
+    stop(e, kill=True)
     check("a crash leaves both files", os.path.exists(USUAL) and os.path.exists(pid_path(c)))
     f = launch()
     check("the next app takes the usual address over", info(USUAL) is not None)

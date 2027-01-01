@@ -1,0 +1,6 @@
+{
+ "_": "Scénarios attendus verts sur l'app Rust, par système. La CI échoue si l'un rougit ; la liste ne fait que grandir.",
+ "macos": ["api_addresses"],
+ "linux": ["api_addresses"],
+ "windows": []
+}

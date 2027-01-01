@@ -1,0 +1,8 @@
+[package]
+name = "objekat-systeme"
+description = "Ce qui change d'un système à l'autre : dossiers, adresse de l'API, signaux"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
