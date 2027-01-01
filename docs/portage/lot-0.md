@@ -174,19 +174,11 @@ python3 tools/scenario_api_addresses.py "$SWIFT"
 python3 tools/run_scenarios.py --app "$SWIFT" --work /tmp/scenarios api_addresses empty_undo spec_mix
 python3 tools/portage/mesure_app.py "$SWIFT" --work /tmp/mesure-swift
 
-# 3. La langue du système, sans --language : elle doit être la même des deux côtés
-for app in "$RUST" "$SWIFT"; do
-  "$app/Contents/MacOS/objekat" --headless --api --no-audio --no-recent --socket=/tmp/o.sock & pid=$!
-  for i in $(seq 60); do python3 tools/objekat_cli.py --socket /tmp/o.sock app.info 2>/dev/null && break; sleep 0.5; done
-  kill $pid; wait $pid; rm -f /tmp/o.sock
-done
-
-# 4. Un projet vide écrit par l'app Rust s'ouvre dans l'app Swift
-"$RUST/Contents/MacOS/objekat" --headless --api --no-recent --socket=/tmp/o.sock & pid=$!
-sleep 1; python3 tools/objekat_cli.py --socket /tmp/o.sock project.save_as --path /tmp/essai-rust/Vide.objekat; kill $pid; wait $pid
-"$SWIFT/Contents/MacOS/objekat" --headless --api --no-audio --no-recent --socket=/tmp/o.sock --project=/tmp/essai-rust/Vide.objekat & pid=$!
-for i in $(seq 60); do python3 tools/objekat_cli.py --socket /tmp/o.sock project.get_state 2>/dev/null && break; sleep 0.5; done
-kill $pid; wait $pid; rm -f /tmp/o.sock
+# 3. Les deux apps côte à côte : mêmes réponses, même projet vide, même langue, et l'app Swift ouvre le projet de l'app Rust
+python3 tools/portage/verif_mac.py "$RUST" "$SWIFT"
 ```
 
 Si `empty_undo` ou `spec_mix` est rouge, le relancer avec les outils de `main` avant d'accuser les retouches.
+
+`verif_mac.py` n'a encore jamais tourné : un échec peut venir de lui. L'essai sur un Mac de GitHub est abandonné (machines saturées), rien
+n'y a été comparé. L'app Swift se compile avec Xcode 26.2 ; avec la 26.6, le compilateur renonce sur `RecordZoneOverlays.swift:90`.
