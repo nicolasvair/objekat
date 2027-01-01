@@ -1,7 +1,7 @@
 // The tunings an extension brings, and where they put the hand (`Shared/Tuning.swift`).
 //
 //     swiftc -parse-as-library ../objekat/Shared/Tuning.swift test_tuning.swift \
-//         -o /tmp/ttun && /tmp/ttun scripts/just-intervals/tunings.json
+//         -o /tmp/ttun && /tmp/ttun scripts/just-intervals/tunings.json scripts/just-intervals/intervals.json
 import Foundation
 
 @main struct Main {
@@ -27,11 +27,16 @@ import Foundation
               && near(PitchGridMode.hertz(pitch: 60), 261.6256) && near(PitchGridMode.hertz(pitch: 57, bend: 12), 440)
               && abs(PitchGridMode.hertz(pitch: 64, bend: -0.1369) - 261.6256 * 5 / 4) < 0.01)
 
-        let fifth = JustIntervals.all.first { $0.ratio == "3/2" }!.semitones
-        check("a true fifth above, below, two octaves up", near(JustIntervals.nearest(to: 67.1, from: 60), 60 + fifth)
-              && near(JustIntervals.nearest(to: 53.1, from: 60), 60 - fifth) && near(JustIntervals.nearest(to: 91, from: 60), 84 + fifth))
-        check("an octave, just under and just over", near(JustIntervals.nearest(to: 71.8, from: 60), 72) && near(JustIntervals.nearest(to: 72.2, from: 60), 72))
-        check("at the note itself: no line there, the nearest is a third", near(abs(JustIntervals.nearest(to: 60.1, from: 60) - 60), 3.1564))
+        let intervals = try JustInterval.read(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
+        check("the extension's intervals, the simplest ratio first", intervals.map(\.ratio) == ["2/1", "3/2", "4/3", "5/3", "5/4", "7/4", "6/5", "8/5"])
+        check("... in semitones", intervals.map { ($0.semitones * 100).rounded() / 100 } == [12, 7.02, 4.98, 8.84, 3.86, 9.69, 3.16, 8.14])
+        check("... named in each language", intervals[1].name.shown(in: "fr") == "Quinte" && intervals[1].name.shown(in: "de") == "Fifth")
+        func refusedIntervals(_ ratios: [String]) -> Bool {
+            let json = try! JSONSerialization.data(withJSONObject: ["intervals": ratios.map { ["name": "X", "ratio": $0] }])
+            return (try? JustInterval.read(json)) == nil
+        }
+        check("none, twice the same, no ratio, under 1: refused", refusedIntervals([]) && refusedIntervals(["3/2", "3/2"]) && refusedIntervals(["abc"])
+              && refusedIntervals(["2/3"]) && !refusedIntervals(["3/2"]))
 
         func refused(_ ratios: [String]) -> Bool {
             let json = try! JSONSerialization.data(withJSONObject: ["tunings": [["id": "x", "name": "X", "ratios": ratios]]])

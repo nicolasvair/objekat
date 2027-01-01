@@ -1774,6 +1774,8 @@ final class EditViewModel {
     /// The pitch grid of the MPE clips, and its snap (@see `pitchGridMode`, `setPitchGrid`). The project's, like the time's: no undo.
     var pitchGridChoice: PitchGridMode? = nil
     var pitchSnapEnabled: Bool = true
+    /// The ratio of the true interval chosen; nil = none. Kept with the two above, its extension there or not (@see `justInterval`).
+    var justRatio: String? = nil
     /// The MIDI sequences the takes of a recording made through a loop look through (format 37, @see
     /// `MidiSequenceWindow`). IMMUTABLE once recorded, outside the undo (a snapshot's clip may name a sequence the
     /// live model no longer uses: it stays here until the project closes). Replaced on every load; the file keeps

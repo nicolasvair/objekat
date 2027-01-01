@@ -74,7 +74,7 @@ import Foundation
         let pressed = G(kind: .pressure, scale: BeatScale(pxPerBeat: 100), pxPerUnit: 60, traces: [onE])
         // c: a note on C4 that rises a semitone over its two beats, selected; `onE` is tuned to it.
         let c = G.Trace(noteID: b, start: 1, length: 2, points: [P(t: 0, v: 0), P(t: 2, v: 1)], y0: 0, pitch: 60)
-        let tuned = G(kind: .bend, scale: BeatScale(pxPerBeat: 100), pxPerUnit: 10, traces: [onE, c], guide: b)
+        let tuned = G(kind: .bend, scale: BeatScale(pxPerBeat: 100), pxPerUnit: 10, traces: [onE, c], guide: b, just: 12 * log2(1.25))
         func green(_ v: Double, _ beat: Double, snap: Bool = true) -> Double { Double(tuned.rounded(onE, v, atBeat: beat, fine: false, snap: snap)) }
         check("a true third over the note selected", near(green(-0.2, 1), -0.13686) && near(green(-0.2, 0), -0.13686))
         check("... which follows its curve, and holds after its end", near(green(0.8, 3), 0.86314) && near(green(0.8, 9), 0.86314))

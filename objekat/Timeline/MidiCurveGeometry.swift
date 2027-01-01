@@ -51,8 +51,10 @@ struct MidiCurveGeometry {
     /// The pitch grid shown, when it is not the whole semitones: the bend of its line nearest to `bend`, for a note's `pitch`, at a
     /// beat of the clip.
     var line: ((_ pitch: Int, _ bend: Double, _ beat: Double) -> Double)? = nil
-    /// The one note selected, whose true intervals are drawn: the others snap to them too (I-MID-39).
+    /// The one note selected, whose true interval is drawn: the others snap to it too (I-MID-39).
     var guide: UUID? = nil
+    /// The size of the interval drawn round it, in semitones; nil = none.
+    var just: Double? = nil
 
     static let pointGrab = 8.0
     static let lineGrab = 6.0
@@ -162,13 +164,13 @@ struct MidiCurveGeometry {
     }
 
     /// What the hand sets on this note, at a beat of the clip. `snap`: the bend goes to the nearest line of the pitch grid (I-MID-28),
-    /// or of the true intervals of the note selected, which win at the same distance.
+    /// or of the true interval of the note selected, which wins at the same distance.
     func rounded(_ tr: Trace, _ v: Double, atBeat beat: Double, fine: Bool, snap: Bool) -> Float {
         guard snap, kind == .bend else { return Self.rounded(v, kind, fine: fine) }
         var to = line?(tr.pitch, v, beat) ?? v.rounded()
-        if let guide, guide != tr.noteID, let g = trace(guide) {
-            let just = JustIntervals.nearest(to: Double(tr.pitch) + v, from: height(g, atBeat: beat)) - Double(tr.pitch)
-            if abs(just - v) <= abs(to - v) + 1e-9 { to = just }
+        if let just, let guide, guide != tr.noteID, let g = trace(guide) {
+            let root = height(g, atBeat: beat) - Double(tr.pitch), near = v < root ? root - just : root + just
+            if abs(near - v) <= abs(to - v) + 1e-9 { to = near }
         }
         return Self.rounded(v, kind, fine: fine, line: to)
     }

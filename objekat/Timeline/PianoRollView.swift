@@ -337,7 +337,7 @@ struct PianoRollView: View {
             }
 
             if editsBend {
-                if guideID != nil { justLines }
+                if guideID != nil, let just = viewModel.justInterval { justLines(just) }
                 noteMarks
                 MidiCurveLayer(viewModel: viewModel, object: object, geo: bendCurves,
                                width: width, height: noteAreaHeight, hands: curveHands, onSeekToTime: onSeekToTime)
@@ -384,7 +384,7 @@ struct PianoRollView: View {
                               // On its number's row, wherever the block is.
                               rect(for: n) == nil ? nil : rowTop(ofPitch: n.pitch).map { trace(n, .bend, y0: $0 + rowHeight / 2) } },
                           line: reference.map { r in { r.tuning.nearest(pitch: $0, bend: $1, at: r.time($2)) } }
-                              ?? tuningGrid.map { grid in { pitch, bend, _ in grid.nearest(pitch: pitch, bend: bend) } }, guide: guideID)
+                              ?? tuningGrid.map { grid in { pitch, bend, _ in grid.nearest(pitch: pitch, bend: bend) } }, guide: guideID, just: viewModel.justInterval?.semitones)
     }
 
     private func bandCurves(_ kind: MidiNoteCurveKind) -> MidiCurveGeometry {
@@ -433,44 +433,63 @@ struct PianoRollView: View {
         ctx.stroke(lines, with: .color(.primary.opacity(0.5)), lineWidth: 0.75)
     }
 
-    // MARK: The true intervals of the note selected (I-MID-38)
+    // MARK: The true interval of the note selected (I-MID-38)
 
-    /// The one note whose intervals are drawn, which the others are tuned to.
+    /// The one note whose interval is drawn, which the others are tuned to.
     private var guideID: UUID? {
         guard editsBend, selectedIDs.count == 1, let id = selectedIDs.first, let n = object.midiNotes.first(where: { $0.id == id }) else { return nil }
         return rect(for: n) == nil ? nil : id
     }
 
-    private var justLines: some View {
+    private func justLines(_ interval: JustInterval) -> some View {
         PerceivedCanvas { [geo = bendCurves, height = noteAreaHeight] ctx, size in
             guard let guide = geo.guide, let tr = geo.trace(guide) else { return }
             let x0 = geo.x(tr, 0), x1 = geo.x(tr, tr.length), path = geo.path(tr)
             guard let first = path.first, let last = path.last else { return }
             let start = geo.height(tr, atBeat: tr.start)
-            // The words stand before the note, or after it when it starts at the left; two columns, for the rows are close.
+            // The words stand before the note, or after it when it starts at the left.
             let before = x0 > 44
-            for octave in 0...10 {
-                for (i, step) in JustIntervals.all.enumerated() {
-                    for side in [1.0, -1.0] {
-                        let up = side * (step.semitones + 12 * Double(octave)), row = Int((start + up).rounded())
-                        // Drawn against the row it falls in: cropped, the rows do not follow each other.
-                        guard (0...127).contains(row), let top = rowTop(ofPitch: row) else { continue }
-                        let y = top + rowHeight / 2 - (start + up - Double(row)) * rowHeight, dy = y - first.y
-                        var line = Path()
-                        line.move(to: CGPoint(x: 0, y: y))
-                        line.addLines([CGPoint(x: 0, y: y)] + path.map { CGPoint(x: $0.x, y: $0.y + dy) } + [CGPoint(x: size.width, y: last.y + dy)])
-                        let box = line.boundingRect
-                        guard box.maxY >= 0, box.minY <= height else { continue }
-                        ctx.stroke(line, with: .color(.green.opacity(step.semitones == 12 ? 0.9 : 0.6)), lineWidth: step.semitones == 12 ? 1.25 : 1)
-                        guard rowHeight >= 8 else { continue }
-                        let column = Double(i % 2) * 20 + 3
-                        ctx.draw(Text(verbatim: step.ratio).font(.system(size: 8, weight: .medium)).foregroundColor(.green),
-                                 at: CGPoint(x: before ? x0 - column : x1 + column, y: (before ? y : last.y + dy) - 4), anchor: before ? .trailing : .leading)
-                    }
-                }
+            for up in [interval.semitones, -interval.semitones] {
+                let row = Int((start + up).rounded())
+                // Drawn against the row it falls in: cropped, the rows do not follow each other.
+                guard (0...127).contains(row), let top = rowTop(ofPitch: row) else { continue }
+                let y = top + rowHeight / 2 - (start + up - Double(row)) * rowHeight, dy = y - first.y
+                var line = Path()
+                line.move(to: CGPoint(x: 0, y: y))
+                line.addLines([CGPoint(x: 0, y: y)] + path.map { CGPoint(x: $0.x, y: $0.y + dy) } + [CGPoint(x: size.width, y: last.y + dy)])
+                let box = line.boundingRect
+                guard box.maxY >= 0, box.minY <= height else { continue }
+                ctx.stroke(line, with: .color(.green.opacity(0.9)), lineWidth: 1.25)
+                guard rowHeight >= 8 else { continue }
+                ctx.draw(Text(verbatim: interval.ratio).font(.system(size: 8, weight: .medium)).foregroundColor(.green),
+                         at: CGPoint(x: before ? x0 - 3 : x1 + 3, y: (before ? y : last.y + dy) - 4), anchor: before ? .trailing : .leading)
             }
         }
         .allowsHitTesting(false)
+    }
+
+    /// One interval at a time, or none; each with its ratio and its size in semitones. Nothing without an extension that brings some.
+    @ViewBuilder private var justControl: some View {
+        let chosen = viewModel.justInterval, language = Localization.current
+        if !viewModel.justIntervals.isEmpty {
+            HStack(spacing: 2) {
+                Text(L("pianoRoll.just")).font(.system(size: 9)).foregroundStyle(.white.opacity(0.55))
+                SelectorChip(title: chosen?.name.shown(in: language) ?? L("pianoRoll.just.none"), height: 16) { [viewModel] in
+                    let now = viewModel.justInterval
+                    return [.choice(L("pianoRoll.just.none"), isOn: now == nil) { viewModel.setJustInterval(nil) }, .divider]
+                        + viewModel.justIntervals.map { i in
+                            let size = i.semitones.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: language)))
+                            return .choice(L("pianoRoll.just.entry", i.name.shown(in: language), i.ratio, size), isOn: i == now) {
+                                viewModel.setJustInterval(i.ratio)
+                            }
+                        }
+                }
+                .fixedSize()
+                .environment(\.colorScheme, .dark)
+                .help(L("pianoRoll.just.help"))
+            }
+            .fixedSize()
+        }
     }
 
     // MARK: Frequencies (I-MID-37)
@@ -726,6 +745,7 @@ struct PianoRollView: View {
 
             if object.mpe {
                 gridControl
+                justControl
                 tuningControl
             }
 

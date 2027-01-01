@@ -581,6 +581,7 @@ extension EditViewModel {
         timeLocked = false          // and free in time — @see ProjectDocument.timeLocked
         pitchGridChoice = nil
         pitchSnapEnabled = true
+        justRatio = nil
         projectURL = nil
         newerFormatVersion = nil
         projectName = L("project.untitled")

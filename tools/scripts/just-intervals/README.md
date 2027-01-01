@@ -14,6 +14,12 @@ selector, then bend each one: it snaps to the lines (⌘ lets go, ⇧ is finer).
 | Just, natural seventh | the same, with the seventh of the harmonics (7/4), very low: sevenths that melt into the chord |
 | Pythagorean | made of true fifths only: melodies, open fifths; its thirds are tense |
 
+## One interval round a note
+
+Under an MPE clip, the « interval » selector beside the grid chooses one true interval, or none: octave, fifth, fourth, sixths,
+thirds, natural seventh, from the simplest ratio to the least, each with its size in semitones. Select one note: two green lines
+show where that interval is, above it and below it, and the other notes snap there when bent.
+
 ## Tune the reference
 
 In the « Tuning » menu of an MPE clip that is the *reference* of the project, « Tune… » opens a panel; what it does is seen and
@@ -57,6 +63,17 @@ Extensions menu, or relaunch. To remove it, delete the link and reload: a projec
 
 `id` is what the projects record: never change it once published. `name` is a string, or one per language. `ratios`: twelve,
 one per semitone from the reference note up, the first `1/1`, each within half a semitone of its step.
+
+## The contract: bringing other intervals
+
+`"intervals": "intervals.json"` in a `manifest.json`; no `executable` is needed for that either. The file:
+
+```json
+{ "intervals": [ { "ratio": "3/2", "name": { "en": "Fifth", "fr": "Quinte" } } ] }
+```
+
+The selector keeps their order and works out the semitones. `ratio`: above 1, once each; it is what the projects record. Two
+extensions that bring the same ratio: the first in alphabetical order names it.
 
 ## The contract: another way to tune
 

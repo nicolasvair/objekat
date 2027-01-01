@@ -36,6 +36,9 @@ extension CommandRegistry {
                         .object(["id": .string(t.id), "name": .string(t.name.shown(in: Localization.current)),
                                  "degrees": .array(t.degrees.map { .object(["ratio": .string($0.ratio), "cents": .number($0.deviation * 100)]) })])
                     }),
+                    "intervals": .array(plugin.intervals.map {
+                        .object(["ratio": .string($0.ratio), "name": .string($0.name.shown(in: Localization.current)), "semitones": .number($0.semitones)])
+                    }),
                     "image_effect": plugin.manifest.image_effect.map { .object(["language": .string($0.language)]) } ?? .null,
                 ])
             })])
@@ -183,10 +186,12 @@ extension CommandRegistry {
         register("midi.pitch_grid",
                  summary: "The pitch grid of the MPE clips in the piano roll, as its selector and its snap button set it, for the "
                         + "project: what is drawn, and what a bend set by hand holds to. Changes no sound; outside the undo. A "
-                        + "parameter left out stays as it is. Answers the mode in force and `snap`; 'intervals' needs a tuning "
+                        + "parameter left out stays as it is. Answers the mode in force, `snap` and `just` (null = none); 'intervals' needs a tuning "
                         + "(`extension.tuning.set`), 'reference' a clip that is one (`midi.set_tuning_role`).",
                  params: [ParamSpec("mode", "string", required: false, "semitones | intervals | reference | frequencies"),
-                          ParamSpec("snap", "bool", required: false, "false = the hand is free.")]) { p in
+                          ParamSpec("snap", "bool", required: false, "false = the hand is free."),
+                          ParamSpec("just", "string", required: false, "The true interval drawn above and below the note selected: the "
+                                    + "ratio of one an extension brings (`intervals` of `extension.list`), or 'none'.")]) { p in
             let vm = try CommandContext.shared.requireViewModel()
             let mode = try p.optionalString("mode").map { text in
                 guard let mode = PitchGridMode(rawValue: text) else {
@@ -200,8 +205,14 @@ extension CommandRegistry {
                 }
                 return mode
             }
+            let just = try p.optionalString("just")
+            guard just == nil || just == "none" || vm.justIntervals.contains(where: { $0.ratio == just }) else {
+                throw CommandError(code: .not_found, message: "no extension brings the interval '\(just ?? "")'")
+            }
             vm.setPitchGrid(mode, snap: try p.bool("snap", or: vm.pitchSnapEnabled))
-            return .object(["mode": .string(vm.pitchGridMode.rawValue), "snap": .bool(vm.pitchSnapEnabled)])
+            if let just { vm.setJustInterval(just == "none" ? nil : just) }
+            return .object(["mode": .string(vm.pitchGridMode.rawValue), "snap": .bool(vm.pitchSnapEnabled),
+                            "just": .stringOrNull(vm.justInterval?.ratio)])
         }
 
         register("extension.data.get",

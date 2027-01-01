@@ -10726,19 +10726,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "its tunings cannot be read: %@"
+            "value": "its tunings or intervals cannot be read: %@"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "no se pueden leer sus afinaciones: %@"
+            "value": "no se pueden leer sus afinaciones o intervalos: %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "ses accords ne se lisent pas : %@"
+            "value": "ses accords ou ses intervalles ne se lisent pas : %@"
           }
         }
       }
@@ -22860,6 +22860,98 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aimanter les courbes de hauteur à la grille (⌘ : l’inverse, ⇧ : fin et libre)"
+          }
+        }
+      }
+    },
+    "pianoRoll.just": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "interval"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "intervalo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "intervalle"
+          }
+        }
+      }
+    },
+    "pianoRoll.just.entry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ · %3$@ semitones"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ · %3$@ semitonos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$@ · %3$@ demi-tons"
+          }
+        }
+      }
+    },
+    "pianoRoll.just.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The true interval drawn in green above and below the selected note. The sound does not change."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El intervalo justo trazado en verde por encima y por debajo de la nota seleccionada. El sonido no cambia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’intervalle juste tracé en vert au-dessus et en dessous de la note sélectionnée. Le son ne change pas."
+          }
+        }
+      }
+    },
+    "pianoRoll.just.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ninguno"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun"
           }
         }
       }

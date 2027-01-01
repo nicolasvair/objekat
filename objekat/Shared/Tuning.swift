@@ -35,6 +35,13 @@ nonisolated struct Tuning: Equatable, Sendable {
     /// Twelve, from the reference note up.
     var degrees: [Degree]
 
+    /// "3/2" -> 1.5; nil = not a ratio.
+    fileprivate static func value(_ ratio: String) -> Double? {
+        let parts = ratio.split(separator: "/", omittingEmptySubsequences: false).compactMap { Double($0) }
+        guard parts.count == 2, parts[0] > 0, parts[1] > 0, parts.allSatisfy(\.isFinite) else { return nil }
+        return parts[0] / parts[1]
+    }
+
     static func read(_ data: Data) throws -> [Tuning] {
         struct File: Decodable {
             struct One: Decodable { var id: String; var name: Name; var ratios: [String] }
@@ -46,9 +53,8 @@ nonisolated struct Tuning: Equatable, Sendable {
         return try file.tunings.map { t in
             guard t.ratios.count == 12 else { throw Failure.unreadable("\(t.id): 12 ratios") }
             return Tuning(id: t.id, name: t.name, degrees: try t.ratios.enumerated().map { i, text in
-                let parts = text.split(separator: "/", omittingEmptySubsequences: false).compactMap { Double($0) }
-                guard parts.count == 2, parts[0] > 0, parts[1] > 0, parts.allSatisfy(\.isFinite) else { throw Failure.unreadable("\(t.id): \(text)") }
-                let away = 12 * log2(parts[0] / parts[1]) - Double(i)
+                guard let value = value(text) else { throw Failure.unreadable("\(t.id): \(text)") }
+                let away = 12 * log2(value) - Double(i)
                 // Past half a step it would be its neighbour's.
                 guard abs(away) <= 0.5, i > 0 || abs(away) < 1e-9 else { throw Failure.unreadable("\(t.id): \(text)") }
                 return Degree(ratio: text, deviation: away)
@@ -57,17 +63,26 @@ nonisolated struct Tuning: Equatable, Sendable {
     }
 }
 
-/// The true intervals round one note (I-MID-38): above, below, and at every octave of each.
-nonisolated enum JustIntervals {
-    static let all: [(ratio: String, semitones: Double)] = [(6, 5), (5, 4), (4, 3), (3, 2), (8, 5), (5, 3), (7, 4), (2, 1)].map {
-        ("\($0.0)/\($0.1)", 12 * log2(Double($0.0) / Double($0.1)))
-    }
+/// A true interval an extension brings, drawn round one note, above and below (I-MID-38). Known by its ratio.
+nonisolated struct JustInterval: Equatable, Sendable {
+    /// "3/2".
+    var ratio: String
+    var name: Tuning.Name
+    var semitones: Double
 
-    /// The interval height nearest to `height`, both in semitones, counted from a note at `root`.
-    static func nearest(to height: Double, from root: Double) -> Double {
-        let away = abs(height - root), side: Double = height < root ? -1 : 1, octave = max(0, (away / 12).rounded(.down) * 12)
-        let steps = all.flatMap { [octave + $0.semitones, octave + $0.semitones - 12] }.filter { $0 > 1e-9 }
-        return root + side * (steps.min { abs($0 - away) < abs($1 - away) } ?? 12)
+    /// In the order of the file, which is the selector's.
+    static func read(_ data: Data) throws -> [JustInterval] {
+        struct File: Decodable {
+            struct One: Decodable { var name: Tuning.Name; var ratio: String }
+            var intervals: [One]
+        }
+        let file: File
+        do { file = try JSONDecoder().decode(File.self, from: data) } catch { throw Tuning.Failure.unreadable(error.localizedDescription) }
+        guard !file.intervals.isEmpty, Set(file.intervals.map(\.ratio)).count == file.intervals.count else { throw Tuning.Failure.unreadable("intervals: ratios") }
+        return try file.intervals.map { one in
+            guard let value = Tuning.value(one.ratio), value > 1 else { throw Tuning.Failure.unreadable(one.ratio) }
+            return JustInterval(ratio: one.ratio, name: one.name, semitones: 12 * log2(value))
+        }
     }
 }
 
@@ -89,6 +104,8 @@ nonisolated struct PitchGridSettings: Codable, Equatable, Sendable {
     var mode: String? = nil
     /// Absent = on.
     var snap: Bool? = nil
+    /// The ratio of the `JustInterval` drawn round the note selected. Absent = none; one no extension brings is kept, and not drawn.
+    var just: String? = nil
 }
 
 /// A tuning laid on a reference note (0 = C … 11 = B).

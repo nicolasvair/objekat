@@ -1,0 +1,12 @@
+{
+  "intervals": [
+    {"ratio": "2/1", "name": {"en": "Octave", "fr": "Octave", "es": "Octava"}},
+    {"ratio": "3/2", "name": {"en": "Fifth", "fr": "Quinte", "es": "Quinta"}},
+    {"ratio": "4/3", "name": {"en": "Fourth", "fr": "Quarte", "es": "Cuarta"}},
+    {"ratio": "5/3", "name": {"en": "Major sixth", "fr": "Sixte majeure", "es": "Sexta mayor"}},
+    {"ratio": "5/4", "name": {"en": "Major third", "fr": "Tierce majeure", "es": "Tercera mayor"}},
+    {"ratio": "7/4", "name": {"en": "Natural seventh", "fr": "Septième naturelle", "es": "Séptima natural"}},
+    {"ratio": "6/5", "name": {"en": "Minor third", "fr": "Tierce mineure", "es": "Tercera menor"}},
+    {"ratio": "8/5", "name": {"en": "Minor sixth", "fr": "Sixte mineure", "es": "Sexta menor"}}
+  ]
+}

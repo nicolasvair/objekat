@@ -21,7 +21,7 @@ struct ExtensionManifest: Codable, Sendable {
 
     /// The executable to launch, a path RELATIVE to the script's folder. An absolute path, or one
     /// that climbs back up (`..`), is refused: the manifest describes its own folder, it has no
-    /// business naming a binary elsewhere on the machine. Absent only when `image_effect` or `tunings` is there.
+    /// business naming a binary elsewhere on the machine. Absent only when `image_effect`, `tunings` or `intervals` is there.
     var executable: String?
 
     /// Arguments common to every menu entry.
@@ -56,6 +56,8 @@ struct ExtensionManifest: Codable, Sendable {
 
     /// A file of the folder: the true heights of the twelve degrees, drawn by the piano roll (M-CTL-18). No program needed.
     var tunings: String?
+    /// A file of the folder: the true intervals the piano roll draws round a note (@see JustInterval).
+    var intervals: String?
 
     struct ImageEffect: Codable, Sendable {
         /// What the projects call it: never changes once published.
@@ -103,6 +105,7 @@ struct AppExtension: Identifiable, Sendable {
 
     /// Read once, with the manifest.
     var tunings: [Tuning] = []
+    var intervals: [JustInterval] = []
 
     var entries: [ExtensionManifest.MenuEntry] {
         if manifest.executable == nil { return [] }
@@ -270,7 +273,7 @@ final class ExtensionRegistry {
         var plugin = AppExtension(folder: folder, manifest: manifest)
         let fm = FileManager.default
 
-        guard manifest.executable != nil || manifest.image_effect != nil || manifest.tunings != nil else {
+        guard manifest.executable != nil || manifest.image_effect != nil || manifest.tunings != nil || manifest.intervals != nil else {
             plugin.unavailableReason = L("extension.error.nothing")
             return plugin
         }
@@ -300,10 +303,14 @@ final class ExtensionRegistry {
                 L("extension.error.missingCommands", missing.joined(separator: ", "))
             return plugin
         }
-        if let path = manifest.tunings {
-            do {
+        if manifest.tunings != nil || manifest.intervals != nil {
+            func data(_ path: String) throws -> Data {
                 guard let url = file(path, in: folder) else { throw Tuning.Failure.unreadable(path) }
-                plugin.tunings = try Tuning.read(Data(contentsOf: url))
+                return try Data(contentsOf: url)
+            }
+            do {
+                if let path = manifest.tunings { plugin.tunings = try Tuning.read(data(path)) }
+                if let path = manifest.intervals { plugin.intervals = try JustInterval.read(data(path)) }
             } catch {
                 var why = error.localizedDescription
                 if case .unreadable(let said)? = error as? Tuning.Failure { why = said }

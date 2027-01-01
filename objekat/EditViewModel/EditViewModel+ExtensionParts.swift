@@ -191,8 +191,24 @@ extension EditViewModel {
         if let snap, snap != pitchSnapEnabled { pitchSnapEnabled = snap; isDirty = true }
     }
 
+    /// The true intervals the extensions bring, in their order; of two with the same ratio, the first.
+    var justIntervals: [JustInterval] {
+        ExtensionRegistry.shared.plugins.filter(\.isAvailable).flatMap(\.intervals).reduce(into: []) { all, i in
+            if !all.contains(where: { $0.ratio == i.ratio }) { all.append(i) }
+        }
+    }
+
+    /// The one drawn round the note selected, and held to by the hand.
+    var justInterval: JustInterval? { justRatio.flatMap { ratio in justIntervals.first { $0.ratio == ratio } } }
+
+    /// By its ratio; nil = none. No undo, as for the grid.
+    func setJustInterval(_ ratio: String?) {
+        if ratio != justRatio { justRatio = ratio; isDirty = true }
+    }
+
     var pitchGridSettings: PitchGridSettings? {
-        pitchGridChoice == nil && pitchSnapEnabled ? nil : .init(mode: pitchGridChoice?.rawValue, snap: pitchSnapEnabled ? nil : false)
+        pitchGridChoice == nil && pitchSnapEnabled && justRatio == nil ? nil
+            : .init(mode: pitchGridChoice?.rawValue, snap: pitchSnapEnabled ? nil : false, just: justRatio)
     }
 
     /// nil = none. One undo step. Choosing one shows it.
