@@ -167,7 +167,9 @@ impl Object {
                 let mut out = String::new();
                 for c in order {
                     if out.chars().count() > 40 {
-                        out.push('…');
+                        if !out.ends_with('…') {
+                            out.push('…');
+                        }
                         break;
                     }
                     if !out.is_empty() {

@@ -22,6 +22,8 @@ struct Frame {
 }
 
 pub struct Bench {
+    /// 1, ou 3 : le même parcours en trois fois moins d'images.
+    stride: u32,
     /// Le premier tour se fait pendant que les sons se lisent ; le second, tout chargé.
     pass: usize,
     phase: usize,
@@ -34,12 +36,14 @@ pub struct Bench {
     drawn: Option<usize>,
     frames: [Vec<Frame>; 2],
     adapter: String,
+    window: String,
     built: Instant,
 }
 
 impl Bench {
-    pub fn new(adapter: String) -> Self {
+    pub fn new(adapter: String, short: bool) -> Self {
         Self {
+            stride: if short { 3 } else { 1 },
             pass: 0,
             phase: 0,
             i: 0,
@@ -50,6 +54,7 @@ impl Bench {
             drawn: None,
             frames: [vec![], vec![]],
             adapter,
+            window: String::new(),
             built: Instant::now(),
         }
     }
@@ -72,7 +77,8 @@ impl Bench {
     }
 
     /// Prépare la vue de l'image suivante ; `true` quand tout est joué.
-    pub fn step(&mut self, view: &mut View, layout: &Layout, size: Vec2) -> bool {
+    pub fn step(&mut self, view: &mut View, layout: &Layout, size: Vec2, scale: f32) -> bool {
+        self.window = format!("timeline de {:.0} × {:.0} points, échelle {scale}", size.x, size.y);
         let (w, h) = (f64::from(size.x), f64::from(size.y));
         self.drawn = None;
         if !self.started {
@@ -97,19 +103,21 @@ impl Bench {
             }
             return false;
         }
-        let n = PHASES[self.phase].1;
+        let n = PHASES[self.phase].1 / self.stride;
         if self.i == 0 {
             *view = self.start;
             view.t0 = (layout.end * 0.3).max(0.0);
             if self.phase == 3 {
                 view.fit(layout, w);
+                view.zoom_rows(0.0, h / f64::from(layout.rows + 1) / view.row_h);
             }
         }
         let k = f64::from(self.i) / f64::from(n);
-        let there_and_back = if k < 0.5 { 1.0 } else { -1.0 };
+        let stride = f64::from(self.stride);
+        let there_and_back = if k < 0.5 { stride } else { -stride };
         match self.phase {
             0 => view.t0 += there_and_back * 25.0 / view.pps,
-            1 => view.zoom_time(w * 0.6, 1.06f64.powf(if (0.25..0.75).contains(&k) { -1.0 } else { 1.0 })),
+            1 => view.zoom_time(w * 0.6, 1.06f64.powf(if (0.25..0.75).contains(&k) { -stride } else { stride })),
             2 => view.y0 += there_and_back * 18.0,
             3 => view.y0 += there_and_back * 18.0,
             _ => view.zoom_rows(h * 0.5, 1.02f64.powf(there_and_back)),
@@ -126,7 +134,7 @@ impl Bench {
 
     fn print(&self, layout: &Layout) {
         println!("Affichage : {}", self.adapter);
-        println!("Système : {} {} · {} lignes affichées · {:.0} s en tout", std::env::consts::OS, std::env::consts::ARCH, layout.rows, self.built.elapsed().as_secs_f64());
+        println!("Système : {} {} · {} · {} lignes affichées · {:.0} s en tout", std::env::consts::OS, std::env::consts::ARCH, self.window, layout.rows, self.built.elapsed().as_secs_f64());
         if cfg!(debug_assertions) {
             println!("ATTENTION : compilé sans --release.");
         }

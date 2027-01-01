@@ -117,13 +117,15 @@ fn bump(map: &mut BTreeMap<String, usize>, key: impl Into<String>) {
     *map.entry(key.into()).or_default() += 1;
 }
 
-/// Une valeur qui ne dit rien : absente, fausse, vide.
+/// Une valeur qui ne dit rien : absente, fausse, nulle, vide.
 fn says_nothing(v: &Value) -> bool {
     match v {
         Value::Null | Value::Bool(false) => true,
         Value::Array(a) => a.is_empty(),
         Value::Object(o) => o.is_empty(),
-        _ => false,
+        Value::Number(n) => n.as_f64() == Some(0.0),
+        Value::String(s) => s.is_empty(),
+        Value::Bool(true) => false,
     }
 }
 

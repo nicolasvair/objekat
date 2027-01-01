@@ -9,7 +9,8 @@ Prototype jetable de la timeline d'Objekat. N'écrit jamais dans le projet ouver
   objekat-proto-ui [PROJET]                 ouvre la fenêtre
   objekat-proto-ui --rapport PROJET         dit ce qui est lu et ignoré, sans fenêtre
   objekat-proto-ui --generer petit|gros DOSSIER   écrit un projet synthétique et ses WAV
-  objekat-proto-ui --banc PROJET            joue défilement et zoom, affiche les temps, quitte";
+  objekat-proto-ui --banc PROJET            joue défilement et zoom, affiche les temps, quitte
+  objekat-proto-ui --banc-court PROJET      le même parcours en trois fois moins d'images";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -21,9 +22,10 @@ fn main() -> ExitCode {
         }
         ["--rapport", file] => report(Path::new(file)),
         ["--generer", size, folder] => generate(size, Path::new(folder)),
-        ["--banc", file] => window(Some(file.into()), true),
-        [] => window(None, false),
-        [file] if !file.starts_with('-') => window(Some(file.into()), false),
+        ["--banc", file] => window(Some(file.into()), Some(false)),
+        ["--banc-court", file] => window(Some(file.into()), Some(true)),
+        [] => window(None, None),
+        [file] if !file.starts_with('-') => window(Some(file.into()), None),
         _ => Err(format!("Arguments non compris.\n\n{HELP}")),
     };
     match done {
@@ -56,15 +58,16 @@ fn generate(size: &str, folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn window(file: Option<PathBuf>, bench: bool) -> Result<(), String> {
-    if let Some(f) = file.as_ref().filter(|_| bench) {
+/// `bench` : aucun, complet (`false`) ou court (`true`).
+fn window(file: Option<PathBuf>, bench: Option<bool>) -> Result<(), String> {
+    if let Some(f) = file.as_ref().filter(|_| bench.is_some()) {
         load::open(f)?;
     }
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_title("Objekat — prototype Rust").with_inner_size([1400.0, 860.0]),
         ..Default::default()
     };
-    if bench {
+    if bench.is_some() {
         // Sans attendre l'écran : sinon on mesure sa fréquence.
         options.wgpu_options.surface.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;
     }
@@ -76,15 +79,15 @@ fn window(file: Option<PathBuf>, bench: bool) -> Result<(), String> {
             if let Some(f) = &file {
                 app.open(f);
             }
-            if bench {
+            if let Some(short) = bench {
                 let adapter = cc.wgpu_render_state.as_ref().map(|r| {
                     let i = r.adapter.get_info();
                     let soft = if i.device_type == eframe::wgpu::DeviceType::Cpu { " — RENDU LOGICIEL, sans GPU" } else { "" };
                     format!("{} ({:?}){soft}", i.name, i.backend)
                 });
-                app.start_bench(ui::bench::Bench::new(adapter.unwrap_or_default()));
+                app.start_bench(ui::bench::Bench::new(adapter.unwrap_or_default(), short));
             }
-            Ok(Box::new(ui::Window(app)))
+            Ok(Box::new(ui::Window::new(app)))
         }),
     )
     .map_err(|e| format!("Fenêtre impossible : {e}"))

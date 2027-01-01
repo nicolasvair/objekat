@@ -229,22 +229,30 @@ impl Pen<'_> {
         let room = x.1.min(self.width) - left - 8.0;
         if self.view.block_h() >= 12.0 && room > 20.0 {
             let ink = if named && o.color.is_some() { Color32::BLACK } else { Color32::WHITE };
-            let mark = match (o.children().is_some(), open, o.infinite) {
-                (_, _, true) => "∞ ",
-                (true, true, _) => "⏷ ",
-                (true, false, _) => "⏵ ",
-                _ => "",
-            };
+            // Le triangle est dessiné : les polices d'egui n'ont pas ce caractère.
+            let at = self.o + vec2(left as f32 + 4.0, y0 as f32 + 1.0);
+            let mut indent = 0.0;
+            if o.children().is_some() {
+                let t = at + vec2(1.0, 3.0);
+                let points = if open {
+                    vec![t, t + vec2(8.0, 0.0), t + vec2(4.0, 7.0)]
+                } else {
+                    vec![t, t + vec2(7.0, 4.0), t + vec2(0.0, 8.0)]
+                };
+                self.p.add(Shape::convex_polygon(points, ink, Stroke::NONE));
+                indent = 12.0;
+            }
+            let mark = if o.infinite { "∞ " } else { "" };
             // La largeur va par pas de 8 : pendant un zoom, la plupart des noms restent en cache.
             let job = LayoutJob {
-                wrap: TextWrapping::truncate_at_width(((room / 8.0).floor() * 8.0) as f32),
+                wrap: TextWrapping::truncate_at_width((((room - indent) / 8.0).floor() * 8.0) as f32),
                 ..LayoutJob::single_section(
                     format!("{mark}{}", e.name),
                     TextFormat::simple(FontId::proportional(11.0), ink),
                 )
             };
             let galley = self.p.layout_job(job);
-            self.p.galley(self.o + vec2(left as f32 + 4.0, y0 as f32 + 1.0), galley, ink);
+            self.p.galley(at + vec2(indent as f32, 0.0), galley, ink);
         }
     }
 

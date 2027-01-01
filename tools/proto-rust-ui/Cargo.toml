@@ -12,8 +12,3 @@ description = "Prototype jetable : la timeline d'Objekat en Rust (egui/wgpu), le
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
 serde_json = "1"
 symphonia = { version = "0.6.1", default-features = false, features = ["wav", "aiff", "pcm", "flac", "mp3", "aac", "isomp4", "alac", "adpcm"] }
-
-[profile.dev]
-opt-level = 1
-[profile.dev.package."*"]
-opt-level = 2

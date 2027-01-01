@@ -174,7 +174,7 @@ impl App {
         }
         if let Some(b) = &mut self.bench {
             b.frame(interface, total_ms, self.times.blocks, self.waves.pending());
-            if b.step(&mut self.view, &self.layout, self.size) {
+            if b.step(&mut self.view, &self.layout, self.size, ctx.pixels_per_point()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             ctx.request_repaint();
@@ -600,11 +600,43 @@ impl App {
 }
 
 /// La fenêtre eframe.
-pub struct Window(pub App);
+pub struct Window {
+    pub app: App,
+    control_click: bool,
+}
+
+impl Window {
+    pub fn new(app: App) -> Self {
+        Self { app, control_click: false }
+    }
+}
+
+/// Sur Mac, ⌃ clic EST un clic droit ; ni winit ni egui ne le font. `held` : le clic en cours en est un.
+fn control_click(events: &mut [Event], held: &mut bool) {
+    for e in events {
+        if let Event::PointerButton { button, pressed, modifiers, .. } = e
+            && *button == PointerButton::Primary
+        {
+            if *pressed {
+                *held = modifiers.ctrl && !modifiers.mac_cmd;
+            }
+            if *held {
+                *button = PointerButton::Secondary;
+                *held = *pressed;
+            }
+        }
+    }
+}
 
 impl eframe::App for Window {
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        if cfg!(target_os = "macos") {
+            control_click(&mut input.events, &mut self.control_click);
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
-        self.0.ui(ui, frame.info().cpu_usage.map(|s| f64::from(s) * 1e3));
+        self.app.ui(ui, frame.info().cpu_usage.map(|s| f64::from(s) * 1e3));
     }
 }
 

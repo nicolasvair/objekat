@@ -19,7 +19,7 @@ const RATE: u32 = 44_100;
 pub fn project(folder: &Path, size: &Size) -> Result<PathBuf, String> {
     let samples = folder.join("samples");
     std::fs::create_dir_all(&samples).map_err(|e| e.to_string())?;
-    let mut g = Gen { rng: Rng(0x0BEC_A7), files: vec![], made: 0, ids: 0 };
+    let mut g = Gen { rng: Rng(0xBECA7), files: vec![], made: 0, ids: 0 };
     for i in 0..size.files {
         let name = format!("{} {:02}.wav", ["cloche", "souffle", "grain", "bourdon", "éclat"][i % 5], i + 1);
         let seconds = g.rng.range(1.5, 14.0);

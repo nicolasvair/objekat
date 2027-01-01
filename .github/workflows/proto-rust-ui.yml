@@ -3,6 +3,7 @@ name: proto-rust-ui
 on:
   push:
     branches: [proto/rust-ui, claude/proto-rust-ui]
+    paths-ignore: ['**/*.md']
 permissions:
   contents: read
 concurrency:
@@ -41,5 +42,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: |
-          banc="cargo run --release --locked -- --banc $RUNNER_TEMP/gros/projet.objekat.json"
+          mode=--banc; [ "$RUNNER_OS" = Windows ] && mode=--banc-court
+          banc="cargo run --release --locked -- $mode $RUNNER_TEMP/gros/projet.objekat.json"
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1600x1000x24" $banc; else $banc; fi

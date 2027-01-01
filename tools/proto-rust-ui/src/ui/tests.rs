@@ -253,6 +253,17 @@ fn the_menu_bar_opens() {
     assert!(b.text("Rétablir").is_some());
 }
 
+#[test]
+fn control_click_is_a_right_click() {
+    let ev = |pressed, modifiers| Event::PointerButton { pos: Pos2::ZERO, button: PointerButton::Primary, pressed, modifiers };
+    let ctrl = Modifiers { ctrl: true, ..Modifiers::NONE };
+    // ⌃ lâché avant le bouton ; puis un clic ordinaire.
+    let mut events = [ev(true, ctrl), ev(false, Modifiers::NONE), ev(true, Modifiers::NONE), ev(false, Modifiers::NONE)];
+    control_click(&mut events, &mut false);
+    let got = events.map(|e| matches!(e, Event::PointerButton { button: PointerButton::Secondary, .. }));
+    assert_eq!(got, [true, true, false, false]);
+}
+
 #[derive(Debug)]
 struct Dropped(PathBuf);
 impl egui::DroppedFile for Dropped {
@@ -290,5 +301,53 @@ fn dropped_files_land_on_the_caret_and_a_project_opens() {
     b.input(RawInput { dropped_files: vec![drop(&project)], ..Default::default() });
     b.frame(vec![]);
     assert!(b.app.ed.project.name == "projet" && b.app.layout.entries.len() > 10);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Un projet abîmé au hasard : lu, affiché, parcouru, sans jamais paniquer.
+#[test]
+fn damaged_projects_never_crash() {
+    use serde_json::{Value, json};
+    fn nodes(v: &mut Value, at: &mut usize, with: &Value) -> bool {
+        if *at == 0 {
+            *v = with.clone();
+            return true;
+        }
+        *at -= 1;
+        match v {
+            Value::Array(a) => a.iter_mut().any(|v| nodes(v, at, with)),
+            Value::Object(o) => o.values_mut().any(|v| nodes(v, at, with)),
+            _ => false,
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("objekat-proto-abime-{}", std::process::id()));
+    let path = crate::generate::project(&dir, &crate::generate::Size { files: 1, ..crate::generate::SMALL }).unwrap();
+    let whole: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let odd = [
+        json!(null), json!(-1), json!(1e300), json!(-1e300), json!(u64::MAX), json!("?"), json!(""), json!([]),
+        json!({}), json!(true), json!([[1]]), json!({"type": "group", "isExpanded": true}),
+    ];
+    let mut b = Bench::new();
+    let (mut seed, mut opened) = (7usize, 0);
+    for round in 0..300 {
+        let mut v = whole.clone();
+        for _ in 0..8 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) % (1 << 31);
+            // Les premiers nœuds sont la racine et les listes : on les vise moins souvent.
+            nodes(&mut v, &mut (1 + (seed >> 8) % 2_000), &odd[seed % odd.len()]);
+        }
+        let Ok((project, _)) = load::parse(v.to_string().as_bytes(), &dir) else { continue };
+        opened += 1;
+        b.app.show(project);
+        b.app.ed.open = b.app.layout.entries.iter().map(|e| e.obj.id).collect();
+        b.app.ed.revision += 1;
+        b.frame(vec![]);
+        b.app.view.fit(&b.app.layout, 1_200.0);
+        b.frame(vec![]);
+        if round % 10 == 0 {
+            b.drag(b.at(2.0, 20.0), b.at(4.0, 90.0));
+        }
+    }
+    assert!(opened > 200);
     std::fs::remove_dir_all(dir).unwrap();
 }
