@@ -124,21 +124,20 @@ struct Main {
             let chainW = d.placement.cards.map(\.frame.maxX).max().map { $0 - d.placement.cards.map(\.frame.minX).min()! } ?? 0
             check(f.width >= chainW + 2 * SynopticLayout.fxPad - 1e-6, "\(tag): the frame holds the chain with its padding")
         }
-        // A group's head line, the MIDI zone under it, one wire per instrument (I-MID-44, 46, 48)
+        // A group's head, the MIDI zone under it, one wire per instrument (I-MID-44, 46, 48)
         do {
             var block = SynopticNode.parallel([.series([b]), .series([]), .series([c])])
             block.isInstrumentBlock = true
             let root = SynopticNode.series([block, a])
-            func group(_ r: SynopticNode, midi: Bool, above: Bool = false, tempo: Bool = false) -> SynopticLayout.Diagram {
+            func group(_ r: SynopticNode, midi: Bool, above: Bool = false) -> SynopticLayout.Diagram {
                 SynopticLayout.diagram(for: r, midi: midi, groupHead: true, playedAbove: above, mix: true, stems: true,
-                                       tempoRow: tempo, objectFrame: true)
+                                       objectFrame: true)
             }
             let au = group(trunk, midi: false)
             check(au.groupHead == au.sourcePill && au.midiZone == nil && au.instrumentSlots.isEmpty, "audio group: a head, no MIDI zone")
-            check(samePixel(group(trunk, midi: false, tempo: true).sourcePill.height, au.sourcePill.height + SynopticLayout.tempoRowH),
-                  "the group's own tempo: one more row in the head")
+            check(samePixel(au.sourcePill.height, SynopticLayout.pillH + SynopticLayout.groupOptionsH), "the head: the name, then the options")
             let one = group(trunk, midi: true)
-            check(one.midiZone!.minY == one.groupHead!.minY && one.midiZone!.width == one.objectFrame!.width && one.instrumentSlots[0].minY >= one.groupHead!.maxY, "MIDI group: one box, the head line then the instruments")
+            check(one.midiZone!.minY == one.groupHead!.minY && one.midiZone!.width == one.objectFrame!.width && one.instrumentSlots[0].minY >= one.groupHead!.maxY, "MIDI group: one box, the head then the instruments")
             check(one.instrumentSlots.count == 1 && samePixel(one.instrumentSlots[0].midX, one.midiZone!.midX), "one instrument: one slot, centred")
             let sub = group(trunk, midi: true, above: true)
             check(sub.instrumentSlots.isEmpty && sub.midiZone!.height < one.midiZone!.height, "a sub-group: no slot, a short zone")
@@ -146,7 +145,7 @@ struct Main {
                 let z = d.midiZone!, s = d.instrumentSlots
                 check(s.count == 3, "\(tag): a slot per branch, the empty one included")
                 check(z.contains(d.instrumentPlus!) && d.instrumentPlus!.x - SynopticLayout.plusW / 2 > s.last!.maxX && d.instrumentPlus!.x + SynopticLayout.plusW / 2 < z.maxX, "\(tag): the '+' on the right of the last")
-                check(samePixel(d.instrumentBacking!.minY, z.maxY) && d.instrumentBacking!.width == z.width, "\(tag): the branches' backing comes out of the zone")
+                check(d.placement.scopes.isEmpty, "\(tag): no backing under the instruments' branches")
                 check(d.placement.cableDrops.allSatisfy { $0.rect.minY >= z.maxY - 1e-6 }, "\(tag): no effect is dropped on the zone")
                 check(s.allSatisfy { z.contains($0) }, "\(tag): the slots are in the zone")
                 check(zip(s, s.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 1e-6 }, "\(tag): the slots do not overlap")

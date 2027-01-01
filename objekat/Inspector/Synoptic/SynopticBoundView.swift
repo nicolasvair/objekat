@@ -237,7 +237,7 @@ struct SynopticBoundView: View {
             let refusal = viewModel.ownTempoRefusal(o.id)
             guard let map = o.ownTempo?.map else { return SynopticOwnTempo(isOn: false, refusal: refusal) }
             return SynopticOwnTempo(isOn: true, carrier: o.id, refusal: refusal, tempo: map.constantBPM.map(TempoText.display) ?? EditViewModel.tempoLabel(map), bpm: map.points[0].bpm,
-                                    varies: map.constantBPM == nil, signature: "\(map.signatures[0].numerator)/\(map.signatures[0].denominator)")
+                                    varies: map.constantBPM == nil)
         }
         // Looping: a group (the chain head) or a MIDI clip (the MIDI zone) — audio has its own
         // badge in `audioFile`. No top-level restriction here, unlike `infinite`.
@@ -545,17 +545,6 @@ struct SynopticBoundView: View {
                 if viewModel.find(id: objectID)?.ownTempo == nil { viewModel.giveOwnTempo(objectID) } else { viewModel.removeOwnTempo(objectID) }
             },
             ownTempo: viewModel.tempoHandle(objectID),
-            onOwnSignature: { n, d in
-                guard let map = viewModel.find(id: objectID)?.ownTempo?.map else { return }
-                viewModel.applyOwnTempo(objectID, map.settingSignature(0, n, d))
-            },
-            onOwnOtherSignature: {
-                // Out of the menu's own tracking first.
-                DispatchQueue.main.async {
-                    guard let now = viewModel.find(id: objectID)?.ownTempo?.map.signatures[0], let s = viewModel.askTimeSignature(now) else { return }
-                    viewModel.setSignature(0, s.numerator, s.denominator, on: objectID)
-                }
-            },
             // FX links. The block's id is what every one of these carries; the model resolves the
             // bin (attached) or the block's own copy (detached) itself.
             onFXToggleEnabled: { blockID in fxToggleEnabled(blockID) },

@@ -219,11 +219,9 @@ struct SynopticActions {
 
     // A bus's chain head: the 'infinite' toggle (a top-level aux / group).
     var onToggleInfinite: (() -> Void)? = nil
-    // A group's own tempo: its switch, its tempo, its signature.
+    // A group's own tempo: its switch, its tempo.
     var onToggleOwnTempo: (() -> Void)? = nil
     var ownTempo: TempoHandle? = nil
-    var onOwnSignature: ((Int, Int) -> Void)? = nil
-    var onOwnOtherSignature: (() -> Void)? = nil
 
     // FX links (a bin's block). Every closure that takes a UUID takes the BLOCK's id.
     /// The common on/off of the block.
@@ -448,7 +446,7 @@ struct SynopticRecordInput: Equatable {
     var midi: SynopticMidiInput? = nil
 }
 
-/// The head line of a group: what it is, and what it takes (I-MID-44).
+/// The head of a group: what it is, and what it takes (I-MID-44).
 struct SynopticGroupHead: Equatable {
     let name: String
     let type: GroupType

@@ -594,7 +594,7 @@ struct SynopticView: View {
                                stems: stems != nil || groupRouting != nil,
                                input: recordInput != nil,
                                sends: sends, sendsEnabled: canSend, receivedRows: receivedSends.count,
-                               infiniteOption: infinite != nil, tempoRow: ownTempo?.isOn == true,
+                               infiniteOption: infinite != nil,
                                // The frame is an OBJECT's (D7): a host with a mixer — never a stem / the Main.
                                objectFrame: mix != nil,
                                // The session's fold of the clip options (§B.7, folded by default).
@@ -1175,11 +1175,6 @@ struct SynopticView: View {
             ctx.fill(path, with: .color(color.opacity(0.10)))
         }
 
-        // The instruments' branches: their backing comes out from under the MIDI zone, which hides its top corners.
-        if let b = d.instrumentBacking {
-            ctx.fill(Path(roundedRect: CGRect(x: b.minX, y: b.minY - 20, width: b.width, height: b.height + 20), cornerRadius: 10),
-                     with: .color(Color.gray.opacity(0.18)))
-        }
         for s in d.placement.scopes.sorted(by: { $0.depth < $1.depth }) {
             let path = Path(roundedRect: s.rect, cornerRadius: 10)
             ctx.fill(path, with: .color(Color.gray.opacity(0.06 + Double(s.depth) * 0.05)))

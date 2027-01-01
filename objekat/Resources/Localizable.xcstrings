@@ -34387,29 +34387,6 @@
         }
       }
     },
-    "tempo.field.tempo": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tempo"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tempo"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tempo"
-          }
-        }
-      }
-    },
     "tempo.own": {
       "extractionState": "manual",
       "localizations": {

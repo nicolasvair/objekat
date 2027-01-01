@@ -12,8 +12,8 @@ Modèle : [../modele/tempo.md](../modele/tempo.md) · Son : [../moteur/tempo.md]
 
 ## Tempo d'un groupe
 
-- **I-TMP-06** « Tempo propre » se coche dans le synoptique d'un groupe, à côté d'« Infini », avec son tempo, qui se règle comme celui du transport (I-AUD-04), et sa mesure. Sa courbe est une ligne « Tempo » dans la bande d'automation du groupe, avec les gestes de I-TMP-02.
-- **I-TMP-07** Clic droit sur une zone de cette ligne : les mêmes choix que dans la règle. Les marqueurs de mesure s'y voient et s'y règlent aussi, le premier au début du groupe ; le synoptique offre les mêmes mesures.
+- **I-TMP-06** « Tempo propre » se coche dans le synoptique d'un groupe, à côté d'« Infini ». Son tempo s'affiche alors à droite du bouton et se règle comme celui du transport (I-AUD-04). Sa courbe est une ligne « Tempo » dans la bande d'automation du groupe, avec les gestes de I-TMP-02.
+- **I-TMP-07** Clic droit sur une zone de cette ligne : les mêmes choix que dans la règle. Les marqueurs de mesure s'y voient et s'y règlent aussi, le premier au début du groupe ; le synoptique ne montre pas la mesure.
 - **I-TMP-08** Une pastille à côté du nom donne le tempo du groupe, ou ses deux extrêmes s'il varie (« 96–120 »).
 - **I-TMP-09** La règle reste toujours celle du projet. En grille de mesures, un groupe qui a son tempo montre ses mesures, numérotées depuis son début : sur son bloc si la place suffit, et sur ses lignes ouvertes, enfants ou automations, où elles remplacent celles du projet. Elles suivent le geste en direct.
 - **I-TMP-10** L'aimant suit la grille de l'endroit : celle du groupe pour ce qu'il contient, celle du dessus pour le groupe lui-même et ses bords. Une zone, un collage ou une coupe suit la grille de la ligne visée ; le piano-roll, celle du clip.

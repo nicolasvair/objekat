@@ -767,7 +767,7 @@ struct HeadOptionButton: View {
     }
 }
 
-/// The head line of a group (I-MID-44): its name, Audio or MIDI, then infinite, loop, own tempo.
+/// The head of a group (I-MID-44): its name, and under it Audio or MIDI, infinite, loop, own tempo.
 struct GroupHeadView: View {
     let rect: CGRect
     let head: SynopticGroupHead
@@ -779,14 +779,14 @@ struct GroupHeadView: View {
     var body: some View { WithPerceptionTracking { perceivedBody } }
 
     @ViewBuilder private var perceivedBody: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: head.name)
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(head.name)
+                .frame(height: SynopticLayout.pillH)
             HStack(spacing: 6) {
-                Text(verbatim: head.name)
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .help(head.name)
-                Spacer(minLength: 0)
                 typeChoice
                 if let inf = infinite {
                     HeadOptionButton(icon: "infinity", isOn: inf.isOn, help: L("synoptic.infinite.help", inf.kindLabel),
@@ -799,18 +799,14 @@ struct GroupHeadView: View {
                 if let own = ownTempo {
                     HeadOptionButton(icon: "metronome", isOn: own.isOn, help: own.refusal ?? L("tempo.own.help"),
                                      label: L("tempo.own"), isEnabled: own.refusal == nil) { actions.onToggleOwnTempo?() }
+                    if own.isOn { OwnTempoValue(own: own, handle: actions.ownTempo) }
                 }
             }
-            .frame(height: SynopticLayout.pillH)
-            if let own = ownTempo, own.isOn {
-                OwnTempoRow(own: own, handle: actions.ownTempo, onSignature: { actions.onOwnSignature?($0, $1) },
-                            onOtherSignature: { actions.onOwnOtherSignature?() })
-                    .frame(height: SynopticLayout.tempoRowH, alignment: .top)
-            }
+            .frame(height: SynopticLayout.groupOptionsH, alignment: .top)
         }
         .padding(.horizontal, 10)
-        .frame(width: rect.width, height: rect.height, alignment: .top)
-        // OPAQUE: it lies on the frame's top edge. A MIDI group's is the first row of the blue zone, which is opaque already.
+        .frame(width: rect.width, height: rect.height, alignment: .topLeading)
+        // OPAQUE: it lies on the frame's top edge. A MIDI group's is the top of the blue zone, which is opaque already.
         .background(RoundedRectangle(cornerRadius: SynopticLayout.objectFrameCorner)
             .fill(head.type == .midi ? Color.clear : Color(nsColor: .controlBackgroundColor)))
         .position(x: rect.midX, y: rect.midY)

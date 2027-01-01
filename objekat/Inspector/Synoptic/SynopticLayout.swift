@@ -696,9 +696,7 @@ enum SynopticLayout {
         var instrumentSlots: [CGRect] = []
         /// The '+' that adds an instrument, on the right of the last one.
         var instrumentPlus: CGPoint? = nil
-        /// The backing of the instruments' branches: it comes out of the MIDI zone, as wide as it.
-        var instrumentBacking: CGRect? = nil
-        /// A group: the line of its name, its type and its options, at the top of the frame.
+        /// A group: its name, then its type and its options, at the top of the frame.
         var groupHead: CGRect? = nil
         /// An audio clip: an 'audio file' zone at the head of the chain (replacing the Source pill);
         /// it holds speed / semitones / bpm. nil for a MIDI clip / group / aux. FOLDED (the default,
@@ -900,11 +898,12 @@ enum SynopticLayout {
     /// On the right of the last instrument: a gap, the '+', the zone's margin.
     static let instrumentPlusRoom: CGFloat = 6 + plusW + 8
     static let midiZoneW: CGFloat = cardW + 2 * instrumentPlusRoom   // the card, centred, and the '+' on its right
-    static let tempoRowH: CGFloat = 24
+    /// Under the name of a group: its type and its options.
+    static let groupOptionsH: CGFloat = 28
     static let midiZoneH: CGFloat = cardH + 34   // the 'MIDI' title + the card + margins
     /// The MIDI zone of a sub-group: one line, who plays it.
     static let midiPlayedH: CGFloat = 30
-    /// A group's head line: its name, Audio / MIDI, three options.
+    /// A group's head: Audio / MIDI, three options, its own tempo.
     static let groupHeadW: CGFloat = 250
     static let audioZoneW: CGFloat = 244         // the 'audio file' zone (1× / st / bpm on one line)
     static let audioZoneH: CGFloat = 58
@@ -1057,9 +1056,8 @@ enum SynopticLayout {
     ///   - sendsEnabled: this object can send (it gets the post-fader '+' and the "+ Send to…" button even
     ///     with no send yet).
     ///   - receivedRows: the sends an aux receives, listed in its chain head.
-    ///   - groupHead: a group: its head line at the top, the MIDI zone (`midi`) under it, inside the frame.
+    ///   - groupHead: a group: its head at the top, the MIDI zone (`midi`) under it, inside the frame.
     ///   - playedAbove: that zone only says who plays (a sub-group of a MIDI group).
-    ///   - tempoRow: a group that has its own tempo shows it in its head.
     ///   - infiniteOption: the head carries the 'infinite' checkbox (a top-level aux / group).
     ///   - objectFrame: the host is an OBJECT (clip, MIDI, group, aux): lay its frame (§B.5). False for a
     ///     stem / the Main.
@@ -1073,7 +1071,7 @@ enum SynopticLayout {
                         stems: Bool = false,
                         input: Bool = false,
                         sends: [SynopticSend] = [], sendsEnabled: Bool = false, receivedRows: Int = 0,
-                        infiniteOption: Bool = false, tempoRow: Bool = false,
+                        infiniteOption: Bool = false,
                         objectFrame: Bool = false, clipOptionsExpanded: Bool = true,
                         contentHeader: Bool = false, available: CGFloat? = nil) -> Diagram {
         let chainMinW = measure(root).width
@@ -1089,7 +1087,7 @@ enum SynopticLayout {
         }()
         let branchesW = branched ? chainMinW + 2 * (instrumentPlusRoom - scopePad) : 0
         let leadMinW = groupHead ? max(groupHeadW, branchesW) : midi ? max(midiZoneW, branchesW) : (audioFile ? audioZoneW : (busHead ? sendsZoneW : sourceW))
-        let leadH = groupHead ? pillH + (tempoRow ? tempoRowH : 0)
+        let leadH = groupHead ? pillH + groupOptionsH
             : midi ? midiZoneH : (audioFile ? audioH : (busHead ? busHeadH : pillH))
 
         // Everything is centred on a single vertical column, right of the gutters.
@@ -1150,7 +1148,7 @@ enum SynopticLayout {
         var midiZone: CGRect? = nil
         var audioZone: CGRect? = nil
         if midi {
-            // One box: a group's head line is its first row, where a clip's has its title.
+            // One box: a group's head is its top, where a clip's has its title.
             midiZone = groupHead
                 ? CGRect(x: leadRect.minX, y: leadRect.minY, width: leadRect.width,
                          height: leadRect.height + (playedAbove ? midiPlayedH : cardH + 8))
@@ -1170,12 +1168,11 @@ enum SynopticLayout {
         }
         let rootOrigin = CGPoint(x: centerX - chainW / 2, y: headBottomY + (branched ? -plusW - plusGap - forkH : chainGap))
         var placement = place(root, at: rootOrigin, width: chainW)
-        var instrumentBacking: CGRect? = nil
         if branched {
             placement.entry = CGPoint(x: centerX, y: headBottomY)
-            if let i = placement.scopes.indices.min(by: { placement.scopes[$0].depth < placement.scopes[$1].depth }), let mz = midiZone {
-                let r = placement.scopes.remove(at: i).rect
-                instrumentBacking = CGRect(x: mz.minX, y: mz.maxY, width: mz.width, height: r.maxY - mz.maxY)
+            // The wires that come down from the instruments say enough: these branches have no backing.
+            if let i = placement.scopes.indices.min(by: { placement.scopes[$0].depth < placement.scopes[$1].depth }) {
+                placement.scopes.remove(at: i)
             }
         }
         var instrumentSlots: [CGRect] = []
@@ -1326,7 +1323,7 @@ enum SynopticLayout {
                        sourcePill: leadRect, outPill: outPill, placement: placement,
                        midiZone: midiZone, instrumentSlots: instrumentSlots,
                        instrumentPlus: instrumentSlots.last.map { CGPoint(x: $0.maxX + 6 + plusW / 2, y: $0.midY) },
-                       instrumentBacking: instrumentBacking, groupHead: groupHead ? leadRect : nil,
+                       groupHead: groupHead ? leadRect : nil,
                        audioZone: audioZone, audioZoneFolded: audioFile && !clipOptionsExpanded,
                        araCard: araCard, clipZone: clipZone, stemsZone: stemsZone, inputZone: inputZone,
                        contentHeader: contentHeaderRect,
