@@ -1,13 +1,13 @@
 //! Groupes, boucle, infini, vitesse. Noms, textes et réponses sont ceux de l'app Swift.
 
 use crate::commands::{Answer, done, identifiant, opt_identifiant};
-use crate::gestes::{mauvais, refus};
+use crate::gestes::{mauvais, refus, refus_motive};
 use crate::language::Text;
 use crate::objets::{borne, existants, identifiants, impossible, objet};
 use crate::places::{atelier, textes};
 use crate::projet::id;
 use crate::session::Session;
-use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
+use objekat_api::{Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::allure;
 use objekat_edition::objets::{Place, poser};
 use objekat_edition::{Refus, arbre, groupes, midi, recouvre, reunir, tempo};
@@ -249,12 +249,11 @@ fn faire_entrer(s: &mut Session, _: &R, p: &Params) -> Answer {
         return Err(mauvais("'ids' cannot be empty"));
     }
     let ligne = p.opt_int("child_lane")?.unwrap_or(0).max(0);
-    atelier(s, |a| {
-        groupes::faire_entrer(a, &ids, g, ligne).map_err(|r| match r.raison() {
-            Some(raison) => Error::new(Code::InvalidState, format!("{r}: {raison}")).with(json!({"reason": raison})),
-            None => refus(r),
-        })
-    })?;
+    let du_premier = s.project.doc.items.iter().any(|o| o.id == ids[0]);
+    atelier(s, |a| groupes::faire_entrer(a, &ids, g, ligne).map_err(refus_motive))?;
+    if du_premier {
+        s.project.selection.lacher(&ids);
+    }
     done(json!({"group": g.to_string(), "moved": ids.len()}))
 }
 

@@ -34,6 +34,10 @@ impl Selection {
         self.commentaires.clear();
     }
 
+    pub fn lacher(&mut self, ids: &[Id]) {
+        self.objets.retain(|id| !ids.contains(id));
+    }
+
     /// Après une coupe : le morceau qui prend la place d'un objet sélectionné.
     pub fn suivre(&mut self, paires: &[(Id, Id)]) {
         for (de, vers) in paires {

@@ -219,6 +219,40 @@ def reunions():
         yield "réunir au hasard %d" % graine, "complet", [(c, json.loads(json.dumps(p))) for c, p in gestes]
 
 
+def lachers():
+    """Le lâcher d'un glisser : lignes, groupes, copies, insertions, blocs d'un infini, bords, aimant."""
+    S, MIDI, KICK, AUX, INST, IMAGE, B, VIDE = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("64", "66", "68", "05", "69", "6A", "6D", "6B"))
+    INCONNU = "000000EE-0000-4000-8000-0000000000EE"; tous = [S, MIDI, KICK, AUX, INST, IMAGE, B, G, VIDE, INFINI]; lu, sel = ("object.list", {}), ("selection.get", {})
+    add = lambda l, s=0, d=1.5, **p: ("object.add", dict(path="<ici>/stereo.wav", lane=l, start=s, duration=d, **p)); ouvre = lambda i, o=True: ("group.expand", dict(id=i, expanded=o)); gr = lambda *i: ("group.create", dict(ids=list(i)))
+    drop = lambda i, dt=0, dl=0, **p: ("debug.move_drop", dict(id=i, dt=dt, dl=dl, **p)); bloc = lambda i, dl, **p: ("debug.move_infinite_block", dict(id=i, dl=dl, **p)); pris = lambda *i: ("selection.set", dict(ids=list(i)))
+    bord = lambda i, e, dt: ("debug.trim_drop", dict(id=i, edge=e, dt=dt)); aimant = lambda i, dt, **p: ("debug.move_snap", dict(id=i, raw_dt=dt, **p)); annuler = [("edit.undo", {})] * 4 + [("edit.redo", {})] * 4
+    libre = [("project.set_time_lock", dict(locked=False)), ("project.set_snap", dict(enabled=True))]; N0, N1 = ("000000A%d-0000-4000-8000-0000000000A%d" % (n, n) for n in (0, 1)); note = lambda i, dt=0, dl=0, **p: ("debug.move_drop", dict(comment=i, dt=dt, dl=dl, **p))      # « complet » a son temps verrouillé et l'aimant coupé
+    for copie in (False, True):
+        p = dict(alt=True) if copie else {}
+        yield "lâcher sur une ligne %s" % copie, "format-59", [add(0, 1), add(1, 2), add(2, 4), drop("$1", .5, 1, **p), sel, drop("$1", -9, 0, **p), drop("$2", 0, -5, **p), drop("$1", 1, 2, ids=["$2", "$3"], **p), drop("$3", 0, 0, **p), lu] + annuler
+        yield "lâcher dans un groupe %s" % copie, "format-59", [add(0, 1), add(1, 2), gr("$1", "$2"), add(4, 1), ouvre("$3"), drop("$4", 0, -3, **p), lu, drop("$1", .2, 1, **p), lu, drop("$1", 0, 6, **p), sel, lu, drop("$3", 0, 1, **p), drop("$3", 0, 2, ids=["$4"], **p), lu, ouvre("$3", False), drop("$1", 1, 0, **p)] + annuler
+        for n in range(6):
+            yield "insérer %d %s" % (n, copie), "format-59", [add(0, 1), add(1, 2), add(2, 3), add(3, 1), gr("$2", "$3"), ouvre("$5"), drop("$1", .25, 0, insert_row=n, **p), lu, drop("$4", 0, 0, insert_row=n, ids=["$1"], **p), lu, drop("$2", 0, 0, insert_row=n, **p), lu] + annuler
+        yield "bloc d'un infini %s" % copie, "complet", libre + [lu, ("object.set_infinite", dict(id=AUX, on=True)), ("object.set_infinite", dict(id=VIDE, on=True)), bloc(AUX, 1, **p), lu, bloc(VIDE, -2, **p), pris(AUX, S, KICK), bloc(AUX, 3, **p), sel, lu, bloc(AUX, 7, **p), lu, drop(AUX, 2, 5, **p), drop(KICK, 1, 2, ids=[AUX], **p), lu, bloc(INFINI, 1, **p), lu, bloc(INFINI, -1, **p), pris(INFINI, S, B), bloc(INFINI, 2, **p), sel, lu, bloc(INFINI, -40, **p), bloc(INFINI, 0, **p), bloc(S, 1), bloc(INCONNU, 1), drop(INFINI, 2, 3, **p), drop(S, 0, 30, **p), lu] + annuler
+    yield "lâcher, refus", "complet", [drop(INCONNU), ("debug.move_drop", {}), ("debug.move_drop", dict(comment=INCONNU)), drop(S, ids=[INCONNU]), drop(SON, 1, 1), drop(S, insert_row="x"), drop(S, insert_row=None), bord(S, "milieu", 1), bord(INCONNU, "end", 1), ("debug.trim_drop", dict(id=S, edge="end")), aimant(INCONNU, 1), ("debug.move_snap", dict(id=S)), aimant(S, 1, ids=[INCONNU]), ("debug.move_infinite_block", dict(id=INFINI)), ("debug.snap_time", dict(time=1)), ("debug.snap_time", dict(zoom=1))]
+    yield "bords", "complet", libre + [bord(i, e, dt) for i in (S, MIDI, KICK, INST, B, G, AUX, IMAGE, INFINI) for e, dt in (("start", .3), ("start", -9), ("end", -.4), ("end", 9), ("end", -90))] + [pris(S, KICK, MIDI), bord(S, "start", .2), bord(S, "end", 3), bord(B, "end", -.2), sel, lu] + annuler
+    yield "aimant", "complet", libre + [aimant(i, dt) for i in (S, KICK, G, INFINI) for dt in (0, .48, 1.03, -.51, 2.77, -60)] + [("caret.set", dict(lane=3, time=4.27)), aimant(S, 4.2), aimant(S, 2.7, ids=[KICK]), ("project.set_snap", dict(enabled=False)), aimant(S, .48), ("project.set_snap", dict(enabled=True))] + [
+        ("debug.snap_time", dict(time=t, zoom=z, **p)) for t in (-1, .3, 7.77) for z in (4, 60, 900) for p in ({}, dict(object=SON), dict(object=G), dict(lane=0), dict(lane=3), dict(lane=90))]
+    yield "verrou", "complet", [("project.set_time_lock", dict(locked=True)), drop(S, 2, 0), drop(S, 2, 12), drop(G, 1, 0, alt=True), bord(S, "end", -.2), lu] + annuler
+    for copie in (False, True):
+        p = dict(alt=True) if copie else {}
+        yield "lâcher des commentaires %s" % copie, "complet", libre + [note(N0), ouvre(G), note(N1, .5, 0, **p), note(N1, -9, 1, **p), sel, lu, note(N0, .3, -1, **p), note(N1, .2, 2, comments=[N0], **p), lu, note(N0, 0, 5, **p), drop(KICK, .4, 1, comments=[N0], **p), drop(S, .5, 2, comments=[N1, N0], **p), sel, lu, note(N1, 0, 0, insert_row=1, **p), note(N1, .1, 0, insert_row=3, comments=[N0], **p), drop(B, .2, 0, insert_row=2, comments=[N1], **p), lu,
+            ("debug.move_snap", dict(comment=N1, raw_dt=.46)), ("debug.move_snap", dict(comment=N0, raw_dt=.46, comments=[N1])), ("selection.all", {}), bord(S, "end", -.3), bord(S, "start", .2), lu] + annuler
+    for graine in range(60):
+        r = random.Random(3100 + graine); un = lambda: r.choice(tous + ["$1", "$2", "$3", SON]); gestes = ([("project.set_tempo_map", dict(points=VITE))] if graine % 3 == 0 else []) + (libre if graine % 8 else []) + [add(40, 0), add(41, 1), add(42, 2), ouvre(G)]
+        for _ in range(18):
+            gestes += r.choice([lambda: [drop(un(), round(r.uniform(-3, 3), 3), r.randint(-6, 6), ids=[un() for _ in range(r.randint(0, 2))], **(dict(alt=True) if r.random() < .3 else {}))], lambda: [drop(un(), round(r.uniform(-2, 2), 3), r.randint(-3, 3), insert_row=r.randint(0, 14), ids=[un()], **(dict(alt=True) if r.random() < .3 else {}))],
+                lambda: [note(r.choice([N0, N1]), round(r.uniform(-2, 2), 3), r.randint(-4, 6), **dict(r.sample([("alt", True), ("comments", [N0, N1]), ("insert_row", r.randint(0, 12))], r.randint(0, 2))))], lambda: [drop(un(), round(r.uniform(-2, 2), 3), r.randint(-4, 6), ids=[un()], comments=[r.choice([N0, N1])], **(dict(insert_row=r.randint(0, 12)) if r.random() < .3 else {}))], lambda: [ouvre(r.choice([G, VIDE]), r.random() < .7)], lambda: [pris(un(), un()), bloc(r.choice([INFINI, AUX, VIDE]), r.randint(-6, 6), alt=r.random() < .3)], lambda: [("object.set_infinite", dict(id=r.choice([AUX, VIDE]), on=r.random() < .7))], lambda: [pris(un(), un()), bord(un(), r.choice(["start", "end"]), round(r.uniform(-2, 2), 3))], lambda: [aimant(un(), round(r.uniform(-5, 5), 3))], lambda: [("edit.undo", {})] * 2, lambda: [("edit.redo", {})]])()
+        gestes = [x for g in gestes for x in (g, sel)]
+        if graine % 8 == 0: gestes = [g for g in gestes if not {"comment", "comments"} & set(g[1])]      # temps verrouillé : sans la main, l'app Swift déplace quand même les commentaires
+        yield "lâcher au hasard %d" % graine, "complet", [(c, json.loads(json.dumps(p))) for c, p in gestes]
+
+
 def suites():
     temps = [-1, 0, 2.25, 8.5, 30]
     un_tempo = [("project.set_tempo", dict(bpm=b)) for b in (90, 90, 97.123456, 5, 900, 0, "x")]
@@ -253,7 +287,7 @@ def suites():
     yield from reglages()
     yield from coupes()
     yield from groupes()
-    yield from zones(); yield from reunions()
+    yield from zones(); yield from reunions(); yield from lachers()
 
 
 def ranger(x):
@@ -279,17 +313,17 @@ def main():
             connus = open("%s/%s.objekat" % (FIX, projet), encoding="utf-8").read().upper()
             for app in (swift, rust):
                 ici = "%s/s%d" % (app.home, n); os.makedirs(ici); shutil.copy("%s/%s.objekat" % (FIX, projet), ici + "/a.objekat")
-                app.ask("project.open", path=ici + "/a.objekat", repair_plugin_ids=False); app.ask("selection.clear")       # l'app Swift garde la zone du projet d'avant
-            faux = 0; poses = {swift: [], rust: []}
+                app.ask("project.new"); app.ask("project.open", path=ici + "/a.objekat", repair_plugin_ids=False); app.ask("selection.clear")       # l'app Swift garde la zone et le point d'insertion du projet d'avant
+            faux = 0; rien = False; poses = {swift: [], rust: []}
             garde = False
             for i, (cmd, p) in enumerate(suite):
                 garde |= "keep" in p or cmd == "timesel.group"
                 def vu(app):
                     vrai = re.sub(r"\$(\d+)", lambda m: (poses[app][int(m[1]) - 1:] or ["000000EE-0000-4000-8000-0000000000EE"])[0], json.dumps(p).replace("<ici>", app.home)); r = app.ask(cmd, **json.loads(vrai))
                     if cmd in ("object.add", "group.create", "midi.create_clip") and "id" in r: poses[app].append(r["id"])
-                    if cmd.startswith(("selection.", "object.split", "crossfade.sel", "timesel.", "caret.", "object.dup", "debug.timesel")): r = {k: sorted(v, key=str) if isinstance(v, list) else v for k, v in r.items()}          # l'app Swift les rend au hasard
+                    if cmd.startswith(("selection.", "object.split", "crossfade.sel", "timesel.", "caret.", "object.dup", "debug.timesel", "debug.trim_drop")): r = {k: sorted(v, key=str) if isinstance(v, list) else v for k, v in r.items()}          # l'app Swift les rend au hasard
                     fait = app.ask("project.get_state"); la = json.dumps(fait)
-                    for k in {"ids", "inspector_ids", "effective_ids", "comment_ids"} & set(r) if not cmd.startswith("selection.set") else (): r[k] = [x for x in r[k] if x in la]; r["count"] = len(r["ids"])
+                    for k in {"ids", "inspector_ids", "effective_ids", "comment_ids"} & set(r) if not cmd.startswith("selection.set") else (): r[k] = [x for x in r[k] if x in la]; r["count"] = len(r.get("ids", ()))
                     if cmd == "transport.state": [r.pop(k) for k in ("playhead", *(("cursor", "displayed", "position") if "hasard" in nom else ()))]      # elle oublie d'amener la tête au curseur après un blanc inséré, et déplace le curseur en retard
                     r.pop("engine_loop", None)
                     if "selection" in r: r["selection"] = [x for x in r["selection"] if x in la]                 # l'app Swift garde ceux qu'une annulation a enlevés
@@ -297,20 +331,23 @@ def main():
                         r = dict(id=app.ask("selection.get")["ids"][0], members=len(json.loads(vrai)["ids"])); poses[app].append(r["id"])
                     if cmd == "group.disband": r.pop("released", None)                                           # elle compte au mauvais étage un groupe imbriqué
                     if cmd == "midi.add_note" and NOTES in vrai: r = {}                                           # elle rend une autre note d'une prise partagée
-                    if cmd == "timesel.heal" and "hasard" in nom and "error" in r: r["error"] = r["error"].split(":")[0]      # sur plusieurs lignes, elle donne la raison d'une ligne tirée au hasard
-                    if "zone" in nom: ranger(fait)
+                    if cmd in ("timesel.heal", "debug.move_drop") and "hasard" in nom and "error" in r: r["error"] = r["error"].split(":")[0]      # à plusieurs, elle donne la raison de l'un d'eux, tiré au hasard
+                    if any(x in nom for x in ("zone", "lâcher", "insérer", "bloc", "bord", "verrou")): ranger(fait)
                     return normal(json.loads(json.dumps([r, fait]).replace(app.home, "<ici>")), connus)
                 a, b = vu(swift), vu(rust)
+                if cmd == "debug.trim_drop" and p.get("edge") == "end" and b[0].get("dt") == 0: rien = True      # un bord droit qui ne bouge pas : l'app Swift pose un pas vide, et relit les notes
                 if cmd == "group.eject" and "row of an infinite" in b[0].get("error", "") and "error" not in a[0]: break      # M-GRP-14 : l'app Swift l'y pose
                 d = [x for x in diff(a, b) if "/fileSize: '(rien)'" not in x and not (garde and x.endswith("isExpanded: False | True"))]; gestes += 1     # l'app Swift l'oublie sur une copie, et replie un groupe pour un morceau qu'elle retire
-                # Trois écarts voulus, où la suite s'arrête : « copier » laisse liés les plugins d'une zone coupée en bout (M-EDI-24) ; une copie posée après celle d'un groupe ouvert change de
+                # Huit écarts voulus, où la suite s'arrête : ce pas vide ; un objet recouvert, puis rendu par l'annulation, qu'elle ne sélectionne plus ; une insertion qui replie au passage un groupe seul sur sa ligne ; un commentaire porté qu'elle perd avec son groupe recouvert ; l'envoi entre deux copies d'un glisser vise encore l'original (M-EDI-25) ; « copier » laisse liés les plugins d'une zone coupée en bout (M-EDI-24) ; une copie posée après celle d'un groupe ouvert change de
                 # ligne ; le reste d'un objet recouvert garde un fondu plus long que lui (M-CRB-14).
                 if cmd == "timesel.duplicate_time" and "nothing to duplicate" in b[0].get("error", "") and a[0].get("ids") and all(x.strip().startswith("/0/") for x in d): d = []      # rien ne s'est copié : elle répond l'original
                 double = cmd in ("object.duplicate", "timesel.duplicate_time")
-                if d and (double and p.get("copied_plugins") == "copy" and all("/plugins/" in x or "/fxLinks" in x for x in d) or double and all(re.search(r"/items/\d+/lane: ", x) for x in d)
+                if d and (rien or p.get("alt") and all("/auxID: " in x or "/fade" in x and trop_long(a[1]["items"]) for x in d) or double and p.get("copied_plugins") == "copy" and all("/plugins/" in x or "/fxLinks" in x for x in d) or double and all(re.search(r"/items/\d+/lane: ", x) for x in d)
+                          or cmd == "selection.get" and suite[i - 1][0] in ("edit.undo", "edit.redo") and all(set(a[0][k]) <= set(b[0][k]) for k in ("ids", "comment_ids"))
+                          or p.get("insert_row") is not None and all(x.endswith("isExpanded: False | True") for x in d) or p.get("comments") and not a[0].get("comment_ids", 1) and b[0].get("comment_ids")
                           or all(re.search(r"/fade(In|Out): ", x) for x in d) and trop_long(a[1]["items"])):
                     voulus += 1; break
-                if d and cmd == "debug.timesel_translate" and essai < 5:                  # l'app Swift pose ce qu'elle porte dans un ordre tiré au hasard : on rejoue
+                if d and cmd in ("debug.timesel_translate", "debug.move_drop", "debug.move_infinite_block", "debug.trim_drop") and essai < 5:                  # l'app Swift pose ce qu'elle porte dans un ordre tiré au hasard : on rejoue
                     a_jouer.insert(0, ((nom, projet, suite), essai + 1)); faux = None; break
                 if d:
                     faux += 1; print("  %s, geste %d : %s %s" % (nom, i, cmd, json.dumps(p)[:150])); [print("      " + x) for x in d[:8]]

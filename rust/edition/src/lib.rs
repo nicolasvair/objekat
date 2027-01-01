@@ -11,6 +11,7 @@ pub mod croises;
 pub mod eclate;
 pub mod groupes;
 pub mod historique;
+pub mod lacher;
 pub mod midi;
 pub mod notes;
 pub mod objets;

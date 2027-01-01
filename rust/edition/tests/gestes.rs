@@ -7,7 +7,8 @@ use objekat_edition::historique::{Historique, PAS, meme};
 use objekat_edition::objets::{self, Place};
 use objekat_edition::zone::Zone;
 use objekat_edition::{
-    Atelier, Refus, Selection, allure, arbre, coupe, eclate, groupes, midi, place, recouvre, reglages, reunir, tempo, temps, zone,
+    Atelier, Refus, Selection, allure, arbre, coupe, eclate, groupes, lacher, midi, place, recouvre, reglages, reunir, tempo,
+    temps, zone,
 };
 use objekat_modele::document::Grille;
 use objekat_modele::montre::{self, Mots};
@@ -691,7 +692,7 @@ fn a_thousand_gestures_keep_the_project_sound() {
             d.parcourir(&mut |o| tous.push(o.id));
             let Some(qui) = (!tous.is_empty()).then(|| tous[hasard(tous.len() as u64) as usize]) else { break };
             let (t, ligne, duree) = (hasard(14000) as f64 / 1000.0 - 1.0, hasard(5) as i64, 0.02 + hasard(5000) as f64 / 1000.0);
-            let (geste, mut suite) = (hasard(21), vec![qui]);
+            let (geste, mut suite) = (hasard(25), vec![qui]);
             let (debut, mut lignes) = (t.max(0.0), std::collections::BTreeSet::from([ligne]));
             lignes.extend((0..hasard(4) as i64).map(|i| ligne + i));
             let zone = Zone { debut, fin: debut + duree, lignes, regle: hasard(4) == 0 };
@@ -754,6 +755,23 @@ fn a_thousand_gestures_keep_the_project_sound() {
                     if a.doc.trouver(qui).is_some_and(|o| o.clip().is_some()) {
                         _ = eclate::eclater(&mut a, qui, &[t, t + duree / 2.0], &rangement, Some(44100.0));
                     }
+                }
+                20..=22 => {
+                    let notes: Vec<_> = objekat_edition::notes::montres(&a.doc).into_iter().filter(|_| hasard(3) == 0).collect();
+                    let avant = (hasard(3) == 0).then(|| hasard(14) as i64);
+                    let (dt, dl, copier) = (t - 5.0, ligne * 2 - 4, hasard(3) == 0);
+                    let porte = lacher::Porte { objets: &[qui], notes: &notes, dt, dl, copier, avant };
+                    suite.clear();
+                    if a.doc.trouver(qui).is_some()
+                        && arbre::chemin(&a.doc, qui).iter().all(|o| o.id == qui || montre::est_deplie(o))
+                    {
+                        suite = lacher::lacher(&mut a, &porte).map_or(vec![], |l| l.objets);
+                    }
+                }
+                23 => {
+                    let autre = tous[hasard(tous.len() as u64) as usize];
+                    _ = lacher::lacher_un_bord(&mut a, &[qui], &[], hasard(2) == 0, t - 5.0);
+                    _ = lacher::porter_un_bloc(&mut a, autre, &[qui], &[], ligne - 2, hasard(2) == 0);
                 }
                 _ => {
                     let son: Value =

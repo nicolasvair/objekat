@@ -4,6 +4,7 @@ use crate::arbre::{chemin, modifier};
 use crate::bords::{face_neuve, serrer_les_fondus};
 use crate::copie::{Atelier, Choix};
 use crate::coupe::couper_un;
+use crate::croises::ARRONDI;
 use crate::{bords, croises, midi, tempo};
 use objekat_modele::tempo::Cadre;
 use objekat_modele::{Genre, Id, Objet};
@@ -46,7 +47,7 @@ pub fn regler(a: &mut Atelier, id: Id) {
     let dessous: Vec<Arc<Objet>> = freres
         .iter()
         .filter(|o| o.id != id && o.lane == pose.lane && !o.est_bus_infini())
-        .filter(|o| jusqu > o.start_time && de < o.start_time + o.duration)
+        .filter(|o| jusqu > o.start_time + ARRONDI && de + ARRONDI < o.start_time + o.duration)
         .filter(|o| !croises::se_croisent(o, &pose) && !croises::se_croisent(&pose, o))
         .cloned()
         .collect();
@@ -63,7 +64,16 @@ pub fn regler(a: &mut Atelier, id: Id) {
         match reste(&o, de, jusqu) {
             Reste::Rien => a.oter(o.id),
             Reste::Un(debut, fin) => {
-                modifier(&mut a.doc, o.id, |o| recadrer(o, debut, fin));
+                // Recouvert en son milieu, à un reste trop court près : le bord est celui d'une coupe, sans fondu (M-CRB-14).
+                let coupe = de > o.start_time && jusqu < o.start_time + o.duration;
+                modifier(&mut a.doc, o.id, |o| {
+                    match coupe {
+                        true if debut == o.start_time => face_neuve(&mut o.fade_out, &mut o.fade_out_curve),
+                        true => face_neuve(&mut o.fade_in, &mut o.fade_in_curve),
+                        false => {}
+                    }
+                    recadrer(o, debut, fin);
+                });
             }
             Reste::Deux => change_de_main(o.id, trouer(a, &o, de, jusqu)),
         }

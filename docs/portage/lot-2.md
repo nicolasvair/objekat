@@ -123,6 +123,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | D | `memes_gestes.py` : 53 suites et 1567 gestes de plus (grouper, dissoudre, entrer, sortir, boucler, infini, vitesse, clip MIDI, dont 1151 au hasard), pareil hors écarts ci-dessous. Les mille gestes au hasard en font autant. `object_add_group` et `object_loop_tempo` verts. |
 | E, première moitié (zones, curseur, boucle, insérer, refermer, dupliquer) | `memes_gestes.py` : 96 suites et 3048 gestes de plus, dont 2060 au hasard, pareil hors écarts ci-dessous. Les gestes de zone entrent dans les mille gestes au hasard. `test_insert_time` et `test_comment_carve` traduits. `duplicate_time` vert. |
 | E, réunir et éclater | `memes_gestes.py` : 58 suites et 1550 gestes de plus, dont 1155 au hasard, pareil. Réunir et éclater entrent dans les mille gestes au hasard. Parties « réunir » de `test_midi_content_window`, `test_midi_expressions` et `test_group_comments` traduites. |
+| E, le lâcher d'un glisser (`debug.move_drop`, `move_infinite_block`, `move_snap`, `trim_drop`, `snap_time`) | `memes_gestes.py` : 84 suites et 4114 commandes de plus, dont 3465 au hasard, pareil hors écarts ci-dessous. Le lâcher entre dans les mille gestes au hasard. `test_lane_insertion`, `test_nested_drop_target` et la part « déplacer » de `test_zero_floor` traduits. `time_lock`, `time_signature`, `group_move_snap` et `caret_move_snap` verts. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
 
@@ -175,11 +176,27 @@ dans le code, elle est maintenant dans la spec (I-GRP-04).
 - **Réunir une courbe de plugin qui n'existe qu'à droite** : à gauche, elle tient le réglage écrit dans le projet, sinon sa première valeur.
   L'app Swift demande au plugin ; l'app Rust n'en a pas encore.
 - **Crossfade ouvert au plus large** : il reste un crossfade au geste suivant ; un arrondi pouvait le défaire.
+- **Un commentaire porté avec des objets** ne disparaît jamais. L'app Swift le perd si son groupe est recouvert au même moment.
+  **À corriger dans `main`.**
+- **Une copie en glissant** : les envois entre objets copiés ensemble visent les copies (M-EDI-25) ; l'app Swift garde l'original pour cible.
+  **À corriger dans `main`.**
+- **Un bord droit qui ne bouge pas** ne fait pas de pas d'annulation ; l'app Swift en fait un, vide. **À corriger dans `main`.**
+- **Insérer une ligne** ne replie aucun groupe ; l'app Swift peut en replier un au passage.
+- **Un infini dans un groupe** ne recouvre pas ses voisins ; dans l'app Swift, si.
+- **Annuler** rend sélectionné l'objet qu'un autre avait recouvert, s'il l'était ; l'app Swift l'oublie.
+- **Temps verrouillé** : `debug.move_drop` laisse les commentaires à leur heure, comme la main (I-TIM-25) ; celui de l'app Swift les avance.
+- **Un son recouvert en son milieu, dont un côté est trop court pour rester** : le bord gardé est sans fondu, comme à une coupe (M-CRB-14). Les
+  deux apps le font ; l'app Rust gardait l'ancien fondu.
 
 À trancher plus tard : M-CRB-20 dit que chaque objet garde **50 ms** à lui hors d'un crossfade ; les deux apps en gardent 10, comme pour un
 reste recouvert (M-EDI-10).
 
 À trancher plus tard : un infini qui **entre dans un groupe** le reste, dans les deux apps, alors que M-GRP-12 le réserve au premier niveau.
+
+Repoussés avec ce qu'ils regardent : `debug.tempo_drag` (bande de tempo), `test_drag_rise_limit`, `test_vertical_lane_snap` et les largeurs en pixels
+de `test_lane_insertion` au lot 5 ; `debug.file_drop` au lot 3 ; `selection_snap`, `move_snap_start_priority`, `duplicate_time_infinite` et
+`audit_tempo_marks` à l'étape G (`marker_lane.create`, `aux.create`, `automation.set_points`) ; la part d'édition de `zone_slivers`, `tempo_map` et
+`group_tempo` aussi, sans ce qu'ils lisent du moteur, d'un export ou de la bande de tempo.
 
 Repoussés au lot 5, avec les menus : `selection.context_action`, `context_click`, `click`, donc le scénario `group_heal`, qui demande le menu. À
 l'étape G : `time_join_aux` (`aux.create`) et les cas
@@ -205,6 +222,8 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Annuler | 0,06 ms au plus ; une zone, 0,08 ms | |
 | Réunir | 0,5 ms | 0,7 Mo |
 | Éclater | 0,33 ms | 0,4 Mo |
+| Lâcher : ailleurs dans le temps, sur une autre ligne, en copie | 0,20 à 0,37 ms | 1,0 Mo au plus |
+| Insérer une ligne tout en haut | 0,57 ms | 41 Mo (tout descend) |
 | Zone d'une ligne : effacer, répéter, glisser | 0,6 à 0,9 ms | 1,5 Mo au plus |
 | Zone d'une ligne : refermer, insérer, dupliquer | 1,5 à 1,9 ms | 1,2 Mo au plus |
 | Zone de toutes les lignes | 8 à 30 ms | 60 Mo au plus (refermer : tout se déplace) |

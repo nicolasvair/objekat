@@ -11,7 +11,7 @@ use std::sync::Arc;
 /// L'écart toléré entre un fondu et la part commune.
 pub const ECART: f64 = 1e-4;
 /// Un crossfade ouvert au plus large reste un crossfade.
-const ARRONDI: f64 = 1e-9;
+pub(crate) const ARRONDI: f64 = 1e-9;
 
 /// `gauche` et `droite` forment un crossfade, dans cet ordre.
 pub fn se_croisent(gauche: &Objet, droite: &Objet) -> bool {
@@ -193,7 +193,8 @@ pub struct Demande {
 }
 
 /// Ce que le fichier d'un clip a encore derrière chaque bord, en secondes de timeline.
-fn reserve(o: &Objet) -> (f64, f64) {
+/// De combien chaque bord d'un objet peut s'ouvrir avant que sa matière ne manque.
+pub(crate) fn reserve(o: &Objet) -> (f64, f64) {
     let Some(l) = o.lecture().filter(|l| l.fichier > 0.0 && !o.loop_enabled) else { return (f64::INFINITY, f64::INFINITY) };
     let joue = l.vitesse.source(l.duree);
     let (avant, apres) = (l.decalage.max(0.0), (l.fichier - l.decalage - joue).max(0.0));

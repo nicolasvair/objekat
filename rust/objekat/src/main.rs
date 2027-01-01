@@ -5,6 +5,7 @@ mod commands;
 mod contenu;
 mod gestes;
 mod groupes;
+mod lacher;
 mod language;
 mod objets;
 mod places;

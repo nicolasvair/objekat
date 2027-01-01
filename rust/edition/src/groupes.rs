@@ -3,13 +3,14 @@
 use crate::arbre::{chemin, modifier, un_groupe_ouvert_par_ligne};
 use crate::bords::decaler_le_motif;
 use crate::copie::Atelier;
-use crate::objets::{enlever, faute_sous_un_instrument, ranger};
+use crate::objets::{accepte, enlever, ranger};
 use crate::recouvre::MIETTE;
 use crate::reglages::{fondre_l_entree, fondre_la_sortie};
 use crate::{Refus, croises, place, recouvre, tempo};
 use objekat_modele::courbes::Commentaire;
 use objekat_modele::tempo::Cadre;
 use objekat_modele::{Document, Genre, Id, Objet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Sans ceux qu'un autre de la liste contient déjà, dans l'ordre du projet.
@@ -247,12 +248,10 @@ fn premier_tour(debut: f64, fin: f64, duree: f64) -> Option<f64> {
 pub fn faire_entrer(a: &mut Atelier, ids: &[Id], groupe: Id, ligne: i64) -> Result<(), Refus> {
     tempo::groupe(&a.doc, groupe)?;
     let dessus = chemin(&a.doc, groupe);
-    if dessus.iter().any(|g| !g.instruments().rien()) {
-        let faute = ids.iter().filter_map(|id| a.doc.trouver(*id)).find_map(faute_sous_un_instrument);
-        faute.map_or(Ok(()), |f| Err(Refus::GroupeInstrument(f)))?;
-    }
+    accepte(&a.doc, groupe, ids.iter().filter_map(|id| a.doc.trouver(*id)))?;
     let ids: Vec<Id> = ids.iter().copied().filter(|id| dessus.iter().all(|g| g.id != *id)).collect();
-    transporter(a, &ids, Some(groupe), ligne);
+    let places = a_cote(&a.doc, &ids, ligne);
+    transporter(a, &places, Some(groupe), 0.0);
     Ok(())
 }
 
@@ -269,23 +268,38 @@ pub fn faire_sortir(a: &mut Atelier, ids: &[Id], ligne: i64) -> Result<(), Refus
             return Err(Refus::LigneInfinie);
         }
     }
-    transporter(a, ids, None, ligne);
+    let places = a_cote(&a.doc, ids, ligne);
+    transporter(a, &places, None, 0.0);
     Ok(())
 }
 
-fn transporter(a: &mut Atelier, ids: &[Id], vers: Option<Id>, ligne: i64) {
-    let Some(tenue) = ids.first().and_then(|id| a.doc.trouver(*id)).map(|o| o.lane) else { return };
-    let ids = les_plus_hauts(&a.doc, ids);
+/// Le premier à la ligne `ligne`, les autres à côté comme ils étaient.
+fn a_cote(doc: &Document, ids: &[Id], ligne: i64) -> Vec<(Id, i64)> {
+    let objets: Vec<&Objet> = ids.iter().filter_map(|id| doc.trouver(*id)).collect();
+    let tenue = objets.first().map_or(0, |o| o.lane);
+    objets.iter().map(|o| (o.id, (ligne + o.lane - tenue).max(0))).collect()
+}
+
+/// Porte ces objets à leurs lignes dans `vers`, `dt` plus loin. Ils prennent son tempo, et ce qu'ils recouvrent leur laisse la place. Un
+/// infini ne bouge pas dans le temps.
+pub(crate) fn transporter(a: &mut Atelier, places: &[(Id, i64)], vers: Option<Id>, dt: f64) {
+    let ids = les_plus_hauts(&a.doc, &places.iter().map(|(id, _)| *id).collect::<Vec<_>>());
+    let sur_place = ids.iter().all(|id| parent(&a.doc, *id) == vers);
+    let places: HashMap<Id, i64> = places.iter().copied().collect();
     croises::en_suivant(a, &ids, |a| {
         let avant: Vec<(Cadre, Objet)> =
             ids.iter().filter_map(|id| Some((tempo::cadre_de(&a.doc, *id), a.doc.trouver(*id)?.clone()))).collect();
-        retirer(a, &ids);
+        if !sur_place {
+            retirer(a, &ids);
+        }
         for (_, o) in &avant {
-            let lane = (ligne + o.lane - tenue).max(0);
-            ranger(&mut a.doc, vers, Objet { lane, ..o.clone() });
-            if vers.is_none() && o.start_time < 0.0 {
-                place::porter(a, o.id, -o.start_time); // au premier niveau, le mur est à zéro
+            let lane = places.get(&o.id).copied().unwrap_or(o.lane);
+            if !sur_place {
+                ranger(&mut a.doc, vers, Objet { lane, ..o.clone() });
+            } else if lane != o.lane {
+                modifier(&mut a.doc, o.id, |o| o.lane = lane);
             }
+            place::porter(a, o.id, place::voyage(o, vers.is_none() && !sur_place, dt));
         }
         for (cadre, o) in &avant {
             place::reposer(a, o.id, cadre, o.start_time);

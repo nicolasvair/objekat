@@ -8,7 +8,7 @@ use crate::notes::{self, Montre, montres};
 use crate::recouvre::{MIETTE, creuser};
 use crate::{Refus, croises, midi, objets, recouvre, tempo};
 use objekat_modele::courbes::Commentaire;
-use objekat_modele::montre::{lignes, montre_ses_enfants};
+use objekat_modele::montre::{lignes, montre_ses_enfants, place_a_la_ligne};
 use objekat_modele::tempo::Cadre;
 use objekat_modele::{Document, Genre, Id, Objet};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -427,23 +427,14 @@ pub struct Glisse {
 
 /// Où mène une ligne affichée, sans entrer dans ces groupes.
 fn a_la_ligne(doc: &Document, affichee: i64, sauf: &HashSet<Id>) -> (Option<Id>, i64) {
-    let affichee = affichee.max(0);
-    let lignes = lignes(doc);
-    let montrent = lignes.iter().filter(|l| montre_ses_enfants(l.objet) && !sauf.contains(&l.objet.id));
-    let la = montrent.filter(|l| (l.affichee + 1..=l.affichee + l.ouvre).contains(&affichee)).max_by_key(|l| l.affichee);
-    la.map_or_else(
-        || (None, objekat_modele::montre::ligne_de_base(doc, affichee)),
-        |l| (Some(l.objet.id), affichee - l.affichee - 1),
-    )
+    place_a_la_ligne(&lignes(doc), doc, affichee, |g| sauf.contains(&g.id))
 }
 
 /// Ces places acceptent ces objets.
 fn acceptent<'o>(doc: &Document, places: impl Iterator<Item = (&'o Objet, (Option<Id>, i64))>) -> Result<(), Refus> {
     for (o, (groupe, ligne)) in places {
         match groupe {
-            Some(g) if chemin(doc, g).iter().any(|g| !g.instruments().rien()) => {
-                objets::faute_sous_un_instrument(o).map_or(Ok(()), |f| Err(Refus::GroupeInstrument(f)))?;
-            }
+            Some(g) => objets::accepte(doc, g, std::iter::once(o))?,
             None if doc.items.iter().any(|b| b.est_bus_infini() && b.lane == ligne) => return Err(Refus::LigneInfinie),
             _ => {}
         }
@@ -452,7 +443,7 @@ fn acceptent<'o>(doc: &Document, places: impl Iterator<Item = (&'o Objet, (Optio
 }
 
 /// Le chemin permis : ce qui commence après zéro n'y passe pas.
-fn voyage(debuts: impl Iterator<Item = f64>, dt: f64) -> f64 {
+pub(crate) fn voyage(debuts: impl Iterator<Item = f64>, dt: f64) -> f64 {
     debuts.filter(|d| *d >= -1e-9).map(|d| -d).fold(dt, f64::max)
 }
 

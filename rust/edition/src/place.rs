@@ -37,6 +37,12 @@ pub struct Cibles {
 }
 
 impl Cibles {
+    /// Le curseur attire comme un marqueur.
+    pub fn avec_le_curseur(mut self, t: Option<f64>) -> Self {
+        self.marques.extend(t.filter(|t| *t >= 0.0));
+        self
+    }
+
     /// Ce qu'on voit du projet, sans `sauf` ni ce qu'ils contiennent.
     pub fn montrees(doc: &Document, sauf: &HashSet<Id>) -> Self {
         let mut c = Self::default();
@@ -160,6 +166,15 @@ pub fn deplacer(a: &mut Atelier, id: Id, ligne: Option<i64>, debut: Option<f64>,
         reposer(a, id, &cadre, avant);
     });
     Ok(())
+}
+
+/// De combien un objet avance quand la main le porte de `dt` : un infini reste, et un objet qui `arrive` au premier niveau s'arrête à zéro.
+pub(crate) fn voyage(o: &Objet, arrive: bool, dt: f64) -> f64 {
+    match (o.est_bus_infini(), arrive) {
+        (true, _) => 0.0,
+        (_, true) => (o.start_time + dt).max(0.0) - o.start_time,
+        _ => dt,
+    }
 }
 
 /// L'objet et son contenu `delta` plus loin, en secondes.

@@ -21,9 +21,9 @@ pub fn poser(doc: &Document, mut o: Objet, place: Place) -> Result<Document, Ref
     let groupe = match place {
         Place::Montree(ligne) => {
             let ligne = ligne.max(0);
-            let vise = montre::groupe_a_la_ligne(doc, ligne);
-            o.lane = vise.map_or_else(|| montre::ligne_de_base(doc, ligne), |(_, dedans)| dedans);
-            vise.map(|(g, _)| g)
+            let (groupe, chez_lui) = montre::place_a_la_ligne(&montre::lignes(doc), doc, ligne, |_| false);
+            o.lane = chez_lui;
+            groupe
         }
         Place::Groupe(g, ligne) => {
             let groupe = doc.trouver(g).filter(|g| g.est_groupe()).ok_or(Refus::GroupeInconnu(g))?;
@@ -40,11 +40,17 @@ pub fn poser(doc: &Document, mut o: Objet, place: Place) -> Result<Document, Ref
         ranger(&mut doc, None, o);
         return Ok(doc);
     };
-    if let Some(faute) = faute_sous_un_instrument(&o).filter(|_| chemin(&doc, g).iter().any(|g| !g.instruments().rien())) {
-        return Err(Refus::GroupeInstrument(faute));
-    }
+    accepte(&doc, g, std::iter::once(&o))?;
     ranger(&mut doc, Some(g), o);
     Ok(doc)
+}
+
+/// Un groupe instrument, ou ce qu'il contient, ne prend que des notes (M-MID-07).
+pub(crate) fn accepte<'o>(doc: &Document, groupe: Id, mut objets: impl Iterator<Item = &'o Objet>) -> Result<(), Refus> {
+    if chemin(doc, groupe).iter().all(|g| g.instruments().rien()) {
+        return Ok(());
+    }
+    objets.find_map(faute_sous_un_instrument).map_or(Ok(()), |f| Err(Refus::GroupeInstrument(f)))
 }
 
 /// Ajoute l'objet à ce groupe, dont il prend le stem, ou au premier niveau. Rien n'est vérifié ici.

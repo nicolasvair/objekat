@@ -132,6 +132,16 @@ pub fn mauvais(message: impl Into<String>) -> Error {
     Error::new(Code::BadParams, message)
 }
 
+/// Le même, avec la raison dans la phrase : ce que l'app Swift répond quand le geste lui-même ne sait pas refuser.
+pub fn refus_motive(r: Refus) -> Error {
+    match r {
+        Refus::GroupeInstrument(raison) => {
+            Error::new(Code::InvalidState, format!("{r}: {raison}")).with(json!({"reason": raison}))
+        }
+        r => refus(r),
+    }
+}
+
 pub fn refus(r: Refus) -> Error {
     let code = match &r {
         r if r.introuvable() => Code::NotFound,

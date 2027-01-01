@@ -183,18 +183,30 @@ pub fn lignes(doc: &Document) -> Vec<Ligne<'_>> {
     out
 }
 
-/// Le groupe ouvert le plus profond qui montre cette ligne, et la ligne qu'elle est chez lui.
-pub fn groupe_a_la_ligne(doc: &Document, affichee: i64) -> Option<(Id, i64)> {
-    let lignes = lignes(doc);
-    let montrent = lignes.iter().filter(|l| montre_ses_enfants(l.objet));
-    let la = montrent.filter(|l| (l.affichee + 1..=l.affichee + l.ouvre).contains(&affichee));
-    la.rev().max_by_key(|l| l.affichee).map(|l| (l.objet.id, affichee - l.affichee - 1))
+/// Où mène une ligne affichée : le groupe ouvert le plus profond qui la montre, sans ceux que `sauf` écarte, et la ligne qu'elle est chez lui.
+pub fn place_a_la_ligne(lignes: &[Ligne], doc: &Document, affichee: i64, sauf: impl Fn(&Objet) -> bool) -> (Option<Id>, i64) {
+    let affichee = affichee.max(0);
+    let montre = |l: &&Ligne| (l.affichee + 1..=l.affichee + l.ouvre).contains(&affichee) && montre_ses_enfants(l.objet);
+    match lignes.iter().filter(montre).filter(|l| !sauf(l.objet)).max_by_key(|l| l.affichee) {
+        Some(l) => (Some(l.objet.id), ligne_de_base_chez(l.objet.enfants(), affichee - l.affichee - 1)),
+        None => (None, ligne_de_base(doc, affichee)),
+    }
 }
 
 /// La ligne de base du premier niveau qui se montre à cette ligne.
 pub fn ligne_de_base(doc: &Document, affichee: i64) -> i64 {
-    let etage = Etage::de(&doc.items);
+    ligne_de_base_chez(&doc.items, affichee)
+}
+
+/// La même chose chez ces frères, `affichee` comptée depuis leur première ligne.
+pub fn ligne_de_base_chez(freres: &[Arc<Objet>], affichee: i64) -> i64 {
+    let etage = Etage::de(freres);
     (0..512).find(|b| b + etage.dessus(*b) >= affichee).unwrap_or(512)
+}
+
+/// La ligne affichée d'une ligne de ces frères, depuis leur première.
+pub fn ligne_montree_chez(freres: &[Arc<Objet>], ligne: i64) -> i64 {
+    ligne + Etage::de(freres).dessus(ligne)
 }
 
 /// La dernière ligne que la timeline dessine : une de plus que celles du premier niveau.
