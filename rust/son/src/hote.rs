@@ -123,6 +123,7 @@ unsafe extern "C" {
     pub fn hote_plugin_ouvrir(d: *const Demande, pourquoi: *mut c_char, place: i32) -> *mut c_void;
     pub fn hote_plugin_fermer(i: *mut c_void);
     pub fn hote_plugin_nouvelles(i: *mut c_void) -> u32;
+    pub fn hote_plugin_redire(i: *mut c_void, reglages: i32);
     pub fn hote_plugin_fiche(i: *mut c_void, f: *mut FicheDePlugin);
     pub fn hote_plugin_reglages(i: *mut c_void, textes: i32, qui: *mut c_void, dire: Reglage);
     pub fn hote_plugin_lire(i: *mut c_void, k: i32) -> f32;

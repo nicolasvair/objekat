@@ -14,6 +14,7 @@ use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
 use objekat_edition::chaines::{self, Depart, Endroit, Issue};
 use objekat_edition::envois::CAPACITE;
 use objekat_edition::etages::{self, Chaine, Hote, Serie};
+use objekat_edition::liens;
 use objekat_modele::objet::Plugin;
 use objekat_modele::{Document, Id};
 use serde_json::{Value, json};
@@ -239,22 +240,17 @@ fn mal_dit(message: impl Into<String>) -> Error {
     Error::new(Code::BadParams, message)
 }
 
-/// Un geste sur un bac attaché change la définition de son FX link.
-fn pas_encore() -> Error {
-    impossible("a gesture on an attached FX link is not available in this version yet")
-}
-
 pub fn la_chaine(s: &Session, h: Hote) -> Result<&Chaine, Error> {
     etages::chaine(&s.project.doc, h).ok_or_else(|| inconnu(format!("unknown host: {}", nom(h))))
 }
 
 /// Un plugin de cette chaîne.
-fn le_sien(s: &Session, h: Hote, id: Id) -> Result<&Plugin, Error> {
+pub fn le_sien(s: &Session, h: Hote, id: Id) -> Result<&Plugin, Error> {
     let c = la_chaine(s, h)?;
     chaines::feuilles(c).into_iter().find(|p| p.id == id).ok_or_else(|| inconnu(format!("unknown plugin: {id}")))
 }
 
-fn sans_interrupteur(id: Id) -> Error {
+pub fn sans_interrupteur(id: Id) -> Error {
     impossible(&format!("plugin {id} is a gain stage: it has no bypass")).with(json!({"reason": "gain_stage_no_bypass"}))
 }
 
@@ -290,17 +286,32 @@ fn retirer(s: &mut Session, _: &R, p: &Params) -> Answer {
     done(json!({"host": nom(h), "remaining": la_chaine(s, h)?.len()}))
 }
 
+/// Les instances d'un bac attaché s'en vont de sa définition, donc de tous ses membres.
 fn oter(s: &mut Session, h: Hote, ids: &[Id]) -> Result<(), Error> {
-    let c = la_chaine(s, h)?;
-    if ids.iter().any(|id| chaines::definition(c, *id).is_some()) {
-        return Err(pas_encore());
+    let (par_lien, siens) = partager(la_chaine(s, h)?, ids);
+    let mut neuf = s.project.doc.clone();
+    for (lien, defs) in par_lien {
+        neuf = liens::retirer(&neuf, lien, &defs, &mut neuf_id).unwrap_or(neuf);
     }
-    let noms: HashSet<Id> = ids.iter().copied().collect();
-    let neuf = chaines::changer(&s.project.doc, h, &mut neuf_id, |c, ids| {
-        chaines::retirer(c, &noms);
-        chaines::simplifier(c, ids);
-    });
+    if !siens.is_empty() {
+        neuf = chaines::changer(&neuf, h, &mut neuf_id, |c, ids| {
+            chaines::retirer(c, &siens);
+            chaines::simplifier(c, ids);
+        });
+    }
     faire(s, neuf)
+}
+
+/// Ce qui appartient à la définition d'un FX link, et ce qui n'est qu'à cette chaîne.
+fn partager(c: &Chaine, ids: &[Id]) -> (HashMap<Id, HashSet<Id>>, HashSet<Id>) {
+    let (mut par_lien, mut siens): (HashMap<Id, HashSet<Id>>, _) = (HashMap::new(), HashSet::new());
+    for id in ids {
+        match chaines::definition(c, *id) {
+            Some((lien, d)) => _ = par_lien.entry(lien).or_default().insert(d),
+            None => _ = siens.insert(*id),
+        }
+    }
+    (par_lien, siens)
 }
 
 fn allumer(s: &mut Session, _: &R, p: &Params) -> Answer {
@@ -311,18 +322,18 @@ fn allumer(s: &mut Session, _: &R, p: &Params) -> Answer {
     }
     let oui = !plugin.is_enabled;
     if s.plugins.absent(id).is_none() {
-        commuter(s, h, HashSet::from([id]), oui)?;
+        commuter(s, h, &[id], oui)?;
     }
     done(json!({"plugin": id.to_string(), "enabled": oui}))
 }
 
-fn commuter(s: &mut Session, h: Hote, ids: HashSet<Id>, oui: bool) -> Result<(), Error> {
-    let c = la_chaine(s, h)?;
-    if ids.iter().any(|id| chaines::definition(c, *id).is_some()) {
-        return Err(pas_encore());
+fn commuter(s: &mut Session, h: Hote, ids: &[Id], oui: bool) -> Result<(), Error> {
+    let (par_lien, siens) = partager(la_chaine(s, h)?, ids);
+    let mut neuf = s.project.doc.clone();
+    for (lien, defs) in par_lien {
+        neuf = liens::changer_la_definition(&neuf, lien, &mut neuf_id, |c, _| chaines::allumer(c, &defs, oui));
     }
-    let neuf = chaines::changer(&s.project.doc, h, &mut neuf_id, |c, _| chaines::allumer(c, &ids, oui));
-    faire(s, neuf)
+    faire(s, chaines::changer(&neuf, h, &mut neuf_id, |c, _| chaines::allumer(c, &siens, oui)))
 }
 
 fn deplacer(s: &mut Session, _: &R, p: &Params) -> Answer {
@@ -464,9 +475,17 @@ fn avec_la_selection(s: &Session, reponse: &mut Value) {
 fn executer(s: &mut Session, issue: Issue, (de, vers): (Hote, Hote), ids: &[Id], ou: Endroit) -> Result<bool, Error> {
     let copie = match issue {
         Issue::Refuser(_) | Issue::Instrument(_) => return Ok(false),
-        Issue::Deplacer | Issue::DeplacerLeBac => false,
+        Issue::DeplacerLeBac | Issue::CopierLeBac => {
+            return porter_le_bac(s, (de, vers), ids[0], issue == Issue::CopierLeBac, ou);
+        }
+        Issue::Adopter(_) => return entrer(s, (de, vers), ids, ou),
+        Issue::CopierDedans(lien) => return copier_dedans(s, (de, vers), ids, lien, ou),
+        Issue::Sortir(_) => {
+            let neuf = ou.and_then(|la| liens::sortir(&s.project.doc, vers, ids, la, &mut neuf_id));
+            return neuf.map_or(Ok(false), |n| faire(s, n).map(|()| true));
+        }
+        Issue::Deplacer => false,
         Issue::Copier => true,
-        _ => return Err(pas_encore()),
     };
     let doc = &s.project.doc;
     if chaines::est_un_instrument(doc, de, ids[0]) {
@@ -477,11 +496,12 @@ fn executer(s: &mut Session, issue: Issue, (de, vers): (Hote, Hote), ids: &[Id],
         if copie {
             return Ok(!transferer(s, (de, vers), &ids[..1], true, ou)?.is_empty());
         }
-        let neuf = chaines::deplacer(doc, vers, ids[0], la, &mut neuf_id);
+        let (c, id) = (la_chaine(s, vers)?, ids[0]);
+        let neuf = match (chaines::definition(c, id), chaines::serie_de_la_definition(c, la.0)) {
+            (Some((lien, d)), Some((_, serie))) => liens::deplacer(doc, lien, d, (serie, la.1), &mut neuf_id),
+            _ => chaines::deplacer(doc, vers, id, la, &mut neuf_id),
+        };
         return neuf.map_or(Ok(false), |n| faire(s, n).map(|()| true));
-    }
-    if issue == Issue::DeplacerLeBac {
-        return Err(pas_encore());
     }
     let (source, tous) = (s.cards.host == Some(de), s.cards.ids == ids.iter().copied().collect());
     let poses = transferer(s, (de, vers), ids, copie, ou)?;
@@ -490,6 +510,43 @@ fn executer(s: &mut Session, issue: Issue, (de, vers): (Hote, Hote), ids: &[Id],
         if tous { s.cards.take(vers, poses.iter().copied().collect()) } else { s.cards.clear() }
     }
     Ok(!poses.is_empty())
+}
+
+fn porter_le_bac(s: &mut Session, (de, vers): (Hote, Hote), bloc: Id, copier: bool, ou: Endroit) -> Result<bool, Error> {
+    let doc = &s.project.doc;
+    let neuf = match ou {
+        Some(la) if de == vers => chaines::deplacer(doc, vers, bloc, la, &mut neuf_id),
+        _ => liens::porter_le_bac(doc, (de, vers), bloc, copier, ou, &mut neuf_id),
+    };
+    let Some(neuf) = neuf else { return Ok(false) };
+    faire(s, neuf)?;
+    if !copier && de != vers && s.cards.host == Some(de) {
+        s.cards.clear();
+    }
+    Ok(true)
+}
+
+/// Des plugins entrent dans un bac de `vers` ; d'un autre hôte, ils y sont d'abord portés.
+fn entrer(s: &mut Session, (de, vers): (Hote, Hote), ids: &[Id], ou: Endroit) -> Result<bool, Error> {
+    let Some(la) = ou else { return Ok(false) };
+    let doc = &s.project.doc;
+    let porte = (de != vers).then(|| chaines::transferer(doc, (de, vers), ids, false, None, &mut neuf_id));
+    let Some((portes, poses)) = porte.unwrap_or_else(|| Some((doc.clone(), ids.to_vec()))) else { return Ok(false) };
+    let neuf = liens::adopter(&portes, vers, &poses, la, &mut neuf_id);
+    let Some(neuf) = neuf else { return Ok(false) };
+    faire(s, neuf)?;
+    if de != vers {
+        s.cards.take(vers, poses.into_iter().collect());
+    }
+    Ok(true)
+}
+
+fn copier_dedans(s: &mut Session, (de, vers): (Hote, Hote), ids: &[Id], lien: Id, ou: Endroit) -> Result<bool, Error> {
+    let (Some((serie, rang)), source) = (ou, la_chaine(s, de)?) else { return Ok(false) };
+    let Some((_, la)) = chaines::serie_de_la_definition(la_chaine(s, vers)?, serie) else { return Ok(false) };
+    let quoi: Vec<Plugin> = ids.iter().filter_map(|id| chaines::entree(source, *id).cloned()).collect();
+    let neuf = liens::copier_dedans(&s.project.doc, lien, (la, rang), &quoi, &mut neuf_id);
+    neuf.map_or(Ok(false), |n| faire(s, n).map(|()| true))
 }
 
 // Mettre en parallèle
@@ -515,10 +572,15 @@ fn brancher(s: &mut Session, _: &R, p: &Params) -> Answer {
         return Err(impossible(SEULS).with(json!({"reason": chaines::FEUILLES_SEULES})));
     }
     let course = course.ok_or_else(|| impossible("refused: a bin's instance or series is never branched on its own"))?;
-    if chaines::serie_de_la_definition(c, serie).is_some() {
-        return Err(pas_encore());
-    }
-    let neuf = chaines::changer(&s.project.doc, h, &mut neuf_id, |c, ids| chaines::brancher(c, serie, rang, &course, ids));
+    let neuf = match chaines::serie_de_la_definition(c, serie) {
+        None => chaines::changer(&s.project.doc, h, &mut neuf_id, |c, ids| chaines::brancher(c, serie, rang, &course, ids)),
+        Some((lien, la)) => {
+            let course: Vec<Id> = course.iter().filter_map(|id| Some(chaines::definition(c, *id)?.1)).collect();
+            liens::changer_la_definition(&s.project.doc, lien, &mut neuf_id, |c, ids| {
+                chaines::brancher(c, la, rang, &course, ids);
+            })
+        }
+    };
     faire(s, neuf)?;
     let c = la_chaine(s, h)?;
     let bloc = course.first().and_then(|tete| match chaines::situer(c, *tete) {
@@ -535,22 +597,30 @@ fn regler_la_voie(s: &mut Session, _: &R, p: &Params) -> Answer {
     let c = la_chaine(s, h)?;
     let n = usize::try_from(n).ok().filter(|n| chaines::serie(c, Serie::Voie(bloc, *n)).is_some());
     let n = n.ok_or_else(|| inconnu("no such parallel block or branch on this host".into()))?;
-    if chaines::definition(c, bloc).is_some() {
-        return Err(pas_encore());
-    }
+    let la = chaines::definition(c, bloc);
     let doc = &s.project.doc;
     let neuf = if p.opt_bool("remove")?.unwrap_or(false) {
         if chaines::entree(c, bloc).is_some_and(Plugin::est_le_bloc_des_instruments) {
             chaines::oter_la_branche(doc, h.id, bloc, n, &mut neuf_id)
         } else {
-            chaines::changer(doc, h, &mut neuf_id, |c, ids| chaines::retirer_la_voie(c, bloc, n, ids))
+            match la {
+                Some((lien, d)) => {
+                    liens::changer_la_definition(doc, lien, &mut neuf_id, |c, ids| chaines::retirer_la_voie(c, d, n, ids))
+                }
+                None => chaines::changer(doc, h, &mut neuf_id, |c, ids| chaines::retirer_la_voie(c, bloc, n, ids)),
+            }
         }
     } else {
         let (db, muet) = (p.opt_num("gain_db")?.map(|g| g as f32), p.opt_bool("muted")?);
         if db.is_none() && muet.is_none() {
             return Err(mal_dit("give gain_db, muted or remove"));
         }
-        chaines::changer(doc, h, &mut neuf_id, |c, _| chaines::regler_la_voie(c, bloc, n, db, muet))
+        match la {
+            Some((lien, d)) => {
+                liens::changer_la_definition(doc, lien, &mut neuf_id, |c, _| chaines::regler_la_voie(c, d, n, db, muet))
+            }
+            None => chaines::changer(doc, h, &mut neuf_id, |c, _| chaines::regler_la_voie(c, bloc, n, db, muet)),
+        }
     };
     faire(s, neuf)?;
     done(json!({"host": nom(h), "plugins": dire(s, la_chaine(s, h)?.iter())}))
@@ -628,8 +698,8 @@ fn allumer_la_selection(s: &mut Session, _: &R, _: &Params) -> Answer {
         return Err(sans_interrupteur(tete.id));
     }
     let oui = !l.iter().any(|p| p.is_enabled);
-    let ids = l.iter().map(|p| p.id).collect();
-    commuter(s, h, ids, oui)?;
+    let ids: Vec<Id> = l.iter().map(|p| p.id).collect();
+    commuter(s, h, &ids, oui)?;
     done(json!({"enabled": oui, "count": s.cards.ids.len()}))
 }
 

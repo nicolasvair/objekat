@@ -8,7 +8,7 @@ use crate::instance::{self, Demande, ETAT, FORME, Instance, Lu, Ouverte, REGLE};
 use crate::plan::Instances;
 use objekat_modele::etat::Etat;
 use objekat_modele::internes;
-use objekat_modele::json::Brut;
+use objekat_modele::json::{Brut, Liste};
 use objekat_modele::objet::Plugin;
 use objekat_modele::{Document, Id};
 use std::cell::RefCell;
@@ -29,9 +29,13 @@ struct Tenu {
     identifiant: String,
     /// L'état que le document et l'instance ont en commun.
     etat: Option<Brut>,
-    /// Le document n'a pas encore son dernier état ; `main` : parce que quelqu'un l'a changé.
+    /// Le document n'a pas encore son dernier état.
     sale: bool,
-    main: bool,
+    /// Zéro, ou le rang du dernier geste de quelqu'un : le plus haut d'un FX link donne son état aux autres.
+    main: u64,
+    /// Son FX link, et l'état qu'il y a partagé en dernier.
+    groupe: Option<Id>,
+    accord: Option<Brut>,
     /// La description de celui qui vient d'être posé : son premier état part d'elle.
     neuf: Option<Etat>,
     /// Un effet d'Objekat que le document a réglé depuis le dernier geste.
@@ -39,15 +43,44 @@ struct Tenu {
 }
 
 impl Tenu {
+    fn nouveau(quoi: Arc<Instance>, fiche: FicheDePlugin, (format, identifiant): (String, String), etat: Option<Brut>) -> Self {
+        Self {
+            quoi,
+            fiche,
+            forme: false,
+            format,
+            identifiant,
+            accord: etat.clone(),
+            etat,
+            sale: false,
+            main: 0,
+            groupe: None,
+            neuf: None,
+            regle: false,
+        }
+    }
+
     fn est(&self, p: &Plugin) -> bool {
         self.format == p.format_name && self.identifiant == p.identifier
     }
 
-    fn ecouter(&mut self) {
+    fn ecouter(&mut self, gestes: &mut u64) {
         let n = self.quoi.nouvelles();
         self.sale |= n & ETAT != 0;
-        self.main |= n & REGLE != 0;
         self.forme |= n & FORME != 0;
+        if n & REGLE != 0 {
+            *gestes += 1;
+            self.main = *gestes;
+        }
+    }
+
+    /// On vient de lui poser quelque chose : ce qu'il en dit n'est un geste de personne.
+    fn on_l_a_pose(&mut self) {
+        self.forme |= self.quoi.nouvelles() & FORME != 0;
+    }
+
+    fn octets(&self) -> Vec<u8> {
+        octets(&self.etat)
     }
 
     /// Vrai si sa latence, sa largeur ou sa queue ne sont plus les mêmes.
@@ -56,6 +89,11 @@ impl Tenu {
         let avant = std::mem::replace(&mut self.fiche, self.quoi.fiche());
         avant != self.fiche
     }
+}
+
+fn octets(e: &Option<Brut>) -> Vec<u8> {
+    let lu = e.as_ref().and_then(|e| Etat::lire(&e.lire::<String>()?));
+    lu.map_or(vec![], |e| e.octets())
 }
 
 struct Ouvert {
@@ -86,6 +124,16 @@ pub struct Registre {
     pub lus: (usize, usize),
     /// Tout relire à chaque fois, pour comparer.
     pub tout_relire: bool,
+    gestes: u64,
+    /// Le FX link de ceux qui restent à ouvrir.
+    groupes: HashMap<Id, Id>,
+    /// Ce que chaque plugin a donné aux autres de son FX link : des états, des réglages.
+    pub donnes: HashMap<Id, usize>,
+    pub reglages_donnes: usize,
+    /// Qui a donné le sien en dernier, par FX link.
+    pub meneurs: HashMap<Id, Id>,
+    /// Un état vu une fois, qu'on attend de revoir pareil.
+    instables: HashMap<Id, Vec<u8>>,
 }
 
 /// Les instances ouvertes, telles que la lecture les prend.
@@ -107,6 +155,12 @@ impl Default for Registre {
             jouees: None,
             lus: (0, 0),
             tout_relire: false,
+            gestes: 0,
+            groupes: HashMap::new(),
+            donnes: HashMap::new(),
+            reglages_donnes: 0,
+            meneurs: HashMap::new(),
+            instables: HashMap::new(),
         }
     }
 }
@@ -152,17 +206,22 @@ impl Registre {
             if !joue || !voulus.insert(p.id) {
                 return;
             }
-            match self.tenus.get_mut(&p.id).filter(|t| t.est(p)) {
+            let mut tenu = self.tenus.get_mut(&p.id).filter(|t| t.est(p));
+            if let Some(t) = tenu.as_mut().filter(|t| t.groupe != p.link_group_id) {
+                (t.groupe, t.main) = (p.link_group_id, 0);
+            }
+            match tenu {
                 None => neufs.push((p, instrument)),
                 Some(t) if t.etat == p.state_xml => {}
                 Some(t) => {
                     t.etat.clone_from(&p.state_xml);
-                    (t.sale, t.main, t.regle) = (false, false, true);
+                    t.accord.clone_from(&p.state_xml);
+                    (t.sale, t.main, t.regle) = (false, 0, true);
                     match t.quoi.interne {
                         Some(i) => t.quoi.regler(&i.valeurs(Etat::de(p).as_ref())),
                         None => _ = Etat::de(p).map(|e| t.quoi.reprendre(&e)),
                     }
-                    t.quoi.nouvelles();
+                    t.on_l_a_pose();
                     formes |= t.relire();
                 }
             }
@@ -181,6 +240,7 @@ impl Registre {
         self.attente.retain(|(id, ..)| voulus.contains(id));
         self.absents.retain(|id, _| voulus.contains(id));
         self.en_cours = self.en_cours.map(|(id, _)| (id, voulus.contains(&id)));
+        self.groupes = neufs.iter().filter_map(|(p, _)| Some((p.id, p.link_group_id?))).collect();
         for (p, instrument) in neufs {
             self.demander(p, instrument);
         }
@@ -208,8 +268,10 @@ impl Registre {
             if t.etat != etat {
                 let _ = Etat::de(p).map(|e| t.quoi.reprendre(&e));
                 t.etat = etat;
+                t.on_l_a_pose();
             }
-            t.forme = true;
+            t.accord.clone_from(&t.etat);
+            (t.groupe, t.main, t.forme) = (p.link_group_id, 0, true);
             self.tenus.insert(p.id, t);
             self.jouees = None;
             return;
@@ -230,10 +292,8 @@ impl Registre {
     fn tenir(&mut self, id: Id, p: &Plugin, quoi: Arc<Instance>, etat: Option<Brut>) {
         let (format, identifiant) = (p.format_name.clone(), p.identifier.clone());
         let fiche = quoi.fiche();
-        self.tenus.insert(
-            id,
-            Tenu { quoi, fiche, forme: false, format, identifiant, etat, sale: false, main: false, neuf: None, regle: true },
-        );
+        let t = Tenu::nouveau(quoi, fiche, (format, identifiant), etat);
+        self.tenus.insert(id, Tenu { regle: true, groupe: p.link_group_id, ..t });
         self.jouees = None;
     }
 
@@ -248,7 +308,7 @@ impl Registre {
             }
         }
         for t in self.tenus.values_mut().filter(|t| t.quoi.interne.is_none()) {
-            t.ecouter();
+            t.ecouter(&mut self.gestes);
             if t.forme && t.relire() {
                 self.jouees = None;
             }
@@ -296,9 +356,9 @@ impl Registre {
                     fiche = quoi.fiche();
                 }
                 let (sale, neuf) = (o.etat.is_none(), o.etat.is_none().then_some(e));
-                let t =
-                    Tenu { quoi, fiche, forme: false, format, identifiant, etat: o.etat, sale, main: false, neuf, regle: false };
-                self.tenus.insert(o.id, t);
+                let t = Tenu::nouveau(quoi, fiche, (format, identifiant), o.etat);
+                let groupe = self.groupes.get(&o.id).copied();
+                self.tenus.insert(o.id, Tenu { sale, neuf, groupe, ..t });
                 self.jouees = None;
             }
             Ok(_) => {} // plus personne ne le veut
@@ -338,7 +398,10 @@ impl Registre {
 
     /// Quelqu'un a changé son état sans le dire.
     pub fn a_change(&mut self, id: Id) {
-        self.tenus.get_mut(&id).into_iter().for_each(|t| t.sale = true);
+        if let Some(t) = self.tenus.get_mut(&id) {
+            t.on_l_a_pose();
+            t.sale = true;
+        }
     }
 
     pub fn a_redemander(&self) -> bool {
@@ -355,31 +418,83 @@ impl Registre {
         self.jouees.get_or_insert_with(|| Arc::new(self.tenus.iter().map(un).collect())).clone()
     }
 
-    /// Met dans le document l'état de ceux qui en ont changé. Rend vrai si quelqu'un y a touché depuis la dernière fois.
+    /// Met dans le document l'état de ceux qui en ont changé. Dans un FX link, le dernier que quelqu'un a touché donne le sien aux autres et à
+    /// la définition. Rend vrai si quelqu'un y a touché depuis la dernière fois.
     pub fn capturer(&mut self, doc: &mut Document) -> bool {
+        self.capturer_de(doc, None).0
+    }
+
+    /// `impose` : celui-ci donne son état aux autres de son FX link, qu'on y ait touché ou non. Rend aussi qui l'a reçu.
+    pub fn capturer_de(&mut self, doc: &mut Document, impose: Option<Id>) -> (bool, Vec<Id>) {
         let (mut a_lire, mut touche) = (vec![], false);
         let (tout, mut relus) = (self.tout_relire, 0);
+        let mut meneurs: HashMap<Id, (u64, Id)> = HashMap::new();
         for (id, t) in &mut self.tenus {
             if t.quoi.interne.is_some() {
                 relus += usize::from(std::mem::take(&mut t.regle) || tout);
                 continue;
             }
-            t.ecouter();
-            t.sale |= tout;
-            touche |= t.main;
+            t.ecouter(&mut self.gestes);
+            let rang =
+                if impose == Some(*id) || self.instables.contains_key(id) { u64::MAX } else { std::mem::take(&mut t.main) };
+            t.sale |= tout || rang > 0;
+            touche |= rang > 0 && rang < u64::MAX;
+            if let Some(g) = t.groupe.filter(|_| rang > 0) {
+                let m = meneurs.entry(g).or_insert((rang, *id));
+                *m = (*m).max((rang, *id));
+            }
             if std::mem::take(&mut t.sale) {
                 a_lire.push((*id, t.quoi.clone()));
             }
-            t.main = false;
         }
         relus += a_lire.len();
         self.lus = (self.tenus.len() - relus, relus);
         if a_lire.is_empty() {
-            return touche;
+            return (touche, vec![]);
         }
-        let lus: HashMap<Id, Lu> = fil::sur(|| a_lire.into_iter().map(|(id, i)| (id, i.lire())).collect());
-        let voulus = |p: &Plugin| lus.contains_key(&p.id);
-        doc.changer_les_plugins(&voulus, &mut |p| {
+        let mut lus: HashMap<Id, Lu> = fil::sur(|| a_lire.into_iter().map(|(id, i)| (id, i.lire())).collect());
+
+        // Ceux d'un FX link dont le meneur a changé, et qui n'ont pas son état.
+        meneurs.retain(|_, (rang, id)| {
+            let (Some(t), Some(l)) = (self.tenus.get(id), lus.get(id)) else { return false };
+            !l.octets().is_empty() && (*rang == u64::MAX || l.octets() != t.octets())
+        });
+        self.meneurs.extend(meneurs.iter().map(|(g, (_, m))| (*g, *m)));
+        let mut a_poser = vec![];
+        for (id, t) in self.tenus.iter().filter(|_| !meneurs.is_empty()) {
+            let Some((_, m)) = t.groupe.and_then(|g| meneurs.get(&g)).filter(|(_, m)| m != id) else { continue };
+            let (lui, voulu) = (&self.tenus[m], lus[m].octets());
+            let pareil = lus.get(id).map_or_else(|| t.octets() == voulu, |l| l.octets() == voulu);
+            if !pareil && (&lui.format, &lui.identifiant) == (&t.format, &t.identifiant) {
+                a_poser.push((*id, *m, t.quoi.clone()));
+            }
+        }
+        if !a_poser.is_empty() {
+            let etat = |m: &Id| {
+                let mut e = Etat::default();
+                lus[m].noter(&mut e, "");
+                e
+            };
+            let etats: HashMap<Id, Etat> = a_poser.iter().map(|(_, m, _)| (*m, etat(m))).collect();
+            let poser = |(id, m, i): &(Id, Id, Arc<Instance>)| {
+                i.reprendre(&etats[m]);
+                (*id, i.lire())
+            };
+            let relus: Vec<(Id, Lu)> = fil::sur(|| a_poser.iter().map(poser).collect());
+            lus.extend(relus);
+        }
+        let mut donneurs = HashSet::new();
+        for (id, m, _) in &a_poser {
+            donneurs.insert(*m);
+            self.instables.remove(id);
+            self.tenus.get_mut(id).into_iter().for_each(Tenu::on_l_a_pose);
+        }
+
+        meneurs.values().for_each(|(_, m)| _ = self.instables.remove(m));
+        donneurs.into_iter().for_each(|m| *self.donnes.entry(m).or_default() += 1);
+        let menes: HashSet<Id> = meneurs.values().map(|(_, m)| *m).collect();
+        let mut definitions: HashMap<Id, (bool, Brut)> = HashMap::new();
+        doc.changer_les_plugins(&|p| lus.contains_key(&p.id), &mut |p| {
             let Some(t) = self.tenus.get_mut(&p.id).filter(|t| t.est(p)) else { return };
             let avant = Etat::de(p);
             let mut e = avant.clone().or_else(|| t.neuf.clone()).unwrap_or_default();
@@ -388,9 +503,68 @@ impl Registre {
                 p.state_xml = Some(e.brut());
             }
             t.etat.clone_from(&p.state_xml);
+            if t.accord.is_none() || t.groupe.is_some_and(|g| meneurs.contains_key(&g)) {
+                t.accord.clone_from(&t.etat);
+            }
+            if let (Some(d), Some(e)) = (p.link_group_id, &p.state_xml) {
+                let mene = menes.contains(&p.id);
+                if mene || !definitions.contains_key(&d) {
+                    definitions.insert(d, (mene, e.clone()));
+                }
+            }
         });
+        // La définition suit le meneur ; neuve, elle prend le premier état qui vient.
+        for l in doc.fx_links.iter_mut().filter(|_| !definitions.is_empty()) {
+            suivre_les_membres(&mut l.plugins, &definitions);
+        }
         self.tenus.values_mut().for_each(|t| t.neuf = None);
-        touche
+        (touche, a_poser.into_iter().map(|(id, ..)| id).collect())
+    }
+
+    /// Règle un plugin externe, et ceux qui lui sont liés.
+    pub fn poser(&mut self, id: Id, rang: i32, valeur: f32) {
+        let Some(t) = self.tenus.get_mut(&id) else { return };
+        t.ecouter(&mut self.gestes);
+        t.quoi.poser(rang, valeur);
+        self.gestes += 1;
+        (t.main, t.sale) = (self.gestes, true);
+        t.on_l_a_pose();
+        let (groupe, format, identifiant) = (t.groupe, t.format.clone(), t.identifiant.clone());
+        let pareil = |t: &Tenu| groupe.is_some() && t.groupe == groupe && t.format == format && t.identifiant == identifiant;
+        for (_, t) in self.tenus.iter_mut().filter(|(k, t)| **k != id && pareil(t)) {
+            t.ecouter(&mut self.gestes);
+            t.quoi.poser(rang, valeur);
+            (t.sale, t.main) = (true, 0);
+            t.on_l_a_pose();
+            self.reglages_donnes += 1;
+        }
+    }
+
+    /// Un état changé sans que le plugin l'ait dit : vrai s'il est resté le même depuis la dernière fois qu'on l'a demandé, et diffère de celui
+    /// qu'il partageait. Rien : il n'en diffère pas.
+    pub fn stable(&mut self, id: Id) -> Option<bool> {
+        let t = self.tenus.get(&id).filter(|t| t.groupe.is_some() && t.quoi.interne.is_none())?;
+        let ici = t.quoi.octets();
+        if ici.is_empty() || ici == octets(&t.accord) {
+            self.instables.remove(&id);
+            return None;
+        }
+        Some(self.instables.insert(id, ici.clone()).is_some_and(|avant| avant == ici))
+    }
+
+    /// Pour les essais : la taille de l'état de référence de chaque plugin lié, et ceux qu'on attend de revoir.
+    pub fn references(&self) -> (HashMap<Id, usize>, Vec<Id>) {
+        let lies = self.tenus.iter().filter(|(_, t)| t.groupe.is_some() && t.quoi.interne.is_none());
+        (lies.map(|(id, t)| (*id, octets(&t.accord).len())).collect(), self.instables.keys().copied().collect())
+    }
+}
+
+fn suivre_les_membres(c: &mut Liste<Plugin>, etats: &HashMap<Id, (bool, Brut)>) {
+    for d in c.iter_mut() {
+        if let Some((_, e)) = etats.get(&d.id).filter(|(mene, _)| *mene || d.state_xml.is_none()) {
+            d.state_xml = Some(e.clone());
+        }
+        d.series_mut().iter_mut().for_each(|s| suivre_les_membres(s, etats));
     }
 }
 

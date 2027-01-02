@@ -53,6 +53,12 @@ std::atomic<Appel> formeChangee { nullptr };
 struct Instance : juce::AudioProcessorListener, juce::AsyncUpdater {
     std::unique_ptr<juce::AudioPluginInstance> p; std::unique_ptr<Effet> e;
     std::atomic<uint32_t> nouvelles { 0 }; std::atomic<int32_t> saisi { -1 };
+    /// Jusqu'à quand ce qu'il redit de ce qu'on lui a posé n'est un geste de personne (millisecondes, zéro : tout compte).
+    std::atomic<uint32_t> echo { 0 };
+    /// Quelqu'un le tient : sans main, ce qu'un plugin annonce (à l'ouverture, parfois des secondes après) n'est un geste de personne.
+    std::atomic<bool> tenu { false };
+    void onPose() { echo.store (juce::Time::getMillisecondCounter() + 300); }
+    uint32_t geste() const { if (! tenu.load()) return Etat; const auto e = echo.load(); return e != 0 && (int32_t) (e - juce::Time::getMillisecondCounter()) > 0 ? Etat : Etat | Regle; }
     /// Le plus gros bloc qu'il sait prendre d'un coup, et les gains d'entrée, de sortie, sec et mouillé du bloc d'avant, d'où glisser.
     int bloc = 512; std::array<float, 4> avant { NAN, NAN, NAN, NAN };
     /// Combien de courbes mènent chaque réglage : ce qu'elles changent n'est un geste de personne.
@@ -61,9 +67,10 @@ struct Instance : juce::AudioProcessorListener, juce::AsyncUpdater {
     void dire (uint32_t n) { nouvelles.fetch_or (n, std::memory_order_acq_rel); }
     bool mene (int i) const { return i >= 0 && i < kMenes && menes[(size_t) i].load (std::memory_order_relaxed) > 0; }
     void handleAsyncUpdate() override { if (auto f = formeChangee.load()) f(); }
-    void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { if (mene (i)) return; saisi.store (i); dire (Etat | Regle); }
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { if (mene (i)) return; saisi.store (i); dire (geste()); }
     void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override { dire (d.latencyChanged ? Etat | Forme : Etat); if (d.latencyChanged) triggerAsyncUpdate(); }
-    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int i) override { saisi.store (i); dire (Main); }
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int i) override { echo.store (0); tenu.store (true); saisi.store (i); dire (Main); }
+    void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int) override { tenu.store (false); }
 };
 
 juce::AudioPluginFormatManager& formats() {
@@ -280,7 +287,7 @@ void* hote_plugin_ouvrir (const Demande* d, char* pourquoi, int32_t place) {
     }
     juce::String faute; i->p = ouvrir (*d, faute);
     if (! i->p) { if (faute.isEmpty()) faute = "ERROR! - This plugin couldn't be loaded!"; faute.copyToUTF8 (pourquoi, (size_t) place); return nullptr; }
-    i->bloc = d->bloc; i->p->addListener (i.get()); return i.release();
+    i->bloc = d->bloc; i->onPose(); i->p->addListener (i.get()); return i.release();
 }
 void hote_plugin_fermer (void* i) { delete &de (i); }
 /// Ce qui est arrivé depuis la dernière fois. De n'importe quel fil.
@@ -306,7 +313,7 @@ float hote_plugin_lire (void* i, int32_t k) {
 }
 void hote_plugin_poser (void* i, int32_t k, float v) {
     if (auto* e = de (i).e.get()) { if (k < 0 || k >= Effet::kReglages) return; de (i).voulu[(size_t) k] = v; if (! de (i).mene (k)) { e->poser (k, v); e->room(); } return; }
-    if (auto* q = de (i).p->getParameters()[k]; q && q->getValue() != v) q->setValue (v);
+    de (i).onPose(); if (auto* q = de (i).p->getParameters()[k]; q && q->getValue() != v) q->setValue (v);
     de (i).dire (Etat | Regle);
 }
 void hote_plugin_etat (void* i, void* qui, Octets dire) { if (auto* p = de (i).p.get()) { juce::MemoryBlock m; p->getStateInformation (m); dire (qui, m.getData(), (int64_t) m.getSize()); } }
@@ -314,7 +321,13 @@ void hote_plugin_etat (void* i, void* qui, Octets dire) { if (auto* p = de (i).p
 int32_t hote_plugin_etat_poser (void* i, const void* octets, int64_t n, int32_t avecProgramme, int32_t k) {
     auto* p = de (i).p.get(); if (! p || n <= 0) return 0;
     juce::MemoryBlock m; p->getStateInformation (m); if (m == juce::MemoryBlock (octets, (size_t) n)) return 0;
-    if (avecProgramme) programme (*p, k); p->setStateInformation (octets, (int) n); de (i).dire (Etat | Regle); return 1;
+    de (i).onPose(); if (avecProgramme) programme (*p, k); p->setStateInformation (octets, (int) n); de (i).dire (Etat | Regle); return 1;
+}
+/// Pour les essais : il reprend son propre état et s'annonce changé, comme un Audio Unit le fait de lui-même.
+void hote_plugin_redire (void* i, int32_t reglages) {
+    auto* p = de (i).p.get(); if (! p) return;
+    juce::MemoryBlock m; p->getStateInformation (m); if (m.getSize() > 0) p->setStateInformation (m.getData(), (int) m.getSize());
+    p->updateHostDisplay (juce::AudioProcessorListener::ChangeDetails{}.withProgramChanged (true).withParameterInfoChanged (reglages != 0));
 }
 void hote_plugin_largeur (void* i, void* qui, Octets dire) { if (auto* p = de (i).p.get()) { const auto m = largeur (p->getBusesLayout()); dire (qui, m.getData(), (int64_t) m.getSize()); } }
 /// Le nom et la maison qu'il se donne.

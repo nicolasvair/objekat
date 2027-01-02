@@ -20,6 +20,7 @@ mod groupes;
 mod instruments;
 mod lacher;
 mod language;
+mod liens;
 mod marques;
 mod modifies;
 mod objets;
@@ -71,7 +72,7 @@ fn main() -> ExitCode {
             (Some(rest), Some(home)) => home.join(rest),
             _ => std::path::absolute(given).unwrap_or_else(|_| given.into()),
         };
-        if let Err(why) = session.adopt(session.read(&path)) {
+        if let Err(why) = session.adopt(session.read(&path, false)) {
             return refuse(format!("[headless] FAILED to open: {} ({why})", path.display()));
         }
         eprintln!("[headless] project opened: {}", path.display());

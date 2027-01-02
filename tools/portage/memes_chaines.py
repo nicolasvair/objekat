@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Les deux apps devant les mêmes gestes sur des chaînes de plugins : mêmes réponses, même projet après chacun (docs/portage/lot-4.md, étape C).
+"""Les deux apps devant les mêmes gestes sur des chaînes de plugins : mêmes réponses, même projet après chacun (docs/portage/lot-4.md, étapes C et D).
 
     memes_chaines.py APP_SWIFT APP_RUST [TIRAGES] [PREMIER]
 
@@ -11,7 +11,7 @@ import aller_retour
 from aller_retour import App, diff
 UUID = re.compile(r"[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}")
 ICI = os.path.dirname(os.path.abspath(__file__)); SON = os.path.normpath(ICI + "/../fixtures/bip.wav"); TRACE = os.environ.get("TRACE")
-EFFETS = ["4bandEq", "reverb", "delay", "compressor", "chorus", "lowpass"]; INSTRUMENTS = ["aumu,dls ,appl", "aumu,samp,appl"]; INTRUS = "000000EE-0000-4000-8000-0000000000EE"
+EFFETS = ["4bandEq", "reverb", "delay", "compressor", "chorus", "lowpass"]; INSTRUMENTS = ["aumu,dls ,appl", "aumu,samp,appl"]; LIENS = float(os.environ.get("LIENS", ".5")); INTRUS = "000000EE-0000-4000-8000-0000000000EE"
 
 
 class Deux:
@@ -33,18 +33,36 @@ class Deux:
 
     def neutre(self, x):
         def sans(v):
-            if isinstance(v, dict): return {k: sans(w) for k, w in v.items() if k not in ("colorIndex", "color_index", "sourceFile", "monoFold", "mono_fold", "path", "filePath", "modified", "name_source")}
+            if isinstance(v, dict): return {k: sans(w) for k, w in v.items() if k not in ("colorIndex", "color_index", "sourceFile", "monoFold", "mono_fold", "path", "filePath", "modified", "name_source") and not (k == "stateXML" and isinstance(w, str) and re.search(r'<PLUGIN type="\w+"/>\s*$', w))}
+            if isinstance(v, str) and "<PLUGIN" in v: return re.sub(r'muted="([0-9.]+)"', lambda m: 'muted="%d"' % (float(m[1]) >= .5), re.sub(r'"(-?[0-9.]+(?:e-?[0-9]+)?)"', lambda m: '"%.5g"' % float(m[1]), re.sub(r"\s+", " ", v)))     # le même nombre, écrit autrement
             return [sans(w) for w in v] if isinstance(v, list) else v
         return sans(x)
 
     def faire(self, cmd, **p):
-        """Rend la réponse de l'app Swift, et ce qui diffère."""
+        """Rend la réponse de l'app Swift, et ce qui diffère. Rien si son projet vient de se casser, pas l'autre."""
         a, b = self.apps[0].ask(cmd, **p), self.apps[1].ask(cmd, **self.traduire(p)); d = []
         fa, fb = (x.ask("project.get_state") for x in self.apps)
+        if not sain(fb): d.append("projet: un bac n'a plus la forme de sa définition (app Rust)")
+        elif not sain(fa): return a, None
         for q, x, y in (("réponse", a, b), ("projet", fa, fb)):
             x, y = self.neutre(x), self.neutre(y); self.marier(x, y, q, d)
             d += diff(json.loads(UUID.sub(lambda m: self.vers.get(m[0], m[0]), json.dumps(x))), y, q)
-        return a, d
+            if TRACE and d: [print("   ", n, [resume(o.get("plugins") or []) for o in z.get("items", [])], [resume(k["plugins"]) for k in z.get("fxLinks", [])]) for n, z in (("S", x), ("R", y)) if q == "projet"]
+        # L'app Swift ne voit pas qu'une carte est dans un bac quand une branche les sépare.
+        return a, [x for x in d if not re.search(r"^réponse/(definition: '\(rien\)' \||cards/\d+/(in_fx_block|greyed): False \| True)", x)]
+
+
+def resume(l): return " ".join(p["name"][:6] + (str([resume(v) for v in p["rack"]["voices"]]) if p.get("rack") else "") + ("{%s}" % resume(p["fxBlock"]["plugins"]) if p.get("fxBlock") else "") + ("" if p["isEnabled"] else "-") for p in l)
+
+
+def sain(p):
+    """Chaque bac attaché a la forme de sa définition. Un geste de l'app Swift sur une branche DANS un bac peut l'oublier (⌘D) : l'app Rust non."""
+    forme = lambda l, n: [(x.get(n), [forme(v, n) for v in (x.get("rack") or {}).get("voices", [])]) for x in l]; defs = {k["id"]: forme(k["plugins"], "id") for k in p.get("fxLinks", [])}
+    def voir(x):
+        if isinstance(x, list): return all(map(voir, x))
+        if not isinstance(x, dict): return True
+        b = x.get("fxBlock"); return (not b or b.get("isDetached") or forme(b["plugins"], "linkGroupID") == defs.get(b["linkID"])) and all(voir(v) for k, v in x.items() if k != "fxLinks")
+    return voir(p)
 
 
 def feuilles(l):
@@ -91,6 +109,27 @@ def geste(r, deux, hotes, joueurs):
     mode = lambda: {"mode": r.choice(["move", "copy", "move", "copy_command"])} if r.random() < .8 else {}
     nomme = lambda: {"plugins": some()} if r.random() < .5 else {"plugin": r.choice(f)}
     bloc = r.choice(b) if b else (INTRUS, 1); j = r.choice(joueurs); ij = [p["id"] for p in voir(j).get("instruments") or []] or [INTRUS]
+    liens = deux.apps[0].ask("fxlink.list").get("links") or []; l = r.choice(liens) if liens else {}; lk = l.get("id", INTRUS); m = [(x["host"], x["block"]) for k in liens for x in k["members"]]
+    hb, bac = r.choice(m) if m else (h, INTRUS); les_def = list(feuilles(l.get("plugins") or [])) or [INTRUS]; d = r.choice(les_def); ici = {"host": hb, "block": bac}
+    if r.random() < LIENS:
+        dans = list(feuilles(voir(hb).get("plugins") or [])) or [INTRUS]; seuls = [p["id"] for p in c if not p.get("voices") and p.get("plugins") is None] or [INTRUS]
+        return r.choice([
+            lambda: ("fxlink.create", dict(host=h, plugins=r.sample(seuls, r.randint(1, min(3, len(seuls)))), **({"name": r.choice(["x", " y ", ""])} if r.random() < .3 else {}))), lambda: ("fxlink.create", dict(host=h, plugins=some())),
+            lambda: ("fxlink.create", dict(objects=r.sample(hotes, 3))), lambda: ("debug.fxlink_create_empty", dict(host=h, **r.choice([{}, {"index": 1}, {"block": bac}]))),
+            lambda: ("fxlink.attach", dict(link=lk, host=h, **r.choice([{}, {"index": r.randint(0, 3)}]))), lambda: ("fxlink.attach", dict(link=lk, host=h)), lambda: ("fxlink.attach", dict(link=lk, host=v)),
+            lambda: ("fxlink.detach", ici), lambda: ("fxlink.reattach", ici), lambda: ("fxlink.reattach", ici), lambda: ("fxlink.release", ici), lambda: ("fxlink.remove_block", ici), lambda: ("fxlink.move_block", dict(ici, index=r.randint(0, 4))),
+            lambda: ("fxlink.set_local_output", dict(ici, enabled=r.random() < .5, **({"gain_db": 1} if r.random() < .1 else {}))), lambda: ("fxlink.get", dict(link=lk)), lambda: ("fxlink.divergences", {}), lambda: ("fxlink.repair_divergences", {}),
+            lambda: ("fxlink.delete", dict(link=lk)) if r.random() < .3 else ("fxlink.list", {}), lambda: ("fxlink.remove_everywhere", dict(link=lk)) if r.random() < .3 else ("fxlink.list", {}),
+            lambda: ("fxlink.rename", dict(link=lk, name=r.choice(["n", "  m", ""]))), lambda: ("fxlink.set_color", dict(link=lk, color_index=r.choice([3, 3, 99]))), lambda: ("fxlink.set_enabled", dict(link=lk, enabled=r.random() < .5)),
+            lambda: ("fxlink.add_plugin", dict(link=lk, identifier=r.choice(EFFETS), format="TracktionInternal", **r.choice([{}, {"index": r.randint(0, 3)}]))), lambda: ("fxlink.add_plugin", dict(link=lk, from_host=h, from_plugin=r.choice(f))),
+            lambda: ("fxlink.remove_plugin", dict(link=lk, plugin=d)), lambda: ("fxlink.move_plugin", dict(link=lk, plugin=d, index=r.randint(0, 4))), lambda: ("fxlink.set_plugin_enabled", dict(link=lk, plugin=d, enabled=r.random() < .5)),
+            lambda: ("plugin.set_param", dict(plugin=r.choice(dans), index=r.randint(0, 2), value=round(r.random(), 3))), lambda: ("synoptic.cards", dict(host=h)), lambda: ("plugin.link_overlay", dict(plugin=r.choice(dans))),
+            lambda: ("plugin.drop_at", {"from": hb, "host": v, "plugin": bac, **mode(), "series": "root"}), lambda: ("plugin.drop", {"from": hb, "to": v, "plugin": bac, **mode()}), lambda: ("plugin.drop_at", {"from": hb, "host": hb, "plugin": bac, **mode(), "series": "root", "at": r.randint(0, 4)}),
+            *[lambda: ("plugin.drop_at", {"from": h, "host": hb, **nomme(), "series": {"block": bac}, **({"at": r.randint(0, 3)} if r.random() < .6 else {}), **mode(), "dry_run": r.random() < .2})] * 4,
+            *[lambda: ("plugin.drop_at", {"from": hb, "host": hb, "plugin": r.choice(dans), "series": r.choice(["root", {"block": bac}]), "at": r.randint(0, 3), **mode()})] * 2,
+            lambda: ("plugin.drop_at", {"from": hb, "host": hb, "plugins": r.sample(dans, min(2, len(dans))), "series": "root", "at": r.randint(0, 3), **mode()}),
+            lambda: ("plugin.remove", dict(host=hb, plugin=r.choice(dans))), lambda: ("plugin.toggle", dict(host=hb, plugin=r.choice(dans))), lambda: ("plugin.branch", dict(host=hb, plugin=r.choice(dans))),
+            lambda: ("plugin.add_gain_stage", dict(host=hb, face="gain", gain_db=-3.5, series={"block": bac}))])()
     return r.choice([
         lambda: ("plugin.add", dict(host=h, identifier=r.choice(EFFETS), format="TracktionInternal")), lambda: ("plugin.add", dict(host=h, identifier=r.choice(EFFETS), format="TracktionInternal")),
         lambda: ("plugin.add_gain_stage", dict(host=h, face=r.choice(["gain", "gain_pan_mute"]), gain_db=r.choice([0, -3.5]), **({"series": {"voice": {"block": bloc[0], "index": 0}}} if b and r.random() < .5 else {}))),
@@ -113,7 +152,7 @@ def geste(r, deux, hotes, joueurs):
 
 def main():
     tirages = int(sys.argv[3]) if sys.argv[3:] else 20; premier = int(sys.argv[4]) if sys.argv[4:] else 0
-    swift, rust = App(sys.argv[1], "Swift"), App(sys.argv[2], "Rust"); faux = gestes = 0; vues = set()
+    swift, rust = App(sys.argv[1], "Swift"), App(sys.argv[2], "Rust"); faux = gestes = 0; vues = set(); casses = {}
     try:
         for a in (swift, rust): a.ask("job.wait", id=a.ask("plugin.scan")["job_id"], timeout_ms=90000)
         for graine in range(premier, premier + tirages):
@@ -129,12 +168,14 @@ def main():
                 pas += {"edit.undo": -1, "edit.redo": 0}.get(cmd, 0)
                 if cmd not in vues: vues.add(cmd); [print("  help %s %s" % (cmd, x)) or (faux := faux + 1) for x in diff(swift.ask("help", name=cmd), rust.ask("help", name=cmd))]
                 a, d = deux.faire(cmd, **p); gestes += 1
+                if d is None: casses[cmd] = casses.get(cmd, 0) + 1; break
                 if cmd not in ("edit.undo", "edit.redo"): pas += swift.ask("app.info").get("undo_depth", 0) > prof
                 prof = swift.ask("app.info").get("undo_depth", 0)
                 if TRACE: print(i, cmd, json.dumps(p)[:160], a.get("error"))
                 if d:
-                    faux += 1; print("tirage %d, geste %d : %s %s" % (graine, i, cmd, json.dumps(p)[:300])); [print("      " + x) for x in d[:6]]; break
+                    faux += 1; print("tirage %d, geste %d : %s %s → %s" % (graine, i, cmd, json.dumps(p)[:330], a.get("error"))); [print("      " + x) for x in d[:6]]; break
     finally: swift.stop(); rust.stop()
+    if casses: print("  cassés par l'app Swift seule :", casses)
     print("TOUT PAREIL, %d gestes" % gestes if not faux else "%d différences, %d gestes" % (faux, gestes)); sys.exit(bool(faux))
 
 

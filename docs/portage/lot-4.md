@@ -162,3 +162,20 @@ Relevé des commandes que chacun appelle. Ceux qui demandent un Audio Unit d'App
   sont les bons, il manque le message dit à l'écran (lot 6), les entrées et les consolidés.
 - **Refusé d'ici l'étape D**, avec la raison : tout geste de chaîne sur un FX link attaché.
 - **Jamais écouté.**
+
+### Étape D : FX link, divergences, identifiants en double
+
+- **Mêmes gestes, même projet que l'app Swift** (`memes_chaines.py`, Mac) : 19 400 gestes au hasard, dont la moitié sur des FX links (créer, attacher,
+  détacher, rattacher, ajouter, déplacer, retirer, mettre en parallèle, supprimer, annuler).
+- **Les réglages** : le dernier membre touché donne son état aux autres et à la définition, dans le projet comme à l'enregistrement. Un plugin qui annonce
+  une valeur de lui-même n'est jamais pris pour une main, même des secondes après s'être ouvert : il faut qu'on le tienne.
+- **Divergences et identifiants en double** : dits à l'ouverture, réparés seulement sur demande. L'alerte à l'écran vient au lot 6.
+- **Scénarios verts sur Mac** : `fxlink_drag`, `manual_link_migration`, `undo_plugin_cache`, `fxlink_state_sync`, `fxlink_state_persistence`. Neuf :
+  `fxlink_apple`, vert dans les deux apps, joué en CI avec un Audio Unit d'Apple. `fxlink` : 233 vérifications passent ; restent la consolidation (lot 7),
+  ⌘R (lot 6) et les câbles (étape E). `fxlink_reopen` attend `object.render_isolated` (lot 7).
+- **Dépendance nouvelle** : `miniz_oxide` (MIT), pour lire l'état compressé de certains plugins et dire quels réglages diffèrent.
+- **Écarts voulus** : l'app Swift ne voit pas qu'une carte est dans un FX link quand une branche les sépare. ⌘D y pose alors les copies chez un seul
+  membre, qui ne concorde plus avec les autres ; l'app Rust les pose hors du FX link, comme pour toute autre carte.
+- **Un défaut de l'app Swift**, corrigé ici seulement : porter d'un coup vers un autre objet un plugin et un membre de FX link faisait disparaître le
+  second. Il reste à sa place.
+- **Jamais écouté.**

@@ -1209,9 +1209,13 @@ try:
         check("parallel: (the stereo fixture gone) one bin left", cmd("fxlink.list")["count"] == 1)
         cmd("plugin.set_voice", host=P1, block=r1["id"], voice=1, remove=True); idle()
         check("parallel: removing a branch inlines the block on EVERY member (instances kept)",
-              [p["id"] for p in block_of(P1)["plugins"]] == [eqA, rvP, eqB]
+              [p["id"] for p in block_of(P1)["plugins"] if not p.get("gain_stage")] == [eqA, rvP, eqB]
               and not any(p.get("is_rack") for p in block_of(P2)["plugins"])
-              and len(block_of(P2)["plugins"]) == 3, str(block_of(P2)["plugins"]))
+              and len(block_of(P2)["plugins"]) == 4, str(block_of(P2)["plugins"]))
+        kept = [block_of(h)["plugins"][2] for h in (P1, P2)]
+        check("parallel: ...and the last branch's -3 dB stays, as a stage of the bin (M-PLG-13)",
+              all(p.get("gain_stage") == "gain" and p["linked"]
+                  and abs(cmd("plugin.gain_stage", plugin=p["id"])["gain_db"] + 3) < 1e-3 for p in kept), str(kept))
         cmd("edit.undo"); idle()
         check("parallel: ...one undo brings the parallel block back on both",
               any(p.get("is_rack") for p in block_of(P1)["plugins"])

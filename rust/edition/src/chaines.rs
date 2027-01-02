@@ -307,9 +307,11 @@ pub fn transferer(
         return None;
     }
     let voulus: HashSet<Id> = noms.iter().copied().collect();
-    let pris = feuilles(c).into_iter().filter(|p| voulus.contains(&p.id) && (copier || definition(c, p.id).is_none()));
+    let part = |p: &&Plugin| voulus.contains(&p.id) && (copier || definition(c, p.id).is_none());
+    let pris: Vec<&Plugin> = feuilles(c).into_iter().filter(part).collect();
+    let partis: HashSet<Id> = pris.iter().map(|p| p.id).collect();
     let portes: Vec<Plugin> =
-        pris.map(|p| if copier { copie(p, &mut *ids) } else { Plugin { id: ids(), ..p.clone() } }).collect();
+        pris.into_iter().map(|p| if copier { copie(p, &mut *ids) } else { Plugin { id: ids(), ..p.clone() } }).collect();
     if portes.is_empty() {
         return None;
     }
@@ -317,7 +319,7 @@ pub fn transferer(
     let mut neuf = doc.clone();
     if !copier {
         neuf = changer(&neuf, de, &mut *ids, |c, ids| {
-            retirer(c, &voulus);
+            retirer(c, &partis);
             simplifier(c, ids);
         });
     }
@@ -659,6 +661,16 @@ mod tests {
         assert_eq!(poses, [n(200), n(201)]);
         assert_eq!(lue(&va(true, None).0, 1), "11 12 13");
         assert!(transferer(&doc, (h(1), h(1)), &[n(11)], false, None, &mut ids()).is_none());
+    }
+
+    /// M-PLG-20
+    #[test]
+    fn what_cannot_leave_an_attached_block_stays_in_it() {
+        let (mut neuf, nom) = (ids(), crate::liens::Nom { donne: Some("x"), source: None, sinon: "FX" });
+        let (doc, _) = crate::liens::creer(&projet(), h(1), &[n(11)], &nom, &mut neuf).unwrap();
+        let (apres, poses) = transferer(&doc, (h(1), h(2)), &[n(11), n(12)], false, None, &mut neuf).unwrap();
+        let c = chaine(&apres, h(1)).unwrap();
+        assert_eq!((poses.len(), entree(c, n(11)).is_some(), entree(c, n(12)).is_some()), (1, true, false));
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use crate::commands::{Answer, done, identifiant};
 use crate::etages::hote;
 use crate::objets::impossible;
+use crate::places::textes;
 use crate::plugins::{installer, nouveau};
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
@@ -32,6 +33,34 @@ pub fn all() -> Vec<Command<Session>> {
             params: const { &[p("plugin", "uuid", true, "Target plugin instance."), p("state", "string", true, "The chunk, base64.")] },
             undo: Undo::None,
             run: injecter,
+        },
+        Command {
+            name: "debug.plugin_force_processor_changed",
+            summary: "DEBUG. Makes a live external plugin instance announce \"my processor changed\", as an AudioUnit does — late, on its own — after a state has been restored (`kAudioUnitProperty_PresentPreset`). `details` \"program\" (default) is that case: a program change and nothing about the parameter LIST; \"paraminfo\" also says the list changed. Nothing must move: what an instance announces on its own is nobody's gesture.",
+            params: const {
+                &[
+                    p("plugin", "uuid", true, "Target plugin instance."),
+                    p("details", "string", false, "\"program\" (default) or \"paraminfo\"."),
+                ]
+            },
+            undo: Undo::None,
+            run: redire,
+        },
+        Command {
+            name: "debug.link_state_tick",
+            summary: "DEBUG. One tick of the FX-link resting-state sync on one instance: reads its chunk and, if it differs from the reference, lays it on the other members of its group. `force` false (default) demands stability (same chunk as the previous tick — so it takes two ticks and answers `pending` in between); true pushes as an editor close or a save would. `pushed` lists the instances actually overwritten.",
+            params: const {
+                &[p("plugin", "uuid", true, "The instance whose state changed."), p("force", "bool", false, "Default false.")]
+            },
+            undo: Undo::None,
+            run: accorder,
+        },
+        Command {
+            name: "debug.link_state",
+            summary: "DEBUG. The resting-state sync's counters: pushes (total and by source instance), the reference chunk size held per instance, instances pending; `param_propagations` (changes a hand made that were carried to the group) and `authority` (group → the instance whose state the bin's definition takes; a group absent = nothing edited since the project opened). `gesture_open`, `unstable_types`, `param_refused` and `timer_running` are kept for the scripts that read them: this app has no timer and refuses nothing by count.",
+            params: &[],
+            undo: Undo::None,
+            run: accords,
         },
         Command {
             name: "debug.add_test_plugin",
@@ -91,6 +120,37 @@ fn injecter(s: &mut Session, _: &R, p: &Params) -> Answer {
     i.reprendre(&e);
     s.plugins.a_change(id);
     done(json!({"plugin": id.to_string()}))
+}
+
+fn redire(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let (id, mot) = (identifiant(p, "plugin")?, p.opt_str("details")?.unwrap_or("program"));
+    if mot != "program" && mot != "paraminfo" {
+        return Err(Error::new(Code::BadParams, "details must be \"program\" or \"paraminfo\""));
+    }
+    let i = s.plugins.tenu(id).filter(|i| i.interne.is_none());
+    i.ok_or_else(|| impossible(&format!("cannot force on {id} (unknown, built-in, or not loaded yet)")))?
+        .redire(mot == "paraminfo");
+    done(json!({"plugin": id.to_string(), "details": mot}))
+}
+
+fn accorder(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let (id, force) = (identifiant(p, "plugin")?, p.opt_bool("force")?.unwrap_or(false));
+    let stable = s.plugins.stable(id);
+    let poses = if stable == Some(true) || (force && stable.is_some()) { s.spread(id) } else { vec![] };
+    let attend = stable == Some(false) && !force;
+    done(json!({"plugin": id.to_string(), "pushed": textes(&poses), "pending": attend}))
+}
+
+fn accords(s: &mut Session, _: &R, _: &Params) -> Answer {
+    let (tailles, attendus) = s.plugins.references();
+    let par_id = |l: &std::collections::HashMap<objekat_modele::Id, usize>| {
+        l.iter().map(|(id, n)| (id.to_string(), json!(n))).collect::<serde_json::Map<_, _>>()
+    };
+    let meneurs = s.plugins.meneurs.iter().map(|(g, m)| (g.to_string(), json!(m.to_string())));
+    done(json!({"pushes_total": s.plugins.donnes.values().sum::<usize>(), "pushes": par_id(&s.plugins.donnes),
+        "baselines": par_id(&tailles), "gesture_open": {}, "pending": textes(&attendus), "unstable_types": [],
+        "param_propagations": s.plugins.reglages_donnes, "param_refused": 0,
+        "authority": meneurs.collect::<serde_json::Map<_, _>>(), "timer_running": false}))
 }
 
 fn poser_un_temoin(s: &mut Session, _: &R, p: &Params) -> Answer {

@@ -1,9 +1,9 @@
 //! Les étages de gain (M-MIX-07) : posés dans la chaîne d'un objet, d'un stem ou d'un envoi, et réglés. Dans un bac attaché, c'est la
 //! définition du FX link qui le prend, et chaque membre en porte une instance.
 
-use crate::Ids;
 use crate::arbre::modifier;
 use crate::envois::{self, CAPACITE};
+use crate::{Ids, chaines, liens};
 use objekat_modele::anciens::Gain;
 use objekat_modele::json::{Brut, Liste};
 use objekat_modele::objet::Plugin;
@@ -71,30 +71,13 @@ pub(crate) fn dans(c: &mut Chaine, voulu: &dyn Fn(&Plugin) -> bool, n: usize, f:
 }
 
 /// Agit sur chaque bac attaché de ce lien.
-fn membres(c: &mut Chaine, lien: Id, f: &mut dyn FnMut(&mut Chaine)) {
+pub(crate) fn membres(c: &mut Chaine, lien: Id, f: &mut dyn FnMut(&mut Chaine)) {
     for p in c.iter_mut() {
         match &mut p.fx_block {
             Some(b) if b.link_id == lien && !b.is_detached => f(&mut b.plugins),
             _ => p.series_mut().iter_mut().for_each(|s| membres(s, lien, f)),
         }
     }
-}
-
-/// Dans un bac attaché : son lien, et le bloc de la définition dont celui-ci est l'instance.
-fn du_lien(c: &[Plugin], s: Serie) -> Option<(Id, Option<Id>)> {
-    c.iter().find_map(|p| {
-        let bac = p.fx_block.as_ref().filter(|b| !b.is_detached);
-        let ici = bac.and_then(|b| match s {
-            Serie::Racine => None,
-            Serie::Bac(id) => (p.id == id).then_some((b.link_id, None)),
-            Serie::Voie(id, _) => {
-                let mut bloc = None;
-                Plugin::parcourir(&b.plugins, &mut |q| bloc = bloc.or(q.link_group_id.filter(|_| q.id == id)));
-                Some((b.link_id, Some(bloc?)))
-            }
-        });
-        ici.or_else(|| p.series().iter().find_map(|v| du_lien(v, s)))
-    })
 }
 
 pub(crate) fn existe(c: &[Plugin], s: Serie) -> bool {
@@ -123,47 +106,15 @@ pub fn poser(
         return Err(Faute::SerieInconnue);
     }
     let etage = valeurs.etage(ids(), avec_pan, None);
-    let mut neuf = doc.clone();
-    let (bloc, n) = match s {
-        Serie::Racine => (None, 0),
-        Serie::Voie(id, n) => (Some(id), n),
-        Serie::Bac(id) => (Some(id), 0),
-    };
-    let Some((lien, de)) = du_lien(c, s) else {
+    let Some((lien, sa_serie)) = chaines::serie_de_la_definition(c, s) else {
         if h.envoi.is_some() && c.len() >= CAPACITE {
             return Err(Faute::Pleine);
         }
-        let id = etage.id;
-        sur_la_chaine(&mut neuf, h, |c| match bloc {
-            None => inserer(c, rang, etage.clone()),
-            Some(b) => _ = dans(c, &|p| p.id == b, n, &mut |c| inserer(c, rang, etage.clone())),
-        });
+        let (mut neuf, id) = (doc.clone(), etage.id);
+        sur_la_chaine(&mut neuf, h, |c| chaines::poser(c, Some((s, rang.unwrap_or(usize::MAX))), vec![etage.clone()]));
         return Ok((neuf, id));
     };
-
-    // La définition d'abord, puis une instance pour chaque bac attaché, à la même place.
-    let definition = etage.id;
-    let mut pose = false;
-    for l in neuf.fx_links.iter_mut().filter(|l| l.id == lien) {
-        pose = match de {
-            None => {
-                inserer(&mut l.plugins, rang, etage.clone());
-                true
-            }
-            Some(b) => dans(&mut l.plugins, &|p| p.id == b, n, &mut |c| inserer(c, rang, etage.clone())),
-        };
-    }
-    if !pose {
-        return Err(Faute::Pleine);
-    }
-    let mut instance = |c: &mut Chaine| {
-        let p = Plugin { id: ids(), link_group_id: Some(definition), ..etage.clone() };
-        match de {
-            None => inserer(c, rang, p),
-            Some(b) => _ = dans(c, &|q| q.link_group_id == Some(b), n, &mut |c| inserer(c, rang, p.clone())),
-        }
-    };
-    partout(&mut neuf, &|p| p.fx_block.as_ref().is_some_and(|b| b.link_id == lien), &mut |c| membres(c, lien, &mut instance));
+    let (neuf, definition) = liens::ajouter(doc, lien, (sa_serie, rang), &etage, ids).ok_or(Faute::Pleine)?;
     let mut ici = None;
     Plugin::parcourir(chaine(&neuf, h).ok_or(Faute::HoteInconnu)?, &mut |p| {
         ici = ici.or((p.link_group_id == Some(definition)).then_some(p.id));
@@ -180,7 +131,7 @@ pub fn ajouter(doc: &Document, h: Hote, p: Plugin) -> Option<Document> {
 }
 
 /// Agit sur les chaînes du projet qui portent ce que `voulu` reconnaît ; les autres ne sont pas recopiées.
-fn partout(doc: &mut Document, voulu: &dyn Fn(&Plugin) -> bool, f: &mut dyn FnMut(&mut Chaine)) {
+pub(crate) fn partout(doc: &mut Document, voulu: &dyn Fn(&Plugin) -> bool, f: &mut dyn FnMut(&mut Chaine)) {
     let porte = |c: &Chaine| {
         let mut la = false;
         Plugin::parcourir(c, &mut |p| la |= voulu(p));
@@ -212,24 +163,24 @@ pub fn trouver(doc: &Document, id: Id) -> Option<(Hote, &Plugin)> {
 
 /// Règle un étage, et avec lui tous ceux qui lui sont liés.
 pub fn regler(doc: &Document, id: Id, v: Gain) -> Document {
-    let lien = trouver(doc, id).and_then(|(_, p)| p.link_group_id);
-    let vise =
-        |p: &Plugin| p.visage_gain().is_some() && (p.id == id || lien.is_some_and(|l| p.link_group_id == Some(l) || p.id == l));
-    fn ecrire(c: &mut Chaine, vise: &dyn Fn(&Plugin) -> bool, v: Gain) {
-        for p in c.iter_mut() {
-            if vise(p) {
-                let etat = v.etat(&p.identifier);
-                p.state_xml = Some(Brut::de(&etat));
-            }
-            p.series_mut().iter_mut().for_each(|s| ecrire(s, vise, v));
-        }
-    }
     let mut neuf = doc.clone();
-    partout(&mut neuf, &vise, &mut |c| ecrire(c, &vise, v));
-    if lien.is_some() {
-        neuf.fx_links.iter_mut().for_each(|l| ecrire(&mut l.plugins, &vise, v));
-    }
+    sur_les_lies(&mut neuf, id, &mut |p| {
+        if p.visage_gain().is_some() {
+            let etat = v.etat(&p.identifier);
+            p.state_xml = Some(Brut::de(&etat));
+        }
+    });
     neuf
+}
+
+/// Agit sur ce plugin, sur ceux qui lui sont liés et sur leur définition.
+pub fn sur_les_lies(doc: &mut Document, id: Id, f: &mut dyn FnMut(&mut Plugin)) {
+    let mut lien = None;
+    doc.parcourir_les_plugins(&mut |p, _| lien = lien.or(p.link_group_id.filter(|_| p.id == id)));
+    doc.changer_les_plugins(&|p| p.id == id || (lien.is_some() && p.link_group_id == lien), f);
+    if let Some(d) = lien {
+        liens::sur_la_definition(doc, d, f);
+    }
 }
 
 #[cfg(test)]

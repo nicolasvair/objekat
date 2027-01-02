@@ -266,6 +266,11 @@ impl Instance {
         }
     }
 
+    /// Pour les essais : il s'annonce changé sans l'être.
+    pub fn redire(&self, reglages: bool) {
+        fil::sur(|| unsafe { hote::hote_plugin_redire(self.ici(), i32::from(reglages)) });
+    }
+
     /// Une autre carte. Plus personne ne la joue à cet instant.
     pub(crate) fn preparer(&self, frequence: f64, bloc: usize) {
         fil::sur(|| unsafe { hote::hote_plugin_preparer(self.ici(), frequence, bloc as i32) });
@@ -288,6 +293,10 @@ impl Drop for Instance {
 }
 
 impl Lu {
+    pub(crate) fn octets(&self) -> &[u8] {
+        &self.octets
+    }
+
     /// Ce que l'état devient. Un plugin qui ne rend rien (encore) garde le dernier connu.
     pub(crate) fn noter(&self, e: &mut Etat, identifiant: &str) {
         if self.octets.is_empty() {

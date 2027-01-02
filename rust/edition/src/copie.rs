@@ -141,8 +141,7 @@ impl<'a> Atelier<'a> {
     }
 
     fn neuf(&mut self, p: &mut Plugin, de: Id, paires: &mut Paires) {
-        (p.id, p.link_group_id, p.detached_link_group_id) = ((self.ids)(), None, None);
-        paires.insert(de, p.id);
+        neuf(p, de, paires, self.ids);
     }
 
     /// Le même bac, aux mêmes liens.
@@ -160,7 +159,7 @@ impl<'a> Atelier<'a> {
         let hote = original.as_ref().unwrap_or(hote);
         let rang = self.attente.iter().position(|a| a.objet == hote.id && a.serie == tete).unwrap_or_else(|| {
             let mut definitions = Paires::new();
-            let plugins: Vec<Plugin> = serie.iter().map(|p| self.definir(p, &mut definitions)).collect();
+            let plugins: Vec<Plugin> = serie.iter().map(|p| definir(p, &mut definitions, self.ids)).collect();
             let base = self.mots.nom_montre(hote, self.doc.record_inputs.as_ref());
             let nom = reglages::nom_libre(&base, &self.noms_pris());
             let lien = (self.ids)();
@@ -190,19 +189,6 @@ impl<'a> Atelier<'a> {
         let mut utiles = reglages::liens_du_projet(&self.doc);
         utiles.extend(self.attente.iter().map(|a| a.lien));
         self.doc.fx_links.iter().filter(|l| utiles.contains(&l.id)).map(|l| l.name.clone()).collect()
-    }
-
-    /// Ce que le FX link retient d'un plugin ; d'un bloc parallèle, ses branches et leurs gains.
-    fn definir(&mut self, p: &Plugin, definitions: &mut Paires) -> Plugin {
-        let mut d = p.clone();
-        self.neuf(&mut d, p.id, definitions);
-        if p.rack.is_some() {
-            d = Plugin { color_index: p.color_index, is_enabled: p.is_enabled, rack: d.rack, ..contenant(d.id, &p.name) };
-            for p in d.series_mut().iter_mut().flat_map(|s| s.iter_mut()) {
-                *p = self.definir(p, definitions);
-            }
-        }
-        d
     }
 
     fn instance(&mut self, p: &mut Plugin, rang: usize, paires: &mut Paires) {
@@ -331,6 +317,30 @@ impl<'a> Atelier<'a> {
     }
 }
 
+fn neuf(p: &mut Plugin, de: Id, paires: &mut Paires, ids: Ids) {
+    (p.id, p.link_group_id, p.detached_link_group_id) = (ids(), None, None);
+    paires.insert(de, p.id);
+}
+
+/// Ce que le FX link retient d'un plugin ; d'un bloc parallèle, ses branches et leurs gains.
+pub(crate) fn definir(p: &Plugin, definitions: &mut Paires, ids: Ids) -> Plugin {
+    let mut d = p.clone();
+    neuf(&mut d, p.id, definitions, &mut *ids);
+    if p.rack.is_some() {
+        d = Plugin { color_index: p.color_index, is_enabled: p.is_enabled, rack: d.rack, ..contenant(d.id, &p.name) };
+        for p in d.series_mut().iter_mut().flat_map(|s| s.iter_mut()) {
+            *p = definir(p, definitions, &mut *ids);
+        }
+    }
+    d
+}
+
+/// L'entrée elle-même devient l'instance de sa définition.
+pub(crate) fn joindre(p: &mut Plugin, definitions: &Paires) {
+    (p.link_group_id, p.detached_link_group_id) = (definitions.get(&p.id).copied(), None);
+    p.series_mut().iter_mut().flat_map(|s| s.iter_mut()).for_each(|p| joindre(p, definitions));
+}
+
 fn qui_porte(doc: &Document, plugin: Id) -> Option<Objet> {
     let mut qui = None;
     doc.parcourir(&mut |o| {
@@ -371,10 +381,6 @@ impl Attente {
 
     /// Met la série de l'original dans le bac : les mêmes entrées, rien ne se recharge. Rien si elle n'y est plus.
     fn adopter(&self, chaine: &mut Liste<Plugin>, id: Id) {
-        fn joindre(p: &mut Plugin, definitions: &Paires) {
-            (p.link_group_id, p.detached_link_group_id) = (definitions.get(&p.id).copied(), None);
-            p.series_mut().iter_mut().flat_map(|s| s.iter_mut()).for_each(|p| joindre(p, definitions));
-        }
         let Some(i) = chaine.iter().position(|p| p.id == self.serie[0]) else { return };
         let n = self.serie.len();
         if chaine.len() < i + n || !chaine[i..i + n].iter().map(|p| p.id).eq(self.serie.iter().copied()) {

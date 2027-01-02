@@ -23,6 +23,14 @@ pub(crate) fn toucher(o: &mut Objet, p: Parametre) {
     o.automation_touch.truncate(MEMOIRE);
 }
 
+/// La même chose d'un réglage de plugin. Un stem n'a pas de courbes.
+pub fn toucher_un_plugin(doc: &mut Document, hote: Id, plugin: Id, reglage: &str) {
+    let p = Parametre::Plugin(plugin, reglage);
+    if doc.trouver(hote).is_some_and(|o| o.automation_touch.first().is_none_or(|c| c.parametre() != p)) {
+        *doc = chaque(doc, &[hote], |o| toucher(o, p));
+    }
+}
+
 // Gain, panoramique, muet, couleur
 
 /// Un gain se garde au dixième de dB.

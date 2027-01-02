@@ -161,7 +161,7 @@ fn ouvrir(s: &mut Session, _: &R, p: &Params) -> Answer {
     if deja.is_some_and(|i| s.tab_project(i).modifie) && !jeter {
         return Err(a_enregistrer());
     }
-    let lu = s.read(&chemin);
+    let lu = s.read(&chemin, reparer == Some(true));
     verifier_les_doublons(s, &lu.1, reparer)?;
     if let Err(pourquoi) = &lu.1.resultat {
         return refuse(format!("could not read the project: {pourquoi}"));

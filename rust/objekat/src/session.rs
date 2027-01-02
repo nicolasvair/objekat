@@ -197,6 +197,13 @@ impl Session {
         self.project.modifie |= self.plugins.capturer(&mut self.project.doc);
     }
 
+    /// Ce plugin donne son état aux autres de son FX link. Rend qui a changé.
+    pub fn spread(&mut self, id: Id) -> Vec<Id> {
+        let (touched, laid) = self.plugins.capturer_de(&mut self.project.doc, Some(id));
+        self.project.modifie |= touched || !laid.is_empty();
+        laid
+    }
+
     pub fn each_project(&mut self, mut f: impl FnMut(&mut Projet)) {
         self.tabs.iter_mut().filter_map(|t| t.parked.as_mut()).chain([&mut self.project]).for_each(&mut f);
     }
@@ -340,8 +347,8 @@ impl Session {
     }
 
     /// Lit un projet sans toucher à celui qui est ouvert.
-    pub fn read(&self, path: &Path) -> (Option<Projet>, Chargement) {
-        charger(path, &self.words)
+    pub fn read(&self, path: &Path, repair: bool) -> (Option<Projet>, Chargement) {
+        charger(path, &self.words, repair)
     }
 
     /// Met un projet lu à la place de celui-ci, et dit ce qu'il faut en savoir. Un échec laisse tout en place.

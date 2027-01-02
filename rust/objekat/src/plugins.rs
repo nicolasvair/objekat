@@ -11,6 +11,7 @@ use objekat_api::{Code, Command, Error, Event, Param, Params, Progress, Registry
 use objekat_edition::chaines::{FEUILLES_SEULES, PLEINE};
 use objekat_edition::envois::CAPACITE;
 use objekat_edition::etages::{self, Hote};
+use objekat_edition::reglages;
 use objekat_edition::routes::{self, Monde};
 use objekat_modele::courbes::Parametre;
 use objekat_modele::etat::{Etat, base64};
@@ -181,7 +182,7 @@ pub fn all() -> Vec<Command<Session>> {
                     p("value", "number", true, "New value, within [min, max]."),
                 ]
             },
-            undo: Undo::Handled,
+            undo: Undo::None,
             run: regler,
         },
         Command {
@@ -497,24 +498,29 @@ fn regler(s: &mut Session, _: &R, p: &Params) -> Answer {
     let l = boutons(s, id, false);
     let la = usize::try_from(rang).ok().and_then(|i| l.get(i));
     let b = la.ok_or_else(|| inconnu(format!("unknown parameter {rang} ({} available)", l.len())))?;
-    let garde = (demande as f32).clamp(b.bas, b.haut);
+    let (garde, nom) = ((demande as f32).clamp(b.bas, b.haut), b.id.clone());
     match b.ou {
         _ if etages::trouver(&s.project.doc, id).is_some_and(|(_, e)| e.visage_gain().is_some()) => {
             regler_l_etage(s, id, rang as usize, garde)?;
         }
         Ou::Plugin(k) => {
-            if let Some(i) = s.plugins.tenu(id) {
-                i.poser(k, garde);
-            }
+            s.plugins.poser(id, k, garde);
             s.project.modifie = true;
         }
-        Ou::Etat(propriete) => s.project.regler(|d| {
-            d.changer_les_plugins(&|p| p.id == id, &mut |p| {
-                let mut e = Etat::de(p).unwrap_or_else(|| Etat::interne(&p.identifier));
-                e.poser(propriete, garde.to_string());
-                p.state_xml = Some(e.brut());
+        Ou::Etat(propriete) => {
+            // Le dosage d'un plugin externe s'écrit dans son état : d'abord, le dernier.
+            s.capture();
+            s.project.regler(|d| {
+                etages::sur_les_lies(d, id, &mut |p| {
+                    let mut e = Etat::de(p).unwrap_or_else(|| Etat::interne(&p.identifier));
+                    e.poser(propriete, garde.to_string());
+                    p.state_xml = Some(e.brut());
+                });
             });
-        }),
+        }
+    }
+    if let Some(h) = le_plugin(&s.project.doc, id).map(|(h, _)| h) {
+        reglages::toucher_un_plugin(&mut s.project.doc, h, id, &nom);
     }
     let mut reponse = json!({"plugin": id.to_string(), "index": rang, "value": garde});
     borne(&mut reponse, "value", Some(demande), garde.into(), 1e-4);

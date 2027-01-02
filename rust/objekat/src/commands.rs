@@ -3,6 +3,7 @@
 
 use crate::contenu::{self, raison};
 use crate::language::{Text, say};
+use crate::liens;
 use crate::projet::{Chargement, Echec, Projet, fichier_choisi};
 use crate::session::Session;
 use crate::{
@@ -10,6 +11,7 @@ use crate::{
     presse, stems, temps,
 };
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
+use objekat_edition::divergences;
 use objekat_modele::document::{FORMAT, Grille};
 use objekat_modele::{Id, doublons, montre, notice};
 use serde_json::{Value, json};
@@ -190,6 +192,7 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(crate::etages::all());
     all.extend(plugins::all());
     all.extend(crate::chaines::all());
+    all.extend(liens::all());
     all.extend(crate::instruments::all());
     all.extend(crate::temoins::all());
     all.extend(lacher::all());
@@ -272,9 +275,6 @@ pub fn verifier_les_doublons(s: &Session, load: &Chargement, repair: Option<bool
             seen.doublons.len()
         ));
     }
-    if repair == Some(true) {
-        return refuse("repair_plugin_ids: true is not available in this version yet".into()); // lot 4 (L1-8)
-    }
     Ok(())
 }
 
@@ -292,7 +292,7 @@ fn open(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
         None => json!({}),
     };
     // Dit avant de remplacer le projet en cours : le fichier est lu une fois, et gardé.
-    let read = s.read(&path);
+    let read = s.read(&path, repair == Some(true));
     verifier_les_doublons(s, &read.1, repair)?;
     if let Some(i) = holder {
         s.select_tab(i);
@@ -316,9 +316,9 @@ fn load_status(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
     let mut status = json!({"loading": false, "newer_format": s.project.plus_recent});
     let Some(load) = &s.last_load else { return done(status) };
     let path = load.chemin.display().to_string();
-    let (doubles, sends, error) = match &load.resultat {
-        Ok(seen) => (&seen.doublons[..], &seen.envois_changes[..], None),
-        Err(why) => (&[][..], &[][..], Some(why)),
+    let (doubles, repaired, sends, divergent, error) = match &load.resultat {
+        Ok(seen) => (&seen.doublons[..], seen.repares, &seen.envois_changes[..], &seen.divergences[..], None),
+        Err(why) => (&[][..], 0, &[][..], &[][..], Some(why)),
     };
     let site = |(i, s): (usize, &doublons::Site)| {
         json!({
@@ -340,15 +340,14 @@ fn load_status(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
         "cancelled": false,
         "duration_ms": load.duree.as_millis() as u64,
         "path": path,
-        "repaired_plugin_ids": 0,
+        "repaired_plugin_ids": repaired,
         "sends_heard_differently": sends,
         "duplicate_plugin_id_count": doubles.len(),
         "plugin_id_report": (!doubles.is_empty()).then(|| doublons::rapport(&path, doubles)),
         "duplicate_plugin_ids": listed.collect::<Vec<_>>(),
-        // Comparer les membres d'un FX link demande de lire les états de plugins : lot 4.
-        "fx_link_divergence_count": null,
-        "fx_link_divergences": null,
-        "fx_link_divergence_report": null,
+        "fx_link_divergence_count": divergent.len(),
+        "fx_link_divergences": divergent.iter().map(liens::dire_une_divergence).collect::<Vec<_>>(),
+        "fx_link_divergence_report": (!divergent.is_empty()).then(|| divergences::rapport(&path, divergent)),
     });
     if let Some(why) = error {
         status["last_load"]["error"] = why.as_str().into();
@@ -555,13 +554,12 @@ mod tests {
         // Deux fois le même identifiant : refusé sans réponse, sans toucher au projet ouvert.
         let e = ask(s, "project.open", json!({"path": twice})).unwrap_err();
         assert!(e.message.starts_with("1 plugin id(s) of this file are carried twice: pass repair_plugin_ids"), "{}", e.message);
-        assert!(
-            ask(s, "project.open", json!({"path": twice, "repair_plugin_ids": true}))
-                .unwrap_err()
-                .message
-                .contains("not available")
-        );
         assert_eq!(ask(s, "app.info", json!({})).unwrap()["project_name"], "good");
+        ask(s, "project.open", json!({"path": twice, "repair_plugin_ids": true})).unwrap();
+        let load = ask(s, "project.load_status", json!({})).unwrap()["last_load"].clone();
+        assert_eq!((&load["repaired_plugin_ids"], &load["duplicate_plugin_id_count"]), (&json!(1), &json!(1)));
+        assert_eq!(ask(s, "debug.plugin_id_audit", json!({})).unwrap()["count"], 0);
+        assert!(s.project.modifie);
         ask(s, "project.open", json!({"path": twice, "repair_plugin_ids": false})).unwrap();
         assert_eq!(ask(s, "project.load_status", json!({})).unwrap()["last_load"]["duplicate_plugin_id_count"], 1);
 

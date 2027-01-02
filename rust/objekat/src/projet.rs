@@ -2,6 +2,7 @@
 
 use crate::language::{Text, say};
 use objekat_edition::courbes::{self, Pris, Rangee};
+use objekat_edition::divergences::{self, Divergence};
 use objekat_edition::zone::Zone;
 use objekat_edition::{Boucle, Historique, Selection, Suivie, tempo};
 use objekat_modele::document::{FORMAT, Grille, Refus};
@@ -56,6 +57,9 @@ pub struct Chargement {
 pub struct Ouverture {
     pub envois_changes: Vec<String>,
     pub doublons: Vec<doublons::Doublon>,
+    /// Combien de ces identifiants ont été refaits.
+    pub repares: usize,
+    pub divergences: Vec<Divergence>,
 }
 
 /// Pourquoi un enregistrement n'a pas eu lieu.
@@ -96,7 +100,7 @@ impl From<io::Error> for Echec {
 }
 
 /// Lit un fichier et le remet au format d'aujourd'hui, chemins résolus. Ne change rien au projet ouvert.
-pub fn lire(fichier: &Path, mots: &Mots) -> Result<(Document, Option<i64>, Ouverture), String> {
+pub fn lire(fichier: &Path, mots: &Mots, reparer: bool) -> Result<(Document, Option<i64>, Ouverture), String> {
     let octets = fs::read(fichier).map_err(|e| e.to_string())?;
     let mut doc = Document::lire(&octets).map_err(|r| match r {
         Refus::TropAncien(v) => format!("session format {v} is too old: this version opens formats 25 and later"),
@@ -108,11 +112,13 @@ pub fn lire(fichier: &Path, mots: &Mots) -> Result<(Document, Option<i64>, Ouver
     drop(octets);
     let plus_recent = Some(doc.version).filter(|v| *v > FORMAT);
     let doublons = doublons::chercher(&doc, mots);
+    let repares = if reparer && !doublons.is_empty() { doublons::reparer(&mut doc, &mut id) } else { 0 };
     let rapport = anciens::convertir(&mut doc, &mut id);
     chemins::resoudre(&mut doc, dossier(fichier), &|p| p.exists());
     let nom = |i: &Id| doc.trouver(*i).map_or(String::new(), |o| mots.nom(o));
     let envois_changes = rapport.envois_changes.iter().map(nom).collect();
-    Ok((doc, plus_recent, Ouverture { envois_changes, doublons }))
+    let divergences = divergences::chercher(&doc, &|o| mots.nom(o));
+    Ok((doc, plus_recent, Ouverture { envois_changes, doublons, repares, divergences }))
 }
 
 impl Projet {
@@ -132,13 +138,13 @@ impl Projet {
         }
     }
 
-    pub fn ouvrir(fichier: &Path, mots: &Mots) -> Result<(Self, Ouverture), String> {
-        let (doc, plus_recent, vu) = lire(fichier, mots)?;
+    pub fn ouvrir(fichier: &Path, mots: &Mots, reparer: bool) -> Result<(Self, Ouverture), String> {
+        let (doc, plus_recent, vu) = lire(fichier, mots, reparer)?;
         let mut p = Self {
             nom: nom_montre(fichier),
             chemin: Some(fichier.into()),
             doc,
-            modifie: false,
+            modifie: vu.repares > 0,
             plus_recent,
             absents: BTreeMap::new(),
             connus: Default::default(),
@@ -412,9 +418,9 @@ pub fn id() -> Id {
 }
 
 /// Ouvre en mesurant ; le projet en cours n'est touché que si c'est réussi.
-pub fn charger(fichier: &Path, mots: &Mots) -> (Option<Projet>, Chargement) {
+pub fn charger(fichier: &Path, mots: &Mots, reparer: bool) -> (Option<Projet>, Chargement) {
     let debut = Instant::now();
-    let (projet, resultat) = match Projet::ouvrir(fichier, mots) {
+    let (projet, resultat) = match Projet::ouvrir(fichier, mots, reparer) {
         Ok((p, vu)) => (Some(p), Ok(vu)),
         Err(why) => (None, Err(why)),
     };
@@ -478,7 +484,7 @@ mod tests {
         fs::create_dir_all(ici.join("samples/rec")).unwrap();
         fs::write(ici.join("samples/rec/a.wav"), "").unwrap();
         fs::write(ici.join("P.objekat"), avec_un_son(60, "samples/rec/a.wav")).unwrap();
-        let (mut p, _) = Projet::ouvrir(&ici.join("P.objekat"), &Mots::de("fr")).unwrap();
+        let (mut p, _) = Projet::ouvrir(&ici.join("P.objekat"), &Mots::de("fr"), false).unwrap();
         assert!(p.absents.is_empty());
 
         fs::rename(&ici, &la).unwrap();
@@ -501,7 +507,7 @@ mod tests {
         let (f, g) = (root.join("a.objekat"), root.join("b.objekat"));
         let texte = avec_un_son(FORMAT + 1, "/nulle/part.wav");
         fs::write(&f, &texte).unwrap();
-        let (mut p, _) = Projet::ouvrir(&f, &Mots::de("fr")).unwrap();
+        let (mut p, _) = Projet::ouvrir(&f, &Mots::de("fr"), false).unwrap();
         assert_eq!(p.absents.len(), 1);
         for r in [
             p.enregistrer(),

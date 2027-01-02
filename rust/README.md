@@ -24,4 +24,4 @@ Sous Linux, il faut `libasound2-dev`. Sans `--virtual-audio` ni `--no-audio`, l'
 - Le document se lit en une passe. Ce qu'un type ne connaît pas est gardé en texte brut (`json::Reste`) et réécrit. Ses objets sont partagés (`Arc`) : une copie ne coûte presque rien.
 - **Ajouter un champ au fichier** : une ligne dans `objet!`, la même clé dans l'app Swift, une ligne dans `notice.txt`. Un essai compare les clés des deux apps.
 - Deux apps, mêmes réponses et mêmes gestes : `tools/portage/aller_retour.py` et `memes_gestes.py`, suivis de `APP_SWIFT APP_RUST`.
-- Seule dépendance : `serde_json` (et `serde`, qu'il apporte), pour vérifier le JSON et parler à l'API. Les quelques fonctions du système absentes de `std` sont déclarées dans `systeme`.
+- Dépendances : `serde_json` (et `serde`, qu'il apporte), pour vérifier le JSON et parler à l'API ; `miniz_oxide` (et `adler2`), sous licence MIT, pour lire l'état compressé de certains plugins et dire en quoi deux membres d'un FX link diffèrent. Les quelques fonctions du système absentes de `std` sont déclarées dans `systeme`.
