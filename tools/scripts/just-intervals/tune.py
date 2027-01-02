@@ -3,7 +3,7 @@
 """Tunes the reference of an OBJEKAT project by springs (docs/spec/modele/midi.md, M-MID-45).
 
 Launched by « Tune… », in the « Tuning » menu of a clip that is the reference: a panel of three settings, and the result heard and
-seen while they move. Validate keeps it, anything else gives everything back (the app does, whatever happens to this program).
+seen while they move. A switch gives the notes back as they were, to compare. Validate keeps the tuning, switch on or off, anything else gives everything back (the app does, whatever happens to this program).
 
 Three forces pull on each note: every interval it sounds in, towards its just ratio; the piano; and, for a note two chords have
 in common, the height it had in the one before. The heights are where they balance, never more than a quarter tone from the piano.
@@ -172,13 +172,13 @@ def tune(notes, purity, held, natural, start=None):
 # ---------------------------------------------------------------------------------------------------------------- the panel
 
 WORDS = {
-    "en": {"title": "Tune the reference", "purity": "Purity", "held": "Held notes", "seventh": "Seventh", "natural": "Natural (7/4)",
+    "en": {"title": "Tune the reference", "on": "Hear the tuning", "purity": "Purity", "held": "Held notes", "seventh": "Seventh", "natural": "Natural (7/4)",
            "classic": "Classic", "unit": "%", "none": "This clip has no note to tune.",
            "status": "{n} notes, at most {c} cents from the piano"},
-    "fr": {"title": "Accorder la référence", "purity": "Pureté", "held": "Notes tenues", "seventh": "Septième", "natural": "Naturelle (7/4)",
+    "fr": {"title": "Accorder la référence", "on": "Écouter l’accordage", "purity": "Pureté", "held": "Notes tenues", "seventh": "Septième", "natural": "Naturelle (7/4)",
            "classic": "Classique", "unit": "%", "none": "Ce clip n’a aucune note à accorder.",
            "status": "{n} notes, à {c} centièmes de demi-ton du piano au plus"},
-    "es": {"title": "Afinar la referencia", "purity": "Pureza", "held": "Notas mantenidas", "seventh": "Séptima", "natural": "Natural (7/4)",
+    "es": {"title": "Afinar la referencia", "on": "Oír la afinación", "purity": "Pureza", "held": "Notas mantenidas", "seventh": "Séptima", "natural": "Natural (7/4)",
            "classic": "Clásica", "unit": "%", "none": "Este clip no tiene ninguna nota que afinar.",
            "status": "{n} notas, a {c} centésimas de semitono del piano como máximo"},
 }
@@ -219,21 +219,29 @@ def main():
         return 1
     percent = dict(kind="number", min=0, max=100, step=1, unit=words["unit"])
     panel = app.send("extension.panel.open", title=words["title"], object=clip, remember="just-intervals.tune", controls=[
+        {"id": "on", "kind": "bool", "label": words["on"], "value": True},
         dict(percent, id="purity", label=words["purity"], value=100),
         dict(percent, id="held", label=words["held"], value=50),
         {"id": "seventh", "kind": "choice", "label": words["seventh"], "value": "classic",
          "options": [{"id": k, "label": words[k]} for k in ("natural", "classic")]}])["panel_id"]
-    laid, rev, last = None, 0, {}
+    # The panel remembers its values, and this one is for the ear: it always opens on.
+    app.send("extension.panel.update", panel_id=panel, values={"on": True})
+    asked, laid, rev, last, heights = None, None, 0, {}, {}
     state = app.send("extension.panel.get", panel_id=panel)
     while state["state"] in ("open", "validated"):
-        values = state["values"]
-        if values != laid:
+        values = dict(state["values"])
+        on = values.pop("on") or state["state"] == "validated"
+        if values != asked:
             heights = tune(read(), values["purity"] / 100.0, values["held"] / 100.0, values["seventh"] == "natural", last)
             last = {k: h - math.floor(h + 0.5) for k, h in heights.items()}
-            app.send("midi.tune_notes", id=clip, heights=heights, panel_id=panel)
-            laid = values
+            asked = values
             most = max(map(abs, last.values()), default=0)
             app.send("extension.panel.update", panel_id=panel, status=words["status"].format(n=len(heights), c=int(round(most * 100))))
+        # Without heights, the notes are back as they were before the panel.
+        wanted = heights if on else {}
+        if wanted != laid:
+            app.send("midi.tune_notes", id=clip, heights=wanted, panel_id=panel)
+            laid = wanted
         if state["state"] == "validated":
             return 0
         rev = state["rev"]

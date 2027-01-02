@@ -23,7 +23,8 @@ show where that interval is, above it and below it, and the other notes snap the
 ## Tune the reference
 
 In the « Tuning » menu of an MPE clip that is the *reference* of the project, « Tune… » opens a panel; what it does is seen and
-heard while you move it. Validate keeps it (one undo), Cancel gives everything back. With notes selected, they alone move, and
+heard while you move it. « Hear the tuning » off gives the notes back as they were, to compare; the panel stays open and keeps its
+settings. Validate keeps the tuning, on or off (one undo), Cancel gives everything back. With notes selected, they alone move, and
 the others hold them.
 
 Three forces pull on each note, like springs, and it rests where they balance:
