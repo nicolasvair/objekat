@@ -3,7 +3,7 @@
 use crate::language::{Text, say};
 use objekat_edition::courbes::{self, Pris, Rangee};
 use objekat_edition::zone::Zone;
-use objekat_edition::{Boucle, Historique, Selection, tempo};
+use objekat_edition::{Boucle, Historique, Selection, Suivie, tempo};
 use objekat_modele::document::{FORMAT, Grille, Refus};
 use objekat_modele::montre::Mots;
 use objekat_modele::{Document, Id, anciens, chemins, doublons};
@@ -172,7 +172,9 @@ impl Projet {
         }
         let place = |t: f64| apres.seconde(avant.noire(t));
         let boucle = self.reperes.boucle.map(|(a, b)| (place(a), place(b)));
-        self.historique.retenir_la_boucle(std::mem::replace(&mut self.reperes.boucle, boucle), boucle);
+        let suivie = self.reperes.en_boucle;
+        let avant = std::mem::replace(&mut self.reperes.boucle, boucle);
+        self.historique.retenir_la_boucle((avant, suivie), (boucle, suivie));
         if let Some(z) = &mut self.reperes.zone {
             (z.debut, z.fin) = (place(z.debut), place(z.fin));
         }
@@ -181,7 +183,9 @@ impl Projet {
 
     /// Un geste qui insère ou retire du temps ; `boucle` : où il laisse celle de lecture.
     pub fn changer_le_temps(&mut self, nouveau: Document, boucle: Boucle) -> bool {
-        let change = self.historique.faire_avec_la_boucle(&mut self.doc, nouveau, &mut self.reperes.boucle, boucle);
+        // Tout ce qu'elle entourait est parti : elle s'éteint, et ⌘Z la rallume.
+        let suivie = self.reperes.en_boucle && (boucle.is_some() || self.reperes.boucle.is_none());
+        let change = self.avec_la_boucle(|h, doc, b| h.faire_avec_la_boucle(doc, nouveau, b, (boucle, suivie)));
         self.modifie |= change;
         change
     }
@@ -214,15 +218,22 @@ impl Projet {
         self.modifie = true;
     }
 
+    fn avec_la_boucle<T>(&mut self, f: impl FnOnce(&mut Historique, &mut Document, &mut Suivie) -> T) -> T {
+        let mut suivie = (self.reperes.boucle, self.reperes.en_boucle);
+        let rendu = f(&mut self.historique, &mut self.doc, &mut suivie);
+        (self.reperes.boucle, self.reperes.en_boucle) = suivie;
+        rendu
+    }
+
     pub fn annuler(&mut self) -> bool {
-        let fait = self.historique.annuler(&mut self.doc, &mut self.reperes.boucle);
+        let fait = self.avec_la_boucle(Historique::annuler);
         self.selection.points.clear(); // leurs rangs ne nomment plus les mêmes
         self.modifie |= fait;
         fait
     }
 
     pub fn refaire(&mut self) -> bool {
-        let fait = self.historique.refaire(&mut self.doc, &mut self.reperes.boucle);
+        let fait = self.avec_la_boucle(Historique::refaire);
         self.selection.points.clear(); // leurs rangs ne nomment plus les mêmes
         self.modifie |= fait;
         fait
@@ -230,7 +241,7 @@ impl Projet {
 
     /// La commande en cours n'a pas lieu : le projet redevient `avant`.
     pub fn reprendre(&mut self, avant: Document) {
-        self.historique.reprendre(&mut self.doc, &mut self.reperes.boucle, avant);
+        self.avec_la_boucle(|h, doc, b| h.reprendre(doc, b, avant));
     }
 
     /// Le texte du fichier, comme il serait écrit dans `ou` ; jamais enregistré, les chemins restent absolus.

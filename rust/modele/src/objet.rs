@@ -478,6 +478,11 @@ impl Plugin {
         self.rack.is_some() || self.fx_block.is_some() || self.send_marker.is_some() || self.channel_pick.is_some()
     }
 
+    /// La place d'un envoi, ou le choix d'un canal : rien qu'on voie comme un plugin.
+    pub fn est_un_repere(&self) -> bool {
+        self.send_marker.is_some() || self.channel_pick.is_some()
+    }
+
     /// Les séries qu'elle contient : les voies d'un bloc parallèle, ou la chaîne d'un bac.
     pub fn series_mut(&mut self) -> &mut [Liste<Plugin>] {
         match (&mut self.rack, &mut self.fx_block) {

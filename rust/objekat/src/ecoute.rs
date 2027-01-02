@@ -5,6 +5,7 @@ use crate::commands::{Answer, done};
 use crate::objets::impossible;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Event, Param, Params, Registry, Undo};
+use objekat_edition::solo::{self, Solo};
 use objekat_edition::{Boucle, routes};
 use objekat_modele::objet::Genre;
 use objekat_modele::{Document, Id};
@@ -13,7 +14,7 @@ use objekat_son::lecture::{Lecteur, Reglage};
 use objekat_son::plan::{Contexte, Nom, Plan};
 use objekat_son::simulee::{self, Carte};
 use objekat_son::sons::Sons;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -39,12 +40,19 @@ pub struct Ecoute {
     /// Où la lecture s'est mise en pause.
     pause: Option<f64>,
     /// Le projet que le lecteur a reçu, et la boucle.
-    donne: Option<Document>,
+    donne: Option<(Document, Solo)>,
     boucle: Boucle,
 }
 
-fn refuses(doc: &Document, c: &mut Contexte) {
-    c.refuses = routes::envois_refuses(doc);
+/// Le document tel qu'on l'entend : un solo est posé sur la copie, jamais dans le projet.
+pub fn entendu(mut doc: Document, solo: &Solo) -> (Document, Contexte) {
+    let mut c = Contexte { refuses: routes::envois_refuses(&doc), ..Default::default() };
+    if !solo.rien() {
+        let e = solo::Ecoute::de(&doc, solo, &c.refuses);
+        e.poser(&mut doc, &mut c.refuses);
+        (c.sous_solo, c.sans_direct) = (e.actif, e.sans_direct);
+    }
+    (doc, c)
 }
 
 /// Deux états qui s'entendent pareil : mêmes objets en mémoire, mêmes bus.
@@ -60,7 +68,7 @@ impl Ecoute {
     pub fn simuler(&mut self, reglage: simulee::Reglage, reveil: Option<Sender<Event>>) {
         let voulu = Reglage { frequence: reglage.frequence, bloc: reglage.bloc, paires: reglage.sorties.div_ceil(2), fin: false };
         let averti = move || _ = reveil.as_ref().map(|e| e.send(Event::Woken));
-        let (lecteur, sortie) = Lecteur::nouveau(voulu, self.sons.clone(), refuses, averti);
+        let (lecteur, sortie) = Lecteur::nouveau(voulu, self.sons.clone(), averti);
         self.simulee = Some(reglage.clone());
         self.ouverte = Some(Ouverte { carte: Carte::ouvrir(reglage, sortie), lecteur });
     }
@@ -71,11 +79,12 @@ impl Ecoute {
     }
 
     /// Donne au lecteur ce qui a changé, si quelque chose a changé.
-    pub fn suivre(&mut self, doc: &Document, voulue: Boucle) {
+    pub fn suivre(&mut self, doc: &Document, solo: &Solo, voulue: Boucle) {
         let Some(o) = &mut self.ouverte else { return };
-        if !self.donne.as_ref().is_some_and(|d| meme_son(d, doc)) {
-            self.donne = Some(doc.clone());
-            o.lecteur.suivre(doc.clone(), Contexte::default());
+        if !self.donne.as_ref().is_some_and(|(d, s)| s == solo && meme_son(d, doc)) {
+            let (doc, solo) = (doc.clone(), solo.clone());
+            self.donne = Some((doc.clone(), solo.clone()));
+            o.lecteur.suivre(move || entendu(doc, &solo));
         }
         if self.joue && self.boucle != voulue {
             self.boucler(voulue);
@@ -137,6 +146,14 @@ impl Ecoute {
     /// Ce que l'affichage montre : la tête en lecture ou en pause, sinon le curseur.
     fn montree(&self, curseur: f64) -> f64 {
         if self.joue { self.position() } else { self.pause.unwrap_or(curseur) }
+    }
+
+    /// Ce que `app.info` dit du son.
+    pub fn etat_de_la_carte(&self) -> Map<String, Value> {
+        let r = self.ouverte.as_ref().map(|o| &o.carte.reglage);
+        let etat = json!({"engine_ready": true, "playing": self.joue, "sample_rate": r.map_or(0.0, |r| r.frequence),
+            "buffer_size": r.map_or(0, |r| r.bloc), "output_device": r.map(|_| "OBJ Virtual"), "audio_running": r.is_some()});
+        etat.as_object().cloned().unwrap_or_default()
     }
 
     /// L'état de la boucle chez le lecteur, pour les essais.
@@ -317,8 +334,7 @@ fn etat(s: &mut Session, _: &R, _: &Params) -> Answer {
 /// Ce que le moteur joue, et où.
 fn disposition(s: &mut Session, _: &R, _: &Params) -> Answer {
     let doc = &s.project.doc;
-    let mut contexte = Contexte::default();
-    refuses(doc, &mut contexte);
+    let (_, contexte) = entendu(doc.clone(), &Solo::default());
     let plan = Plan::de(doc, &s.ecoute.sons, &contexte).unwrap_or_default();
     let joues: HashSet<Id> =
         plan.noeuds.iter().filter_map(|n| if let Nom::Objet(id) = n.nom { Some(id) } else { None }).collect();

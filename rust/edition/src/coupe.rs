@@ -90,6 +90,7 @@ pub fn couper_un(a: &mut Atelier, id: Id, t: f64, fenetre: bool) -> Option<Id> {
     if !o.est_groupe() {
         let (gauche, droite) = moities(a, &o, t, &cadre);
         let neuf = droite.id;
+        a.morceaux.push((id, neuf));
         a.dans_sa_liste(id, |liste, i| {
             liste[i] = Arc::new(gauche);
             let rang = if dedans { i + 1 } else { liste.len() };
@@ -115,6 +116,7 @@ pub fn couper_un(a: &mut Atelier, id: Id, t: f64, fenetre: bool) -> Option<Id> {
         g.children.iter_mut().for_each(|e| viser_les_copies(Arc::make_mut(e), &copies));
     }
     let neuf = droite.id;
+    a.morceaux.push((id, neuf));
     a.dans_sa_liste(id, |liste, _| {
         liste.garder(|o| o.id != id);
         liste.extend([Arc::new(gauche), Arc::new(droite)]);
@@ -208,6 +210,7 @@ pub(crate) fn fendre(a: &mut Atelier, o: &Arc<Objet>, t: f64, cadre: &Cadre, cop
         repartir(a, o, &mut g, &mut d, t, cadre, copies);
     }
     copies.insert(o.id, d.id);
+    a.morceaux.push((o.id, d.id));
     (Some(Arc::new(g)), Some(Arc::new(d)))
 }
 

@@ -125,7 +125,7 @@ pub fn all() -> Vec<Command<Session>> {
     ]
 }
 
-fn le_stem(s: &Session, p: &Params, cle: &str) -> Result<(Id, usize), Error> {
+pub fn le_stem(s: &Session, p: &Params, cle: &str) -> Result<(Id, usize), Error> {
     let id = identifiant(p, cle)?;
     let rang = bus::rang(&s.project.doc, id);
     rang.map(|i| (id, i)).ok_or_else(|| Error::new(Code::NotFound, format!("unknown stem: {id}")))

@@ -229,10 +229,11 @@ pub fn all() -> Vec<Command<Session>> {
 
 /// Un geste à l'atelier : un pas d'annulation, ou rien s'il est refusé.
 pub fn atelier<T>(s: &mut Session, geste: impl FnOnce(&mut Atelier) -> Result<T, Error>) -> Result<T, Error> {
-    let (mots, mut ids, mut rendu) = (&s.words, id, None);
+    let (mots, mut ids, mut rendu, solo) = (&s.words, id, None, &mut s.solo);
     s.project.faire(|d| {
         let mut a = Atelier::new(d, &mut ids, mots);
         rendu = Some(geste(&mut a)?);
+        solo.heriter(&a.morceaux);
         Ok::<_, Error>(a.finir())
     })?;
     rendu.ok_or_else(|| impossible("the gesture did not run"))

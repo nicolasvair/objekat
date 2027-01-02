@@ -101,6 +101,10 @@ pub struct Plan {
 pub struct Contexte {
     /// Les envois que les règles refusent (`edition::routes`) : gardés dans le document, sans son.
     pub refuses: HashSet<(Id, Id)>,
+    /// Un solo agit : les mutes et les envois sont déjà décidés, objet par objet.
+    pub sous_solo: bool,
+    /// Entendus par leurs seuls envois.
+    pub sans_direct: HashSet<Id>,
 }
 
 struct Attente {
@@ -386,7 +390,8 @@ impl<'a> Construction<'a> {
         let place = if o.is_infinite { TOUJOURS } else { (o.start_time, o.duration) };
         let mut n = Noeud::nouveau(Nom::Objet(o.id), fenetre(GROUPE, parent as i32, place));
         let op = &mut n.op;
-        (op.muted, op.gain_db, op.pan) = (i32::from(o.is_muted), o.volume, o.pan);
+        (op.gain_db, op.pan) = (o.volume, o.pan);
+        op.muted = if o.is_muted { 1 } else { 2 * i32::from(self.contexte.sans_direct.contains(&o.id)) };
         (op.fade_in, op.fade_out) = (o.fade_in, o.fade_out);
         ((op.curve_in, op.bend_in), (op.curve_out, op.bend_out)) = (forme(&o.fade_in_curve), forme(&o.fade_out_curve));
         n.courbes = courbes_du_fader(self);
@@ -505,7 +510,7 @@ impl<'a> Construction<'a> {
             let groupe = &self.plan.noeuds[i];
             let Nom::Objet(id) = groupe.nom else { unreachable!("un groupe est un objet") };
             let mut m = groupe.maillon(Nom::Passage(de, nom_aux, id), suit);
-            m.op.muted = groupe.op.muted;
+            m.op.muted = i32::from(!self.contexte.sous_solo && groupe.op.muted == 1);
             etapes.push(m);
             g = self.parent(i);
         }

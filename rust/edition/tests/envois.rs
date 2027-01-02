@@ -169,16 +169,16 @@ fn a_refused_gesture_gives_back_what_could_be_redone() {
     h.faire(&mut d, un);
     let deux = renommer(&d, "deux");
     h.faire(&mut d, deux);
-    h.annuler(&mut d, &mut None);
+    h.annuler(&mut d, &mut Default::default());
     let avant = d.clone();
     h.commencer();
     for nom in ["trois", "quatre"] {
         let neuf = renommer(&d, nom);
         h.faire(&mut d, neuf);
     }
-    h.reprendre(&mut d, &mut None, avant);
+    h.reprendre(&mut d, &mut Default::default(), avant);
     assert_eq!((d.stems[1].name.as_str(), h.profondeur()), ("un", 1));
-    assert!(h.refaire(&mut d, &mut None));
+    assert!(h.refaire(&mut d, &mut Default::default()));
     assert_eq!(d.stems[1].name.as_str(), "deux");
 }
 

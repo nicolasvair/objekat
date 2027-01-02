@@ -37,9 +37,11 @@ enum Geste {
     Boucler(i64, i64),
 }
 
+type Entendu = Box<dyn FnOnce() -> (Document, Contexte) + Send>;
+
 /// Ce qui attend l'atelier.
 struct Chantier {
-    document: Option<(u64, Document, Contexte)>,
+    document: Option<(u64, Entendu)>,
     /// La séance peut prendre un autre état.
     libre: bool,
     vieux: Option<Box<Etat>>,
@@ -101,14 +103,8 @@ pub struct Lecteur {
 
 impl Lecteur {
     /// Le lecteur, et ce que la carte doit appeler.
-    /// `completer` : ce qui se déduit du document, et qu'il vaut mieux chercher ailleurs que sur le fil du modèle. `averti` : le dernier
-    /// état donné s'entend.
-    pub fn nouveau(
-        reglage: Reglage,
-        sons: Sons,
-        completer: fn(&Document, &mut Contexte),
-        averti: impl Fn() + Send + Sync + 'static,
-    ) -> (Self, Sortie) {
+    /// `averti` : le dernier état donné s'entend.
+    pub fn nouveau(reglage: Reglage, sons: Sons, averti: impl Fn() + Send + Sync + 'static) -> (Self, Sortie) {
         let bloc = (1..).map(|k| reglage.bloc / k).find(|b| *b <= BLOC_MAXIMAL && reglage.bloc.is_multiple_of(*b));
         let bloc = bloc.expect("un bloc d'une image convient toujours");
         let bloc_de_seance = if bloc >= BLOC_DE_SEANCE { bloc } else { BLOC_DE_SEANCE.div_ceil(bloc) * bloc };
@@ -145,7 +141,7 @@ impl Lecteur {
         let q = p.clone();
         let seance = lancer("séance", Box::new(move || seance(&q, &cadre)));
         let (q, fil) = (p.clone(), seance.thread().clone());
-        let atelier = lancer("atelier", Box::new(move || atelier(&q, &cadre, &sons, completer, &fil)));
+        let atelier = lancer("atelier", Box::new(move || atelier(&q, &cadre, &sons, &fil)));
         let sortie = Sortie {
             p: p.clone(),
             seance: seance.thread().clone(),
@@ -172,9 +168,10 @@ impl Lecteur {
     }
 
     /// Le projet tel qu'il est maintenant. Un état plus récent remplace celui qui attendait encore.
-    pub fn suivre(&mut self, doc: Document, contexte: Contexte) {
+    /// `entendu` donne le document à jouer et ce qu'il faut en savoir ; il est appelé sur un autre fil, et pas du tout si un plus récent arrive.
+    pub fn suivre(&mut self, entendu: impl FnOnce() -> (Document, Contexte) + Send + 'static) {
         self.documents += 1;
-        self.p.chantier.lock().unwrap().document = Some((self.documents, doc, contexte));
+        self.p.chantier.lock().unwrap().document = Some((self.documents, Box::new(entendu)));
         self.p.au_travail.notify_one();
     }
 
@@ -375,10 +372,10 @@ fn executer(p: &Partage, s: &mut Seance, g: &Geste) {
 
 // ---- l'atelier
 
-fn atelier(p: &Partage, cadre: &Cadre, sons: &Sons, completer: fn(&Document, &mut Contexte), seance: &Thread) {
+fn atelier(p: &Partage, cadre: &Cadre, sons: &Sons, seance: &Thread) {
     let (mut cles, mut en_place) = (Cles::default(), std::ptr::null::<Etat>());
     loop {
-        let (numero, doc, mut contexte) = {
+        let (numero, entendu) = {
             let mut c = p.chantier.lock().unwrap();
             loop {
                 if let Some(vieux) = c.vieux.take() {
@@ -399,7 +396,7 @@ fn atelier(p: &Partage, cadre: &Cadre, sons: &Sons, completer: fn(&Document, &mu
             }
         };
         let debut = Instant::now();
-        completer(&doc, &mut contexte);
+        let (doc, contexte) = entendu();
         let Some(plan) = Plan::de(&doc, sons, &contexte) else {
             p.servir(numero); // sans Main, rien ne se joue : on garde ce qui s'entend
             p.liberer(None);

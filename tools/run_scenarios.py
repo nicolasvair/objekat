@@ -63,7 +63,10 @@ def one(job):
 
 def told(job):
     r = one(job); print("  fini %-28s %s %.0f s  %s" % (r[0], r[1], r[4], r[3]), flush=True); return r
-with ThreadPoolExecutor(o.jobs) as ex: res = list(ex.map(told, enumerate(o.names)))
+# Ce qui suit la lecture à l'oreille d'un chronomètre tourne seul, à la fin : une machine chargée y ferait des trous.
+SEULS = ("live_cut", "transport_loop_ableton"); jobs = list(enumerate(o.names)); seul = lambda j: j[1].split()[0] in SEULS
+with ThreadPoolExecutor(o.jobs) as ex: res = list(ex.map(told, [j for j in jobs if not seul(j)]))
+res += [told(j) for j in jobs if seul(j)]
 red = [r for r in res if r[1] != 0]
 for r in red:
     print("ROUGE %-28s %s (%d éch., %.0f s)" % (r[0], r[1], len(r[2]), r[4])); print("        " + "\n        ".join([x.strip()[:170] for x in r[2][:8]] or [r[3]]))

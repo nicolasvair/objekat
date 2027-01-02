@@ -127,7 +127,7 @@ fn one_gesture_is_one_step() {
     let (mut h, mut d) = (Historique::default(), projet(json!([son(1, 0, 0.0, 1.0)])));
     let rien = d.clone();
     assert!(!h.faire(&mut d, rien) && !h.peut_annuler()); // un geste qui ne change rien
-    assert!(!h.annuler(&mut d, &mut None) && !h.refaire(&mut d, &mut None));
+    assert!(!h.annuler(&mut d, &mut Default::default()) && !h.refaire(&mut d, &mut Default::default()));
 
     let plus = bouger(&d, 1.0);
     assert!(h.faire(&mut d, plus));
@@ -135,7 +135,7 @@ fn one_gesture_is_one_step() {
         h.suivre("bouger", &mut d, |d| Ok::<_, ()>(bouger(d, x))).unwrap(); // toujours depuis le départ
     }
     assert_eq!((voir(&d, 1).0, h.profondeur()), (6.0, 2));
-    assert!(h.annuler(&mut d, &mut None));
+    assert!(h.annuler(&mut d, &mut Default::default()));
     assert_eq!(voir(&d, 1).0, 1.0);
 
     // Un glisser revenu à son départ ne laisse aucun pas, et rend ce qui pouvait être refait.
@@ -143,7 +143,7 @@ fn one_gesture_is_one_step() {
     assert!(!h.peut_refaire());
     h.suivre("bouger", &mut d, |d| Ok::<_, ()>(d.clone())).unwrap();
     assert_eq!((h.profondeur(), h.peut_refaire()), (1, true));
-    assert!(h.refaire(&mut d, &mut None));
+    assert!(h.refaire(&mut d, &mut Default::default()));
     assert_eq!(voir(&d, 1).0, 6.0);
 
     for _ in 0..PAS + 10 {
@@ -160,7 +160,7 @@ fn settings_are_not_undone_and_a_batch_is_one_step() {
     h.faire(&mut d, lent);
     d.regler_grille(Grille::Temps);
     d.regler_aimant(false);
-    h.annuler(&mut d, &mut None);
+    h.annuler(&mut d, &mut Default::default());
     assert_eq!((d.carte(), d.grid_mode, d.snap_enabled), (a(120.0), Grille::Temps, false));
 
     h.ouvrir(&d);
@@ -170,7 +170,7 @@ fn settings_are_not_undone_and_a_batch_is_one_step() {
     }
     h.fermer(&d);
     assert_eq!(h.profondeur(), 1);
-    h.annuler(&mut d, &mut None);
+    h.annuler(&mut d, &mut Default::default());
     assert_eq!((voir(&d, 1).0, h.peut_annuler()), (0.0, false));
 
     // Un lot dont le résultat est le départ n'a rien fait.
@@ -213,9 +213,9 @@ fn undoing_everything_gives_the_start_back() {
         }
         let (arrivee, pas) = (d.texte(), h.profondeur());
         assert!(pas > 10);
-        while h.annuler(&mut d, &mut None) {}
+        while h.annuler(&mut d, &mut Default::default()) {}
         assert_eq!(d.texte(), depart);
-        while h.refaire(&mut d, &mut None) {}
+        while h.refaire(&mut d, &mut Default::default()) {}
         assert_eq!((d.texte(), h.profondeur()), (arrivee, pas));
     }
 }
@@ -946,9 +946,9 @@ fn mille_gestes(mut graine: u64) {
             verifier(&d, &format!("geste {geste} à {t}"));
         }
         let (arrivee, pas) = (d.texte(), h.profondeur());
-        while h.annuler(&mut d, &mut None) {}
+        while h.annuler(&mut d, &mut Default::default()) {}
         assert_eq!(d.texte(), depart.texte());
-        while h.refaire(&mut d, &mut None) {}
+        while h.refaire(&mut d, &mut Default::default()) {}
         assert_eq!((d.texte(), h.profondeur()), (arrivee, pas));
     }
 }

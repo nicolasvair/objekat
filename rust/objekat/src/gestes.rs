@@ -1,14 +1,15 @@
 //! Les commandes qui changent le projet : tempo, annuler et refaire. Noms, textes et réponses sont ceux de l'app Swift.
 
 use crate::commands::{Answer, done, identifiant, opt_identifiant};
+use crate::contenu;
 use crate::projet::id;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::aimant::Aimant;
 use objekat_edition::{Atelier, Refus, recouvre, tempo};
-use objekat_modele::montre::Mots;
+use objekat_modele::montre::{self, Mots};
 use objekat_modele::tempo::{BPM_MAX, BPM_MIN, Carte, Mesure, Point};
-use objekat_modele::{Document, Id};
+use objekat_modele::{Document, Genre, Id};
 use serde_json::{Map, Value, json};
 
 type R = Registry<Session>;
@@ -125,6 +126,20 @@ pub fn all() -> Vec<Command<Session>> {
             undo: Undo::Handled,
             run: refaire,
         },
+        Command {
+            name: "debug.empty_gesture",
+            summary: "DEBUG. A gesture of the hand that changes nothing: takes an undo point and leaves the project as it is.",
+            params: &[],
+            undo: Undo::Handled,
+            run: |s, _, _| done(json!({"undo_depth": s.project.historique.profondeur()})),
+        },
+        Command {
+            name: "perf.census",
+            summary: "Project census: objects by type, tracks, plugins, sends, notes.",
+            params: &[],
+            undo: Undo::None,
+            run: recenser,
+        },
     ]
 }
 
@@ -153,6 +168,31 @@ pub fn refus(r: Refus) -> Error {
 }
 
 // Annuler, refaire
+
+/// Ce que le projet contient. Ce que l'écran a dessiné viendra avec lui (lot 5).
+fn recenser(s: &mut Session, _: &R, _: &Params) -> Answer {
+    let doc = &s.project.doc;
+    let lignes = montre::lignes(doc);
+    let mut genres = json!({"clip": 0, "group": 0, "aux": 0, "midi": 0});
+    let (mut blocs, mut envois, mut d_envoi, mut notes, mut instances, mut profond) = (0, 0, 0, 0, 0, 0);
+    let mut plugins = doc.stems.iter().flat_map(|s| s.plugins.iter()).filter(|p| !p.est_un_repere()).count();
+    for l in &lignes {
+        let o = l.objet;
+        let n = &mut genres[contenu::genre(o)];
+        *n = (n.as_u64().unwrap_or(0) + 1).into();
+        profond = profond.max(l.profondeur);
+        envois += o.sends.len();
+        d_envoi += o.sends.iter().map(|e| e.plugins.len()).sum::<usize>();
+        notes += if let Genre::Midi(m) = &o.kind { m.notes.len() } else { 0 };
+        instances += usize::from(o.definition_id.is_some());
+        let siens = || o.plugins.iter().chain(o.instruments().iter()).filter(|p| !p.est_un_repere());
+        let racks = siens().filter(|p| p.rack.is_some()).count();
+        (blocs, plugins) = (blocs + racks, plugins + siens().count() - racks);
+    }
+    done(json!({"objects": genres, "objects_total": lignes.len(), "max_group_depth": profond, "stems": doc.stems.len(),
+        "object_definitions": doc.object_definitions.len(), "object_instances": instances, "plugins": plugins, "racks": blocs,
+        "sends": envois, "plugins_on_sends": d_envoi, "midi_notes": notes, "undo_depth": s.project.historique.profondeur()}))
+}
 
 fn annuler(s: &mut Session, _: &R, _: &Params) -> Answer {
     if s.project.annuler() { remis(s) } else { Err(Error::new(Code::InvalidState, "nothing to undo")) }

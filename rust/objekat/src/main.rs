@@ -9,6 +9,7 @@ mod contenu;
 mod courbes;
 mod ecoute;
 mod envois;
+mod etages;
 mod export;
 mod gestes;
 mod groupes;
@@ -22,6 +23,7 @@ mod presse;
 mod projet;
 mod server;
 mod session;
+mod solo;
 mod stems;
 mod temps;
 

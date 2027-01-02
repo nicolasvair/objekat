@@ -35,6 +35,8 @@ pub struct Atelier<'a> {
     pub ids: Ids<'a>,
     pub mots: &'a Mots,
     pub choix: Choix,
+    /// Ce qu'une coupe a donné : l'objet, et son morceau droit.
+    pub morceaux: Vec<(Id, Id)>,
     attente: Vec<Attente>,
     aux_partis: bool,
 }
@@ -50,7 +52,7 @@ struct Attente {
 
 impl<'a> Atelier<'a> {
     pub fn new(doc: &Document, ids: Ids<'a>, mots: &'a Mots) -> Self {
-        Self { doc: doc.clone(), ids, mots, choix: Choix::Lier, attente: vec![], aux_partis: false }
+        Self { doc: doc.clone(), ids, mots, choix: Choix::Lier, morceaux: vec![], attente: vec![], aux_partis: false }
     }
 
     /// Le geste fini.

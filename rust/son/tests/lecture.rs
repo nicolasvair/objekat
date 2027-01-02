@@ -121,8 +121,7 @@ struct Banc {
 
 impl Banc {
     fn neuf(bloc: usize, doc: &Document) -> Self {
-        let (l, sortie) =
-            Lecteur::nouveau(Reglage { frequence: SR, bloc, paires: 1, fin: true }, Sons::default(), |_, _| {}, || {});
+        let (l, sortie) = Lecteur::nouveau(Reglage { frequence: SR, bloc, paires: 1, fin: true }, Sons::default(), || {});
         let mut b = Self { l, sortie, bloc, canaux: [vec![0.0; bloc], vec![0.0; bloc]] };
         b.suivre(doc);
         b.finir();
@@ -130,7 +129,8 @@ impl Banc {
     }
 
     fn suivre(&mut self, doc: &Document) {
-        self.l.suivre(doc.clone(), Contexte::default());
+        let doc = doc.clone();
+        self.l.suivre(|| (doc, Contexte::default()));
     }
 
     fn tourner(&mut self, n: usize) {
@@ -267,7 +267,11 @@ fn an_edit_elsewhere_leaves_a_sound_alone() {
         // Loin après : rien de tout ça ne s'entend.
         let plus = (0..k % 5).map(|i| clip(&d, 200 + i, 20.0 + f64::from(k), 1.0));
         b.suivre(&document(seul.iter().cloned().chain(plus).collect()));
-        b.tourner(1500);
+        // À la vitesse d'une carte, ou presque : chaque état a le temps d'arriver, même sur une machine lente.
+        while !b.l.a_jour() && b.l.mesures().garde < 90_000 {
+            b.tourner(64);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
     while b.l.mesures().garde < 96_000 {
         b.tourner(4096);

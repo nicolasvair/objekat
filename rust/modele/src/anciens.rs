@@ -167,11 +167,16 @@ impl Gain {
         Self { db: self.db.clamp(-GAIN_MAX, GAIN_MAX), pan: self.pan.clamp(-1.0, 1.0), muet: self.muet }
     }
 
+    /// L'état tel que le fichier le garde.
+    pub fn etat(self, identifiant: &str) -> String {
+        let v = self.borne();
+        format!("<PLUGIN type=\"{identifiant}\" gainDb=\"{}\" pan=\"{}\" muted=\"{}\"/>", v.db, v.pan, v.muet as u8)
+    }
+
     /// `avec_pan` : l'étage gain, pan et mute ; sinon le gain seul.
     pub fn etage(self, id: Id, avec_pan: bool, lien: Option<Id>) -> Plugin {
         let (identifiant, nom) = if avec_pan { ("objGainPanMute", "Gain · Pan") } else { ("objGainStage", "Gain") };
-        let v = self.borne();
-        let etat = format!("<PLUGIN type=\"{identifiant}\" gainDb=\"{}\" pan=\"{}\" muted=\"{}\"/>", v.db, v.pan, v.muet as u8);
+        let etat = self.etat(identifiant);
         Plugin {
             id,
             name: nom.into(),

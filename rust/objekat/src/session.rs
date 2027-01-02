@@ -5,6 +5,7 @@ use objekat_api::{Error, Event, Host, Jobs, Params};
 use objekat_edition::courbes::Passage;
 use objekat_edition::envois;
 use objekat_edition::presse::Presse;
+use objekat_edition::solo::Solo;
 use objekat_modele::montre::Mots;
 use objekat_modele::{Document, Id};
 use serde_json::{Value, json};
@@ -80,6 +81,9 @@ pub struct Session {
     pub curves: Option<Passage>,
     pub wheel: Option<Wheel>,
     pub ecoute: crate::ecoute::Ecoute,
+    pub solo: Solo,
+    /// Un export n'entend pas le solo ; pour les essais, si.
+    pub exports_keep_solo: bool,
 }
 
 impl Host for Session {
@@ -96,7 +100,7 @@ impl Host for Session {
 
     fn moved_on(&mut self) {
         let r = &self.project.reperes;
-        self.ecoute.suivre(&self.project.doc, r.boucle.filter(|_| r.en_boucle));
+        self.ecoute.suivre(&self.project.doc, &self.solo, r.boucle.filter(|_| r.en_boucle));
     }
 
     fn batch_begins(&mut self) {
@@ -124,6 +128,12 @@ impl Host for Session {
 }
 
 impl Session {
+    /// La lecture s'arrête, et le solo avec elle.
+    pub fn leaves_project(&mut self) {
+        self.ecoute.arreter();
+        self.solo = Solo::default();
+    }
+
     pub fn new(language: &'static str, records_recent: bool, address: &Path) -> Self {
         Self {
             language,
@@ -146,6 +156,8 @@ impl Session {
             curves: None,
             wheel: None,
             ecoute: Default::default(),
+            solo: Solo::default(),
+            exports_keep_solo: false,
         }
     }
 
@@ -196,7 +208,7 @@ impl Session {
 
     pub fn select_tab(&mut self, i: usize) {
         let Some(mut shown) = self.tabs[i].parked.take() else { return };
-        self.ecoute.arreter();
+        self.leaves_project();
         // Un lot qui change d'onglet laisse un pas dans chacun.
         if self.in_batch {
             self.project.historique.fermer(&self.project.doc);
@@ -239,7 +251,7 @@ impl Session {
         let result = load.resultat.as_ref().map(|o| o.envois_changes.clone()).map_err(String::clone);
         self.last_load = Some(load);
         let sends = result?;
-        self.ecoute.arreter();
+        self.leaves_project();
         self.project = project.expect("an opening that succeeds gives a project");
         if self.in_batch {
             self.project.historique.ouvrir(&self.project.doc);

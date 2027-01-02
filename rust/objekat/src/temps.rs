@@ -524,7 +524,6 @@ fn fermer_la_zone(s: &mut Session, zone: &Zone, reunir: bool) -> Result<(), Erro
         boucle
     };
     if sur_le_temps(s, neuve, |a| temps::refermer(a, zone, reunir).map_err(refus))?.0 {
-        s.project.reperes.en_boucle &= neuve.is_some() || boucle.is_none();
         s.project.selection.prendre(&[]);
         s.project.reperes.zone = None;
     }
@@ -547,6 +546,7 @@ fn sur_le_temps<T>(
     let mut ids = id;
     let mut a = Atelier::new(&s.project.doc, &mut ids, &s.words);
     let rendu = geste(&mut a)?;
+    s.solo.heriter(&a.morceaux);
     let nouveau = a.finir();
     Ok((s.project.changer_le_temps(nouveau, boucle), rendu))
 }

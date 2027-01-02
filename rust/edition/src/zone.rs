@@ -264,11 +264,12 @@ pub(crate) fn contenu(
     cadre: &Cadre,
     copies: &mut Paires,
 ) -> Vec<Arc<Objet>> {
-    let mut out = vec![];
+    let (mut out, connus) = (vec![], a.morceaux.len());
     for e in enfants {
         let Some(apres) = fendre(a, e, temps.start, cadre, copies).1 else { continue };
         out.extend(fendre(a, &apres, temps.end, cadre, &mut Paires::new()).0);
     }
+    a.morceaux.truncate(connus); // une copie, pas une coupe
     out
 }
 

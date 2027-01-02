@@ -182,6 +182,8 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(groupes::all());
     all.extend(temps::all());
     all.extend(ecoute::all());
+    all.extend(crate::solo::all());
+    all.extend(crate::etages::all());
     all.extend(lacher::all());
     all.extend(presse::all());
     all.extend(marques::all());
@@ -196,7 +198,7 @@ pub fn all() -> Vec<Command<Session>> {
 }
 
 fn info(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
-    done(json!({
+    let mut answer = json!({
         "name": "objekat",
         "version": env!("CARGO_PKG_VERSION"),
         "build": option_env!("OBJEKAT_BUILD").unwrap_or("?"), // le nombre de commits, donné par la livraison
@@ -210,14 +212,10 @@ fn info(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
         "project_path": s.project.chemin,
         "dirty": s.project.modifie,
         "object_count": montre::lignes(&s.project.doc).len(),
-        // Pas de moteur avant le lot 3 : les champs y sont, et le disent.
-        "engine_ready": false,
-        "playing": false,
-        "sample_rate": 0,
-        "buffer_size": 0,
-        "output_device": null,
-        "audio_running": false,
-    }))
+    });
+    let sound = s.ecoute.etat_de_la_carte();
+    answer.as_object_mut().unwrap().extend(sound);
+    done(answer)
 }
 
 fn set_dialog_policy(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
@@ -239,6 +237,7 @@ fn dialogs(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
 }
 
 fn new_project(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
+    s.leaves_project();
     s.project = Projet::vide(s.language);
     s.sends.clear();
     // Ce qu'on avait copié dans cet onglet part avec son projet.

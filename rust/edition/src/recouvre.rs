@@ -63,14 +63,18 @@ pub fn regler(a: &mut Atelier, id: Id) {
     for o in sons {
         match reste(&o, de, jusqu) {
             Reste::Rien => a.oter(o.id),
+            // Percé, et le morceau de gauche est trop court : celui de droite est un objet neuf, comme après toute coupe.
+            Reste::Un(..) if de > o.start_time && jusqu < o.start_time + o.duration && de - o.start_time < RESTE_MIN => {
+                let droite = morceau_droit(a, &o, jusqu);
+                a.dans_sa_liste(o.id, |liste, _| liste.push(Arc::new(droite)));
+                a.oter(o.id);
+            }
             Reste::Un(debut, fin) => {
                 // Recouvert en son milieu, à un reste trop court près : le bord est celui d'une coupe, sans fondu (M-CRB-14).
                 let coupe = de > o.start_time && jusqu < o.start_time + o.duration;
                 modifier(&mut a.doc, o.id, |o| {
-                    match coupe {
-                        true if debut == o.start_time => face_neuve(&mut o.fade_out, &mut o.fade_out_curve),
-                        true => face_neuve(&mut o.fade_in, &mut o.fade_in_curve),
-                        false => {}
+                    if coupe {
+                        face_neuve(&mut o.fade_out, &mut o.fade_out_curve);
                     }
                     recadrer(o, debut, fin);
                 });

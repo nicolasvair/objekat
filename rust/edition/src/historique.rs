@@ -11,12 +11,14 @@ pub const PAS: usize = 50;
 
 /// Le passage que la lecture répète (M-AUD-06) : ⌘Z ne la rend que si un geste sur le temps l'a déplacée.
 pub type Boucle = Option<(f64, f64)>;
+/// Elle, et si la lecture la suit.
+pub type Suivie = (Boucle, bool);
 
 #[derive(Clone)]
 struct Pas {
     doc: Document,
     /// Celle d'avant le geste, s'il l'a déplacée.
-    boucle: Option<Boucle>,
+    boucle: Option<Suivie>,
 }
 
 #[derive(Default)]
@@ -86,7 +88,7 @@ impl Historique {
     }
 
     /// Comme si rien ne s'était passé depuis [`Self::commencer`], où le document était `avant`.
-    pub fn reprendre(&mut self, doc: &mut Document, boucle: &mut Boucle, avant: Document) {
+    pub fn reprendre(&mut self, doc: &mut Document, boucle: &mut Suivie, avant: Document) {
         self.geste = None;
         for _ in 0..take(&mut self.poses) {
             if let Some(b) = self.faits.pop_back().and_then(|p| p.boucle) {
@@ -111,7 +113,7 @@ impl Historique {
     }
 
     /// Un geste sur le temps, qui a pu déplacer aussi la boucle : il compte même s'il n'a déplacé qu'elle.
-    pub fn faire_avec_la_boucle(&mut self, doc: &mut Document, nouveau: Document, boucle: &mut Boucle, neuve: Boucle) -> bool {
+    pub fn faire_avec_la_boucle(&mut self, doc: &mut Document, nouveau: Document, boucle: &mut Suivie, neuve: Suivie) -> bool {
         let seule = meme(doc, &nouveau) && *boucle != neuve;
         if seule {
             self.poser(doc);
@@ -122,7 +124,7 @@ impl Historique {
     }
 
     /// Le dernier pas a déplacé la boucle ; plusieurs valeurs d'un même geste ne retiennent que la première.
-    pub fn retenir_la_boucle(&mut self, avant: Boucle, apres: Boucle) {
+    pub fn retenir_la_boucle(&mut self, avant: Suivie, apres: Suivie) {
         let pose = self.geste.as_ref().is_none_or(|g| g.pose);
         if let Some(pas) = self.faits.back_mut().filter(|p| pose && avant != apres && p.boucle.is_none()) {
             pas.boucle = Some(avant);
@@ -176,17 +178,17 @@ impl Historique {
         }
     }
 
-    pub fn annuler(&mut self, doc: &mut Document, boucle: &mut Boucle) -> bool {
+    pub fn annuler(&mut self, doc: &mut Document, boucle: &mut Suivie) -> bool {
         let pas = self.faits.pop_back();
         self.aller(doc, boucle, pas, |h, p| h.refaits.push(p))
     }
 
-    pub fn refaire(&mut self, doc: &mut Document, boucle: &mut Boucle) -> bool {
+    pub fn refaire(&mut self, doc: &mut Document, boucle: &mut Suivie) -> bool {
         let pas = self.refaits.pop();
         self.aller(doc, boucle, pas, |h, p| h.faits.push_back(p))
     }
 
-    fn aller(&mut self, doc: &mut Document, boucle: &mut Boucle, pas: Option<Pas>, ranger: impl FnOnce(&mut Self, Pas)) -> bool {
+    fn aller(&mut self, doc: &mut Document, boucle: &mut Suivie, pas: Option<Pas>, ranger: impl FnOnce(&mut Self, Pas)) -> bool {
         self.geste = None;
         let Some(pas) = pas else { return false };
         let la = restaurer(doc, pas.doc);

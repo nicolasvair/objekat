@@ -2,17 +2,18 @@
 //! le Main, en WAV ou en FLAC.
 
 use crate::commands::{Answer, done};
+use crate::ecoute::entendu;
 use crate::gestes::mauvais;
 use crate::language::{Text, say};
 use crate::objets::impossible;
 use crate::projet::id;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Event, Param, Params, Progress, Registry, Step, Task, Undo};
-use objekat_edition::routes;
+use objekat_edition::solo::Solo;
 use objekat_modele::objet::Genre;
 use objekat_modele::{Document, Objet};
 use objekat_son::fichiers::Format;
-use objekat_son::plan::{Contexte, Plan};
+use objekat_son::plan::Plan;
 use objekat_son::rendu::{self, Demande, Echec};
 use objekat_son::sons::Sons;
 use serde_json::{Value, json};
@@ -320,11 +321,12 @@ fn run(s: &mut Session, _: &R, p: &Params) -> Answer {
     let arret = Arc::new(AtomicBool::new(false));
     let fil = {
         let (doc, vers, arret, events) = (s.project.doc.clone(), vers.clone(), arret.clone(), s.events.clone());
+        let solo = if s.exports_keep_solo { s.solo.clone() } else { Solo::default() };
         let fiche = json!({"running": false, "destination": vers, "format": mot, "sample_rate": frequence as i64,
             "project_name": s.project.nom, "background": a_part});
         std::thread::spawn(move || {
             let fin = Fini(events);
-            let rendu = rendre(&doc, &vers, &demande, &arret, fiche);
+            let rendu = rendre(doc, &solo, &vers, &demande, &arret, fiche);
             drop(fin);
             rendu
         })
@@ -343,9 +345,10 @@ impl Drop for Fini {
 }
 
 /// Dans un fichier provisoire à côté, mis en place une fois fini : un export raté n'abîme pas celui qu'il remplaçait.
-fn rendre(doc: &Document, vers: &Path, demande: &Demande, arret: &AtomicBool, mut fiche: Value) -> Value {
+fn rendre(doc: Document, solo: &Solo, vers: &Path, demande: &Demande, arret: &AtomicBool, mut fiche: Value) -> Value {
     let sons = Sons::default();
-    let plan = Plan::de(doc, &sons, &Contexte { refuses: routes::envois_refuses(doc) });
+    let (doc, contexte) = entendu(doc, solo);
+    let plan = Plan::de(&doc, &sons, &contexte);
     let provisoire = vers.with_file_name(format!(".objekat-export-{}", id()));
     let bilan = match plan {
         None => Err("the project has no Main".to_owned()),

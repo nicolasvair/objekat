@@ -37,21 +37,17 @@ impl Place {
     }
 }
 
-fn est_un_repere(p: &Plugin) -> bool {
-    p.send_marker.is_some() || p.channel_pick.is_some()
-}
-
 fn repere_de(aux: Id) -> impl Fn(&Plugin) -> bool {
     move |p| p.send_marker.as_ref().is_some_and(|m| m.aux_id == aux)
 }
 
 fn compte(chaine: &[Plugin]) -> usize {
-    chaine.iter().filter(|p| !est_un_repere(p)).count()
+    chaine.iter().filter(|p| !p.est_un_repere()).count()
 }
 
 /// Le rang d'une entrée du premier niveau.
 pub fn rang(chaine: &[Plugin], id: Id) -> Option<usize> {
-    chaine.iter().filter(|p| !est_un_repere(p)).position(|p| p.id == id)
+    chaine.iter().filter(|p| !p.est_un_repere()).position(|p| p.id == id)
 }
 
 pub fn envoi(o: &Objet, aux: Id) -> Option<&Envoi> {
@@ -71,7 +67,7 @@ pub fn place(o: &Objet, aux: Id) -> Option<Place> {
 /// Les deux entrées autour du repère de cet envoi.
 pub fn voisins(o: &Objet, aux: Id) -> (Option<Id>, Option<Id>) {
     let Some(i) = o.plugins.iter().position(repere_de(aux)) else { return (None, None) };
-    let vrai = |p: &&Plugin| !est_un_repere(p);
+    let vrai = |p: &&Plugin| !p.est_un_repere();
     (o.plugins[..i].iter().rfind(vrai).map(|p| p.id), o.plugins[i + 1..].iter().find(vrai).map(|p| p.id))
 }
 
@@ -88,7 +84,7 @@ pub fn placer(o: &mut Objet, aux: Id, voulue: Place, ids: Ids) {
     let tap = if voulue == Place::Entree { Depart::Entree } else { Depart::Fin };
     o.sends.iter_mut().filter(|e| e.aux_id == aux).for_each(|e| e.tap = tap);
     if let Place::Chaine(i) = voulue {
-        let la = o.plugins.iter().enumerate().filter(|(_, p)| !est_un_repere(p)).nth(i).map_or(o.plugins.len(), |(k, _)| k);
+        let la = o.plugins.iter().enumerate().filter(|(_, p)| !p.est_un_repere()).nth(i).map_or(o.plugins.len(), |(k, _)| k);
         o.plugins.insert(la, repere(ids(), aux));
     }
 }

@@ -109,6 +109,21 @@ Plusieurs de ces scénarios calculent avec numpy : la CI l'installera, pour les 
 
 ## 8. Résultats
 
+### Étape D, en cours, 2 janvier 2027
+
+| Quoi | Résultat |
+|---|---|
+| Solo (M-MIX-30 à 35) | posé sur la copie que le moteur reçoit, jamais dans le projet ; `aux_solo` 45 sur 45, `solo_hold` 19 sur 19 |
+| Étage de gain | poser, lire, régler ; dans un bac attaché, chaque membre le reçoit ; `send_follow` vert |
+| Écarts du lot 2 corrigés | un son percé dont il reste moins de 10 ms à gauche laisse un objet neuf à droite (M-EDI-10) ; annuler rallume la boucle éteinte par du temps retiré (M-EDI-18) |
+| Scénarios ajoutés à la CI | `automation_curve`, `aux_solo`, `group_tempo`, `send_follow`, `solo_hold`, `spec_edit`, `tempo_map`, `zero_floor` |
+
+Reste à faire à cette étape : vu-mètres, sorties par paire, latence complexe.
+
+Trois parts demandent autre chose : l'écran (`spec_edit I-CRB-16`, `group_tempo B`, lot 5), un consolidé (`group_tempo K`), ou une entrée MIDI simulée (`tempo_map S`).
+`rust_engine` compare l'app au prototype du moteur : `meme_son.py` le remplace ici.
+Enlever un plugin (`plugin.remove`) vient avec les plugins, au lot 4 ; d'ici là, annuler retire un étage de gain.
+
 ### Étape C, 2 janvier 2027
 
 | Quoi | Résultat |

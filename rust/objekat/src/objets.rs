@@ -377,11 +377,12 @@ fn ajouter(s: &mut Session, _: &R, p: &Params) -> Answer {
     let mut o = Objet::nouveau(neuf, debut, duree, Genre::Clip(clip));
     o.file_size = i64::try_from(disque.len()).ok();
     o.label = p.opt_str("name")?.filter(|n| !n.is_empty()).map(str::to_owned);
-    let (mots, mut ids) = (&s.words, id);
+    let (mots, mut ids, solo) = (&s.words, id, &mut s.solo);
     s.project.faire(|d| {
         let pose = objets::poser(d, o, place).map_err(refus)?;
         let mut a = Atelier::new(&pose, &mut ids, mots);
         recouvre::regler(&mut a, neuf);
+        solo.heriter(&a.morceaux);
         Ok::<_, Error>(a.finir())
     })?;
     let o = objet(s, neuf)?;

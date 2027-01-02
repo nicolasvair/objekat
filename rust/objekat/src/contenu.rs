@@ -78,15 +78,19 @@ pub fn absent(p: &Projet, o: &Objet) -> Option<bool> {
     p.absents.get(&o.clip()?.file_path).copied()
 }
 
-fn objet(s: &Session, l: &Ligne) -> Value {
-    let (o, doc) = (l.objet, &s.project.doc);
-    let genre = match &o.kind {
+pub fn genre(o: &Objet) -> &'static str {
+    match &o.kind {
         Genre::Clip(_) => "clip",
         Genre::Groupe(_) => "group",
         Genre::Aux(_) => "aux",
         Genre::Midi(_) => "midi",
         Genre::Inconnu(_) => "unknown",
-    };
+    }
+}
+
+fn objet(s: &Session, l: &Ligne) -> Value {
+    let (o, doc) = (l.objet, &s.project.doc);
+    let genre = genre(o);
     let manque = absent(&s.project, o);
     let mut v = json!({
         "id": o.id.to_string(),
@@ -199,7 +203,7 @@ fn chaine(c: &[Plugin]) -> Vec<Value> {
     c.iter().map(plugin).collect()
 }
 
-fn plugin(p: &Plugin) -> Value {
+pub fn plugin(p: &Plugin) -> Value {
     let mut v = json!({
         "id": p.id.to_string(),
         "name": p.name,
