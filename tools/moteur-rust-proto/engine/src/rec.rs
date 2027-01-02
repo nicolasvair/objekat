@@ -7,8 +7,6 @@
 use std::cell::UnsafeCell;
 use std::ffi::{c_char, CStr};
 use std::fs::File;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering::*};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -19,17 +17,50 @@ const HEADER: u64 = 80 + 8 + BEXT as u64;
 /// Le morceau `bext` (BWAV) : 602 octets fixes, plus une fin vide pour que le son commence à un multiple de 4.
 const BEXT: usize = 604;
 
-/// `struct statvfs` de macOS.
-#[repr(C)]
-struct StatVfs { bsize: u64, frsize: u64, blocks: u32, bfree: u32, bavail: u32, files: u32, ffree: u32, favail: u32, fsid: u64, flag: u64, namemax: u64 }
-extern "C" { fn fstatvfs(fd: i32, s: *mut StatVfs) -> i32; }
 const ENOSPC: i32 = 28;
 /// En dessous de cette place libre, on n'arme pas, et une prise en cours s'arrête proprement.
 static MIN_FREE: AtomicI64 = AtomicI64::new(50 << 20);
 /// Une place illisible (volume réseau) ne bloque pas : l'écriture dira elle-même si elle échoue.
-fn enough_space(f: &File) -> bool {
-    let mut s: StatVfs = unsafe { std::mem::zeroed() };
-    unsafe { fstatvfs(f.as_raw_fd(), &mut s) != 0 || (s.bavail as u64 * s.frsize) as i64 >= MIN_FREE.load(Relaxed) }
+fn enough_space(f: &File) -> bool { os::free(f).is_none_or(|n| n >= MIN_FREE.load(Relaxed)) }
+
+#[cfg(unix)]
+mod os {
+    use std::{fs::File, os::fd::AsRawFd, os::unix::fs::FileExt};
+    /// Le début de `struct statvfs` : seule la taille des compteurs change d'un système à l'autre.
+    #[cfg(target_os = "macos")]
+    type Count = u32;
+    #[cfg(not(target_os = "macos"))]
+    type Count = u64;
+    #[repr(C)]
+    struct StatVfs { bsize: u64, frsize: u64, blocks: Count, bfree: Count, bavail: Count, rest: [u64; 24] }
+    extern "C" { fn fstatvfs(fd: i32, s: *mut StatVfs) -> i32; }
+    pub fn free(f: &File) -> Option<i64> {
+        let mut s: StatVfs = unsafe { std::mem::zeroed() };
+        (unsafe { fstatvfs(f.as_raw_fd(), &mut s) } == 0).then(|| (s.bavail as u64 * s.frsize) as i64)
+    }
+    pub fn write_all_at(f: &File, b: &[u8], at: u64) -> std::io::Result<()> { f.write_all_at(b, at) }
+}
+#[cfg(windows)]
+mod os {
+    use std::{fs::File, os::windows::fs::FileExt, os::windows::io::AsRawHandle};
+    #[link(name = "kernel32", kind = "raw-dylib")]
+    extern "system" {
+        fn GetFinalPathNameByHandleW(f: *mut std::ffi::c_void, path: *mut u16, n: u32, flags: u32) -> u32;
+        fn GetDiskFreeSpaceExW(dir: *const u16, free: *mut u64, total: *mut u64, all: *mut u64) -> i32;
+    }
+    pub fn free(f: &File) -> Option<i64> {
+        let mut p = vec![0u16; 32768];
+        let n = unsafe { GetFinalPathNameByHandleW(f.as_raw_handle().cast(), p.as_mut_ptr(), p.len() as u32, 0) } as usize;
+        // Le dossier du fichier, barre comprise.
+        let end = p[..n.min(p.len())].iter().rposition(|&c| c == b'\\' as u16)? + 1;
+        p[end] = 0;
+        let mut free = 0;
+        (unsafe { GetDiskFreeSpaceExW(p.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } != 0).then(|| free.min(i64::MAX as u64) as i64)
+    }
+    pub fn write_all_at(f: &File, mut b: &[u8], mut at: u64) -> std::io::Result<()> {
+        while !b.is_empty() { match f.seek_write(b, at)? { 0 => return Err(std::io::ErrorKind::WriteZero.into()), n => { b = &b[n..]; at += n as u64; } } }
+        Ok(())
+    }
 }
 /// Test : change le seuil, en Mo.
 #[no_mangle]
@@ -116,7 +147,7 @@ impl Track {
             if let Some((a, b)) = gap.filter(|g| g.0 <= r) {
                 let zeros = [0u8; 65536];
                 let (mut p, e) = (HEADER + a as u64 * size, HEADER + b as u64 * size);
-                while p < e { let n = (e - p).min(65536); self.file.write_all_at(&zeros[..n as usize], p)?; p += n; }
+                while p < e { let n = (e - p).min(65536); os::write_all_at(&self.file, &zeros[..n as usize], p)?; p += n; }
                 r = b;
                 self.read.store(r, Release);
                 self.gap_r.store(k.wrapping_add(1), Release);
@@ -125,7 +156,7 @@ impl Track {
             let to = gap.map_or(end, |g| g.0.min(end)).min(r + self.cap - r % self.cap).min(r + 65536);
             let i = (r % self.cap) as usize * self.count;
             let b = unsafe { std::slice::from_raw_parts(self.ring[i].get() as *const u8, ((to - r) as u64 * size) as usize) };
-            self.file.write_all_at(b, HEADER + r as u64 * size)?;
+            os::write_all_at(&self.file, b, HEADER + r as u64 * size)?;
             r = to;
             self.read.store(r, Release);
         }
@@ -134,7 +165,7 @@ impl Track {
 
     /// WAV flottant 32 bits ; au-delà de 4 Go, la place réservée devient l'en-tête RF64.
     fn header(&self, sr: u32, place: i64) -> std::io::Result<()> {
-        self.file.write_all_at(&self.header_bytes(sr, self.read.load(Relaxed) as u64, place), 0)
+        os::write_all_at(&self.file, &self.header_bytes(sr, self.read.load(Relaxed) as u64, place), 0)
     }
     fn header_bytes(&self, sr: u32, frames: u64, place: i64) -> Vec<u8> {
         let (size, data) = (4 * self.count as u32, frames * 4 * self.count as u64);

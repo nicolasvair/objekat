@@ -1,7 +1,7 @@
 use crate::courbes::Wheel;
 use crate::language::{Text, say};
 use crate::projet::{Chargement, Projet, charger, id};
-use objekat_api::{Error, Host, Jobs, Params};
+use objekat_api::{Error, Event, Host, Jobs, Params};
 use objekat_edition::courbes::Passage;
 use objekat_edition::envois;
 use objekat_edition::presse::Presse;
@@ -10,6 +10,7 @@ use objekat_modele::{Document, Id};
 use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
+use std::sync::mpsc::Sender;
 use std::time::SystemTime;
 
 /// Un onglet ; celui qu'on montre a son projet dans la session.
@@ -61,6 +62,9 @@ pub struct Session {
     /// Ce qui a été dit sans fenêtre pour le montrer (`app.dialogs`), le plus récent à la fin.
     pub dialogs: VecDeque<Value>,
     pub jobs: Jobs,
+    /// Où un travail en fond dit qu'il a fini.
+    pub events: Option<Sender<Event>>,
+    pub export: Option<crate::export::Export>,
     /// Jamais vide.
     pub tabs: Vec<Tab>,
     pub active: usize,
@@ -81,6 +85,10 @@ impl Host for Session {
     fn in_flight(&self) -> Vec<String> {
         let jobs = self.jobs.running();
         if jobs.is_empty() { vec![] } else { vec![format!("jobs running: {}", jobs.join(", "))] }
+    }
+
+    fn woken(&mut self) {
+        crate::export::finish(self);
     }
 
     fn batch_begins(&mut self) {
@@ -117,6 +125,8 @@ impl Session {
             dialog_policy: "ask",
             dialogs: VecDeque::new(),
             jobs: Jobs::default(),
+            events: None,
+            export: None,
             tabs: vec![Tab { id: id(), parked: None }],
             active: 0,
             project: Projet::vide(language),
@@ -140,11 +150,15 @@ impl Session {
     }
 
     pub fn record(&mut self, title: Text, info: String, answer: &str) {
+        self.record_said(say(self.language, title, &[]), info, answer);
+    }
+
+    pub fn record_said(&mut self, title: String, info: String, answer: &str) {
         if self.dialogs.len() == 100 {
             self.dialogs.pop_front();
         }
         let at = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
-        self.dialogs.push_back(json!({"title": say(self.language, title, &[]), "info": info, "answer": answer, "at": at}));
+        self.dialogs.push_back(json!({"title": title, "info": info, "answer": answer, "at": at}));
     }
 
     /// L'onglet montré.

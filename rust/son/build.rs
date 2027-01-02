@@ -1,0 +1,46 @@
+//! Compile la part de JUCE qui lit et écrit les fichiers son (L3-2), et les tables de sinc.
+use std::path::Path;
+
+fn main() {
+    let racine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (modules, sinc) = (racine.join("JUCE/modules"), racine.join("third_party/libsamplerate"));
+    assert!(modules.join("juce_core").is_dir(), "JUCE absent : git submodule update --init JUCE");
+    let systeme = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
+    let mac = systeme == "macos";
+
+    let mut c = cc::Build::new();
+    c.cpp(true).std("c++20").include(&modules).include("hote").warnings(false).opt_level(2);
+    for (nom, valeur) in [
+        ("JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED", "1"),
+        ("JUCE_STANDALONE_APPLICATION", "1"),
+        ("JUCE_USE_CURL", "0"),
+        ("JUCE_WEB_BROWSER", "0"),
+        ("JUCE_USE_MP3AUDIOFORMAT", "1"),
+        ("NDEBUG", "1"),
+    ] {
+        c.define(nom, valeur);
+    }
+    if systeme == "windows" {
+        c.flag("/EHsc").flag("/bigobj");
+    } else {
+        c.flag("-ffp-contract=off");
+    }
+    for module in ["juce_core", "juce_audio_basics", "juce_audio_formats"] {
+        c.file(modules.join(module).join(format!("{module}.{}", if mac { "mm" } else { "cpp" })));
+    }
+    c.file(modules.join("juce_core/juce_core_CompilationTime.cpp")).file("hote/fichiers.cpp");
+    c.compile("hote");
+
+    cc::Build::new().include(sinc).file("hote/sinc.c").warnings(false).compile("sinc");
+
+    println!("cargo:rerun-if-changed=hote");
+    println!("cargo:rerun-if-changed={}", modules.join("juce_core/system/juce_StandardHeader.h").display());
+    let cadres: &[&str] = match systeme.as_str() {
+        "macos" => &["Foundation", "AppKit", "IOKit", "Security", "Accelerate", "CoreAudio", "CoreMIDI", "AudioToolbox"],
+        _ => &[],
+    };
+    cadres.iter().for_each(|f| println!("cargo:rustc-link-lib=framework={f}"));
+    if systeme == "linux" {
+        ["dl", "pthread", "rt"].iter().for_each(|l| println!("cargo:rustc-link-lib={l}"));
+    }
+}

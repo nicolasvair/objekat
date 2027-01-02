@@ -409,6 +409,13 @@ pub fn routes(doc: &Document) -> Vec<Route> {
     out
 }
 
+/// Les envois gardés dans le projet mais sans son, de qui vers quel aux.
+pub fn envois_refuses(doc: &Document) -> HashSet<(Id, Id)> {
+    let (monde, routes) = (Monde::de(doc), routes(doc));
+    let plan = monde.plan(&routes);
+    plan.refus.keys().map(|i| &routes[*i]).filter(|r| r.plugin.is_none()).map(|r| (r.source, r.hote)).collect()
+}
+
 // Ce qu'un geste fait aux envois et aux clés
 
 /// Les envois et les clés qu'un geste rend impossibles, et qui demandent : les couper, ou y renoncer (M-MIX-21, 22).

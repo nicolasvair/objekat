@@ -21,6 +21,7 @@ mod meter;
 mod midi;
 mod morph;
 mod rec;
+#[cfg_attr(not(target_os = "macos"), path = "wait_ailleurs.rs")]
 mod wait;
 use auto::{ticks, ticks_in, Auto, OPCurve, OPTick, DB, PAN, PARAMS, TICKS};
 use clip::{Clip, OPKnot, Phases, Source, Table, Warp};
@@ -30,38 +31,48 @@ use meter::Meter;
 use midi::{Events, Follow, MidiClip, MidiIn, OPMidi, OPNote, OPPass, Player, Post};
 use wait::{now_ticks, relax, Waiter};
 
+/// Ce que prend l'app Rust, qui compile ce moteur comme une bibliothèque (rust/moteur). L'app Swift passe par les symboles C (objproto.h).
+pub mod api {
+    pub use crate::auto::{OPCurve, OPPoint, OPTick};
+    pub use crate::clip::{op_warp_source, OPKnot};
+    pub use crate::disk::{op_stream_create, op_stream_failed, op_stream_release};
+    pub use crate::map::{op_map_create, op_map_destroy, op_map_push, Map, Seg};
+    pub use crate::midi::{OPMidi, OPNote, OPPass};
+    pub use crate::{op_create, op_destroy, op_prefetch, op_preroll, op_process, op_set_map, Engine, OPConfig, OPFold, OPFx, OPNode, OPSend, OPSource};
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPSource { ch: [*const f32; 2], frames: i64, sr: f64, stream: *const disk::Stream }
+pub struct OPSource { pub ch: [*const f32; 2], pub frames: i64, pub sr: f64, pub stream: *const disk::Stream }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPFx { kind: i32, id: i32, latency: i32, host: i32, slot: i32, p: [f32; 6], voices: *const OPFx, counts: *const i32, num_voices: i32, num_curves: i32, curves: *const OPCurve, lags: *const i32, num_lags: i32, key: i32, print: u64,
-    meter: *const Meter, ear_in: *mut c_void, ear_out: *mut c_void, ear_gain: f32, _pad: i32 }
+pub struct OPFx { pub kind: i32, pub id: i32, pub latency: i32, pub host: i32, pub slot: i32, pub p: [f32; 6], pub voices: *const OPFx, pub counts: *const i32, pub num_voices: i32, pub num_curves: i32, pub curves: *const OPCurve, pub lags: *const i32, pub num_lags: i32, pub key: i32, pub print: u64,
+    pub meter: *const Meter, pub ear_in: *mut c_void, pub ear_out: *mut c_void, pub ear_gain: f32, pub _pad: i32 }
 const RACK: i32 = 5;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPNode {
-    kind: i32, parent: i32, start: f64, duration: f64, source: i32, muted: i32, offset: f64, speed: f64,
-    loop_in: f64, loop_out: f64, fade_in: f64, fade_out: f64, curve_in: i32, curve_out: i32,
-    bend_in: f32, bend_out: f32, gain_db: f32, pan: f32, fx: *const OPFx, num_fx: i32, lead: i32, channels: i32, key: i32, midi: *const OPNote, num_midi: i32, num_curves: i32, curves: *const OPCurve,
-    warp: *const OPKnot, num_warp: i32, reversed: i32, folds: *const OPFold, num_folds: i32, meter_pre: i32, print: u64, meter: *const Meter,
-    passes: *const OPPass, num_passes: i32, _pad: i32,
+    pub kind: i32, pub parent: i32, pub start: f64, pub duration: f64, pub source: i32, pub muted: i32, pub offset: f64, pub speed: f64,
+    pub loop_in: f64, pub loop_out: f64, pub fade_in: f64, pub fade_out: f64, pub curve_in: i32, pub curve_out: i32,
+    pub bend_in: f32, pub bend_out: f32, pub gain_db: f32, pub pan: f32, pub fx: *const OPFx, pub num_fx: i32, pub lead: i32, pub channels: i32, pub key: i32, pub midi: *const OPNote, pub num_midi: i32, pub num_curves: i32, pub curves: *const OPCurve,
+    pub warp: *const OPKnot, pub num_warp: i32, pub reversed: i32, pub folds: *const OPFold, pub num_folds: i32, pub meter_pre: i32, pub print: u64, pub meter: *const Meter,
+    pub passes: *const OPPass, pub num_passes: i32, pub _pad: i32,
 }
 /// Un groupe borné vu par son contenu : ses bords sur sa timeline, et la boucle (vide = aucune) dans le temps du contenu.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPFold { start: f64, end: f64, loop_in: f64, loop_out: f64 }
+pub struct OPFold { pub start: f64, pub end: f64, pub loop_in: f64, pub loop_out: f64 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPSend { from: i32, to: i32, tap: i32, level_db: f32, curve: *const OPCurve, mark: i32, bare: i32, key: i32, _pad: i32, print: u64 }
+pub struct OPSend { pub from: i32, pub to: i32, pub tap: i32, pub level_db: f32, pub curve: *const OPCurve, pub mark: i32, pub bare: i32, pub key: i32, pub _pad: i32, pub print: u64 }
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPSlot { sreq: *const AtomicU32, sdone: *const AtomicU32, input: [*mut f32; 2], output: [*const f32; 2], side: [*mut f32; 2], ticks: *mut OPTick, num_ticks: *mut i32, midi: *mut OPMidi, num_midi: *mut i32 }
+pub struct OPSlot { pub sreq: *const AtomicU32, pub sdone: *const AtomicU32, pub input: [*mut f32; 2], pub output: [*const f32; 2], pub side: [*mut f32; 2], pub ticks: *mut OPTick, pub num_ticks: *mut i32, pub midi: *mut OPMidi, pub num_midi: *mut i32 }
 /// La place des messages d'un bloc dans l'emplacement partagé avec un hôte.
 const POST: usize = 2048;
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct OPHost { req: *const AtomicU32, dead: *const AtomicI32, slots: *const OPSlot, num_slots: i32, _pad: i32 }
+pub struct OPHost { pub req: *const AtomicU32, pub dead: *const AtomicI32, pub slots: *const OPSlot, pub num_slots: i32, pub _pad: i32 }
 type ProcessFn = extern "C" fn(*mut c_void, i32, *const *mut f32, *const *const f32, i32, *const OPMidi, i32, *const OPTick, i32, i64, i32);
 /// Une oreille autour d'un effet (la sonie de ce qui entre et de ce qui sort) : (oreille, après ?, gain à défaire, canaux, taille).
 type EarFn = Option<unsafe extern "C" fn(*mut c_void, i32, f32, *const *const f32, i32)>;
@@ -69,11 +80,11 @@ type ThreadFn = extern "C" fn(*mut c_void, i32);
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct OPConfig {
-    sr: f64, block: i32, workers: i32, spin: i32, offline: i32, compat: i32,
-    nodes: *const OPNode, sends: *const OPSend, sources: *const OPSource, hosts: *const OPHost,
-    num_nodes: i32, num_sends: i32, num_sources: i32, num_hosts: i32,
-    sinc: *const f32, sinc_len: i32, sinc_inc: i32,
-    ctx: *mut c_void, process: ProcessFn, thread_start: ThreadFn, thread_stop: ThreadFn, ear: EarFn,
+    pub sr: f64, pub block: i32, pub workers: i32, pub spin: i32, pub offline: i32, pub compat: i32,
+    pub nodes: *const OPNode, pub sends: *const OPSend, pub sources: *const OPSource, pub hosts: *const OPHost,
+    pub num_nodes: i32, pub num_sends: i32, pub num_sources: i32, pub num_hosts: i32,
+    pub sinc: *const f32, pub sinc_len: i32, pub sinc_inc: i32,
+    pub ctx: *mut c_void, pub process: ProcessFn, pub thread_start: ThreadFn, pub thread_stop: ThreadFn, pub ear: EarFn,
 }
 
 const CLIP: i32 = 0;
@@ -215,6 +226,9 @@ fn voices_of(f: &OPFx) -> Vec<&'static [OPFx]> {
         v
     }).collect()
 }
+
+/// Un instrument dans la chaîne, ou en tête d'une de ses branches.
+fn plays(fx: &[OPFx]) -> bool { fx.iter().any(|f| f.kind == 2 || voices_of(f).into_iter().any(plays)) }
 
 fn latency_of(fx: &[OPFx], n: usize) -> i64 {
     fx.iter().map(|f| if f.kind == RACK { voices_of(f).into_iter().map(|v| latency_of(v, n)).max().unwrap_or(0) }
@@ -836,7 +850,7 @@ impl Shared {
         while !free && !dead() {
             let dl = self.deadline.load(Relaxed);
             if !self.offline && now_ticks() >= dl { break; }
-            let ms = now_ticks() + 24_000;
+            let ms = now_ticks() + if cfg!(target_os = "macos") { 24_000 } else { wait::ticks_of_ms(1.0) };
             free = self.waiter.wait_until(sdone, t, if self.offline { ms } else { dl.min(ms) }, self.spin, true);
         }
         free &= !dead();
@@ -1062,7 +1076,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
     let mut live: Vec<bool> = nodes.iter().map(|x| x.kind == INPUT || x.kind == KEYS).collect();
     for &i in &order { if live[i] { for &t in &consumers[i] { live[t] = true; } } }
     // Où passent des messages : du clip ou du clavier jusqu'à l'instrument.
-    let has = |x: &OPNode| sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2);
+    let has = |x: &OPNode| plays(sl(x.fx, x.num_fx));
     let mut notey: Vec<bool> = nodes.iter().map(|x| x.kind == MIDI || x.kind == KEYS || has(x)).collect();
     for &i in &order { if notey[i] && !has(&nodes[i]) && nodes[i].parent >= 0 { notey[nodes[i].parent as usize] = true; } }
     // La latence déjà traversée à l'entrée de chaque nœud (pour `compat`).
@@ -1117,7 +1131,7 @@ pub unsafe extern "C" fn op_create(cfg: *const OPConfig) -> *mut Engine {
         }
         let notes = (x.kind == MIDI).then(|| MidiClip { ev: sl(x.midi, x.num_midi).to_vec(), start: x.start, sr, looped: (x.loop_out > x.loop_in).then_some(((x.loop_out - x.loop_in).max(1.0 / sr), x.offset)), late: if c.compat != 0 { dsp::to_samples(0.0001, sr) } else { 0 }, grid: if c.compat != 0 { n as i64 } else { 0 }, edge: 0, cut: if c.compat != 0 { dsp::to_samples(x.start + x.duration - 0.0001, sr) } else { i64::MAX }, follow: Default::default(), held: Default::default(), src: x.source as u32, sent: None, now: 0,
             passes: sl(x.passes, x.num_passes).iter().enumerate().map(|(k, p)| (dsp::to_samples(p.at, sr), if k == 0 { vec![] } else { sl(p.midi, p.num).to_vec() })).collect() });
-        let player = sl(x.fx, x.num_fx).iter().any(|f| f.kind == 2).then(Player::default);
+        let player = plays(sl(x.fx, x.num_fx)).then(Player::default);
         let gate = (c.compat != 0 && player.is_some() && env.is_some()).then(|| { let mut e = Envelope::new(x.start, x.start + x.duration, sr, 0.0, 0.0, 0, 0, 0.0, 0.0); e.s_in = e.s_in.div_euclid(n as i64) * n as i64; e });
         let folds = sl(x.folds, x.num_folds).iter().map(|f| {
             let (inn, len, from) = (dsp::to_samples(f.loop_in, sr), dsp::to_samples(f.loop_out, sr) - dsp::to_samples(f.loop_in, sr), f.start.min(f.loop_in));
@@ -1254,7 +1268,9 @@ pub unsafe extern "C" fn op_adopt(dst: *mut Engine, src: *mut Engine, clock: i64
 #[no_mangle]
 pub unsafe extern "C" fn op_handoff(dst: *mut Engine, src: *mut Engine) {
     let (d, s): (&Shared, &Shared) = (&(*dst).s, &(*src).s);
-    let instrument = |fx: &[Slot]| fx.iter().find(|x| matches!(x.fx, Fx::Instrument(..) | Fx::Remote { post: Some(_), .. })).map(|x| x.print);
+    fn instrument(fx: &[Slot]) -> Option<u64> {
+        fx.iter().find_map(|x| match &x.fx { Fx::Instrument(..) | Fx::Remote { post: Some(_), .. } => Some(x.print), Fx::Rack { voices, .. } => voices.iter().find_map(|v| instrument(&v.fx)), _ => None })
+    }
     for a in &d.nodes {
         let a = &mut *a.get();
         let Some(p) = instrument(&a.fx).filter(|_| a.player.is_some()) else { continue };

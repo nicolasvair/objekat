@@ -60,11 +60,47 @@ pub enum Text {
     SendPaste,
     RefusalTitle,
     AraSpeedCurve,
+    ExportName,
+    ExportReplaceTitle,
+    ExportReplaceInfo,
+    ExportMissingOne,
+    ExportMissingMany,
+    ExportMissingInfo,
+    ExportFolderTitle,
+    ExportFolderInfo,
 }
 
 /// Le texte, ses `%1`, `%2`… remplacés.
 pub fn say(language: &str, text: Text, values: &[&str]) -> String {
     let [fr, en, es] = match text {
+        Text::ExportName => ["Export", "Export", "Exportación"],
+        Text::ExportReplaceTitle => ["« %1 » existe déjà", "“%1” already exists", "«%1» ya existe"],
+        Text::ExportReplaceInfo => [
+            "Un fichier du même nom se trouve déjà dans « %1 ». Le remplacer ?",
+            "A file of the same name is already in “%1”. Replace it?",
+            "Ya hay un archivo con el mismo nombre en «%1». ¿Reemplazarlo?",
+        ],
+        Text::ExportMissingOne => [
+            "%1 son est introuvable. Exporter quand même ?",
+            "%1 sound can't be found. Export anyway?",
+            "No se encuentra %1 sonido. ¿Exportar de todos modos?",
+        ],
+        Text::ExportMissingMany => [
+            "%1 sons sont introuvables. Exporter quand même ?",
+            "%1 sounds can't be found. Export anyway?",
+            "No se encuentran %1 sonidos. ¿Exportar de todos modos?",
+        ],
+        Text::ExportMissingInfo => [
+            "Ils risquent de manquer dans le fichier :\n%1",
+            "They may be missing from the file:\n%1",
+            "Pueden faltar en el archivo:\n%1",
+        ],
+        Text::ExportFolderTitle => ["Emplacement inaccessible", "Location unavailable", "Ubicación inaccesible"],
+        Text::ExportFolderInfo => [
+            "Le dossier « %1 » n'existe pas ou n'est pas accessible en écriture.",
+            "The folder “%1” doesn't exist, or isn't writable.",
+            "La carpeta «%1» no existe, o no admite escritura.",
+        ],
         Text::Untitled => ["Sans titre", "Untitled", "Sin título"],
         Text::SaveFailed => ["Échec de l'enregistrement", "Could Not Save", "No se pudo guardar"],
         Text::SaveFailedWhy => [
@@ -233,6 +269,14 @@ mod tests {
         let all: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
         let texts = [
             (Text::Untitled, "project.untitled"),
+            (Text::ExportName, "export.defaultName"),
+            (Text::ExportReplaceTitle, "export.overwrite.title"),
+            (Text::ExportReplaceInfo, "export.overwrite.info"),
+            (Text::ExportMissingOne, "export.missing.title.one"),
+            (Text::ExportMissingMany, "export.missing.title.other"),
+            (Text::ExportMissingInfo, "export.missing.info"),
+            (Text::ExportFolderTitle, "export.error.folder.title"),
+            (Text::ExportFolderInfo, "export.error.folder.info"),
             (Text::SaveFailed, "tabs.saveTab.failed.title"),
             (Text::SaveFailedWhy, "project.saveFailed.info"),
             (Text::FolderMissing, "project.folder.missing.info"),
@@ -272,7 +316,12 @@ mod tests {
         for (text, key) in texts {
             for language in SUPPORTED {
                 let there = all["strings"][key]["localizations"][language]["stringUnit"]["value"].as_str().unwrap();
-                let there = there.replace("%1$@", "%1").replace("%2$@", "%2").replace("%3$@", "%3").replace("%@", "%1");
+                let there = there
+                    .replace("%1$@", "%1")
+                    .replace("%2$@", "%2")
+                    .replace("%3$@", "%3")
+                    .replace("%@", "%1")
+                    .replace("%d", "%1");
                 assert_eq!(say(language, text, &["%1", "%2", "%3"]), there, "{key} {language}");
             }
         }

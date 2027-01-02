@@ -34,7 +34,7 @@ Commandes : `transport.*`, `audio.*`, `solo.*`, `stem.latency`, `set_latency`, `
 | Étape | Contenu |
 |---|---|
 | A | Format 62. **Fait** : lire, convertir, écrire, `group.set_type`, refus (M-MID-07, 46, 47, 50), branches gardées par les copies |
-| B | Le moteur dans `rust/`, sur les trois systèmes ; document → graphe ; lire les sons ; rendre un projet dans un fichier |
+| B | Le moteur dans `rust/`, sur les trois systèmes ; document → graphe ; lire les sons ; rendre un projet dans un fichier. **Fait** : point 8 |
 | C | Carte simulée, transport, boucle, éditer pendant la lecture |
 | D | Mute, solo, envois, étage de gain, vu-mètres, sorties par paire, latence complexe |
 | E | Vraies cartes : choisir, débrancher, verrouiller |
@@ -106,3 +106,21 @@ Plusieurs de ces scénarios calculent avec numpy : la CI l'installera, pour les 
 | L3-5 | Plafonds, pour un geste sur un objet parmi 2 501, pendant la lecture ? | 1 ms sur le fil du modèle, 5 ms avant que le nouveau son soit prêt, aucun bloc manqué à 64 échantillons. Posés avant toute mesure : à corriger si la première les contredit. |
 | L3-6 | À quelle app Swift se comparer ? | À celle de `main` d'aujourd'hui (`371f573f`), format 62. Comme au lot 2, aucun code Swift n'entre dans la branche. |
 | L3-7 | Ouvrir ta vraie carte pendant le développement ? | **Oui** quand tu n'es pas sur l'ordinateur (réponse du 2 janvier), sous `tools/audio_state_guard.py`, qui remet les réglages. L'écoute te revient. |
+
+## 8. Résultats
+
+### Étape B, 2 janvier 2027
+
+| Quoi | Résultat |
+|---|---|
+| Même son (`meme_son.py`, 24 bits, sans tramage) | 24 projets d'essai et 150 au hasard, chacun en entier et sur un passage : pareils au bit près |
+| Scénarios de son ajoutés à la CI | 8 : `acid_loopinfo`, `loop_phase`, `loop_speed_in_point`, `repeated_object`, `resample_quality`, `speed_automation`, `speed_loop`, `trim_loop` |
+| Poids de l'exécutable, Mac Apple Silicon | 3,2 → 6,2 Mo : JUCE pour les fichiers, le moteur et ses tables de filtre |
+| Au repos | 2,6 Mo de mémoire, 0 % |
+
+`export.run`, différences voulues avec l'app Swift :
+- un export refusé (`overwrite: false`, dossier absent, réponse « non ») est une erreur ; l'app Swift rend un travail « fini », celui de l'export d'avant ;
+- le résultat nomme les plugins laissés de côté (`skipped_plugins`) et les sons absents ou illisibles (`unreadable_sounds`) ;
+- MP3, vidéo, régions, `name_template` et `remember` : lot 7.
+
+Changé en route : les notes d'un clip passent entièrement au lot 4. Sans instrument, rien ne les lit, donc rien ne prouverait qu'elles sont justes.

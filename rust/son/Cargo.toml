@@ -1,0 +1,18 @@
+[package]
+name = "objekat-son"
+description = "Du document au moteur, les fichiers son et le rendu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+moteur = { path = "../moteur" }
+objekat-modele = { path = "../modele" }
+
+[build-dependencies]
+cc = { version = "1.2", features = ["parallel"] }
+
+[dev-dependencies]
+serde_json.workspace = true

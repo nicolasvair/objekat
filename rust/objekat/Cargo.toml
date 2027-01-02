@@ -12,5 +12,6 @@ objekat-api = { path = "../api" }
 objekat-modele = { path = "../modele" }
 objekat-edition = { path = "../edition" }
 objekat-systeme = { path = "../systeme" }
+objekat-son = { path = "../son" }
 serde.workspace = true
 serde_json.workspace = true

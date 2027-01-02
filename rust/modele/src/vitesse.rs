@@ -93,6 +93,11 @@ impl Vitesse {
         v
     }
 
+    /// Instant et demi-tons de chaque nœud, droit de l'un à l'autre. Vide : la vitesse est fixe.
+    pub fn noeuds(&self) -> &[(f64, f64)] {
+        &self.noeuds
+    }
+
     fn depuis_le_premier(&self, t: f64) -> f64 {
         let (Some(premier), Some(dernier)) = (self.noeuds.first(), self.noeuds.last()) else { return t * self.fixe };
         if t <= premier.0 {

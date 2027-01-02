@@ -75,8 +75,11 @@ fn volume(dev: i64) -> &'static Volume {
 
 impl Volume {
     fn run(&self) {
-        extern "C" { fn pthread_set_qos_class_self_np(class: u32, rel: i32) -> i32; }
-        unsafe { pthread_set_qos_class_self_np(0x19, 0); }      // USER_INITIATED
+        #[cfg(target_os = "macos")]
+        unsafe {
+            extern "C" { fn pthread_set_qos_class_self_np(class: u32, rel: i32) -> i32; }
+            pthread_set_qos_class_self_np(0x19, 0);      // USER_INITIATED
+        }
         loop {
             let (s, k) = {
                 let mut q = self.q.lock().unwrap();

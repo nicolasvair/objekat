@@ -3,7 +3,7 @@ name: portage-rust
 on:
   push:
     branches: [portage/rust, claude/portage-rust]
-    paths: ['rust/**', 'tools/*.py', 'tools/portage/**', 'tools/fixtures/projets/**', 'objekat/Resources/Localizable.xcstrings', '.github/workflows/portage-rust.yml']
+    paths: ['rust/**', 'tools/*.py', 'tools/portage/**', 'tools/fixtures/projets/**', 'tools/moteur-rust-proto/engine/**', 'third_party/libsamplerate/**', 'JUCE', 'objekat/Resources/Localizable.xcstrings', '.github/workflows/portage-rust.yml']
 permissions:
   contents: read
 concurrency:
@@ -24,6 +24,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: JUCE, et numpy pour les essais
+        run: |
+          git submodule update --init --depth 1 JUCE
+          python3 -m venv "$RUNNER_TEMP/py"; bin="$RUNNER_TEMP/py/bin"; [ -d "$bin" ] || bin="$RUNNER_TEMP/py/Scripts"
+          "$bin/python" -m pip install -q numpy
+          [ -e "$bin/python3" ] || cp "$bin/python.exe" "$bin/python3.exe"
+          if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$bin" >> "$GITHUB_PATH"; else echo "$bin" >> "$GITHUB_PATH"; fi
       - name: Rust
         working-directory: rust
         run: rustup update stable --no-self-update && rustup default stable && rustc --version

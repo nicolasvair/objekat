@@ -1,0 +1,10 @@
+# Le moteur reste à sa place, les deux apps le compilent. Cette fiche à part laisse la sienne, lue par Xcode, telle qu'elle est.
+# Hors de l'espace de travail : ni remis en forme, ni relu par clippy ici.
+[package]
+name = "moteur"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[lib]
+path = "../../tools/moteur-rust-proto/engine/src/lib.rs"

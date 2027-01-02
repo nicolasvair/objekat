@@ -6,8 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Les terminés gardés en mémoire : un long pilotage en enchaîne des milliers.
 const MAX_FINISHED: usize = 200;
 
-/// Les travaux longs : la commande rend un `job_id` tout de suite, l'appelant suit. Aucune commande n'en ouvre encore (lot 4) ;
-/// `job.status`, `job.wait` et `job.list` arriveront avec la première.
+/// Les travaux longs : la commande rend un `job_id` tout de suite, l'appelant suit.
 #[derive(Default)]
 pub struct Jobs {
     jobs: BTreeMap<u64, Job>,
@@ -45,6 +44,15 @@ impl Jobs {
 
     pub fn running(&self) -> Vec<String> {
         self.jobs.iter().filter(|(_, j)| j.ended.is_none()).map(|(id, _)| format!("job-{id}")).collect()
+    }
+
+    pub fn is_running(&self, id: &str) -> Result<bool, Error> {
+        Ok(self.json(id)?["state"] == "running")
+    }
+
+    /// Tous, du plus ancien au plus récent.
+    pub fn all(&self) -> Vec<Value> {
+        self.jobs.keys().filter_map(|id| self.json(&format!("job-{id}")).ok()).collect()
     }
 
     pub fn json(&self, id: &str) -> Result<Value, Error> {

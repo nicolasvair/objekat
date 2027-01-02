@@ -11,6 +11,8 @@ pub struct Request {
 
 pub enum Event {
     Request(Request),
+    /// Un travail en fond a fini.
+    Woken,
     /// Arrêt demandé par le système.
     Stop,
 }
@@ -33,6 +35,7 @@ pub fn run<H: Host>(host: &mut H, registry: &Registry<H>, events: &Receiver<Even
         };
         match event {
             Ok(Event::Request(request)) => waiting.extend(begin(host, registry, request)),
+            Ok(Event::Woken) => host.woken(),
             Ok(Event::Stop) | Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
         }

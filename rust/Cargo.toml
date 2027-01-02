@@ -1,7 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["api", "systeme", "modele", "edition", "objekat"]
-default-members = ["objekat", "api", "systeme", "modele", "edition"]
+members = ["api", "systeme", "modele", "edition", "son", "objekat"]
+default-members = ["objekat", "api", "systeme", "modele", "edition", "son"]
+exclude = ["moteur"]
 
 [workspace.package]
 version = "0.4.0"

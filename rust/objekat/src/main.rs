@@ -8,6 +8,7 @@ mod commentaires;
 mod contenu;
 mod courbes;
 mod envois;
+mod export;
 mod gestes;
 mod groupes;
 mod lacher;
@@ -64,6 +65,7 @@ fn main() -> ExitCode {
         Ok(endpoint) => endpoint,
         Err(why) => return refuse(format!("[API] could not start: {why}")),
     };
+    session.events = Some(events.clone());
     session.address = endpoint.path().display().to_string();
     if let Err(e) = objekat_systeme::on_stop(move || drop(events.send(Event::Stop))) {
         eprintln!("signals: {e}");
