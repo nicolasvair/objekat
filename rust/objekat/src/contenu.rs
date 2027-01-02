@@ -297,19 +297,20 @@ fn tries(m: &[Marqueur]) -> Vec<&Marqueur> {
 }
 
 fn rangees(s: &mut Session, _: &R, _: &Params) -> Answer {
+    let prise = s.project.selection.rangee(&s.project.doc);
     let rangees = s.project.doc.marker_lanes.iter().map(|r| {
         json!({
             "id": r.id.map(|i| i.to_string()),
             "name": r.name,
             "color_index": r.color_index,
             "visible": r.is_visible,
-            "selected": false,
+            "selected": prise.is_some() && r.id == prise,
             "count": r.markers.len(),
             "markers": tries(&r.markers).into_iter().map(marqueur).collect::<Vec<_>>(),
         })
     });
     let rangees: Vec<Value> = rangees.collect();
-    done(json!({"count": rangees.len(), "selected": null, "lanes": rangees}))
+    done(json!({"count": rangees.len(), "selected": prise.map(|i| i.to_string()), "lanes": rangees}))
 }
 
 fn marqueurs(s: &mut Session, _: &R, p: &Params) -> Answer {

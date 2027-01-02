@@ -286,8 +286,9 @@ fn poser_la_zone(s: &mut Session, r: &R, p: &Params) -> Answer {
     }
     let zone = Zone { debut, fin, lignes, regle };
     let (doc, sel) = (&s.project.doc, &mut s.project.selection);
+    sel.lacher_la_rangee();
     if regle {
-        sel.lacher_les_commentaires();
+        sel.lacher_toutes_les_marques();
     }
     if p.opt_bool("select_objects")?.unwrap_or(false) {
         let dedans = |de: f64, duree: f64| de >= debut && de + duree <= fin;

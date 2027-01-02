@@ -2,6 +2,7 @@
 
 use crate::Ids;
 use crate::arbre::{chemin, modifier};
+use crate::place::plancher;
 use objekat_modele::courbes::Commentaire;
 use objekat_modele::json::Liste;
 use objekat_modele::{Document, Id, montre};
@@ -112,4 +113,115 @@ pub fn regler(doc: &mut Document, poses: &[(Option<Id>, Id)], ids: Ids) {
             dessous.into_iter().for_each(|v| percer(l, v, de, a, &mut *ids));
         });
     }
+}
+
+// Un commentaire à la fois
+
+/// Un commentaire, et le groupe qui le porte.
+pub fn trouver(doc: &Document, id: Id) -> Option<(Option<Id>, &Commentaire)> {
+    montre::commentaires(doc).into_iter().find(|(_, c)| c.id == Some(id)).map(|(g, c)| (g.map(|g| g.id), c))
+}
+
+/// Un groupe qui peut porter un commentaire ; sinon il va sur la timeline.
+fn porteur(doc: &Document, parent: Option<Id>) -> Option<Id> {
+    parent.filter(|g| doc.trouver(*g).is_some_and(|o| o.est_groupe()))
+}
+
+/// Écrit un commentaire sur un passage. Rien si le passage est vide.
+pub fn ecrire(
+    doc: &Document,
+    parent: Option<Id>,
+    (de, a): (f64, f64),
+    lane: i64,
+    text: String,
+    ids: Ids,
+) -> Option<(Document, Id)> {
+    let (debut, fin) = (de.min(a), de.max(a));
+    if fin - debut <= 1e-9 {
+        return None;
+    }
+    let (id, start_time) = (ids(), debut.max(0.0));
+    let note = Commentaire {
+        id: Some(id),
+        start_time,
+        duration: fin - start_time,
+        lane: lane.max(0),
+        text,
+        color_index: None,
+        parent_id: None,
+        reste: Default::default(),
+    };
+    let mut doc = doc.clone();
+    let parent = porteur(&doc, parent);
+    poser(&mut doc, vec![(parent, note)], ids);
+    Some((doc, id))
+}
+
+/// Rien si ce commentaire n'existe pas.
+pub fn changer(doc: &Document, id: Id, f: impl FnOnce(&mut Commentaire)) -> Option<Document> {
+    let parent = trouver(doc, id)?.0;
+    let mut doc = doc.clone();
+    dans_la_liste(&mut doc, parent, |l| l.iter_mut().find(|c| c.id == Some(id)).map(f))??;
+    Some(doc)
+}
+
+/// Où va un commentaire ; ce qui n'est pas dit ne change pas.
+#[derive(Default)]
+pub struct Voulu {
+    pub debut: f64,
+    pub duree: Option<f64>,
+    pub ligne: Option<i64>,
+    /// Un groupe, ou la timeline.
+    pub parent: Option<Option<Id>>,
+}
+
+/// Déplace un commentaire, d'un groupe à l'autre s'il le faut ; il garde son identifiant, et ce qu'il recouvre lui laisse la place.
+pub fn deplacer(doc: &Document, id: Id, voulu: Voulu, ids: Ids) -> Option<Document> {
+    let (avant, c) = trouver(doc, id)?;
+    let (mut c, mut doc) = (c.clone(), doc.clone());
+    let parent = voulu.parent.map_or(avant, |p| porteur(&doc, p));
+    c.start_time = plancher(c.start_time, voulu.debut);
+    c.duration = voulu.duree.map_or(c.duration, |d| d.max(1e-3));
+    c.lane = voulu.ligne.map_or(c.lane, |l| l.max(0));
+    if parent == avant {
+        dans_la_liste(&mut doc, parent, |l| l.iter_mut().filter(|n| n.id == Some(id)).for_each(|n| *n = c.clone()));
+    } else {
+        dans_la_liste(&mut doc, avant, |l| l.garder(|n| n.id != Some(id)));
+        dans_la_liste(&mut doc, parent, |l| l.push(c));
+    }
+    regler(&mut doc, &[(parent, id)], ids);
+    Some(doc)
+}
+
+/// Rogne ces commentaires du même bord et du même temps, celui que le plus serré permet. Rend ce temps ; rien si l'un n'existe pas.
+pub fn rogner(doc: &Document, pris: &[Id], par_le_debut: bool, dt: f64, ids: Ids) -> Option<(Document, f64)> {
+    let notes: Vec<(Option<Id>, Commentaire)> =
+        pris.iter().map(|id| trouver(doc, *id).map(|(p, c)| (p, c.clone()))).collect::<Option<_>>()?;
+    let (mut bas, mut haut) = (f64::NEG_INFINITY, f64::INFINITY);
+    for (_, c) in &notes {
+        if par_le_debut {
+            bas = bas.max(if c.start_time < -1e-9 { 0.0 } else { -c.start_time });
+            haut = haut.min(c.duration - COURT);
+        } else {
+            bas = bas.max(COURT - c.duration);
+        }
+    }
+    let dt = if notes.is_empty() { 0.0 } else { bas.max(haut.min(dt)) };
+    let mut doc = doc.clone();
+    if dt.abs() < 1e-9 {
+        return Some((doc, dt));
+    }
+    let mut poses = vec![];
+    for (parent, c) in notes {
+        let id = c.id?;
+        dans_la_liste(&mut doc, parent, |l| {
+            for n in l.iter_mut().filter(|n| n.id == Some(id)) {
+                (n.start_time, n.duration) =
+                    if par_le_debut { (c.start_time + dt, c.duration - dt) } else { (c.start_time, c.duration + dt) };
+            }
+        });
+        poses.push((parent, id));
+    }
+    regler(&mut doc, &poses, ids);
+    Some((doc, dt))
 }

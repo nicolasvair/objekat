@@ -11,6 +11,8 @@ import aller_retour
 from aller_retour import App, FIX, diff, normal
 
 G, SON, INFINI, NOTES = ("000000%02X-0000-4000-8000-0000000000%02X" % (n, n) for n in (0x67, 0x64, 0x6C, 0x66))
+TIRAGES = int(os.environ.get("TIRAGES", 60))
+NEUFS = {"marker_lane.create": "lane", "marker.add": "marker", "object.add_marker": "marker", "comment.create": "comment"}
 VITE = [{"at": 0, "bpm": 90}, {"at": 8, "bpm": 180}, {"at": 8, "bpm": 60}]
 
 
@@ -274,12 +276,51 @@ def collages():
     yield "coller des commentaires", "complet", [ouvre(G)] + [x for n in (N0, N1, None) for x in (*([note(n)] if n else [("selection.all", {})]), sel, copie, ici(6, 9), colle(), sel, lu, ici(1, 2), colle(), coupe, sel, ("edit.undo", {}))] + neuf + [ici(0, 1), colle(), sel, lu]
     yield "coller après un autre projet", "complet", [pris(S), copie, ("tab.open", dict(path="<fichier>", discard=True)), ici(20, 5), colle(), sel, ("tab.open", dict(path="<fichier>")), ("tab.open", dict(path="<fichier>", discard=True)), onglets, ici(20, 5), colle(), lu]
     yield "onglets", "format-59", [onglets] + neuf + [onglets] + neuf + [("project.set_tempo", dict(bpm=90)), ("tab.move", dict(index=3, to=1)), ("tab.move", dict(index=3, to=4)), ("tab.move", dict(index=3)), ("tab.select", {}), ("tab.select", dict(index=9)), ("tab.select", dict(id="x")), ("tab.close", dict(index=1)), va(2), ("tab.close", dict(index=1)), ("tab.close", dict(index=1, discard=True)), onglets, ("tab.open", dict(path="/rien")), ("tab.open", {}), ("tab.open", dict(path="<fichier>")), ("project.open", dict(path="<fichier>")), onglets, ("tab.close", {}), ("tab.close", {}), onglets, ("app.set_dialog_policy", dict(policy="ask"))]
-    for graine in range(int(os.environ.get("TIRAGES", 60))):
+    for graine in range(TIRAGES):
         r = random.Random(4100 + graine); un = lambda: r.choice(tous + ["$1", "$2", "$3", SON]); choix = lambda: r.choice([{}, {}, dict(copied_plugins="copy"), dict(copied_plugins="none")]); gestes = ([("project.set_tempo_map", dict(points=VITE))] if graine % 3 == 0 else []) + [grille(r.choice(["bpm", "time"])), add(40, 0), add(41, 1), add(42, 2), ouvre(G), pris(S), copie] + (neuf + [("project.set_tempo", dict(bpm=97)), va(1)] if graine % 2 else [])
         for _ in range(16):
             gestes += r.choice([lambda: [pris(un(), un(), un()), r.choice([copie, copie, coupe])], lambda: [z(a := round(r.uniform(0, 9), 2), a + round(r.uniform(.1, 5), 2), *r.sample(range(14), r.randint(1, 6))), r.choice([zcopie, zcopie, zcoupe])], lambda: [note(r.choice([N0, N1])), copie], lambda: [("selection.all", {}), copie],
                 *[lambda: [("timesel.clear", {}), ici(r.randint(0, 16), round(r.uniform(0, 12), 2)), colle(**choix())]] * 3, lambda: [ouvre(r.choice([G, VIDE]), r.random() < .7)], lambda: [("edit.undo", {})] * 2, lambda: [("edit.redo", {})], lambda: [("object.set_infinite", dict(id=r.choice([AUX, VIDE]), on=r.random() < .7))], *([lambda: [va(r.choice([1, 2])), vide]] * 2 if graine % 2 else [])])()
         yield "coller au hasard %d" % graine, "complet", [(c, json.loads(json.dumps(p))) for g in gestes for c, p in (g, sel)]
+
+
+def marques():
+    """Les marqueurs de la bande et d'un objet, les commentaires, et leur sélection."""
+    S, MIDI, KICK, AUX, INST, B, VIDE = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("64", "66", "68", "05", "69", "6D", "6B")); INCONNU = "000000EE-0000-4000-8000-0000000000EE"
+    L, M0, M1 = ("00000%d-0000-4000-8000-000000000%d" % (n, n) for n in (136, 137, 138)); MS, N0, N1 = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("8C", "A0", "A1"))
+    rang = lambda c, **p: ("marker_lane." + c, p); m = lambda c, **p: ("marker." + c, p); o = lambda c, i, **p: ("object.%s" % c, dict(object=i, **p)); k = lambda c, **p: ("comment." + c, p); note = lambda c, i, **p: k(c, comment=i, **p)
+    lus = [rang("list"), k("list"), m("selection"), ("selection.get", {})]; annuler = [("edit.undo", {})] * 5 + [("edit.redo", {})] * 5; ouvre = lambda v: ("group.expand", dict(id=G, expanded=v)); pris = lambda *i: ("selection.set", dict(ids=list(i))); clic = lambda *i, **p: m("select", items=list(i), **p)
+    la = lambda l, i: dict(lane=l, marker=i); sur = lambda i, x: dict(object=i, marker=x); com = lambda i: dict(comment=i); zone = ("timesel.set", dict(start=1, end=3, lane=0, lane_count=2))
+    yield "marques, lignes", "complet", [rang("list"), rang("create"), rang("create", name="Montage", color_index=9), rang("create", name=3), rang("create", color_index=None), rang("rename", lane="$1", name="Écoute"), rang("rename", lane="$1", name="Écoute"), rang("rename", lane=INCONNU, name="a"), rang("rename", lane="$1"), rang("rename", lane="x", name="a"),
+        rang("set_visible", lane=L, visible=True), rang("set_visible", lane=L, visible=True), rang("set_visible", lane=INCONNU, visible=True), rang("set_color", lane="$2", color_index=4), rang("set_color", lane="$2"), rang("set_color", lane=INCONNU, color_index=1), rang("select", lane=L), rang("list"), pris(S), rang("list"), rang("select", lane="$1"), ("selection.get", {}), rang("list"),
+        zone, rang("list"), rang("select", lane="$1"), ("selection.get", {}), rang("select"), rang("select", lane=None), rang("select", lane=INCONNU), rang("set_visible", lane=L, visible=False), rang("select", lane=L), rang("select", lane="$2"), ("selection.clear", {}), rang("list"), rang("remove", lane=L), rang("remove", lane=L), rang("remove", lane="$1"), rang("list")] + annuler + [rang("list")]
+    yield "marques, bande", "complet", [rang("create", name="a"), rang("create", name="b"), m("add", at=2), m("add", at=-3, name="avant"), m("add", at=4, duration=.2, lane="$2"), m("add", at=6, duration=3, lane="$1", name="Refrain"), m("add", at=1, duration=-2), m("add"), m("add", at=1, lane=INCONNU), m("add", at="x"), rang("list"), m("move", lane="$1", marker="$3", at=3.5), m("move", lane="$1", marker="$3", at=-1),
+        m("move", lane="$1", marker="$6", at=7, duration=.5), m("move", lane="$1", marker="$6", at=7.5, duration=0), m("move", lane="$1", marker="$6", at=8, duration=2), m("move", lane="$2", marker="$6", at=8), m("move", lane="$1", marker="$6", at=2.97, duration=1.02, snap=True), m("move", lane="$1", marker="$3", at=1.98, snap=True), ("project.set_snap", dict(enabled=False)), m("move", lane="$1", marker="$3", at=3.02, snap=True),
+        m("set_color", lane="$1", marker="$3", color_index=5), m("set_color", lane="$1", marker="$3"), m("set_color", lane="$1", marker="$5", color_index=5), m("rename", lane="$1", marker="$3", name="Pont"), m("rename", lane="$1", marker=INCONNU, name="x"), m("set_lane", lane="$1", marker="$3", to="$2"), m("set_lane", lane="$1", marker="$3", to="$2"), m("set_lane", lane="$2", marker="$3", to="$2"), m("set_lane", lane="$2", marker="$3", to=INCONNU),
+        m("remove", lane="$2", marker="$3"), m("remove", lane="$2", marker="$3"), rang("list")] + annuler + [rang("list")]
+    yield "marques, objet", "complet", [o("add_marker", S, at=2), o("add_marker", S, rel=-3, name="derrière"), o("add_marker", S, at=2, rel=9), o("add_marker", S), o("add_marker", S, at=1, duration=2), o("add_marker", INCONNU, at=1), o("add_marker", KICK, at=2.5, name="k"), o("list_markers", S), o("list_markers", KICK), o("rename_marker", S, marker="$1", name="n"), o("rename_marker", INCONNU, marker="$1", name="n"),
+        o("move_marker", S, marker="$1", at=3.1), o("move_marker", S, marker="$1", rel=-.5), o("move_marker", S, marker="$1", at=2.97, snap=True), o("move_marker", S, marker="$4", at=1), o("move_marker", INCONNU, marker="$4", at=1), o("move_marker", S, marker="$1"), o("move_marker", S, marker="$1", at=1, duration=1), o("set_marker_color", S, marker="$1", color_index=3), o("set_marker_color", S, marker=MS), o("set_marker_color", S, marker=INCONNU),
+        o("remove_marker", S, marker=MS), o("remove_marker", S, marker=MS), o("list_markers", S)] + annuler + [o("list_markers", S)]
+    for v in (False, True):
+        yield "marques, commentaires %s" % v, "complet", [ouvre(v), k("create", **{"from": 2, "to": 5, "lane": 3, "text": "un"}), k("create", **{"from": 4, "to": 3, "lane": 3, "text": "**deux**"}), k("create", **{"from": -2, "to": 1}), k("create", **{"from": -2, "to": -1}), k("create", **{"from": 2, "to": 2}), k("create", **{"from": 2}), k("create", **{"from": 1, "to": 3, "lane": 1, "parent": G}), k("create", **{"from": 1, "to": 3, "lane": -4, "parent": S}), k("create", **{"from": 1, "to": 3, "parent": None}), k("list"),
+            note("set_text", N0, text="neuf"), note("set_text", N0, text="neuf"), note("set_text", INCONNU, text="neuf"), note("set_color", N0, color_index=7), note("set_color", N0), note("set_color", INCONNU), note("move", N0, at=3), note("move", N0, at=-1, duration=0), note("move", N1, at=2.5, duration=1.2, lane=3), k("list"), note("move", N1, at=1, parent=G, lane=1), note("move", N1, at=1.5, parent=None), note("move", N1, at=1.2, parent=S), note("move", N1, at=1, parent=VIDE), note("move", INCONNU, at=1), note("move", N1), k("list"),
+            k("crop", ids=[N0, N1], edge="start", dt=.3), k("crop", ids=[N0, N1], edge="end", dt=-9), k("crop", ids=["$1", "$2"], edge="end", dt=4), k("crop", ids=["$1"], edge="start", dt=-9), k("crop", ids=[INCONNU], edge="end", dt=1), k("crop", ids=[], edge="end", dt=1), k("crop", ids=[N1], edge="haut", dt=1), k("crop", ids=[N1], edge="end", dt=0), note("remove", N0), note("remove", N0), note("remove", "$1"), k("list")] + annuler + [k("list")]
+        bande = [rang("create", name="a"), rang("create", name="b"), rang("create", name="c")] + [m("add", at=t, lane="$%d" % (i % 3 + 1), **d) for i, (t, d) in enumerate(((1, {}), (2, {}), (3, dict(duration=2)), (4, {}), (5, {}), (6, {}), (4.5, dict(duration=3))))]
+        yield "marques, sélection %s" % v, "complet", [ouvre(v)] + bande + [clic(), clic(la("$1", "$4"))] + lus + [clic(la("$2", "$8"), mode="extend"), clic(la("$1", "$7"), mode="extend"), clic(la("$3", "$9"), mode="toggle"), clic(la("$3", "$6"), mode="extend"), clic(la("$3", "$6"), mode="toggle")] + lus + [clic(la(L, M0), mode="extend"), clic(la("$1", "$4"), sur(S, MS), com(N1)), m("selection"), ("selection.get", {}), zone, m("selection"),
+            clic(com(N0)), zone, clic(com(N1), mode="toggle"), ("selection.get", {}), zone, clic(com(N1), mode="toggle"), ("selection.get", {}), pris(B), clic(com(N1), mode="toggle"), ("selection.get", {}), m("selection"), clic(la("$1", "$4"), mode="toggle"), ("selection.get", {}), pris(S), clic(com(N1), mode="extend"), ("selection.get", {}), m("selection"), pris(KICK), clic(com(N1), mode="extend"), ("selection.get", {}), pris(KICK), clic(com(N0), mode="extend"), ("selection.get", {}), m("selection"),
+            clic(la("$1", "$4"), la("$1", "$4"), la("$2", "$5")), m("set_lane", lane="$1", marker="$4", to="$3"), m("selection"), rang("remove", lane="$2"), clic(la("$1", "$7"), sur(S, MS), com(N0)), m("remove", lane="$1", marker="$7"), m("selection"), m("remove_selected"), m("remove_selected"), clic(la("$3", "$4"), sur(S, MS)), clic(la("$3", "$6"), mode="toggle"), ("selection.delete", {}), ("selection.delete", {}), clic(com(N1)), ("selection.delete", {}), clic(la("$9", "$9")), clic(3), clic({}), clic(la("$1", 3)), m("select", items=3), clic(mode="x"), rang("list")] + annuler + [m("selection")]
+    for graine in range(TIRAGES):
+        r = random.Random(5200 + graine); t = lambda a=-1, b=14: round(r.uniform(a, b), 3); rangs, marqs, objs, notes, n = ["$1", "$2"], [], [(S, MS)], [N0, N1], 2; gestes = [("project.set_grid_mode", dict(mode=r.choice(["bpm", "time"]))), ouvre(True)] + ([("project.set_tempo_map", dict(points=VITE))] if graine % 3 == 0 else []) + [rang("create", name="a"), rang("create", name="b")]
+        qui = lambda: r.choice([lambda: la(*r.choice(marqs or [(L, M0)])), lambda: la(*r.choice(marqs or [(L, M0)])), lambda: sur(*r.choice(objs)), lambda: com(r.choice(notes))])()
+        for _ in range(30):
+            g = r.randint(0, 15); gestes.append([lambda: m("add", at=t(), lane=r.choice(rangs), **r.choice([{}, dict(duration=t(0, 4))])), lambda: o("add_marker", r.choice([S, KICK, G, B, AUX]), at=t(), name=str(n)), lambda: k("create", **{"from": t(0), "to": t(0), "lane": r.randint(0, 4), **r.choice([{}, dict(parent=G)])}), lambda: clic(*[qui() for _ in range(r.randint(1, 3))]), lambda: clic(qui(), mode="toggle"), lambda: clic(qui(), mode="extend"),
+                lambda: m("move", **la(*r.choice(marqs or [(L, M0)])), at=t(0), duration=t(.1, 4), snap=r.random() < .5), lambda: (lambda x: o("move_marker", x[0], marker=x[1], at=t(), snap=r.random() < .5))(r.choice(objs)), lambda: note("move", r.choice(notes), at=t(), lane=r.randint(0, 5), **r.choice([{}, {}, dict(parent=G), dict(parent=None), dict(duration=t(.1, 5))])), lambda: k("crop", ids=r.sample(notes, r.randint(1, len(notes))), edge=r.choice(["start", "end"]), dt=t(-2, 2)),
+                lambda: pris(*r.sample([S, KICK, B, MIDI, INST], r.randint(1, 2))), lambda: ("selection.get", {}), lambda: ("object.move", dict(id=r.choice([S, G, B]), start=t(0))), lambda: rang("set_visible", lane=r.choice(rangs), visible=r.random() < .7), lambda: k("list"), lambda: ("edit.undo", {})][g]())
+            if g == 0: n += 1; marqs.append((gestes[-1][1]["lane"], "$%d" % n))
+            if g == 1: n += 1; objs.append((gestes[-1][1]["object"], "$%d" % n))
+            if g == 2: n += 1; notes.append("$%d" % n)
+            gestes += [clic(), pris()] if g == 15 else [m("selection")]                # annuler fait lâcher à l'app Swift ce qui n'est plus là ; ici, refaire le rend
+        yield "marques au hasard %d" % graine, "complet", gestes + annuler
 
 
 def suites():
@@ -316,7 +357,7 @@ def suites():
     yield from reglages()
     yield from coupes()
     yield from groupes()
-    yield from zones(); yield from reunions(); yield from lachers(); yield from collages()
+    yield from zones(); yield from reunions(); yield from lachers(); yield from collages(); yield from marques()
 
 
 def ranger(x):
@@ -363,6 +404,7 @@ def main():
                 def vu(app):
                     vrai = re.sub(r"\$(\d+)", lambda m: (poses[app][int(m[1]) - 1:] or ["000000EE-0000-4000-8000-0000000000EE"])[0], json.dumps(p).replace("<ici>", app.home).replace("<fichier>", "%s/s%d/a.objekat" % (app.home, n))); r = app.ask(cmd, **json.loads(vrai))
                     if cmd in ("object.add", "group.create", "midi.create_clip") and "id" in r: poses[app].append(r["id"])
+                    if cmd in NEUFS and NEUFS[cmd] in r: poses[app].append(r[NEUFS[cmd]])
                     if cmd.startswith(("selection.", "object.split", "crossfade.sel", "timesel.", "caret.", "object.dup", "debug.timesel", "debug.trim_drop", "clipboard.")): r = {k: sorted(v, key=str) if isinstance(v, list) else v for k, v in r.items()}          # l'app Swift les rend au hasard
                     fait = app.ask("project.get_state"); la = json.dumps(fait)
                     for k in {"ids", "inspector_ids", "effective_ids", "comment_ids"} & set(r) if not cmd.startswith("selection.set") else (): r[k] = [x for x in r[k] if x in la]; r["count"] = len(r.get("ids", ()))
@@ -376,6 +418,8 @@ def main():
                     if cmd == "midi.add_note" and NOTES in vrai: r = {}                                           # elle rend une autre note d'une prise partagée
                     if cmd in ("timesel.heal", "debug.move_drop") and "hasard" in nom and "error" in r: r["error"] = r["error"].split(":")[0]      # à plusieurs, elle donne la raison de l'un d'eux, tiré au hasard
                     if any(x in nom for x in ("zone", "lâcher", "insérer", "bloc", "bord", "verrou")): ranger(fait)
+                    if "no such mark:" in r.get("error", ""): r["error"] = r["error"].split("{")[0]               # elle écrit les champs dans un ordre tiré au hasard
+                    if "marques" in nom: fait.get("exportPrefs", {}).pop("deselectedRegions", None)               # elle oublie, en écrivant, une région décochée qui n'est plus là ; l'app Rust la garde, pour annuler
                     if "coller" in nom:
                         sans_reperes(fait); perdu[app] = bac_perdu(fait)
                         if suite[i - 1][0] == "tab.select": r.pop("comment_ids", None)                            # au retour dans un onglet, elle a lâché les commentaires (I-PRJ-02)

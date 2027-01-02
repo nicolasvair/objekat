@@ -5,7 +5,7 @@ use crate::contenu::{self, raison};
 use crate::language::{Text, say};
 use crate::projet::{Chargement, Echec, Projet, fichier_choisi};
 use crate::session::Session;
-use crate::{gestes, groupes, lacher, objets, onglets, places, presse, temps};
+use crate::{commentaires, gestes, groupes, lacher, marques, objets, onglets, places, presse, temps};
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
 use objekat_modele::document::{FORMAT, Grille};
 use objekat_modele::{Id, doublons, montre, notice};
@@ -180,6 +180,8 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(temps::all());
     all.extend(lacher::all());
     all.extend(presse::all());
+    all.extend(marques::all());
+    all.extend(commentaires::all());
     all.extend(onglets::all());
     all
 }

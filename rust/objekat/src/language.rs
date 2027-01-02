@@ -35,6 +35,8 @@ pub enum Text {
     DroppedSendsInfo,
     AlreadyOpen,
     AlreadyOpenInfo,
+    MarkerRowDefault,
+    MarkerRow,
 }
 
 /// Le texte, ses `%1`, `%2`… remplacés.
@@ -81,6 +83,8 @@ pub fn say(language: &str, text: Text, values: &[&str]) -> String {
             "The selected objects aren't all on the same bus. A group is a submix: it leaves through a single stem, and everything inside it will follow.",
             "Los objetos seleccionados no están todos en el mismo bus. Un grupo es una submezcla: sale por un solo stem, y todo su contenido lo seguirá.",
         ],
+        Text::MarkerRowDefault => ["Marqueurs", "Markers", "Marcadores"],
+        Text::MarkerRow => ["Ligne %1", "Lane %1", "Línea %1"],
         Text::JoinTitle => ["Réunir après la coupe ?", "Join after the cut?", "¿Unir tras el corte?"],
         Text::JoinInfo => [
             "La zone traverse : %1.\n\nRéunir : les groupes et les aux ne sont pas coupés, l’opération se fait dedans et ils s’allongent ou raccourcissent.\nGarder coupés : chacun est coupé en morceaux.",

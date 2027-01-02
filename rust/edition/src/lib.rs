@@ -19,6 +19,7 @@ pub mod place;
 pub mod presse;
 pub mod recouvre;
 pub mod reglages;
+pub mod reperes;
 pub mod reunir;
 pub mod selection;
 pub mod tempo;

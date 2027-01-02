@@ -1,6 +1,6 @@
 {
  "_": "Scénarios attendus verts sur l'app Rust, par système. La CI échoue si l'un rougit ; la liste ne fait que grandir.",
- "macos": ["api_addresses", "caret_move_snap", "crossfade_grab", "duplicate_time", "group_move_snap", "object_add_group", "object_loop_tempo", "project_roundtrip", "save_failure", "time_lock", "time_signature"],
- "linux": ["api_addresses", "caret_move_snap", "crossfade_grab", "duplicate_time", "group_move_snap", "object_add_group", "object_loop_tempo", "project_roundtrip", "save_failure", "time_lock", "time_signature"],
- "windows": ["api_addresses", "caret_move_snap", "crossfade_grab", "duplicate_time", "group_move_snap", "object_add_group", "object_loop_tempo", "project_roundtrip", "time_lock", "time_signature"]
+ "macos": ["api_addresses", "caret_move_snap", "comment_as_object", "crossfade_grab", "duplicate_time", "group_move_snap", "object_add_group", "object_loop_tempo", "project_roundtrip", "save_failure", "selection_snap", "time_lock", "time_signature"],
+ "linux": ["api_addresses", "caret_move_snap", "comment_as_object", "crossfade_grab", "duplicate_time", "group_move_snap", "object_add_group", "object_loop_tempo", "project_roundtrip", "save_failure", "selection_snap", "time_lock", "time_signature"],
+ "windows": ["api_addresses", "caret_move_snap", "comment_as_object", "crossfade_grab", "duplicate_time", "group_move_snap", "object_add_group", "object_loop_tempo", "project_roundtrip", "selection_snap", "time_lock", "time_signature"]
 }

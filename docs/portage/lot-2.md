@@ -1,6 +1,6 @@
 # Lot 2 : éditer et annuler
 
-1er janvier 2027. **Acceptée en entier le 1er janvier 2027.** Étapes A à F faites. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+1er janvier 2027. **Acceptée en entier le 1er janvier 2027.** Étapes A à F faites, et le début de G (marqueurs, commentaires). Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 Décidé d'avance : le **format 61** (carte de tempo) se porte en premier.
 
 **Fini quand** les scénarios du point 6 sont verts sur macOS, Linux et Windows ; qu'une même suite de gestes donne le même projet dans les
@@ -125,6 +125,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | E, réunir et éclater | `memes_gestes.py` : 58 suites et 1550 gestes de plus, dont 1155 au hasard, pareil. Réunir et éclater entrent dans les mille gestes au hasard. Parties « réunir » de `test_midi_content_window`, `test_midi_expressions` et `test_group_comments` traduites. |
 | E, le lâcher d'un glisser (`debug.move_drop`, `move_infinite_block`, `move_snap`, `trim_drop`, `snap_time`) | `memes_gestes.py` : 84 suites et 4114 commandes de plus, dont 3465 au hasard, pareil hors écarts ci-dessous. Le lâcher entre dans les mille gestes au hasard. `test_lane_insertion`, `test_nested_drop_target` et la part « déplacer » de `test_zero_floor` traduits. `time_lock`, `time_signature`, `group_move_snap` et `caret_move_snap` verts. |
 | F (copier, couper, coller, onglets) | `memes_gestes.py` : 168 suites et 6821 commandes de plus, dont 4854 au hasard, pareil hors écarts ci-dessous ; essayé aussi sur 1300 suites de collages au hasard. Copier et coller entrent dans les mille gestes au hasard. `test_cross_project_import` traduit, sauf ce qui regarde les fichiers des consolidés (lot 7). `PART=1/4` joue une part des suites, pour en lancer plusieurs à la fois. |
+| G, marqueurs et commentaires | `memes_gestes.py` : 67 suites et 4983 commandes de plus, dont 4574 au hasard, pareil hors écarts ci-dessous ; essayé aussi sur 400 suites au hasard. Poser un marqueur, écrire, déplacer et rogner un commentaire entrent dans les mille gestes au hasard. `comment_as_object` et `selection_snap` verts. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
 
@@ -207,6 +208,14 @@ dans le code, elle est maintenant dans la spec (I-GRP-04).
 Un clip MIDI coupé par une zone, dans un groupe, arrive fermé dans un autre projet ; l'app Swift l'y ouvre. Corrigé au passage dans l'app Rust :
 une zone qui coupe le début d'une prise en boucle relisait la séquence au lieu de garder ce que le clip montrait.
 
+Écarts de l'étape G, marqueurs et commentaires :
+
+- **Un marqueur posé dans une bande vide** : sa ligne naît du même geste, donc d'un seul pas (M-EDI-26) ; l'app Swift en fait deux.
+  **À corriger dans `main`.**
+- **Un réglage remis à la même valeur** (temps, nom, couleur) ne fait pas de pas ; l'app Swift en fait un.
+- **Refaire** rend sélectionnée une marque revenue avec lui, comme un objet ; l'app Swift l'oublie.
+- **Une région décochée à l'export, puis supprimée**, le reste si on annule ; l'app Swift l'oublie en écrivant le fichier.
+
 À trancher plus tard : au-delà de **512 lignes**, les deux apps posent tout sur la même.
 
 À trancher plus tard : M-CRB-20 dit que chaque objet garde **50 ms** à lui hors d'un crossfade ; les deux apps en gardent 10, comme pour un
@@ -215,11 +224,12 @@ reste recouvert (M-EDI-10).
 À trancher plus tard : un infini qui **entre dans un groupe** le reste, dans les deux apps, alors que M-GRP-12 le réserve au premier niveau.
 
 Repoussés avec ce qu'ils regardent : `debug.tempo_drag` (bande de tempo), `test_drag_rise_limit`, `test_vertical_lane_snap` et les largeurs en pixels
-de `test_lane_insertion` au lot 5 ; `debug.file_drop` au lot 3 ; `selection_snap`, `move_snap_start_priority`, `duplicate_time_infinite` et
-`audit_tempo_marks` à l'étape G (`marker_lane.create`, `aux.create`, `automation.set_points`) ; la part d'édition de `zone_slivers`, `tempo_map` et
+de `test_lane_insertion` au lot 5 ; `debug.file_drop` au lot 3, donc `move_snap_start_priority` ; `duplicate_time_infinite` et
+`audit_tempo_marks` à l'étape G (`aux.create`, `automation.set_points`) ; la part d'édition de `zone_slivers`, `tempo_map` et
 `group_tempo` aussi, sans ce qu'ils lisent du moteur, d'un export ou de la bande de tempo.
 
-Repoussés au lot 5, avec les menus : `selection.context_action`, `context_click`, `click`, donc le scénario `group_heal`, qui demande le menu. À
+Repoussés au lot 5, avec les menus : `selection.context_action`, `context_click`, `click`, donc les scénarios `group_heal`, qui demande le menu, et
+`select_xfade_comments`, qui clique. À
 l'étape G : `time_join_aux` (`aux.create`) et les cas
 7 à 11 de `test_speed_warp.swift` (points d'une courbe de vitesse).
 
@@ -247,6 +257,7 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Annuler | 0,06 ms au plus ; une zone, 0,08 ms | |
 | Réunir | 0,5 ms | 0,7 Mo |
 | Éclater | 0,33 ms | 0,4 Mo |
+| Marqueur, commentaire : poser, déplacer | 0,07 ms au plus ; aimanté, 0,11 ms | 2,1 Mo au plus |
 | Copier un objet | 0,10 ms | |
 | Coller, couper un objet | 0,22 et 0,39 ms | 0,9 Mo au plus |
 | Tout copier, tout coller (1 043 objets en haut) | 7 et 85 ms ; 47 ms ailleurs | |

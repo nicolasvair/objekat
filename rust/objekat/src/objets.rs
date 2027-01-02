@@ -9,7 +9,7 @@ use crate::temps;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::objets::{self, Place};
 use objekat_edition::reglages::{self, GAIN, Teinte};
-use objekat_edition::{Atelier, recouvre};
+use objekat_edition::{Atelier, recouvre, reperes};
 use objekat_modele::courbes::{Forme, FormeFondu};
 use objekat_modele::objet::{Canaux, Clip, Couleur, MotClip};
 use objekat_modele::{Document, Genre, Id, Objet, montre};
@@ -406,7 +406,8 @@ fn enlever(s: &mut Session, _: &R, p: &Params) -> Answer {
 fn supprimer_la_selection(s: &mut Session, _: &R, p: &Params) -> Answer {
     let (doc, sel) = (&s.project.doc, &s.project.selection);
     let (ids, commentaires) = (sel.effectifs(doc), sel.commentaires(doc));
-    if ids.is_empty() && commentaires.is_empty() {
+    let marques = sel.marques(doc);
+    if ids.is_empty() && marques.is_empty() {
         return Err(impossible("nothing selected"));
     }
     let option = p.opt_bool("option")?.unwrap_or(false);
@@ -416,6 +417,10 @@ fn supprimer_la_selection(s: &mut Session, _: &R, p: &Params) -> Answer {
         // Des commentaires sélectionnés ne prennent pas ⌫ à la zone qu'on vient de tracer.
         Some(zone) if option => temps::refermer_la_zone(s, &zone)?,
         Some(zone) => temps::vider_la_zone(s, &zone)?,
+        None if marques.len() > commentaires.len() => {
+            regler(s, |d| reperes::enlever(d, &marques))?;
+            s.project.selection.lacher_les_marques(&marques);
+        }
         None if option => refermer_la_selection(s, &ids, &commentaires)?,
         None => {
             regler(s, |d| objets::enlever_les_commentaires(&objets::enlever(d, &ids), &commentaires))?;

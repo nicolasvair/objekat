@@ -4,7 +4,9 @@ use objekat_edition::copie::Choix;
 use objekat_edition::croises::{self, Blocage, Demande};
 use objekat_edition::eclate::Rangement;
 use objekat_edition::historique::{Historique, PAS, meme};
+use objekat_edition::notes::{self, Voulu};
 use objekat_edition::objets::{self, Place};
+use objekat_edition::reperes::{self, Marque};
 use objekat_edition::zone::Zone;
 use objekat_edition::{
     Atelier, Refus, Selection, allure, arbre, coupe, eclate, groupes, lacher, midi, place, presse, recouvre, reglages, reunir,
@@ -667,6 +669,10 @@ fn verifier(d: &Document, geste: &str) {
         }
     });
     d.parcourir(&mut |o| assert!(o.sends.iter().all(|s| aux.contains(&s.aux_id)), "{geste} : un envoi dans le vide"));
+    let mut notes = HashSet::new();
+    for (_, c) in montre::commentaires(d) {
+        assert!(notes.insert(c.id) && c.duration > 1e-6, "{geste} : le commentaire {:?}", c.id);
+    }
     let bacs: HashSet<Id> = d.fx_links.iter().map(|l| l.id).collect();
     let connu = |p: &Plugin| p.fx_block.as_ref().is_none_or(|b| bacs.contains(&b.link_id));
     d.parcourir(&mut |o| Plugin::parcourir(&o.plugins, &mut |p| assert!(connu(p), "{geste} : un bac que le projet n'a pas")));
@@ -697,7 +703,7 @@ fn a_thousand_gestures_keep_the_project_sound() {
             d.parcourir(&mut |o| tous.push(o.id));
             let Some(qui) = (!tous.is_empty()).then(|| tous[hasard(tous.len() as u64) as usize]) else { break };
             let (t, ligne, duree) = (hasard(14000) as f64 / 1000.0 - 1.0, hasard(5) as i64, 0.02 + hasard(5000) as f64 / 1000.0);
-            let (geste, mut suite) = (hasard(28), vec![qui]);
+            let (geste, mut suite) = (hasard(32), vec![qui]);
             let (debut, mut lignes) = (t.max(0.0), std::collections::BTreeSet::from([ligne]));
             lignes.extend((0..hasard(4) as i64).map(|i| ligne + i));
             let zone = Zone { debut, fin: debut + duree, lignes, regle: hasard(4) == 0 };
@@ -794,6 +800,22 @@ fn a_thousand_gestures_keep_the_project_sound() {
                     {
                         suite = colle.objets;
                     }
+                }
+                27..=30 => {
+                    suite.clear();
+                    let notes: Vec<Id> = montre::commentaires(&a.doc).iter().filter_map(|(_, c)| c.id).collect();
+                    let note = (!notes.is_empty()).then(|| notes[hasard(notes.len() as u64) as usize]);
+                    let (neuf, parent) = ((a.ids)(), (hasard(2) == 0).then_some(qui));
+                    let fait = match (geste, note) {
+                        (27, _) => reperes::poser(&a.doc, Marque::Objet { objet: qui, id: neuf }, t, 0.0, String::new()),
+                        (28, _) => notes::ecrire(&a.doc, parent, (t, t + duree), ligne, String::new(), a.ids).map(|f| f.0),
+                        (29, Some(n)) => {
+                            let voulu = Voulu { debut: t, duree: Some(duree), ligne: Some(ligne), parent: Some(parent) };
+                            notes::deplacer(&a.doc, n, voulu, a.ids)
+                        }
+                        (_, n) => notes::rogner(&a.doc, n.as_slice(), hasard(2) == 0, t - 5.0, a.ids).map(|f| f.0),
+                    };
+                    a.doc = fait.unwrap_or(a.doc);
                 }
                 _ => {
                     let son: Value =
