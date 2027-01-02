@@ -107,6 +107,20 @@ impl Accords {
     }
 }
 
+/// De combien la référence lève chaque note de ce clip qui suit, la première fois qu'elle joue (M-MID-43).
+pub fn soulevements(doc: &Document, o: &Objet, projet: &Cadre, cadre: &Cadre) -> Vec<f64> {
+    let notes = notes_de(o);
+    let accords = Accords::de(doc, projet);
+    let Some((a, dehors)) = accords.as_ref().and_then(|a| Some((a, a.dehors.get(&o.id)?))) else { return vec![0.0; notes.len()] };
+    let (temps, la) = (Temps::de(cadre, o.start_time), passages(o, dehors, boucle(o)));
+    let un = |n: &Note| {
+        let t = o.start_time + temps.secondes(n.start_beat);
+        let p = la.iter().find(|p| t + p.decale >= p.de - RIEN && t + p.decale < p.a).or(la.first());
+        a.lever(n, t + p.map_or(0.0, |p| p.decale))
+    };
+    notes.iter().map(un).collect()
+}
+
 /// Les notes de la référence telles qu'elles jouent : celles d'une boucle reviennent à chaque tour.
 fn dicter(o: &Objet, dehors: &[Passage], cadre: &Cadre, vers: &mut Vec<Tenue>) {
     let (temps, tourne) = (Temps::de(cadre, o.start_time), boucle(o));

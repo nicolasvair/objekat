@@ -8,6 +8,7 @@ use crate::objets::{borne, impossible};
 use crate::projet::id as neuf;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Event, Param, Params, Progress, Registry, Step, Task, Undo};
+use objekat_edition::chaines::{FEUILLES_SEULES, PLEINE};
 use objekat_edition::envois::CAPACITE;
 use objekat_edition::etages::{self, Hote};
 use objekat_edition::routes::{self, Monde};
@@ -24,6 +25,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 type R = Registry<Session>;
+
+/// Ce qu'un envoi refuse.
+pub const SEULS: &str = "a send takes plain plugins only (no instrument, parallel block, FX link or send)";
 
 /// Ce qu'on attend une ouverture, quand c'est une main qui pose.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -304,12 +308,14 @@ fn lister(s: &mut Session, _: &R, p: &Params) -> Answer {
     done(reponse)
 }
 
-/// Une entrée du catalogue, par son identifiant exact, sinon par son nom.
-fn choisir(s: &mut Session, p: &Params) -> Result<Type, Error> {
+/// Une entrée du catalogue, par son identifiant exact, sinon par son nom. Un Audio Unit se nomme aussi comme les vieux catalogues :
+/// `AudioUnit:Effects/aufx,lpas,appl`.
+pub fn choisir(s: &mut Session, p: &Params) -> Result<Type, Error> {
     let format = p.opt_str("format")?;
     let tous: Vec<Type> = s.catalogue.tous().filter(|t| format.is_none_or(|f| t.format == f)).collect();
     if let Some(id) = p.opt_str("identifier")? {
-        let la = tous.into_iter().find(|t| t.identifiant == id);
+        let court = id.strip_prefix("AudioUnit:").and_then(|i| i.rsplit('/').next());
+        let la = tous.into_iter().find(|t| t.identifiant == id || court == Some(&t.identifiant));
         return la.ok_or_else(|| inconnu(format!("plugin not in the catalogue: '{id}' (run plugin.scan?)")));
     }
     let nom = p.opt_str("name")?.ok_or_else(|| Error::new(Code::BadParams, "'identifier' or 'name' required"))?;
@@ -330,41 +336,57 @@ fn poser(s: &mut Session, _: &R, p: &Params) -> Answer {
     if h.envoi.is_some() {
         let pourquoi = |m: String, raison: &str| Err(impossible(&m).with(json!({"reason": raison})));
         if t.instrument || t.ara {
-            let m = "a send takes plain plugins only (no instrument, parallel block, FX link or send)";
-            return pourquoi(m.into(), "send_chain_leaves_only");
+            return pourquoi(SEULS.into(), FEUILLES_SEULES);
         }
         if n >= CAPACITE {
-            return pourquoi(format!("the send's chain is full ({CAPACITE} plugins)"), "chainFull");
+            return pourquoi(format!("the send's chain is full ({CAPACITE} plugins)"), PLEINE);
         }
     }
-    if t.ara {
-        return Err(impossible(&format!("'{}' is an ARA plugin: not available in this version yet", t.nom)));
-    }
+    let plugin = nouveau(&t);
+    let pose = plugin.id;
+    let doc = etages::ajouter(&s.project.doc, h, plugin).ok_or_else(|| inconnu(format!("unknown host: {id}")))?;
+    installer(s, &t, pose, doc)?;
+    let (_, pose) = etages::trouver(&s.project.doc, pose).ok_or_else(|| ne_s_ouvre_pas(&t))?;
+    done(json!({"host": nom(h), "plugin": contenu::plugin(pose)}))
+}
+
+fn ne_s_ouvre_pas(t: &Type) -> Error {
+    Error::new(Code::EngineError, format!("the engine could not instantiate '{}'", t.nom))
+}
+
+/// Un plugin neuf, tel qu'une main le pose.
+pub fn nouveau(t: &Type) -> Plugin {
     let mut plugin = Plugin::nouveau(neuf(), &t.nom, &t.fabricant, &t.format, &t.identifiant);
     if t.format == internes::FORMAT {
         plugin.state_xml = Some(Etat::interne(&t.identifiant).brut()); // les externes le reçoivent de leur instance
     }
-    let pose = plugin.id;
-    let ajoute = etages::ajouter(&s.project.doc, h, plugin).ok_or_else(|| inconnu(format!("unknown host: {id}")))?;
-    let avant = s.project.doc.clone();
-    s.project.faire(|_| Ok::<_, Error>(ajoute))?;
-    if t.format != internes::FORMAT {
-        s.suivre_les_plugins();
-        s.plugins.attendre(pose, PATIENCE);
-        if s.plugins.absent(pose).is_some() {
-            s.catalogue.oublier(&t);
-            // Dans un lot, ce qui précède reste.
-            if s.edit.is_some() {
-                s.project.reprendre(avant)
-            } else {
-                s.project.doc = avant
-            }
-            return Err(Error::new(Code::EngineError, format!("the engine could not instantiate '{}'", t.nom)));
-        }
+    plugin
+}
+
+/// `doc` est le projet avec ce plugin en plus. S'il ne s'ouvre pas, rien n'a changé.
+pub fn installer(s: &mut Session, t: &Type, pose: Id, doc: Document) -> Result<(), Error> {
+    if t.ara {
+        return Err(impossible(&format!("'{}' is an ARA plugin: not available in this version yet", t.nom)));
     }
-    let (_, pose) = etages::trouver(&s.project.doc, pose)
-        .ok_or_else(|| Error::new(Code::EngineError, format!("the engine could not instantiate '{}'", t.nom)))?;
-    done(json!({"host": nom(h), "plugin": contenu::plugin(pose)}))
+    if t.format == internes::FORMAT {
+        internes::trouver(&t.identifiant).ok_or_else(|| ne_s_ouvre_pas(t))?;
+        return s.project.faire(|_| Ok::<_, Error>(doc));
+    }
+    let avant = s.project.doc.clone();
+    s.project.faire(|_| Ok::<_, Error>(doc))?;
+    s.suivre_les_plugins();
+    s.plugins.attendre(pose, PATIENCE);
+    if s.plugins.absent(pose).is_none() {
+        return Ok(());
+    }
+    s.catalogue.oublier(t);
+    // Dans un lot, ce qui précède reste.
+    if s.edit.is_some() {
+        s.project.reprendre(avant)
+    } else {
+        s.project.doc = avant
+    }
+    Err(ne_s_ouvre_pas(t))
 }
 
 /// Un réglage tel que l'app le montre.

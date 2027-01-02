@@ -349,7 +349,7 @@ fn sans_plugin(chaine: &mut Liste<Plugin>) {
 
 /// Un plugin seul, ou un bloc parallèle qui n'en contient pas d'autre sorte : ce qui peut entrer dans un FX link. Les branches des
 /// instruments sont à l'objet.
-fn se_lie(p: &Plugin) -> bool {
+pub(crate) fn se_lie(p: &Plugin) -> bool {
     match &p.rack {
         Some(r) if r.instrument_slots.is_some() => false,
         Some(r) => r.voices.iter().flat_map(|v| v.iter()).all(|p| p.channel_pick.is_some() || se_lie(p)),

@@ -3,6 +3,7 @@
 mod arguments;
 mod cables;
 mod cartes;
+mod chaines;
 mod clavier;
 mod commands;
 mod commentaires;
@@ -16,6 +17,7 @@ mod export;
 mod fichiers;
 mod gestes;
 mod groupes;
+mod instruments;
 mod lacher;
 mod language;
 mod marques;
@@ -31,6 +33,7 @@ mod server;
 mod session;
 mod solo;
 mod stems;
+mod temoins;
 mod temps;
 mod verrous;
 

@@ -7,13 +7,15 @@ use crate::objets::{borne, existants, identifiants, impossible, objet};
 use crate::places::{atelier, textes};
 use crate::projet::id;
 use crate::session::Session;
-use objekat_api::{Command, Error, Param, Params, Registry, Undo};
+use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::allure;
 use objekat_edition::objets::{Place, poser};
 use objekat_edition::{Refus, arbre, groupes, midi, recouvre, reunir, tempo};
-use objekat_modele::objet::{GenreGroupe, Midi, MotMidi};
+use objekat_modele::midi::Note;
+use objekat_modele::objet::{Accord, GenreGroupe, Midi, MotMidi};
 use objekat_modele::{Genre, Id, Objet, montre};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 
 type R = Registry<Session>;
 
@@ -170,6 +172,37 @@ pub fn all() -> Vec<Command<Session>> {
             ],
             undo: Undo::Handled,
             run: ajouter_une_note,
+        },
+        Command {
+            name: "midi.list_notes",
+            summary: "The notes of a MIDI clip, and its MPE box. A note's own curves are given when it has some: `bend`, `pressure`, `timbre`, as `midi.set_note_curve` takes them. `tuning_role`: free, reference or follows; in a clip that follows, `tuning_lift` is what the reference adds to the note's bend (semitones, the first time it plays) and `tuning_detached` whether its height was set by hand.",
+            params: &[Param { name: "id", kind: "uuid", required: true, doc: "Target MIDI clip." }],
+            undo: Undo::None,
+            run: lister_les_notes,
+        },
+        Command {
+            name: "midi.update_note",
+            summary: "Changes a note: pitch, start, length and/or velocity.",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "Target MIDI clip." },
+                Param { name: "note_id", kind: "uuid", required: true, doc: "Target note." },
+                Param { name: "pitch", kind: "int", required: false, doc: "New pitch 0…127." },
+                Param { name: "start_beat", kind: "number", required: false, doc: "New start, in beats." },
+                Param { name: "length_beats", kind: "number", required: false, doc: "New length, in beats." },
+                Param { name: "velocity", kind: "int", required: false, doc: "New velocity 0…127." },
+            ],
+            undo: Undo::Bus,
+            run: changer_une_note,
+        },
+        Command {
+            name: "midi.delete_notes",
+            summary: "Deletes notes from a MIDI clip (a single undo).",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "Target MIDI clip." },
+                Param { name: "note_ids", kind: "array<uuid>", required: true, doc: "Notes to delete." },
+            ],
+            undo: Undo::Handled,
+            run: retirer_les_notes,
         },
     ]
 }
@@ -409,15 +442,93 @@ fn ajouter_une_note(s: &mut Session, _: &R, p: &Params) -> Answer {
     let (hauteur, debut, longueur) = (p.int("pitch")?, p.num("start_beat")?, p.num("length_beats")?);
     let force = p.opt_int("velocity")?;
     let neuve = atelier(s, |a| midi::ajouter_une_note(a, id, hauteur, debut, longueur, force.unwrap_or(100)).map_err(refus))?;
-    let note = clip_midi(s, id)?.notes.iter().find(|n| n.id == Some(neuve)).ok_or_else(|| impossible("note not added"))?;
-    let mut reponse: Value = json!({"id": id.to_string(), "note": {
-        "id": neuve.to_string(), "pitch": note.pitch, "start_beat": note.start_beat, "length_beats": note.length_beats,
-        "velocity": note.velocity, "disabled": note.disabled}});
-    borne(&mut reponse, "pitch", Some(hauteur as f64), note.pitch as f64, 0.0);
-    borne(&mut reponse, "start_beat", Some(debut), note.start_beat, 0.0);
-    borne(&mut reponse, "length_beats", Some(longueur), note.length_beats, 0.0);
-    borne(&mut reponse, "velocity", force.map(|f| f as f64), note.velocity as f64, 0.0);
+    la_note(s, id, neuve, [Some(hauteur as f64), Some(debut), Some(longueur), force.map(|f| f as f64)])
+}
+
+/// Une note telle qu'elle est maintenant, et ce qui a été borné : hauteur, début, longueur, force.
+fn la_note(s: &Session, id: Id, note: Id, demande: [Option<f64>; 4]) -> Answer {
+    let n = clip_midi(s, id)?.notes.iter().find(|n| n.id == Some(note)).ok_or_else(|| impossible("note lost"))?;
+    let mut reponse = json!({"id": id.to_string(), "note": dire_la_note(n)});
+    let garde = [n.pitch as f64, n.start_beat, n.length_beats, n.velocity as f64];
+    for ((quoi, demande), garde) in ["pitch", "start_beat", "length_beats", "velocity"].iter().zip(demande).zip(garde) {
+        borne(&mut reponse, quoi, demande, garde, 0.0);
+    }
     done(reponse)
+}
+
+fn dire_la_note(n: &Note) -> Value {
+    let mut v = json!({"id": n.id.map(|i| i.to_string()), "pitch": n.pitch, "start_beat": n.start_beat,
+        "length_beats": n.length_beats, "velocity": n.velocity, "disabled": n.disabled});
+    for (quoi, courbe) in [("bend", &n.bend), ("pressure", &n.pressure), ("timbre", &n.timbre)] {
+        if !courbe.is_empty() {
+            v[quoi] = courbe.as_chunks::<3>().0.iter().map(|p| json!(p)).collect();
+        }
+    }
+    v
+}
+
+fn lister_les_notes(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    let (m, o, doc) = (clip_midi(s, id)?, objet(s, id)?, &s.project.doc);
+    let suit = o.tuning_role == Some(Accord::Suit);
+    let mut notes: Vec<Value> = m.notes.iter().map(dire_la_note).collect();
+    if suit {
+        let leve = objekat_son::notes::soulevements(doc, o, &tempo::cadre_du_projet(doc), &tempo::cadre_de(doc, id));
+        for ((v, n), leve) in notes.iter_mut().zip(m.notes.iter()).zip(leve) {
+            (v["tuning_lift"], v["tuning_detached"]) = (leve.into(), n.tuning_detached.into());
+        }
+    }
+    let role = match o.tuning_role {
+        Some(Accord::Suit) => "follows",
+        Some(Accord::Reference) => "reference",
+        None => "free",
+    };
+    done(json!({"id": id.to_string(), "length_beats": m.length_beats, "mpe": o.mpe, "tuning_role": role,
+        "count": notes.len(), "notes": notes}))
+}
+
+fn connues(s: &Session, id: Id, notes: &[Id]) -> Result<(), Error> {
+    let m = clip_midi(s, id)?;
+    let inconnue = notes.iter().find(|i| !m.notes.iter().any(|n| n.id == Some(**i)));
+    inconnue.map_or(Ok(()), |i| Err(Error::new(Code::NotFound, format!("unknown note: {i}"))))
+}
+
+fn changer_une_note(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    clip_midi(s, id)?;
+    let note = identifiant(p, "note_id")?;
+    connues(s, id, &[note])?;
+    let (hauteur, debut) = (p.opt_int("pitch")?, p.opt_num("start_beat")?);
+    let (longueur, force) = (p.opt_num("length_beats")?, p.opt_int("velocity")?);
+    let demande = [hauteur.map(|h| h as f64), debut, longueur, force.map(|f| f as f64)];
+    if demande.iter().all(Option::is_none) {
+        return Err(mauvais("at least one of pitch / start_beat / length_beats / velocity"));
+    }
+    atelier(s, |a| {
+        midi::changer_les_notes(a, id, |notes| {
+            for n in notes.iter_mut().filter(|n| n.id == Some(note)) {
+                n.pitch = hauteur.unwrap_or(n.pitch);
+                n.start_beat = debut.unwrap_or(n.start_beat);
+                n.length_beats = longueur.unwrap_or(n.length_beats);
+                n.velocity = force.unwrap_or(n.velocity);
+            }
+        });
+        Ok(())
+    })?;
+    la_note(s, id, note, demande)
+}
+
+fn retirer_les_notes(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    clip_midi(s, id)?;
+    let voulues = identifiants(p, "note_ids")?;
+    connues(s, id, &voulues)?;
+    let voulues: HashSet<Id> = voulues.into_iter().collect();
+    atelier(s, |a| {
+        midi::changer_les_notes(a, id, |notes| notes.garder(|n| !n.id.is_some_and(|i| voulues.contains(&i))));
+        Ok(())
+    })?;
+    done(json!({"id": id.to_string(), "removed": voulues.len()}))
 }
 
 // Réunir

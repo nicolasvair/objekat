@@ -1,11 +1,11 @@
 //! Copier, couper, coller comme au clavier : ce qui tient le clavier répond (`EditViewModel+EditMenu.swift`).
-//! Les plugins arrivent au lot 4, les notes au lot 5.
+//! Les notes arrivent au lot 5.
 
 use crate::commands::done;
 use crate::language::{Text, say};
 use crate::places::atelier;
 use crate::session::Session;
-use crate::{envois, presse};
+use crate::{chaines, envois, presse};
 use objekat_api::{Command, Error, Params, Registry, Undo};
 use objekat_edition::aimant::Aimant;
 use objekat_edition::courbes::{self, Passage};
@@ -64,7 +64,10 @@ fn copier(s: &mut Session, r: &R, p: &Params) -> Branche {
         return Ok("sends");
     }
     s.sends.last = false;
-    if sur_les_courbes(s) {
+    if s.cards.host.is_some() {
+        chaines::garder(s);
+        Ok("plugins")
+    } else if sur_les_courbes(s) {
         copier_les_courbes(s);
         Ok("automation")
     } else if s.project.reperes.zone.is_some() {
@@ -83,7 +86,12 @@ fn couper(s: &mut Session, r: &R, p: &Params) -> Branche {
         return Ok("none"); // une carte d'envoi s'efface, elle ne se coupe pas
     }
     s.sends.last = false;
-    if sur_les_courbes(s) {
+    if s.cards.host.is_some() {
+        if chaines::garder(s) > 0 {
+            chaines::effacer(s)?;
+        }
+        Ok("plugins")
+    } else if sur_les_courbes(s) {
         copier_les_courbes(s);
         let pris = s.project.points_pris();
         atelier(s, |a| {
@@ -107,10 +115,19 @@ fn couper(s: &mut Session, r: &R, p: &Params) -> Branche {
 fn coller(s: &mut Session, r: &R, p: &Params) -> Branche {
     let envois_copies = !s.sends.copied.is_empty();
     let (zone, courbes_) = (s.project.reperes.zone.is_some(), sur_les_courbes(s));
-    let sur_des_objets = !s.project.selection.objets(&s.project.doc).is_empty() && !courbes_ && !zone;
+    let pris = s.project.selection.objets(&s.project.doc);
+    // Les cartes d'un objet qui est pris lui laissent les envois copiés en dernier.
+    let sur_des_objets = match s.cards.host {
+        Some(h) => pris.contains(&h.id),
+        None => !pris.is_empty() && !courbes_ && !zone,
+    };
     if envois_copies && (s.sends.sender.is_some() || (s.sends.last && sur_des_objets)) {
         envois::coller(s, r, p)?;
         return Ok("sends");
+    }
+    if s.cards.host.is_some() && !s.cards.copied.is_empty() {
+        chaines::coller(s, r, p)?;
+        return Ok("plugins");
     }
     if coller_les_courbes(s)? {
         return Ok(if courbes_ { "automation" } else { "automation_caret" });

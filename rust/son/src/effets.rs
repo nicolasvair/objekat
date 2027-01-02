@@ -89,8 +89,22 @@ fn courbes(c: &Construction, id: Id, i: &Interne) -> Vec<Courbe> {
     i.montres().enumerate().filter_map(une).collect()
 }
 
+/// La chaîne d'un objet derrière ses instruments. Joués ensemble, chacun commence sa branche (`instrumentSlots`, M-MID-48) ; une branche
+/// sans instrument reste muette.
+pub(crate) fn poser_l_objet(c: &mut Construction, vers: &mut Vec<Effet>, tetes: &[Plugin], chaine: &[Plugin]) {
+    let branches = chaine.iter().any(Plugin::est_le_bloc_des_instruments);
+    if !branches {
+        poser(c, vers, tetes, true);
+    }
+    serie(c, vers, chaine, false, if branches { tetes } else { &[] });
+}
+
 /// Pose une série à la suite de `vers`. Un bac est déplié à sa place, éteint d'un coup par son propre interrupteur.
 pub(crate) fn poser(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugin], instrument: bool) {
+    serie(c, vers, chaine, instrument, &[]);
+}
+
+fn serie(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugin], instrument: bool, tetes: &[Plugin]) {
     // Un canal vient d'être choisi : le plugin qui suit n'a rien à replier.
     let mut choisi = false;
     for p in chaine {
@@ -108,8 +122,12 @@ pub(crate) fn poser(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugi
         }
         let choisi = std::mem::take(&mut choisi);
         if let Some(r) = &p.rack {
+            let mut tetes = tetes.chunks(1);
             let voies = r.voices.iter().enumerate().map(|(i, voie)| {
                 let mut v = vec![];
+                if r.instrument_slots.as_ref().is_some_and(|s| s.get(i) == Some(&true)) {
+                    poser(c, &mut v, tetes.next().unwrap_or_default(), true);
+                }
                 poser(c, &mut v, voie, instrument);
                 let muette = r.voice_mutes.as_ref().is_some_and(|m| m.get(i) == Some(&true));
                 let niveau = r.wet_db.as_ref().and_then(|w| w.get(i)).copied().unwrap_or(0.0);
@@ -125,6 +143,17 @@ pub(crate) fn poser(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugi
             }
         } else if c.a_jouer(p.id) && p.is_enabled {
             simple(c, vers, p, instrument, choisi);
+        }
+    }
+}
+
+/// Ce qu'annonce la queue de chaque instrument, ceux des branches compris.
+pub(crate) fn queues(effets: &[Effet], dire: &mut impl FnMut(f64)) {
+    for e in effets {
+        match &e.sorte {
+            Sorte::Plugin(b) if b.instrument => dire(b.quoi.fiche.queue),
+            Sorte::Parallele(voies) => voies.iter().for_each(|v| queues(v, dire)),
+            _ => {}
         }
     }
 }
@@ -158,5 +187,37 @@ fn simple(c: &mut Construction, vers: &mut Vec<Effet>, p: &Plugin, instrument: b
     } else {
         let muet = f32::from(v[2] != 0.0);
         vers.push(Effet { sorte: Sorte::Gain([v[0], v[1], muet]), courbes });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan::{Contexte, Plan};
+    use objekat_modele::Document;
+    use serde_json::json;
+
+    /// M-MID-48. Des étages de gain tiennent lieu d'instruments : on voit où chacun se pose.
+    #[test]
+    fn instruments_played_together_each_start_their_own_branch() {
+        let id = |k: u8| Id([k; 16]).to_string();
+        let gain = |k: u8, db: f32| {
+            json!({"id": id(k), "name": "G", "manufacturer": "", "identifier": "objGainStage", "formatName": "TracktionInternal",
+                "isEnabled": true, "stateXML": format!("<PLUGIN type=\"objGainStage\" gainDb=\"{db}\"/>")})
+        };
+        let bloc = json!({"id": id(9), "name": "//", "manufacturer": "", "identifier": "", "formatName": "", "isEnabled": true,
+            "rack": {"voices": [[gain(3, -3.0)], [], []], "wetDb": [0, 0, -5], "instrumentSlots": [true, false, true]}});
+        let clip = json!({"id": id(1), "startTime": 0, "duration": 1, "lane": 0, "volume": 0, "pan": 0, "plugins": [bloc],
+            "instruments": [gain(4, -4.0), gain(5, -6.0)], "kind": {"type": "midiClip", "notes": [], "lengthBeats": 4}});
+        let main = json!({"id": id(100), "name": "Main", "colorIndex": 0, "format": "stereo", "muted": false, "plugins": []});
+        let p = json!({"version": 62, "tempo": 120, "gridMode": "BPM", "stems": [main], "items": [clip]});
+        let doc = Document::lire(p.to_string().as_bytes()).unwrap();
+        let plan = Plan::de(&doc, &Default::default(), &Contexte::default()).unwrap();
+        let gains = |v: &Vec<Effet>| -> Vec<f32> {
+            v.iter().map(|e| if let Sorte::Gain(g) = e.sorte { g[0] } else { panic!("a gain only") }).collect()
+        };
+        let e = plan.noeuds.iter().map(|n| &n.effets).find(|e| !e.is_empty()).unwrap();
+        let [Effet { sorte: Sorte::Parallele(voies), .. }] = &e[..] else { panic!("one block, no instrument before it") };
+        assert_eq!(voies.iter().map(gains).collect::<Vec<_>>(), [vec![-4.0, -3.0, 0.0], vec![0.0], vec![-6.0, -5.0]]);
     }
 }

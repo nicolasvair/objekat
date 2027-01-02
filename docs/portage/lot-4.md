@@ -137,8 +137,28 @@ Relevé des commandes que chacun appelle. Ceux qui demandent un Audio Unit d'App
 - **Trouvé ainsi** : l'app Swift calcule ses propres effets sans fusionner les multiplications, et le reste de JUCE en les fusionnant. Sans cela, un
   chorus s'écarte peu à peu jusqu'à s'entendre. Repris à l'identique.
 - **Scénarios du point 6** : aucun ne passe encore en entier. Ils s'arrêtent sur des commandes des étapes C à F, ou sur `--virtual-midi`, que l'app
-  Rust refuse encore. À avancer du lot 8 pour `midi_release_tail`, `midi_parallel_instruments`, `group_midi_proof` et `group_instrument_doors`.
+  Rust refusait encore. À avancer du lot 8 pour `midi_release_tail`, `midi_parallel_instruments`, `group_midi_proof` et `group_instrument_doors`.
 - **Coût** : un geste parmi 2 501 objets en lecture coûte pareil avant et après cette étape, mesuré tour à tour avec les binaires du lot 3 et de
   l'étape A. Les trois sont ce jour-là plus lents que les chiffres de la fiche du lot 3 (58 ms jusqu'à ce qu'il s'entende, contre 47) : cause non
   cherchée, elle n'est pas dans le code.
+- **Jamais écouté.**
+
+### Étape C : éditer
+
+- **Mêmes gestes, même projet que l'app Swift** (`tools/portage/memes_chaines.py`, Mac) : 17 000 gestes au hasard sur les chaînes (poser, déplacer, copier, retirer,
+  éteindre, mettre en parallèle, sélectionner, couper, coller, annuler, instruments et leurs branches), sur objets, clips, groupes, aux, envois et stems.
+  Laissé de côté jusqu'à l'étape E : `monoFold`, que l'app Swift pose d'après la source.
+- Les 33 900 gestes généraux des lots 2 et 3 (`memes_gestes.py`) restent pareils.
+- **Les réglages suivent** (`memes_plugins.py`) : 33 plugins copiés, déplacés, coupés puis collés avec leur objet, annulés ; mêmes valeurs dans les deux
+  apps. 9 des 33 relisent leur propre état autrement qu'ils ne l'ont écrit, les mêmes des deux côtés.
+- **Trouvé ainsi** : deux instruments joués ensemble sonnaient en série, 6 dB trop fort : le défaut datait de l'étape B, aucun de ses essais ne portait
+  de branches d'instruments. Corrigé, et ces branches entrent dans `meme_son.py` : 199 cas, même son au bit près. La queue d'un clip suit le plus long de
+  ses instruments.
+- **Un défaut de l'app Swift**, laissé tel quel (elle n'est plus corrigée) : deux instruments ensemble et, à côté, un autre bloc parallèle la font
+  planter. La copie qui sert aux comparaisons est corrigée, d'une condition.
+- **Scénarios verts en plus**, sur Mac : `midi_release_tail`, `midi_parallel_instruments`, `group_end_latency`, `stem_plugin_state`. `--virtual-midi` est
+  accepté ; les commandes qui jouent dans cette entrée restent au lot 8. `run_scenarios.py --plugins` cherche d'abord les plugins de la machine, dans un
+  dossier jetable. `group_midi_proof` : ses mesures de son passent, il lui manque `debug.engine_chain` (étape E) ; `group_instrument_doors` : les refus
+  sont les bons, il manque le message dit à l'écran (lot 6), les entrées et les consolidés.
+- **Refusé d'ici l'étape D**, avec la raison : tout geste de chaîne sur un FX link attaché.
 - **Jamais écouté.**

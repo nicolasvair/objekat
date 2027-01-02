@@ -189,6 +189,9 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(crate::solo::all());
     all.extend(crate::etages::all());
     all.extend(plugins::all());
+    all.extend(crate::chaines::all());
+    all.extend(crate::instruments::all());
+    all.extend(crate::temoins::all());
     all.extend(lacher::all());
     all.extend(presse::all());
     all.extend(marques::all());
@@ -244,7 +247,7 @@ fn dialogs(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
 fn new_project(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
     s.leaves_project();
     s.project = Projet::vide(s.language);
-    s.sends.clear();
+    s.leaves_chains();
     // Ce qu'on avait copié dans cet onglet part avec son projet.
     let here = s.tab();
     s.clipboard.take_if(|c| c.origin == Some(here));

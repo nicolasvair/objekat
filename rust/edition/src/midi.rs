@@ -249,6 +249,20 @@ pub fn enchainer_les_expressions(a: &Liste<Expression>, longueur: f64, b: &Liste
     r
 }
 
+/// Change les notes d'un clip, bornes tenues. Une note peut commencer avant le bord gauche : elle est masquée. Une prise en boucle quitte
+/// d'abord sa séquence.
+pub fn changer_les_notes(a: &mut Atelier, id: Id, geste: impl FnOnce(&mut Liste<Note>)) {
+    a.avec(id, |o, _, sequences, ids| {
+        quitter_la_sequence(o, sequences, ids);
+        let Genre::Midi(m) = &mut o.kind else { return };
+        geste(&mut m.notes);
+        for n in m.notes.iter_mut() {
+            (n.pitch, n.velocity) = (n.pitch.clamp(0, 127), n.velocity.clamp(0, 127));
+            n.length_beats = n.length_beats.max(0.01);
+        }
+    });
+}
+
 /// Ajoute une note à un clip MIDI ; ce qui sort des bornes y est ramené. Une prise en boucle quitte d'abord sa séquence.
 pub fn ajouter_une_note(a: &mut Atelier, id: Id, hauteur: i64, debut: f64, longueur: f64, force: i64) -> Result<Id, Refus> {
     a.doc.trouver(id).filter(|o| o.est_midi()).ok_or(Refus::MidiInconnu(id))?;

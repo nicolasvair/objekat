@@ -150,6 +150,12 @@ def apple_courbes(p):
     a, b = fx(PASSE_BAS), fx(RETARD); p.chaine(p.son(), a, b, courbes=[(a, 0, [(0, .2, 0), (3, .9, .4)]), (b, "dry level", [(0, 0, 0), (2, 1, 0)]), (b, "wet level", [(1, 1, 0), (4, .3, 0)]), (b, 1, [(0, .1, 0), (5, .5, 0)])])
 def notes(p):
     l = [(48 + 5 * k % 24, k * .5, .7) for k in range(12)]; p.midi(.5, 5, *l, instrument=fx(SYNTHE)); i = p.midi(1, 6, (60, 0, 1), (60, .5, 1), (64, 1, 9), (67, -1, 3), (72, 2, 1, dict(disabled=True)), instrument=fx(SYNTHE), plugins=[fx("lowpass", dict(frequency=1500))], fadeOut=.5, midiExpressions=[dict(kind="cc1", points=[0, 0, 2, 127, 4, 30]), dict(kind="bend", points=[1, 8192, 2, 12000, 3, 4000]), dict(kind="cc11", points=[0, 100])])
+def ensemble(instruments, voies_, chaines, **plus):
+    """Des instruments joués ensemble, chacun en tête de sa branche ; `voies_` dit lesquelles en portent un."""
+    b = voies(*chaines, instrumentSlots=voies_, **plus); return dict(instruments=instruments, plugins=[b])
+def notes_ensemble(p):
+    p.midi(0, 3, (48, 0, 2), (55, 1, 2), **ensemble([fx(SYNTHE), fx(SYNTHE)], [True, True], [[], [fx("lowpass", dict(frequency=800))]], wetDb=[0, -6]))
+    p.midi(4, 7, (60, 0, 2), (64, 1, 2), **ensemble([fx(SYNTHE, None, False), fx(SYNTHE)], [True, False, True], [[], [fx("lowpass")], []], voiceMutes=[False, False, False]))
 def notes_en_boucle(p): p.midi(0, 7, (50, 0, 1), (57, .75, .5), (62, 1.5, 3), instrument=fx(SYNTHE), loopEnabled=True, loopRangeStart=.25, loopRangeEnd=1.6); p.midi(1.3, 6, (74, 0, .3), (76, .5, .3), instrument=fx(SYNTHE), loopEnabled=True, loopRangeStart=-.2, loopRangeEnd=.63, midiExpressions=[dict(kind="cc1", points=[0, 0, 1, 127])])
 def notes_de_groupe(p):
     a, b = p.midi(0, 3, (48, 0, 2), (55, 1, 4)), p.midi(2, 6, (60, 0, 1), (64, 2, 2)); g = p.groupe(a, b); h = p.groupe(g, p.midi(4, 7, (36, 0, 4))); p.poser(h, zoneInstruments=[fx(SYNTHE)], groupType="midi"); p.poser(g, groupType="midi"); p.chaine(h, fx("reverb")); p.chaine(g, fx("lowpass", dict(frequency=100)))
@@ -162,7 +168,7 @@ def notes_accordees(p):
     p.midi(0, 6, (76, 0, 1), (79, 1.5, 1), (81, 4.2, 1), (74, 5, 1, dict(tuningDetached=True)), (70, 6, 2), instrument=fx(SYNTHE), mpe=True, tuningRole="follows"); p.midi(1, 7, (64, 0, .5), (65, .5, .4), instrument=fx(SYNTHE), mpe=True, tuningRole="follows", loopEnabled=True, loopRangeStart=0, loopRangeEnd=.77)
 
 
-PLUGINS = [effets, effets_ensemble, gains_de_plugin, latences, voies_paralleles, courbes_de_plugin, plugins_partout, apple, apple_courbes, notes, notes_en_boucle, notes_de_groupe, notes_mpe, notes_accordees]
+PLUGINS = [effets, effets_ensemble, gains_de_plugin, latences, voies_paralleles, courbes_de_plugin, plugins_partout, apple, apple_courbes, notes, notes_ensemble, notes_en_boucle, notes_de_groupe, notes_mpe, notes_accordees]
 CAS = [nu, mono, frequences, formats, rogner, avant_zero, gain_pan, canaux, envers, vitesse, fondus, croiser, couper, courbes, courbe_de_vitesse, boucle, groupe, groupe_boucle, envois, envoi_de_groupe, stems, muets, aux_infini, tempo] + PLUGINS
 
 
@@ -204,6 +210,9 @@ def garnir(r, d, objets):
                     nom, a, b = REGLAGES[x["identifier"].split("/")[-1]]; o.setdefault("automation", []).append(dict(param=dict(type="plugin", pluginKey=x["id"], paramID=nom), points=[dict(t=t, v=u(a, b), c=u(-1, 1)) for t in sorted(u(-1, 6) for _ in range(r.randint(1, 4)))]))
         for e in o.get("sends", []): r.random() < .5 and e.update(plugins=chaine(2))
     for s in d["stems"]: r.random() < .5 and s.update(plugins=chaine(2))
+    def pares(o, ou):
+        v = [r.random() < .8 for _ in range(r.randint(2, 3))]; e = ensemble([fx(SYNTHE, None, r.random() < .8) for x in v if x], v, [chaine(1) if r.random() < .5 else [] for _ in v], wetDb=[u(-9, 0) for _ in v])
+        o[ou] = e["instruments"]; o["plugins"] = e["plugins"] + o["plugins"]
     clips = []
     for k in range(r.randint(0, 3)):
         notes = [dict(id=neuf(), pitch=r.randint(36, 84), startBeat=u(-1, 9), lengthBeats=u(.05, 4), velocity=r.randint(1, 127), **r.choice([{}, dict(bend=[0, u(-2, 2), 0, u(.1, 3), u(-2, 2), u(-1, 1)], pressure=[0, u(0, 1), 0])])) for _ in range(r.randint(1, 20))]
@@ -213,8 +222,11 @@ def garnir(r, d, objets):
     if clips and r.random() < .5:
         a, b = min(c["startTime"] for c in clips), max(c["startTime"] + c["duration"] for c in clips)
         clips = [dict(id=neuf(), startTime=a, duration=b - a, lane=20, volume=0, pan=0, fadeIn=0, fadeOut=0, isMuted=False, plugins=chaine(1), zoneInstruments=[fx(SYNTHE)], groupType="midi", kind=dict(type="group", children=clips))]
+        if r.random() < .4: pares(clips[0], "zoneInstruments")
     else:
-        for c in clips: c["instruments"] = [fx(SYNTHE)]
+        for c in clips:
+            c["instruments"] = [fx(SYNTHE)]
+            if r.random() < .4: pares(c, "instruments")
     d["items"] += clips
 
 

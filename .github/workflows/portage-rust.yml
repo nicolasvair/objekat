@@ -72,7 +72,7 @@ jobs:
 
       - name: Scénarios attendus verts
         if: runner.os != 'Windows'
-        run: python3 tools/run_scenarios.py --app "$APP" --work "$RUNNER_TEMP/scenarios" --liste tools/portage/scenarios.json
+        run: python3 tools/run_scenarios.py --app "$APP" --work "$RUNNER_TEMP/scenarios" ${{ runner.os == 'macOS' && '--plugins' || '' }} --liste tools/portage/scenarios.json
       # Le relais de run_scenarios.py est un script sh : Windows a son lanceur.
       - name: Scénarios attendus verts (Windows)
         if: runner.os == 'Windows'

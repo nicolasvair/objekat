@@ -485,15 +485,13 @@ impl<'a> Construction<'a> {
     }
 
     /// Le synthé sonne encore après la fin de son clip : 3 s s'il n'annonce rien, 10 au plus, et 50 ms pour fermer. La fenêtre de l'objet
-    /// s'allonge, celle de ses notes non.
+    /// s'allonge, celle de ses notes non. Plusieurs instruments : la plus longue.
     fn laisser_sonner(&mut self) {
         for i in std::mem::take(&mut self.queues) {
-            let instrument = self.plan.noeuds[i].effets.iter().find_map(|e| match &e.sorte {
-                Sorte::Plugin(b) if b.instrument => Some(b.quoi.fiche.queue),
-                _ => None,
-            });
-            let dite = instrument.unwrap_or(0.0);
-            let queue = if dite > 0.0 && dite.is_finite() { dite.min(10.0) } else { 3.0 };
+            let mut queue: f64 = 0.0;
+            let annonce = |q: f64| if q > 0.0 && q.is_finite() { q.min(10.0) } else { 3.0 };
+            effets::queues(&self.plan.noeuds[i].effets, &mut |q| queue = queue.max(annonce(q)));
+            let queue = if queue > 0.0 { queue } else { 3.0 };
             let envois = self.plan.envois.iter().filter(|e| e.de == i && e.nu).map(|e| e.vers);
             for k in envois.chain([i]).collect::<Vec<_>>() {
                 let op = &mut self.plan.noeuds[k].op;
@@ -553,11 +551,9 @@ impl<'a> Construction<'a> {
         };
         let mut effets: Vec<Effet> = (canal > 0).then(|| Sorte::Canal(canal).into()).into_iter().collect();
         let a_lui = !instruments(o).is_empty();
-        effets::poser(self, &mut effets, instruments(o), true);
         // Un groupe sous un instrument ne porte que des notes : ses effets dorment.
-        if !o.est_groupe() || a_lui || !joue {
-            effets::poser(self, &mut effets, &o.plugins, false);
-        }
+        let chaine = if !o.est_groupe() || a_lui || !joue { &o.plugins[..] } else { &[] };
+        effets::poser_l_objet(self, &mut effets, instruments(o), chaine);
         self.plan.noeuds[moi].effets = effets;
         if o.est_midi() {
             let n = Noeud::nouveau(Nom::Notes(o.id), self.plan.noeuds[moi].op);

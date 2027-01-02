@@ -32,16 +32,16 @@ pub enum Faute {
     Pleine,
 }
 
-type Chaine = Liste<Plugin>;
+pub type Chaine = Liste<Plugin>;
 
-fn chaine(doc: &Document, h: Hote) -> Option<&Chaine> {
+pub fn chaine(doc: &Document, h: Hote) -> Option<&Chaine> {
     match h.envoi {
         Some(aux) => Some(&envois::envoi(doc.trouver(h.id)?, aux)?.plugins),
         None => doc.stems.iter().find(|s| s.id == h.id).map(|s| &s.plugins).or_else(|| doc.trouver(h.id).map(|o| &o.plugins)),
     }
 }
 
-fn sur_la_chaine(doc: &mut Document, h: Hote, mut f: impl FnMut(&mut Chaine)) {
+pub(crate) fn sur_la_chaine(doc: &mut Document, h: Hote, mut f: impl FnMut(&mut Chaine)) {
     if h.envoi.is_none()
         && let Some(s) = doc.stems.iter_mut().find(|s| s.id == h.id)
     {
@@ -54,14 +54,14 @@ fn sur_la_chaine(doc: &mut Document, h: Hote, mut f: impl FnMut(&mut Chaine)) {
 }
 
 /// La place dans le document d'un rang compté comme à l'écran : ni repères d'envoi, ni choix de canal.
-fn inserer(c: &mut Chaine, rang: Option<usize>, p: Plugin) {
+pub(crate) fn inserer(c: &mut Chaine, rang: Option<usize>, p: Plugin) {
     let mut vus = c.iter().enumerate().filter(|(_, p)| !p.est_un_repere());
     let la = rang.and_then(|r| vus.nth(r)).map_or(c.len(), |(i, _)| i);
     c.insert(la, p);
 }
 
 /// Agit sur la n-ième série du conteneur que `voulu` reconnaît, où qu'il soit.
-fn dans(c: &mut Chaine, voulu: &dyn Fn(&Plugin) -> bool, n: usize, f: &mut dyn FnMut(&mut Chaine)) -> bool {
+pub(crate) fn dans(c: &mut Chaine, voulu: &dyn Fn(&Plugin) -> bool, n: usize, f: &mut dyn FnMut(&mut Chaine)) -> bool {
     c.iter_mut().any(|p| {
         if voulu(p) {
             return p.series_mut().get_mut(n).map(&mut *f).is_some();
@@ -97,7 +97,7 @@ fn du_lien(c: &[Plugin], s: Serie) -> Option<(Id, Option<Id>)> {
     })
 }
 
-fn existe(c: &[Plugin], s: Serie) -> bool {
+pub(crate) fn existe(c: &[Plugin], s: Serie) -> bool {
     let mut la = s == Serie::Racine;
     Plugin::parcourir(c, &mut |p| {
         la |= match s {

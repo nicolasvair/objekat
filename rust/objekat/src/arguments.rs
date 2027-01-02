@@ -2,7 +2,8 @@
 pub struct Arguments(Vec<String>);
 
 /// Connus de l'app Swift, pas encore portés : refusés au lancement, jamais ignorés en silence.
-const NOT_PORTED: [&str; 6] = ["exec", "virtual-midi", "diag-log", "diag-dir", "diag-max-mb", "osc-helper"];
+/// `virtual-midi` est accepté : il ajoute une entrée, et les commandes qui la lisent n'existent qu'au lot 8.
+const NOT_PORTED: [&str; 5] = ["exec", "diag-log", "diag-dir", "diag-max-mb", "osc-helper"];
 
 impl Arguments {
     pub fn new(raw: impl IntoIterator<Item = String>) -> Self {
@@ -51,6 +52,6 @@ mod tests {
     #[test]
     fn what_is_not_ported_is_told() {
         assert_eq!(args("--headless --exec=/a").not_ported(), Some("exec"));
-        assert_eq!(args("--headless --virtual-audio=in:4 --no-audio --no-recent").not_ported(), None);
+        assert_eq!(args("--headless --virtual-midi --virtual-audio=in:4 --no-audio --no-recent").not_ported(), None);
     }
 }

@@ -707,6 +707,7 @@ fn prendre(s: &mut Session, _: &R, p: &Params) -> Answer {
         }
         _ => return Err(mauvais("unknown mode (replace · add · toggle · range)")),
     };
+    s.cards.clear();
     (s.sends.sender, s.sends.auxes) = (Some(de), pris);
     let aux = choisis(s).map_or(vec![], |c| c.1);
     done(json!({"id": de.to_string(), "auxes": textes(&aux), "count": aux.len()}))

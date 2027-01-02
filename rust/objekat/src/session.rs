@@ -5,9 +5,11 @@ use crate::projet::{Chargement, Projet, charger, id};
 use objekat_api::{Error, Event, Host, Jobs, Params};
 use objekat_edition::courbes::Passage;
 use objekat_edition::envois;
+use objekat_edition::etages::Hote;
 use objekat_edition::presse::Presse;
 use objekat_edition::solo::Solo;
 use objekat_modele::montre::Mots;
+use objekat_modele::objet::Plugin;
 use objekat_modele::{Document, Id};
 use objekat_son::plugins::Registre;
 use serde_json::{Value, json};
@@ -55,6 +57,25 @@ impl SendSelection {
     }
 }
 
+/// Les cartes choisies dans une chaîne, et celles qu'on a copiées. Comme les envois, elles appartiennent à l'écran.
+#[derive(Default)]
+pub struct CardSelection {
+    pub host: Option<Hote>,
+    pub ids: HashSet<Id>,
+    pub copied: Vec<Plugin>,
+    pub origin: Option<Id>,
+}
+
+impl CardSelection {
+    pub fn clear(&mut self) {
+        (self.host, self.ids) = (None, HashSet::new());
+    }
+
+    pub fn take(&mut self, host: Hote, ids: HashSet<Id>) {
+        (self.host, self.ids) = (Some(host), ids);
+    }
+}
+
 /// Ce que les commandes pilotent.
 pub struct Session {
     pub language: &'static str,
@@ -79,6 +100,7 @@ pub struct Session {
     /// Ce qu'il faut pour reprendre la commande en cours.
     pub edit: Option<Edit>,
     pub sends: SendSelection,
+    pub cards: CardSelection,
     /// Le passage de courbes copié.
     pub curves: Option<Passage>,
     pub wheel: Option<Wheel>,
@@ -187,6 +209,14 @@ impl Session {
         self.moved_on();
     }
 
+    /// Les cartes d'un projet qui s'en va ne désignent plus rien ; celles qu'on a copiées viennent d'ailleurs.
+    pub fn leaves_chains(&mut self) {
+        self.sends.clear();
+        self.cards.clear();
+        let here = self.tab();
+        self.cards.origin.take_if(|o| *o == here);
+    }
+
     /// La lecture s'arrête, et le solo avec elle.
     pub fn leaves_project(&mut self) {
         self.ecoute.arreter();
@@ -212,6 +242,7 @@ impl Session {
             in_batch: false,
             edit: None,
             sends: SendSelection::default(),
+            cards: CardSelection::default(),
             curves: None,
             wheel: None,
             ecoute: Default::default(),
@@ -282,6 +313,7 @@ impl Session {
         let left = std::mem::replace(&mut self.project, shown);
         self.tabs[self.active].parked = Some(left);
         self.sends.clear();
+        self.cards.clear();
         self.active = i;
         crate::modifies::regarder(self, "tabReturn");
     }
@@ -329,7 +361,7 @@ impl Session {
         if let Some(c) = self.clipboard.as_mut().filter(|c| c.origin == Some(here)) {
             c.origin = None;
         }
-        self.sends.clear();
+        self.leaves_chains();
         self.sends.origin.take_if(|o| *o == here);
         crate::cables::eteindre_les_impossibles(self);
         if self.project.plus_recent.is_some() {

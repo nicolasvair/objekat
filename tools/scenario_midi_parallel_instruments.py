@@ -108,6 +108,7 @@ try:
     c.send("instrument.remove", {"id": m, "plugin": ids[0]})
     left = [i["id"] for i in c.send("instrument.list", {"id": m})["instruments"]]
     check("the other stays", left == [ids[1]], left)
+    check("its branch stays, empty", c.send("instrument.list", {"id": m})["branches"] == [None, ids[1]])
     x = lvl(render("rm"))
     check("one heard: %.2f dB from the reference" % (x - ref), abs(x - ref) < 0.5)
     c.send("edit.undo")

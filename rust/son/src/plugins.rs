@@ -34,6 +34,8 @@ struct Tenu {
     main: bool,
     /// La description de celui qui vient d'être posé : son premier état part d'elle.
     neuf: Option<Etat>,
+    /// Un effet d'Objekat que le document a réglé depuis le dernier geste.
+    regle: bool,
 }
 
 impl Tenu {
@@ -80,6 +82,10 @@ pub struct Registre {
     reveil: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Ce que la lecture joue, tant que rien n'a changé.
     jouees: Option<Arc<Jouees>>,
+    /// Au dernier [`Self::capturer`] : combien avaient gardé leur état, combien ont été relus.
+    pub lus: (usize, usize),
+    /// Tout relire à chaque fois, pour comparer.
+    pub tout_relire: bool,
 }
 
 /// Les instances ouvertes, telles que la lecture les prend.
@@ -99,6 +105,8 @@ impl Default for Registre {
             boite: channel(),
             reveil: None,
             jouees: None,
+            lus: (0, 0),
+            tout_relire: false,
         }
     }
 }
@@ -149,7 +157,7 @@ impl Registre {
                 Some(t) if t.etat == p.state_xml => {}
                 Some(t) => {
                     t.etat.clone_from(&p.state_xml);
-                    (t.sale, t.main) = (false, false);
+                    (t.sale, t.main, t.regle) = (false, false, true);
                     match t.quoi.interne {
                         Some(i) => t.quoi.regler(&i.valeurs(Etat::de(p).as_ref())),
                         None => _ = Etat::de(p).map(|e| t.quoi.reprendre(&e)),
@@ -222,8 +230,10 @@ impl Registre {
     fn tenir(&mut self, id: Id, p: &Plugin, quoi: Arc<Instance>, etat: Option<Brut>) {
         let (format, identifiant) = (p.format_name.clone(), p.identifier.clone());
         let fiche = quoi.fiche();
-        self.tenus
-            .insert(id, Tenu { quoi, fiche, forme: false, format, identifiant, etat, sale: false, main: false, neuf: None });
+        self.tenus.insert(
+            id,
+            Tenu { quoi, fiche, forme: false, format, identifiant, etat, sale: false, main: false, neuf: None, regle: true },
+        );
         self.jouees = None;
     }
 
@@ -286,7 +296,8 @@ impl Registre {
                     fiche = quoi.fiche();
                 }
                 let (sale, neuf) = (o.etat.is_none(), o.etat.is_none().then_some(e));
-                let t = Tenu { quoi, fiche, forme: false, format, identifiant, etat: o.etat, sale, main: false, neuf };
+                let t =
+                    Tenu { quoi, fiche, forme: false, format, identifiant, etat: o.etat, sale, main: false, neuf, regle: false };
                 self.tenus.insert(o.id, t);
                 self.jouees = None;
             }
@@ -325,6 +336,11 @@ impl Registre {
         self.absents.clear();
     }
 
+    /// Quelqu'un a changé son état sans le dire.
+    pub fn a_change(&mut self, id: Id) {
+        self.tenus.get_mut(&id).into_iter().for_each(|t| t.sale = true);
+    }
+
     pub fn a_redemander(&self) -> bool {
         self.redemander
     }
@@ -342,14 +358,22 @@ impl Registre {
     /// Met dans le document l'état de ceux qui en ont changé. Rend vrai si quelqu'un y a touché depuis la dernière fois.
     pub fn capturer(&mut self, doc: &mut Document) -> bool {
         let (mut a_lire, mut touche) = (vec![], false);
-        for (id, t) in self.tenus.iter_mut().filter(|(_, t)| t.quoi.interne.is_none()) {
+        let (tout, mut relus) = (self.tout_relire, 0);
+        for (id, t) in &mut self.tenus {
+            if t.quoi.interne.is_some() {
+                relus += usize::from(std::mem::take(&mut t.regle) || tout);
+                continue;
+            }
             t.ecouter();
+            t.sale |= tout;
             touche |= t.main;
             if std::mem::take(&mut t.sale) {
                 a_lire.push((*id, t.quoi.clone()));
             }
             t.main = false;
         }
+        relus += a_lire.len();
+        self.lus = (self.tenus.len() - relus, relus);
         if a_lire.is_empty() {
             return touche;
         }

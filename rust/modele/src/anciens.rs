@@ -339,7 +339,7 @@ fn ranger_les_reperes(o: &mut Objet) {
 }
 
 /// Entre deux cartes : un choix de canal au plus, et devant les repères.
-fn un_choix_par_cable(chaine: &mut Liste<Plugin>) {
+pub fn un_choix_par_cable(chaine: &mut Liste<Plugin>) {
     let marque = |p: &Plugin| p.send_marker.is_some() || p.channel_pick.is_some();
     let mut deja = false;
     chaine.garder(|p| {

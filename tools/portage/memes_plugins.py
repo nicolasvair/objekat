@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Les deux apps devant les mêmes plugins : même catalogue, mêmes réglages, mêmes états, même projet enregistré (docs/portage/lot-4.md, étape A).
+"""Les deux apps devant les mêmes plugins : même catalogue, mêmes réglages, mêmes états, même projet enregistré (docs/portage/lot-4.md, étapes A et C).
 
     memes_plugins.py APP_SWIFT APP_RUST [--reels=N] [--noms]
 
@@ -78,6 +78,7 @@ def essais(apps, choisis):
             if not proche(rs[0].pop("value", 0), rs[1].pop("value", 0)) or rs[0] != rs[1]: ecart("%s, réponse au réglage %d" % (nom, k), *rs)
         comparer("après réglage"); etats("après réglage")
     print("plugins posés : %d" % len(poses))
+    voyages(apps, hotes, poses, son)
     # Le même fichier rouvert par les deux : mêmes réglages. (Un plugin peut relire son propre état autrement qu'il ne l'a écrit.)
     for q, de in enumerate(("Swift", "Rust")):
         f = "%s/%d.objekat.json" % (dossier, q); apps[q].ask("project.save_as", path=f)
@@ -88,5 +89,32 @@ def essais(apps, choisis):
             a.ask("project.open", path=f); a.ask("wait_idle", timeout_ms=60000)
             vus.append([[round(p["value"], 5) + 0. for p in a.ask("plugin.get_params", plugin=ids[q])["params"]] for _, ids in poses])
         for (nom, _), x, y in zip(poses, *vus): ecart("%s, fichier de %s rouvert" % (nom, de), x, y)
+
+def voyages(apps, hotes, poses, son):
+    """Chaque chaîne copiée, déplacée, coupée avec son objet, annulée (étape C) : les réglages suivent, et personne n'en garde de vieux."""
+    def lus(quand, hs):
+        for a in apps: a.ask("wait_idle", timeout_ms=60000)
+        chaines = [[q for p in a.ask("plugin.list", host=h).get("plugins", []) for q in dedans(p)] for a, h in zip(apps, hs)]; ecart("combien " + quand, *map(len, chaines)); out = []
+        for k, (p, q) in enumerate(zip(*chaines)):
+            v = [[round(x["value"], 4) + 0. for x in a.ask("plugin.get_params", plugin=i["id"])["params"]] for a, i in zip(apps, (p, q))]; out.append(v)
+            ecart("%s %s" % (p["name"] if NOMS or p["manufacturer"] in ("Apple", "Tracktion") else "plugin %d" % k, quand), *v)
+        return out
+    dedans = lambda p: p["plugins"] if p.get("is_fx_block") else [p]           # une copie d'objet range sa chaîne dans un FX link
+    def fideles(quoi, a, b):
+        """Un plugin peut relire son propre état autrement qu'il ne l'a écrit : autant d'infidèles des deux côtés, pas davantage."""
+        ecart(quoi, *([x[k] == y[k] for x, y in zip(a, b)] for k in range(2))); print("%s : %d plugins sur %d" % (quoi, sum(x[1] == y[1] for x, y in zip(a, b)), len(a)))
+    tous = lambda c, *l: [a.ask(c, **p) for a, p in zip(apps, l if len(l) == 2 else (l[0] if l else {},) * 2)]
+    ids = lambda hs: [[p["id"] for p in a.ask("plugin.list", host=h)["plugins"]] for a, h in zip(apps, hs)]
+    avant = lus("avant", hotes); deux = [a.ask("object.add", path=son, lane=1)["id"] for a in apps]
+    tous("plugin.copy", *({"from": h, "to": d, "plugins": i} for h, d, i in zip(hotes, deux, ids(hotes)))); copies = lus("copié", deux)
+    fideles("copiés avec leurs réglages", avant, copies)
+    tous("plugin.remove", *({"host": d, "plugin": i[0]} for d, i in zip(deux, ids(deux)))); lus("un de moins", deux); tous("edit.undo"); lus("revenu", deux)
+    tous("plugin.move", *({"from": d, "to": h, "plugins": i[1:3]} for h, d, i in zip(hotes, deux, ids(deux)))); lus("déplacé", hotes); lus("parti", deux); tous("edit.undo"); lus("rentré", hotes)
+    tous("selection.set", *({"ids": [d]} for d in deux)); tous("edit.cut"); tous("edit.paste")
+    trois = [next(o["id"] for o in reversed(a.ask("object.list")["objects"]) if o["id"] in a.ask("selection.get")["ids"]) for a in apps]; colles = lus("collé", trois)
+    fideles("coupés puis collés avec leurs réglages", copies, colles)
+    for _ in range(2): tous("edit.undo")
+    lus("revenu du coupé", deux); print("voyages : %d plugins" % len(avant))
+
 
 main()

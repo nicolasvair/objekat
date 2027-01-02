@@ -4,19 +4,20 @@
     run_scenarios.py --app APP --work DIR [--jobs 4] [--limit 400] NOM ...
     run_scenarios.py --app APP --work DIR --liste tools/portage/scenarios.json     (ceux attendus verts sur ce système)
 
+--plugins (app Rust) : chercher d'abord les plugins de la machine, dans un dossier jetable.
 APP : un .app, ou l'exécutable seul. NOM : `scenario_NOM.py`. Son en-tête dit comment il se lance : il reçoit une app, ou la socket d'une instance qu'on lui ouvre.
 Aucun son, aucune fenêtre : `--headless`, carte simulée quand le scénario ne demande pas `--no-audio`. Une instance neuve par passage.
 Un relais remplace l'exécutable : il ajoute la carte simulée devant ce que le scénario demande, puis lui laisse sa place (même pid).
 La vraie carte est interdite d'office (OBJ_SKIP_REAL_CARD=1) ; `audio_device` et `input_device_real` la demandent, ne pas les nommer. Passé le délai, le
 scénario ET les instances qu'il a ouvertes sont arrêtés. Les sorties complètes restent dans DIR/logs.
 """
-import argparse, json, os, re, shlex, shutil, signal, subprocess, sys, time
+import argparse, json, os, re, shlex, shutil, signal, site, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 import app_launch
 HERE = os.path.dirname(os.path.abspath(__file__)); os.environ.update(OBJ_SKIP_REAL_CARD="1", PYTHONUNBUFFERED="1")
 UI = "--api --no-recent --language=en"                 # un scénario écrit pour l'app à l'écran : essayé sans écran
 a = argparse.ArgumentParser(); a.add_argument("--app", required=True); a.add_argument("--work", required=True); a.add_argument("--jobs", type=int, default=4)
-a.add_argument("--limit", type=float, default=400); a.add_argument("--card", default="--virtual-audio"); a.add_argument("--liste"); a.add_argument("names", nargs="*")
+a.add_argument("--limit", type=float, default=400); a.add_argument("--card", default="--virtual-audio"); a.add_argument("--liste"); a.add_argument("--plugins", action="store_true"); a.add_argument("names", nargs="*")
 o = a.parse_args(); W = os.path.abspath(o.work); os.makedirs(W + "/logs", exist_ok=True)
 if o.liste: o.names += json.load(open(o.liste))[{"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")]
 if not o.names: a.error("aucun scénario nommé")
@@ -25,6 +26,14 @@ APP = W + "/app.app"; os.makedirs(APP + "/Contents/MacOS", exist_ok=True)
 with open(APP + "/Contents/MacOS/objekat", "w") as f:
     f.write('#!/bin/sh\ncard=%s\nfor x in "$@"; do case "$x" in --no-audio|--virtual-audio*) card=;; esac; done\nexec %s $card "$@"\n' % (o.card, shlex.quote(app_launch.executable(o.app))))
 os.chmod(APP + "/Contents/MacOS/objekat", 0o755)
+
+if o.plugins:          # un dossier d'app jetable, le même pour tous, où les plugins de la machine sont cherchés une fois
+    from objekat_cli import ObjekatClient
+    os.makedirs(W + "/home", exist_ok=True); os.environ["PYTHONUSERBASE"] = site.getuserbase(); os.environ.update({k: W + "/home" for k in ("HOME", "CFFIXED_USER_HOME", "LOCALAPPDATA", "XDG_DATA_HOME")}); s = "/tmp/ob%d.sock" % os.getpid()
+    p = subprocess.Popen([APP + "/Contents/MacOS/objekat", "--headless", "--api", "--no-recent", "--socket=" + s], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    while not os.path.exists(s) and p.poll() is None: time.sleep(.1)
+    with ObjekatClient(s, timeout=200) as c: n = c.send("job.wait", {"id": c.send("plugin.scan")["job_id"], "timeout_ms": 180000}); print("plugins :", n.get("result", n).get("plugin_count"), flush=True)
+    p.terminate(); p.wait(20)
 
 def one(job):
     k, asked = job; name, *more = asked.split(); t0 = time.time();          # « nom cas… » : ces cas seulement

@@ -17,7 +17,7 @@ pub mod instance;
 pub mod lecture;
 mod lieu;
 mod metre;
-mod notes;
+pub mod notes;
 pub mod plan;
 pub mod plugins;
 mod postes;
