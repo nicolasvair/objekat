@@ -1,0 +1,108 @@
+# Lot 3 : entendre
+
+2 janvier 2027. **Proposition, à accepter avant de coder.** Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+
+**Fini quand** un projet sans plugin rend le même son dans les deux apps, au bit près ; que la lecture et l'export donnent le même son ; que les
+scénarios du point 6 sont verts sur les trois systèmes ; et que tu as écouté un projet sur ta carte.
+
+Toujours sans écran. Les plugins restent fermés (lot 4) : un effet laisse passer le son, un instrument se tait, et l'app le dit.
+
+## 1. Garder, changer, abandonner
+
+| Règles | Sort |
+|---|---|
+| M-AUD-01 à 06, 08 à 13 | garder ; 05 est fait (lot 2) |
+| M-AUD-07 (rien ne change pendant une prise) | lot 8 |
+| M-AUD-14 (isolation des plugins) | lot 4 |
+| M-MIX-01 à 24, 30 à 36 | garder ; ce qui touche les plugins d'un stem ou d'un envoi : lot 4 |
+| M-MIX-25, 26 (consolider avec un envoi) | lot 7 |
+| M-MIX-27 à 29 (clés) | le modèle est gardé ; les commandes et le son : lot 4, il faut un plugin qui écoute |
+| S-AUD-01 à 09 | garder ; une entrée écoutée (07, et la fin de 04) : lot 8 |
+| S-MIX-01 à 21, 27 à 30 | garder ; 22 à 26 (clés) : lot 4 |
+| S-EDI-01 à 10, S-GRP-01 à 06, S-CRB-01 à 07, S-TMP-01, 02, 06 | garder ; notes d'un clip : calculées ici, entendues au lot 4 |
+| S-GRP-07 à 09 (consolidés) | lot 7 ; fermé, il lit déjà son fichier |
+| M-MID-07, 46 à 50 (groupe audio ou MIDI, **format 62**) | **nouveau**, repris de `main` : lire, convertir, écrire, refuser. Le son des branches : lot 4 |
+
+Aucune règle abandonnée.
+
+Commandes : `transport.*`, `audio.*`, `solo.*`, `stem.latency`, `set_latency`, `level`, `job.*`, `export.run` réduit (L3-1), étage de gain
+(`plugin.add_gain_stage`, `gain_stage`, et `set_param` pour lui), `object.replace_source`, `import_folder`, `project.relink_*`, `save_copy`,
+`perf.audio_probe`, `perf.census`, et les `debug.*` du moteur et de la carte simulée. Aussi `--virtual-audio` et `--no-audio`, aujourd'hui sans effet.
+
+## 2. Étapes, chacune poussée et verte
+
+| Étape | Contenu |
+|---|---|
+| A | Format 62 |
+| B | Le moteur dans `rust/`, sur les trois systèmes ; document → graphe ; lire les sons ; rendre un projet dans un fichier |
+| C | Carte simulée, transport, boucle, éditer pendant la lecture |
+| D | Mute, solo, envois, étage de gain, vu-mètres, sorties par paire, latence complexe |
+| E | Vraies cartes : choisir, débrancher, verrouiller |
+| F | Fichiers : remplacer, retrouver, dossier importé, disque éjecté, autres formats |
+
+## 3. Le point central : du document au moteur, sans détour
+
+- L'app Swift écrit le document en JSON, le moteur le relit, puis le traduit : 12 à 16 ms après chaque geste, en fond (mesuré en décembre sur
+  quatre vrais projets).
+- L'app Rust donne le document tel quel. Comparer deux documents dit déjà quels objets ont changé (lot 2) : seuls ceux-là sont retraduits.
+- Un seul fil touche au modèle. Il passe au moteur un document figé, qui ne coûte rien à garder (`Arc`).
+- Le fil audio n'attend ni disque, ni verrou, n'alloue rien (S-AUD-06) : vérifié par un essai, comme aujourd'hui.
+
+## 4. Unités
+
+| Module Rust | Rôle | D'où il vient |
+|---|---|---|
+| `tools/moteur-rust-proto/engine` | le moteur, **gardé à sa place** : les deux apps le compilent | lui-même ; l'attente (`wait.rs`) et la place disque (`rec.rs`) s'écrivent par système |
+| `son` (nouvelle crate) | graphe, sessions, transport, réglages en lecture | `loadPlan` et `addItem` de `host.cpp`, `session.h`, `player.h`, `bounce.h` |
+| `son::hote` | cartes et fichiers, un peu de C++ avec JUCE (L3-2) | `OBJCards.h`, `OBJVirtualAudioDevice.h`, `OBJRustMeters.h`, `OBJRustRenders.h` |
+| `objekat` | commandes, verrous du projet, solo | `Commands+Audio`, `+Core`, `+Solo` |
+
+Selon le système :
+
+| Sujet | macOS | Windows | Linux |
+|---|---|---|---|
+| Cartes | CoreAudio | WASAPI ; ASIO plus tard, licence à vérifier | ALSA, qui passe par PipeWire |
+| Conversion cachée (S-AUD-04) | aucune | le mode partagé peut en faire une : prendre la fréquence de la carte | à vérifier |
+| Fils audio | groupe de la carte (`os_workgroup`) | priorité « Pro Audio » | temps réel si le système le permet |
+
+## 5. Preuves
+
+| Preuve | Où |
+|---|---|
+| **Même son** : un projet exporté par l'app Swift et par l'app Rust, comparé échantillon par échantillon | nouveau `tools/portage/meme_son.py`, sur le Mac : projets d'essai sans plugin du moteur, puis projets au hasard |
+| **Lecture = export** (S-MIX-27), quel que soit le bloc (S-MIX-28) | carte simulée, blocs de 64, 256, 512 ; trois systèmes |
+| **Éditer en lecture** : les mille gestes du lot 2 rejoués pendant que ça joue ; à la fin, même son que le projet relu | `cargo test`, trois systèmes |
+| **Fil audio** : aucune allocation, aucun verrou, aucun bloc manqué | même essai, et Mac |
+| **Coût** : plafonds de P-16, et ceux de L3-5 | Mac |
+| **Vraie carte, écoute** | **toi** ; liste d'essais à la fin du lot |
+
+## 6. Scénarios
+
+Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoin sera dit dans le résultat.
+
+| Scénarios | Sort |
+|---|---|
+| `acid_loopinfo`, `aux_solo`, `cross_paste_group_offset`, `group_loop_cut`, `group_zone_nested`, `live_cut`, `loop_phase`, `loop_speed_in_point`, `repeated_object`, `resample_quality`, `send_follow`, `solo_hold`, `speed_automation`, `speed_loop`, `trim_loop` | verts, trois systèmes : ils relisent un export |
+| `transport_loop_ableton`, `spec_edit`, `zero_floor`, `automation_curve`, `import_folder`, `relink`, `move_snap_start_priority` | verts, trois systèmes |
+| `zone_slivers`, `tempo_map`, `group_tempo` | leur part du moteur s'ajoute, sauf consolidés et bande de tempo |
+| `audio_menu_memory` | vert ; il lit le fichier de réglages de l'app Swift : à faire lire celui de l'app Rust |
+| `rust_engine` | sa part sans plugin |
+| `audio_locks`, `virtual_audio`, `input_device_real` | sans leurs entrées (lot 8) |
+| `bridge_*`, `aux_to_aux`, `stem_meters`, `group_end_latency` | lot 4 : ils posent des plugins |
+| `escape`, `context_click`, `group_heal`, `shift_click`, `select_xfade_comments`, `rename_many`, `markers` | lot 5 : menus, clics, raccourcis |
+| `file_reopen`, `waveform_cache`, `nested_group_waveform` | lot 5 : formes d'onde |
+| `mapping_*` | lot 9 |
+
+Plusieurs de ces scénarios calculent avec numpy : la CI l'installera, pour les essais seulement. Rien n'entre dans l'app.
+
+## 7. Questions
+
+| N° | Question | Proposition |
+|---|---|---|
+| L3-1 | L'export est au lot 7, mais presque toutes les preuves de son passent par `export.run`. | Avancer ici sa version simple : le Main en WAV ou FLAC, du début à la fin demandés, fréquence et nombre de bits. Le reste (régions, stems, file, MP3, vidéo) attend le lot 7. |
+| L3-2 | JUCE, ou des bibliothèques Rust, pour les cartes et les fichiers ? | **JUCE**, réduit à ces deux modules. Il entre de toute façon au lot 4 pour les plugins, l'app s'en sert déjà avec tes cartes, et le décodage reste le même au bit près. Des bibliothèques Rust seraient plus légères aujourd'hui, mais feraient double emploi ensuite. Ce qu'il ajoute à l'app sera mesuré à l'étape B. |
+| L3-3 | Le reste du C++ (sessions, transport, traduction du projet, environ 2 000 lignes) : garder ou réécrire ? | **Réécrire en Rust.** Garder obligerait à repasser par le JSON à chaque geste. Le plan disait « garder le C++ » : cela reste vrai pour les cartes, les fichiers et les plugins. La comparaison au bit près dira si une ligne a été mal reprise. |
+| L3-4 | MP3, M4A, OGG et CAF hors du Mac ? | Lire tout ce que JUCE sait lire sur chaque système ; refuser le reste avec la raison, et l'objet reste à sa place, muet. La liste exacte sera relevée à l'étape F. |
+| L3-5 | Plafonds, pour un geste sur un objet parmi 2 501, pendant la lecture ? | 1 ms sur le fil du modèle, 5 ms avant que le nouveau son soit prêt, aucun bloc manqué à 64 échantillons. Posés avant toute mesure : à corriger si la première les contredit. |
+| L3-6 | À quelle app Swift se comparer ? | À celle de `main` d'aujourd'hui (`371f573f`), format 62. Comme au lot 2, aucun code Swift n'entre dans la branche. |
+| L3-7 | Ouvrir ta vraie carte pendant le développement ? | Jamais sans te le demander. Tout se fait sur la carte simulée ; les essais réels se font en une fois, à la fin de l'étape E. |
