@@ -45,11 +45,13 @@ pub const MOUILLE: i32 = -2;
 pub struct Effet {
     pub sorte: Sorte,
     pub courbes: Vec<Courbe>,
+    /// Zéro, ou le numéro de la clé qu'il lit : celui de l'envoi qui la lui porte.
+    pub cle: i32,
 }
 
 impl From<Sorte> for Effet {
     fn from(sorte: Sorte) -> Self {
-        Self { sorte, courbes: vec![] }
+        Self { sorte, courbes: vec![], cle: 0 }
     }
 }
 
@@ -147,6 +149,18 @@ fn serie(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugin], instrum
     }
 }
 
+/// Les effets qui lisent une clé, ceux des branches avant leur bloc.
+pub(crate) fn avec_cle(effets: &mut [Effet], f: &mut impl FnMut(&mut i32)) {
+    for e in effets {
+        if let Sorte::Parallele(voies) = &mut e.sorte {
+            voies.iter_mut().for_each(|v| avec_cle(v, f));
+        }
+        if e.cle > 0 {
+            f(&mut e.cle);
+        }
+    }
+}
+
 /// Ce qu'annonce la queue de chaque instrument, ceux des branches compris.
 pub(crate) fn queues(effets: &[Effet], dire: &mut impl FnMut(f64)) {
     for e in effets {
@@ -175,18 +189,19 @@ fn simple(c: &mut Construction, vers: &mut Vec<Effet>, p: &Plugin, instrument: b
             lieu: c.lieu.clone(),
         };
         let courbes = interne.map_or_else(|| courbes_externes(c, p.id), |i| courbes(c, p.id, i));
-        return vers.push(Effet { sorte: Sorte::Plugin(Box::new(branche)), courbes });
+        let cle = c.cle(p);
+        return vers.push(Effet { sorte: Sorte::Plugin(Box::new(branche)), courbes, cle });
     };
     let v = i.valeurs(Etat::de(p).as_ref());
     let courbes = courbes(c, p.id, i);
     if let Ok(reglages) = <[f32; 6]>::try_from(&v[..]) {
         let (avant, apres) = (p.input_trim_db, p.output_trim_db + p.compensation_db);
         vers.extend((avant != 0.0).then(|| gain(avant)));
-        vers.push(Effet { sorte: Sorte::Compresseur(reglages), courbes });
+        vers.push(Effet { sorte: Sorte::Compresseur(reglages), courbes, cle: c.cle(p) });
         vers.extend((apres != 0.0).then(|| gain(apres)));
     } else {
         let muet = f32::from(v[2] != 0.0);
-        vers.push(Effet { sorte: Sorte::Gain([v[0], v[1], muet]), courbes });
+        vers.push(Effet { sorte: Sorte::Gain([v[0], v[1], muet]), courbes, cle: 0 });
     }
 }
 

@@ -148,6 +148,17 @@ def apple(p):
     for k, q in enumerate([PASSE_BAS, RETARD, LIMITEUR, "aufx,nbeq,appl", "aufx,dcmp,appl", "aufx,hpas,appl"]): p.chaine(p.son("a.wav" if k % 2 else "c.wav", k * .6), fx(q, inputTrimDb=k - 2))
 def apple_courbes(p):
     a, b = fx(PASSE_BAS), fx(RETARD); p.chaine(p.son(), a, b, courbes=[(a, 0, [(0, .2, 0), (3, .9, .4)]), (b, "dry level", [(0, 0, 0), (2, 1, 0)]), (b, "wet level", [(1, 1, 0), (4, .3, 0)]), (b, 1, [(0, .1, 0), (5, .5, 0)])])
+def cle(source, quoi="compressor", etat=None, **plus): return fx(quoi, etat or dict(threshold=.02, ratio=.95, attack=1, release=60), sidechain=dict(sourceID=source), **plus)
+def cles(p):
+    a, b, c = p.son(), p.son("b.wav", 1), p.son("c.wav", 2); p("object.set_gain", db=-4, ids=[b]); p("object.trim", id=b, start=1.3, duration=1.1); p.chaine(a, cle(b)); g = p.groupe(c, p.son("d.wav", 3)); p.chaine(g, fx("latencyTester", dict(time=.01)), cle(b, inputTrimDb=6, outputTrimDb=2), cle(a))
+    p("object.trim", id=p.son("c.wav"), start=4, duration=1.5); p.chaine(a, fx("latencyTester", dict(time=.02)), voies([cle(c)], [cle(b), fx("chorus")], wetDb=[-3, -6]))
+def cles_de_bus(p):
+    s, t = (p("stem.add", name=n)["id"] for n in ("Un", "Deux")); a, b, c = p.son(), p.son("b.wav", 1), p.son("c.wav", 2); p("stem.assign", stem=s, ids=[a]); p("stem.assign", stem=t, ids=[b]); x = p.aux(); p.envoi(c, x)
+    p.stem("Un", cle(t)); p.stem("Main", cle(c)); p.chaine(x, cle(a)); p.envoi_avec(c, cle(b), fx("lowpass", dict(frequency=900)))
+def cles_refusees(p):
+    a, b, c = p.son(), p.son("b.wav", 1), p.son("c.wav", 2); x = p.aux(); p.envoi(a, x); g = p.groupe(c, p.son("d.wav", 3)); p.chaine(a, cle(a), cle(x), cle(b)); p.chaine(b, cle(a), cle(neuf())); p.chaine(c, cle(g))
+def cles_muettes(p):
+    a, b = p.son(), p.son("b.wav", 1); g = p.groupe(p.son("c.wav"), p.son("d.wav", 2)); h = p.groupe(g, p.son("a.aiff", 3)); p("object.set_mute", ids=[b, h]); p.chaine(a, cle(b)); c = p.son("c.wav", 1); p.chaine(c, cle(g)); d = p.son("c.flac", 2); p.chaine(d, cle(h))
 def notes(p):
     l = [(48 + 5 * k % 24, k * .5, .7) for k in range(12)]; p.midi(.5, 5, *l, instrument=fx(SYNTHE)); i = p.midi(1, 6, (60, 0, 1), (60, .5, 1), (64, 1, 9), (67, -1, 3), (72, 2, 1, dict(disabled=True)), instrument=fx(SYNTHE), plugins=[fx("lowpass", dict(frequency=1500))], fadeOut=.5, midiExpressions=[dict(kind="cc1", points=[0, 0, 2, 127, 4, 30]), dict(kind="bend", points=[1, 8192, 2, 12000, 3, 4000]), dict(kind="cc11", points=[0, 100])])
 def ensemble(instruments, voies_, chaines, **plus):
@@ -168,7 +179,7 @@ def notes_accordees(p):
     p.midi(0, 6, (76, 0, 1), (79, 1.5, 1), (81, 4.2, 1), (74, 5, 1, dict(tuningDetached=True)), (70, 6, 2), instrument=fx(SYNTHE), mpe=True, tuningRole="follows"); p.midi(1, 7, (64, 0, .5), (65, .5, .4), instrument=fx(SYNTHE), mpe=True, tuningRole="follows", loopEnabled=True, loopRangeStart=0, loopRangeEnd=.77)
 
 
-PLUGINS = [effets, effets_ensemble, gains_de_plugin, latences, voies_paralleles, courbes_de_plugin, plugins_partout, apple, apple_courbes, notes, notes_ensemble, notes_en_boucle, notes_de_groupe, notes_mpe, notes_accordees]
+PLUGINS = [effets, effets_ensemble, gains_de_plugin, latences, voies_paralleles, courbes_de_plugin, plugins_partout, apple, apple_courbes, cles, cles_de_bus, cles_refusees, cles_muettes, notes, notes_ensemble, notes_en_boucle, notes_de_groupe, notes_mpe, notes_accordees]
 CAS = [nu, mono, frequences, formats, rogner, avant_zero, gain_pan, canaux, envers, vitesse, fondus, croiser, couper, courbes, courbe_de_vitesse, boucle, groupe, groupe_boucle, envois, envoi_de_groupe, stems, muets, aux_infini, tempo] + PLUGINS
 
 
@@ -228,6 +239,15 @@ def garnir(r, d, objets):
             c["instruments"] = [fx(SYNTHE)]
             if r.random() < .4: pares(c, "instruments")
     d["items"] += clips
+    porteurs = []
+    def dedans(l):
+        for x in l:
+            if x.get("rack"): [dedans(v) for v in x["rack"]["voices"]]
+            elif x["identifier"] in ("compressor", "lowpass"): porteurs.append(x)
+    for o in objets.values(): dedans(o.get("plugins", [])); [dedans(e.get("plugins", [])) for e in o.get("sends", [])]
+    for s in d["stems"]: dedans(s["plugins"])
+    for x in porteurs:
+        if r.random() < .7: x["sidechain"] = dict(sourceID=r.choice(list(objets) + [s["id"] for s in d["stems"]]))
 
 
 def lire(f):

@@ -150,6 +150,8 @@ pub struct Ecoute {
     silencieux: Ids,
     /// Les envois coupés, par émetteur et aux.
     coupes: HashSet<(Id, Id)>,
+    /// Ceux qu'un groupe muet contient : ils ne donnent plus leur clé.
+    pub sous_un_muet: Ids,
 }
 
 fn part(e: &Envoi) -> bool {
@@ -163,7 +165,7 @@ fn avant_le_fader(o: &Objet, e: &Envoi) -> bool {
 }
 
 impl Ecoute {
-    /// `refuses` : les envois que les règles gardent muets ([`crate::routes::envois_refuses`]).
+    /// `refuses` : les envois que les règles gardent muets ([`crate::routes::refuses`]).
     pub fn de(doc: &Document, solo: &Solo, refuses: &HashSet<(Id, Id)>) -> Self {
         let main = doc.stems.iter().rfind(|s| s.name == "Main").map_or(Id([0; 16]), |s| s.id);
         let a = Arbre::de(doc, main);
@@ -180,6 +182,7 @@ impl Ecoute {
             sans_direct: Ids::new(),
             silencieux: Ids::new(),
             coupes: HashSet::new(),
+            sous_un_muet: Ids::new(),
             gardes,
             tenus,
         };
@@ -198,9 +201,13 @@ impl Ecoute {
         let direct = |o: &Objet| racines.contains(&o.id) || chemin.contains(&o.id);
         let muet = |r: &Rang| !direct(r.objet) && (r.objet.is_muted || muets.contains(&r.stem));
         let tait = |r: &Rang| muet(r) || (!direct(r.objet) && !e.entendus.contains(&r.objet.id) && !zone.contains(&r.objet.id));
-        let mut ouverts = vec![false; a.rangs.len()];
+        let (mut ouverts, mut sous) = (vec![false; a.rangs.len()], vec![false; a.rangs.len()]);
         for (i, r) in a.rangs.iter().enumerate() {
             let o = r.objet;
+            sous[i] = r.parent.is_some_and(|p| sous[p] || muet(&a.rangs[p]));
+            if sous[i] {
+                e.sous_un_muet.insert(o.id);
+            }
             ouverts[i] = !o.is_infinite
                 && match &o.kind {
                     Genre::Groupe(_) => chemin.contains(&o.id) && !o.loop_enabled,

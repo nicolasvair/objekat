@@ -40,8 +40,15 @@ pub struct Reglages {
 pub struct Montage {
     /// Le nœud, et son rang dans le plan s'il en vient : il en prend les effets, les courbes et l'empreinte.
     pub noeuds: Vec<(OPNode, Option<usize>)>,
-    /// Le rang de l'envoi dans le plan, puis d'où il part et où il va ici.
-    pub envois: Vec<(usize, usize, usize)>,
+    pub envois: Vec<Trajet>,
+}
+
+/// Un envoi du plan, d'où il part et où il va ici. `entree` : l'effet de l'arrivée qui le lit comme clé, ou zéro.
+pub struct Trajet {
+    pub rang: usize,
+    pub de: usize,
+    pub vers: usize,
+    pub entree: i32,
 }
 
 impl Montage {
@@ -50,7 +57,12 @@ impl Montage {
         let cle = |i: usize| 2 * (i as i32 + 1);
         Self {
             noeuds: plan.noeuds.iter().enumerate().map(|(i, n)| (OPNode { key: cle(i), ..n.op }, Some(i))).collect(),
-            envois: plan.envois.iter().enumerate().map(|(k, e)| (k, e.de, e.vers)).collect(),
+            envois: plan
+                .envois
+                .iter()
+                .enumerate()
+                .map(|(rang, e)| Trajet { rang, de: e.de, vers: e.vers, entree: e.cle })
+                .collect(),
         }
     }
 
@@ -150,7 +162,7 @@ impl Listes {
 
     fn effet(&mut self, e: &Effet) -> OPFx {
         // Des nombres et des adresses : zéro est une valeur pour chacun.
-        let mut f = OPFx { host: -1, ..unsafe { std::mem::zeroed() } };
+        let mut f = OPFx { host: -1, key: e.cle, ..unsafe { std::mem::zeroed() } };
         if !matches!(e.sorte, Sorte::Plugin(_)) {
             (f.curves, f.num_curves) = self.courbes(&e.courbes);
         }
@@ -211,7 +223,7 @@ impl Listes {
     fn de(plan: &Plan, m: &Montage, frequence: f64) -> Self {
         let mut l = Self { frequence, ..Self::default() };
         l.noeuds = m.noeuds.iter().map(|&(op, rang)| l.noeud(plan, op, rang)).collect();
-        for &(rang, de, vers) in &m.envois {
+        for &Trajet { rang, de, vers, entree } in &m.envois {
             let e = &plan.envois[rang];
             let (curve, _) = l.courbes(&e.courbe);
             let op = OPSend {
@@ -222,7 +234,7 @@ impl Listes {
                 curve,
                 mark: e.repere,
                 bare: i32::from(e.nu),
-                key: 0,
+                key: entree,
                 _pad: 0,
                 print: e.empreinte,
             };

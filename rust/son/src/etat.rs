@@ -2,11 +2,11 @@
 //! anneaux, l'autre les relit sans jamais attendre.
 
 use crate::effets::Sorte;
-use crate::graphe::{Anneau, Graphe, Montage, Reglages};
+use crate::graphe::{Anneau, Graphe, Montage, Reglages, Trajet};
 use crate::horloge::Horloge;
 use crate::plan::{GROUPE, MAIN, NOTES, Nom, Plan, op_vide};
 use moteur::api::OPNode;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Un nœud qui lit un anneau.
@@ -38,6 +38,18 @@ fn cle_du_noeud(numero: i32) -> i32 {
 /// Un bus peut lire plusieurs étages : un lecteur pour chacun.
 fn cle_du_lecteur(numero: i32, etage: usize) -> i32 {
     2 * ((1 << 28) + numero + etage as i32 * (1 << 24))
+}
+
+/// Le lecteur de la clé que `de` donne à `vers` : le même tant que ces deux-là sont là, quels que soient les autres.
+fn cle_de_cote(de: i32, vers: i32, etage: usize, pris: &mut HashSet<i32>) -> i32 {
+    let m = (1 << 29) - 1;
+    let mut h = (((de as u64) << 32) | vers as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^= h >> 32;
+    let mut k = (h.wrapping_mul(8).wrapping_add(etage as u64) & m) as i32;
+    while !pris.insert(k) {
+        k = (k + 8) & m as i32;
+    }
+    (1 << 30) + 2 * k
 }
 
 fn cle_de_la_paire(k: usize) -> i32 {
@@ -174,7 +186,7 @@ impl Etat {
                 recoit[rangs[i]][parent] = rangs[parent] != rangs[i];
             }
         }
-        for e in plan.envois.iter().filter(|e| rangs[e.de] != rangs[e.vers]) {
+        for e in plan.envois.iter().filter(|e| e.cle == 0 && rangs[e.de] != rangs[e.vers]) {
             recoit[rangs[e.de]][e.vers] = true;
         }
 
@@ -195,15 +207,25 @@ impl Etat {
             let (t, parent) = (rangs[i], usize::try_from(x.op.parent));
             m[t].noeuds[places[t][i]].0.parent = parent.map_or(-1, |p| places[t][p] as i32);
         }
-        for (k, e) in plan.envois.iter().enumerate() {
-            let t = rangs[e.de];
-            m[t].envois.push((k, places[t][e.de], places[t][e.vers]));
+        // Une clé calculée par un étage pour un effet d'un autre : un double la dépose dans son anneau à elle, un lecteur la relit.
+        let (mut liens, mut pris) = (vec![], HashSet::new());
+        for (rang, e) in plan.envois.iter().enumerate() {
+            let (t, v) = (rangs[e.de], rangs[e.vers]);
+            if e.cle == 0 || t == v {
+                m[t].envois.push(Trajet { rang, de: places[t][e.de], vers: places[t][e.vers], entree: e.cle });
+                continue;
+            }
+            let depose = m[t].ajouter(double(GROUPE, numeros[e.vers]), None);
+            m[t].envois.push(Trajet { rang, de: places[t][e.de], vers: depose, entree: 0 });
+            let cle = cle_de_cote(numeros[e.de], numeros[e.vers], t, &mut pris);
+            let lit = m[v].ajouter(OPNode { key: cle, ..op_vide(LECTEUR, -1) }, None);
+            m[v].envois.push(Trajet { rang, de: lit, vers: places[v][e.vers], entree: e.cle });
+            liens.push(Lien { ecrit: (t, depose), lit: (v, lit) });
         }
         for m in m[..n].iter_mut().filter(|m| m.noeuds.iter().all(|(op, _)| op.kind != MAIN)) {
             m.ajouter(OPNode { key: cle_du_lecteur(0, 0), ..op_vide(MAIN, -1) }, None); // un moteur veut une sortie
         }
 
-        let mut liens = vec![];
         let mut relier = |i: usize, t: usize, vers: usize, parent: usize| {
             let lecteur = OPNode { key: cle_du_lecteur(numeros[i], t), ..op_vide(LECTEUR, parent as i32) };
             liens.push(Lien { ecrit: (t, places[t][i]), lit: (vers, m[vers].ajouter(lecteur, None)) });

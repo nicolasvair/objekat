@@ -409,11 +409,22 @@ pub fn routes(doc: &Document) -> Vec<Route> {
     out
 }
 
-/// Les envois gardés dans le projet mais sans son, de qui vers quel aux.
-pub fn envois_refuses(doc: &Document) -> HashSet<(Id, Id)> {
-    let (monde, routes) = (Monde::de(doc), routes(doc));
-    let plan = monde.plan(&routes);
-    plan.refus.keys().map(|i| &routes[*i]).filter(|r| r.plugin.is_none()).map(|r| (r.source, r.hote)).collect()
+/// Ce que le projet garde, mais sans son : des envois, de qui vers quel aux, et les clés de ces plugins.
+pub fn refuses(doc: &Document) -> (HashSet<(Id, Id)>, HashSet<Id>) {
+    let routes = routes(doc);
+    if routes.is_empty() {
+        return Default::default();
+    }
+    let monde = Monde::de(doc);
+    let (mut envois, mut cles) = (HashSet::new(), HashSet::new());
+    for i in monde.plan(&routes).refus.into_keys() {
+        let r = &routes[i];
+        match r.plugin {
+            Some(p) => _ = cles.insert(p),
+            None => _ = envois.insert((r.source, r.hote)),
+        }
+    }
+    (envois, cles)
 }
 
 // Ce qu'un geste fait aux envois et aux clés

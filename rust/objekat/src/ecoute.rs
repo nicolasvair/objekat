@@ -63,11 +63,12 @@ pub struct Ecoute {
 
 /// Le document tel qu'on l'entend : un solo est posé sur la copie, jamais dans le projet.
 pub fn entendu(mut doc: Document, solo: &Solo) -> (Document, Contexte) {
-    let mut c = Contexte { refuses: routes::envois_refuses(&doc), ..Default::default() };
+    let (refuses, cles_refusees) = routes::refuses(&doc);
+    let mut c = Contexte { refuses, cles_refusees, ..Default::default() };
     if !solo.rien() {
         let e = solo::Ecoute::de(&doc, solo, &c.refuses);
         e.poser(&mut doc, &mut c.refuses);
-        (c.sous_solo, c.sans_direct) = (e.actif, e.sans_direct);
+        (c.sous_solo, c.sans_direct, c.cles_coupees) = (e.actif, e.sans_direct, e.sous_un_muet);
     }
     (doc, c)
 }

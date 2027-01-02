@@ -89,6 +89,8 @@ pub struct EnvoiPose {
     pub repere: i32,
     /// Ni fenêtre ni niveau : le nœud suivant les porte.
     pub nu: bool,
+    /// Zéro, ou la clé qu'il porte à un effet de l'hôte ([`Effet::cle`]).
+    pub cle: i32,
     /// Voir [`crate::empreinte`].
     pub empreinte: u64,
 }
@@ -120,6 +122,10 @@ pub type Instances = Box<dyn Fn(&Plugin, bool) -> Option<Ouverte> + Send>;
 pub struct Contexte {
     /// Les envois que les règles refusent (`edition::routes`) : gardés dans le document, sans son.
     pub refuses: HashSet<(Id, Id)>,
+    /// Les plugins dont la clé est refusée.
+    pub cles_refusees: HashSet<Id>,
+    /// Sous un solo, ceux qui ne donnent plus leur clé : un groupe muet les contient.
+    pub cles_coupees: HashSet<Id>,
     /// Un solo agit : les mutes et les envois sont déjà décidés, objet par objet.
     pub sous_solo: bool,
     /// Entendus par leurs seuls envois.
@@ -150,6 +156,9 @@ pub(crate) struct Construction<'a> {
     joues: HashSet<Id>,
     sur_des_objets: HashSet<Id>,
     objets: HashMap<Id, usize>,
+    stems: HashMap<Id, usize>,
+    /// La source de chaque clé, par son numéro moins un.
+    cles: Vec<Id>,
     attente: Vec<Attente>,
     /// L'objet en cours, et d'où comptent ses courbes.
     pub(crate) objet: Option<&'a Objet>,
@@ -289,6 +298,8 @@ impl Plan {
             joues: HashSet::new(),
             sur_des_objets: HashSet::new(),
             objets: HashMap::new(),
+            stems: HashMap::new(),
+            cles: vec![],
             attente: vec![],
             objet: None,
             origine: 0.0,
@@ -323,7 +334,9 @@ impl Plan {
                 c.plan.noeuds[moi].op.muted = 1;
             }
         }
+        c.stems = stems;
         c.poser_les_envois();
+        c.poser_les_cles();
         c.laisser_sonner();
         c.plan.laisses = c.laisses;
         empreinte::poser(&mut c.plan);
@@ -349,6 +362,13 @@ impl<'a> Construction<'a> {
     pub(crate) fn repere(&mut self, aux: Id) -> i32 {
         let suivant = self.reperes.len() as i32 + 1;
         *self.reperes.entry(aux).or_insert(suivant)
+    }
+
+    /// Le numéro de sa clé, s'il en lit une.
+    pub(crate) fn cle(&mut self, p: &Plugin) -> i32 {
+        let Some(k) = p.sidechain.as_ref().filter(|_| !self.contexte.cles_refusees.contains(&p.id)) else { return 0 };
+        self.cles.push(k.source_id);
+        self.cles.len() as i32
     }
 
     pub(crate) fn bac_allume(&self, lien: Id) -> bool {
@@ -597,7 +617,7 @@ impl<'a> Construction<'a> {
             n
         });
         let repere = repere.unwrap_or(0);
-        let envoi = EnvoiPose { de: moi, vers: 0, prise, niveau: e.level_db, courbe, repere, nu: false, empreinte: 0 };
+        let envoi = EnvoiPose { de: moi, vers: 0, prise, niveau: e.level_db, courbe, repere, nu: false, cle: 0, empreinte: 0 };
         self.attente.push(Attente { envoi, vers: e.aux_id, suit, noeud });
     }
 
@@ -613,6 +633,41 @@ impl<'a> Construction<'a> {
             let vers = self.trajet(aux, a);
             let e = self.plan.envois.last().expect("posé à l'instant");
             sorties[e.de].push(vers);
+        }
+    }
+
+    /// Une clé est un envoi à 0 dB, après le fader de sa source, vers l'entrée latérale d'un effet. Un groupe muet au-dessus de la source la
+    /// coupe ; un groupe que le solo écarte seulement, non.
+    fn poser_les_cles(&mut self) {
+        if self.cles.is_empty() {
+            return;
+        }
+        let mut sorties: Vec<Vec<usize>> = vec![vec![]; self.plan.noeuds.len()];
+        self.plan.envois.iter().for_each(|e| sorties[e.de].push(e.vers));
+        for hote in 0..self.plan.noeuds.len() {
+            let mut effets = std::mem::take(&mut self.plan.noeuds[hote].effets);
+            effets::avec_cle(&mut effets, &mut |cle| {
+                let id = self.cles[*cle as usize - 1];
+                let la = self.objets.get(&id).or_else(|| self.stems.get(&id)).copied();
+                let donne = |i: &usize| !matches!(self.plan.noeuds[*i].op.kind, AUX | MAIN);
+                let Some(de) = la.filter(donne).filter(|i| !self.atteint(&sorties, hote, *i)) else { return *cle = 0 };
+                let au_dessus = std::iter::successors(self.parent(de), |i| self.parent(*i)).map(|i| &self.plan.noeuds[i].op);
+                let coupee = self.contexte.cles_coupees.contains(&id)
+                    || (!self.contexte.sous_solo && au_dessus.take_while(|g| g.kind == GROUPE).any(|g| g.muted == 1));
+                sorties[de].push(hote);
+                self.plan.envois.push(EnvoiPose {
+                    de,
+                    vers: hote,
+                    prise: APRES_FADER,
+                    niveau: if coupee { -100.0 } else { 0.0 },
+                    courbe: None,
+                    repere: 0,
+                    nu: false,
+                    cle: *cle,
+                    empreinte: 0,
+                });
+            });
+            self.plan.noeuds[hote].effets = effets;
         }
     }
 

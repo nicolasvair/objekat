@@ -91,7 +91,7 @@ pub fn all() -> Vec<Command<Session>> {
 /// Les listes sont triées : deux lectures du même état donnent les mêmes octets.
 fn dire(s: &mut Session) -> Answer {
     let doc = &s.project.doc;
-    let e = Ecoute::de(doc, &s.solo, &routes::envois_refuses(doc));
+    let e = Ecoute::de(doc, &s.solo, &routes::refuses(doc).0);
     let liste = |ids: &HashSet<Id>| -> Value {
         let mut v: Vec<Id> = ids.iter().copied().collect();
         v.sort();

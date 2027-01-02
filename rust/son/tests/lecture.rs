@@ -442,6 +442,43 @@ fn garni(d: &Dossier) -> Document {
     document(items)
 }
 
+/// Un compresseur mené par `source`.
+fn mene(i: u32, source: u32) -> Value {
+    let mut c = effet(i, "compressor", "threshold=\"0.01\" ratio=\"0.95\" attack=\"1\" release=\"40\"");
+    c["sidechain"] = json!({"sourceID": nom(source)});
+    c
+}
+
+/// Des clés dans tous les sens : d'un objet, d'un stem à l'autre, de ce qui a du retard vers ce qui n'en a pas, depuis une branche.
+fn a_cles(d: &Dossier) -> Document {
+    let mut items: Vec<Value> = (1..6).map(|i| clip(d, i, 0.17 * f64::from(i), 1.1)).collect();
+    items[0]["plugins"] = json!([mene(1101, 2), mene(1102, 3)]);
+    items[1]["plugins"] = json!([effet(1103, "latencyTester", "time=\"0.0213\"")]);
+    items[2]["stemID"] = json!(nom(STEM));
+    items[2]["plugins"] = json!([effet(1104, "latencyTester", "time=\"0.004\""), mene(1105, 4), mene(1106, 4)]);
+    let voies = json!({"voices": [[mene(1108, STEM)], [effet(1109, "latencyTester", "time=\"0.007\"")]]});
+    items[4]["plugins"] =
+        json!([{"id": nom(1107), "name": "//", "manufacturer": "", "identifier": "", "formatName": "", "rack": voies}]);
+    document(items)
+}
+
+#[test]
+fn keys_play_like_in_an_export() {
+    let d = Dossier::neuf("cles");
+    let (doc, n) = (a_cles(&d), 90_000);
+    let voulu = exporte(&doc, 0, n);
+    let mut sans = doc.clone();
+    sans.items.iter_mut().for_each(|o| {
+        std::sync::Arc::make_mut(o).plugins.iter_mut().for_each(|p| p.sidechain = None);
+    });
+    assert!(ecart(&exporte(&sans, 0, n), &voulu) > 0.01, "the keys are heard");
+    for bloc in [64, 1024] {
+        pareils(&Banc::neuf(bloc, &doc).jouer(0.0, n), &voulu, &format!("block {bloc}"));
+    }
+    // D'un étage à l'autre, par un anneau.
+    assert!(ecart(&Banc::sur(64, 1, true, &doc).jouer(0.0, n), &voulu) < 1e-5);
+}
+
 #[test]
 fn plugins_play_like_in_an_export() {
     let d = Dossier::neuf("plugins");
@@ -475,7 +512,8 @@ fn plugins_edited_while_they_play() {
     for k in 0..600 {
         let (o, f) = (&mut items[hasard(5) as usize], f64::from(200 + hasard(5000)));
         let la = o["plugins"].as_array().unwrap().len() as u32;
-        match hasard(7) {
+        match hasard(8) {
+            6 if la < 4 => o["plugins"].as_array_mut().unwrap().push(mene(3000 + k, 1 + hasard(5))),
             0 if la < 4 => {
                 let (quoi, etat) = match hasard(4) {
                     0 => ("latencyTester", format!("time=\"{}\"", f / 400_000.0)),
@@ -512,6 +550,13 @@ fn plugins_edited_while_they_play() {
     b.l.boucler(None);
     b.l.arreter();
     b.tourner(16384);
-    pareils(&b.jouer(0.0, 100_000), &exporte(&document(items), 0, 100_000), "after the edits");
+    // Un compresseur garde son enveloppe d'un arrêt à l'autre : au bit près, sans eux.
+    let doc = document(items.clone());
+    assert!(ecart(&b.jouer(0.0, 100_000), &exporte(&doc, 0, 100_000)) < 1e-2, "with the keys");
+    items.iter_mut().for_each(|o| o["plugins"].as_array_mut().unwrap().retain(|p| p["identifier"] != "compressor"));
+    let doc = document(items);
+    b.suivre(&doc);
+    b.finir();
+    pareils(&b.jouer(0.0, 100_000), &exporte(&doc, 0, 100_000), "after the edits");
     assert_eq!(DEMANDES.load(Relaxed), 0, "the card's thread asked for memory");
 }

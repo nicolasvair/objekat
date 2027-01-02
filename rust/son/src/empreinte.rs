@@ -102,6 +102,9 @@ pub fn poser(plan: &mut Plan) {
         let rang = if e.prise == AU_REPERE { reperes.take_while(|r| *r != e.repere).count() } else { 0 };
         let mut h = Empreinte::default();
         h.mettre((plan.noeuds[e.vers].nom, e.prise, rang, e.nu));
+        if e.cle > 0 {
+            h.mettre(plan.noeuds[e.de].nom);
+        }
         plan.envois[k].empreinte = h.finish();
     }
 }
