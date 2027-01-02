@@ -5,10 +5,12 @@ pub mod aimant;
 pub mod allure;
 pub mod arbre;
 pub mod bords;
+pub mod bus;
 pub mod copie;
 pub mod coupe;
 pub mod croises;
 pub mod eclate;
+pub mod envois;
 pub mod groupes;
 pub mod historique;
 pub mod lacher;
@@ -21,6 +23,7 @@ pub mod recouvre;
 pub mod reglages;
 pub mod reperes;
 pub mod reunir;
+pub mod routes;
 pub mod selection;
 pub mod tempo;
 pub mod temps;
@@ -77,6 +80,9 @@ pub enum Refus {
     ReunirAccord,
     /// La même chose en collant dans un autre projet (M-MID-44).
     CollerAccord,
+    /// M-MIX-05
+    StemDUnEnfant,
+    StemDUneImage,
     EclaterBoucle,
     EclaterCoupes,
     EclaterLignes,
@@ -147,6 +153,8 @@ impl fmt::Display for Refus {
             Self::ReunirImpossible => f.write_str("a looping object, an infinite bus, a consolidated group, an open session, an ARA source or a render under way prevents the join"),
             Self::ReunirAccord => f.write_str("an MPE clip that follows the tuning reference cannot be joined to one that does not yet"),
             Self::CollerAccord => f.write_str("an MPE clip that follows the tuning reference cannot be pasted into another project yet"),
+            Self::StemDUnEnfant => f.write_str("an object in a group follows its group's stem"),
+            Self::StemDUneImage => f.write_str("a picture has no stem"),
             Self::EclaterBoucle => f.write_str("a looping object cannot be exploded"),
             Self::EclaterCoupes => f.write_str("'cuts' must be strictly increasing and strictly inside the object"),
             Self::EclaterLignes => {

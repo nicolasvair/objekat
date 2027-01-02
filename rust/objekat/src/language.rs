@@ -37,6 +37,28 @@ pub enum Text {
     AlreadyOpenInfo,
     MarkerRowDefault,
     MarkerRow,
+    LoopTitle,
+    LoopInfo,
+    LostTitle,
+    LostInfo,
+    LineSend,
+    LineKey,
+    SendUnknown,
+    SendNotAux,
+    SendSelf,
+    SendDescends,
+    SendStem,
+    SendAncestor,
+    SendOutOfStem,
+    SendCycle,
+    KeyAux,
+    RetargetNoSend,
+    RetargetExists,
+    RetargetSame,
+    StemChild,
+    StemPicture,
+    SendPaste,
+    RefusalTitle,
 }
 
 /// Le texte, ses `%1`, `%2`… remplacés.
@@ -102,6 +124,64 @@ pub fn say(language: &str, text: Text, values: &[&str]) -> String {
             "%1 sends aimed at an aux that is not in the copy: they were removed, with their plugins and their curves.",
             "%1 envíos apuntaban a un aux que no está en la copia: se quitaron, con sus plugins y sus curvas.",
         ],
+        Text::LoopTitle => ["Ce geste ferme une boucle", "This gesture closes a loop", "Este gesto cierra un bucle"],
+        Text::LoopInfo => [
+            "Couper un envoi l’éteint sans le supprimer. Couper une clé la retire. Annuler le geste remet tout en place.",
+            "Cutting a send turns it off without deleting it. Cutting a key removes it. Taking the gesture back restores everything.",
+            "Cortar un envío lo apaga sin eliminarlo. Cortar una clave la quita. Anular el gesto lo deja todo como estaba.",
+        ],
+        Text::LostTitle => {
+            ["Ce geste rend un envoi impossible", "This gesture makes a send impossible", "Este gesto hace imposible un envío"]
+        }
+        Text::LostInfo => [
+            "L’envoi restera dans le projet, éteint. Il ne se rallumera pas tout seul.",
+            "The send will stay in the project, turned off. It will not turn back on by itself.",
+            "El envío se quedará en el proyecto, apagado. No se volverá a encender solo.",
+        ],
+        Text::LineSend => ["Envoi : %1 → %2 (%3)", "Send: %1 → %2 (%3)", "Envío: %1 → %2 (%3)"],
+        Text::LineKey => ["Clé : %1 → %2, sur %3", "Key: %1 → %2, on %3", "Clave: %1 → %2, en %3"],
+        Text::SendUnknown => {
+            ["l'émetteur ou l'aux n'existe plus", "the sender or the aux no longer exists", "el emisor o el aux ya no existe"]
+        }
+        Text::SendNotAux => ["la cible n'est pas un aux", "the target is not an aux", "el destino no es un aux"],
+        Text::SendSelf => {
+            ["un objet ne s'envoie pas à lui-même", "an object does not send to itself", "un objeto no se envía a sí mismo"]
+        }
+        Text::SendDescends => [
+            "cet aux ne peut pas envoyer dans un groupe de son niveau (boucle)",
+            "this aux cannot send into a group at its own level (loop)",
+            "este aux no puede enviar a un grupo de su nivel (bucle)",
+        ],
+        Text::SendStem => {
+            ["un stem ou le Main ne peut pas envoyer", "a stem or the Main cannot send", "un stem o el Main no puede enviar"]
+        }
+        Text::SendAncestor => ["ce groupe contient l'aux", "this group contains the aux", "este grupo contiene el aux"],
+        Text::SendOutOfStem => {
+            ["l'aux appartient à un autre stem", "the aux belongs to another stem", "el aux pertenece a otro stem"]
+        }
+        Text::SendCycle => [
+            "il boucle avec un autre envoi ou une clé",
+            "it would loop with another send or key",
+            "formaría un bucle con otro envío o una clave",
+        ],
+        Text::KeyAux => ["un aux ne peut pas être une source", "an aux cannot be a source", "un aux no puede ser una fuente"],
+        Text::RetargetNoSend => ["cet envoi n'existe pas", "there is no such send", "ese envío no existe"],
+        Text::RetargetExists => {
+            ["un envoi vers cet aux existe déjà", "a send to this aux already exists", "ya existe un envío hacia este aux"]
+        }
+        Text::RetargetSame => ["il va déjà vers cet aux", "it already goes to this aux", "ya va hacia ese aux"],
+        Text::StemChild => [
+            "Un objet dans un groupe suit le stem de son groupe.",
+            "An object in a group follows its group's stem.",
+            "Un objeto dentro de un grupo sigue el stem de su grupo.",
+        ],
+        Text::StemPicture => ["Une image n'a pas de stem.", "A picture has no stem.", "Una imagen no tiene stem."],
+        Text::SendPaste => [
+            "Aucun des envois copiés ne peut aller sur cette sélection.",
+            "None of the copied sends can go onto this selection.",
+            "Ninguno de los envíos copiados puede ir en esta selección.",
+        ],
+        Text::RefusalTitle => ["Geste refusé", "Gesture refused", "Gesto rechazado"],
         Text::AlreadyOpen => ["Fichier déjà ouvert", "File Already Open", "Archivo ya abierto"],
         Text::AlreadyOpenInfo => [
             "Ce fichier est déjà ouvert dans un autre onglet.",
@@ -159,12 +239,34 @@ mod tests {
             (Text::StemInfo, "stem.choose.info"),
             (Text::JoinTitle, "timejoin.question.title"),
             (Text::JoinInfo, "timejoin.question.info"),
+            (Text::LoopTitle, "routes.loop.title"),
+            (Text::LoopInfo, "routes.loop.info"),
+            (Text::LostTitle, "routes.lost.title"),
+            (Text::LostInfo, "routes.lost.info"),
+            (Text::LineSend, "routes.line.send"),
+            (Text::LineKey, "routes.line.key"),
+            (Text::SendUnknown, "send.reason.unknown"),
+            (Text::SendNotAux, "send.reason.hostNotAux"),
+            (Text::SendSelf, "send.reason.selfSource"),
+            (Text::SendDescends, "send.reason.auxDescends"),
+            (Text::SendStem, "send.reason.stemSource"),
+            (Text::SendAncestor, "send.reason.ancestorSource"),
+            (Text::SendOutOfStem, "send.reason.outOfStem"),
+            (Text::SendCycle, "send.reason.cycle"),
+            (Text::KeyAux, "plugin.sidechain.reason.auxSource"),
+            (Text::RetargetNoSend, "send.retarget.noSend"),
+            (Text::RetargetExists, "send.retarget.exists"),
+            (Text::RetargetSame, "send.retarget.same"),
+            (Text::StemChild, "refusal.stem.child"),
+            (Text::StemPicture, "refusal.stem.picture"),
+            (Text::SendPaste, "refusal.sendPaste"),
+            (Text::RefusalTitle, "refusal.title"),
         ];
         for (text, key) in texts {
             for language in SUPPORTED {
                 let there = all["strings"][key]["localizations"][language]["stringUnit"]["value"].as_str().unwrap();
-                let there = there.replace("%1$@", "%1").replace("%2$@", "%2").replace("%@", "%1");
-                assert_eq!(say(language, text, &["%1", "%2"]), there, "{key} {language}");
+                let there = there.replace("%1$@", "%1").replace("%2$@", "%2").replace("%3$@", "%3").replace("%@", "%1");
+                assert_eq!(say(language, text, &["%1", "%2", "%3"]), there, "{key} {language}");
             }
         }
     }

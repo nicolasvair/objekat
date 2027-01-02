@@ -12,7 +12,7 @@ from aller_retour import App, FIX, diff, normal
 
 G, SON, INFINI, NOTES = ("000000%02X-0000-4000-8000-0000000000%02X" % (n, n) for n in (0x67, 0x64, 0x6C, 0x66))
 TIRAGES = int(os.environ.get("TIRAGES", 60))
-NEUFS = {"marker_lane.create": "lane", "marker.add": "marker", "object.add_marker": "marker", "comment.create": "comment"}
+NEUFS = {"aux.create": "id", "stem.add": "id", "marker_lane.create": "lane", "marker.add": "marker", "object.add_marker": "marker", "comment.create": "comment"}
 VITE = [{"at": 0, "bpm": 90}, {"at": 8, "bpm": 180}, {"at": 8, "bpm": 60}]
 
 
@@ -323,6 +323,51 @@ def marques():
         yield "marques au hasard %d" % graine, "complet", gestes + annuler
 
 
+def envois():
+    """Les stems, les aux, les envois, et les routes qu'un geste rend impossibles."""
+    S, MIDI, KICK, AUX, INST, IMAGE, B, VIDE = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("64", "66", "68", "05", "69", "6A", "6D", "6B")); INCONNU = "000000EE-0000-4000-8000-0000000000EE"
+    MAIN, VOIX = ("0000000%d-0000-4000-8000-00000000000%d" % (n, n) for n in (1, 2)); P1, P2, REPERE = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("6E", "6F", "76"))
+    st = lambda c, **p: ("stem." + c, p); e = lambda c, i, a=AUX, **p: ("send." + c, dict(id=i, aux=a, **p)); aux = lambda a, b, **p: ("aux.create", dict(start=a, end=b, **p)); pris = lambda *i: ("selection.set", dict(ids=list(i)))
+    liste = lambda i: ("send.list", dict(id=i)); qui = lambda i: ("send.candidates", dict(id=i)); tous = [("aux.list", {})] + [liste(i) for i in (S, B, KICK, G, AUX)]; annuler = [("edit.undo", {})] * 5 + [("edit.redo", {})] * 5; cartes = ("send.selection", {})
+    choix = lambda i, *a, **p: ("send.select", dict(id=i, auxes=list(a), **p)); stems = ("stem.list", {}); groupe = lambda *i: ("group.create", dict(ids=list(i)))
+    yield "stems", "complet", [stems, st("add", name="Or"), st("add", name="", format="mono", color_index=12), st("add", name="x", format="quad"), st("add"), st("add", name="y", color_index=-2), stems, st("rename", id="$1", name="Argent"), st("rename", id="$1", name="Argent"), st("rename", id=MAIN, name="Tout"), st("rename", id=INCONNU, name="a"), st("rename", id="$1", name="  "),
+        st("recolor", id="$1", color_index=4), st("recolor", id="$1", color_index=9), st("recolor", id="$1", color_hex="#12ab9F"), st("recolor", id="$1", color_hex="rouge"), st("recolor", id="$1"), st("recolor", id="$1", color_index=4), st("recolor", id=MAIN, color_hex="010203"), st("move", id="$1", index=1), st("move", id="$1", index=1), st("move", id="$1", index=3), st("move", id="$1", index=0), st("move", id="$1", index=4), st("move", id=MAIN, index=1), stems,
+        st("mute", id="$1"), st("mute", id="$1"), st("mute", id="$1", muted=False), st("mute", id=MAIN), st("mute", id=MAIN, muted=False), st("set_gain", id="$1", db=3), st("set_output", id="$1", output="3-4"), st("set_output", id="$1", output="none"), st("set_output", id="$1", output="main"), st("set_output", id="$1", output="2-3"), st("set_output", id="$1", output="x"), st("set_output", id=MAIN, output="main"), st("set_output", id=MAIN, output="1-2"), st("set_output", id=MAIN, output="5-6"),
+        st("route_to_main", id="$1", on=False), st("route_to_main", id="$1", on=True), st("route_to_main", id=VOIX, on=False), st("route_to_main", id=VOIX, on=True), st("route_to_main", id=MAIN, on=False), stems, st("remove", id=MAIN), st("remove", id="$1"), st("remove", id="$1"), st("remove", id=VOIX), stems] + annuler + [stems]
+    yield "stems, objets", "complet", [st("assign", stem=VOIX, ids=[B, INST]), st("assign", stem=VOIX, ids=[B]), st("assign", stem=MAIN, ids=[S, B]), st("assign", stem=VOIX, ids=[G]), st("assign", stem=VOIX, ids=[KICK]), st("assign", stem=VOIX, ids=[IMAGE]), st("assign", stem=VOIX, ids=[IMAGE, B]), st("assign", stem=VOIX, ids=[KICK, B]), st("assign", stem=VOIX, ids=[]), st("assign", stem=INCONNU, ids=[B]), st("assign", stem=VOIX, ids=[INCONNU]), st("assign", stem=MAIN), pris(B, G), st("assign", stem=MAIN), stems] + annuler + [stems]
+    for projet in ("complet", "format-56"):
+        yield "envois, lire " + projet, projet, tous[:3] + [liste(INCONNU), qui(S), qui(AUX), qui(INCONNU), aux(1, 6, lane=20), aux(5, 9), aux(4, 4), aux(5, 2), aux(-3, 2, lane=21), aux(9.5, 11, lane=-2), aux(20, 22, lane=1), ("aux.list", {}), qui(S), qui("$1"), liste(S), liste("$1"), pris(S), ("debug.selection_send_scope", {})] + annuler
+    place = lambda i, a=AUX, **p: e("set_position", i, a, **p)
+    yield "envois, créer", "complet", [aux(0, 12, lane=20), aux(0, 12, lane=21), e("create", INST, "$1"), e("create", INST, "$1"), e("create", INST, "$2", position="input"), e("create", S, "$1", position="chain", index=1), e("create", S, "$2", after_plugin=P2), e("create", S, INCONNU), e("create", INCONNU), e("create", IMAGE), e("create", S, KICK), e("create", AUX), e("create", "$1", "$2"), e("create", "$2", "$1"), e("create", "$2", "$2"), e("create", KICK), e("create", G), e("create", B, "$1", follows_mix=False), e("create", B),
+        e("create", MIDI, "$1", position="pre_fader"), e("create", MIDI, "$1", position="post_fader")] + tous + [qui("$1"), qui("$2"), e("set_level", S, db=-3), e("set_level", S, db=99), e("set_level", S, db=-99), e("set_level", S, db=-20), e("set_level", INST, db=-3), e("set_level", INST), e("set_level", "$2", "$1", db=-3), e("enable", S, enabled=False), e("enable", S, enabled=False), e("enable", S, enabled=True), e("enable", B, enabled=True), e("enable", "$2", "$1", enabled=True), e("enable", MIDI, enabled=True), e("enable", MIDI, "$1", enabled=False),
+        e("remove", S), e("remove", S), e("remove", B), e("remove", INCONNU)] + tous + annuler
+    yield "envois, place", "complet", [aux(0, 12, lane=20), e("create", S, "$1")] + [place(S, **p) for p in (dict(position="input"), dict(position="end"), dict(position="chain", index=0), dict(position="chain", index=2), dict(position="chain", index=99), dict(position="chain", index=-4), dict(position="chain"), dict(before_plugin=P1), dict(after_plugin=P1), dict(after_plugin=REPERE), dict(before_plugin=P1, after_plugin=P2), dict(before_plugin=INCONNU), dict(before_plugin="x"), dict(position="input", before_plugin=P1), dict(position="chain", after_plugin=P2), dict(position="pre_fader"), dict(position="post_fader"), dict(follows_mix=False), dict(follows_mix=True), dict(position="milieu"), dict(), dict(position="input", follows_mix=False))] + [
+        place(S, "$1", before_plugin=P2), liste(S), place(S, before_plugin=P2), liste(S), place(S, "$1", after_plugin=P2), liste(S), place(B, position="end"), place(INST, position="end"), liste(S)] + annuler
+    vers = lambda i, a, b: ("send.retarget", dict(id=i, aux=a, to=b))
+    yield "envois, viser", "complet", [aux(0, 12, lane=20), aux(0, 12, lane=21), choix(S, AUX), vers(S, AUX, "$1"), cartes, vers(S, AUX, "$1"), vers(S, "$1", "$1"), vers(S, "$1", KICK), vers(S, "$1", INCONNU), e("create", S, "$2"), vers(S, "$1", "$2"), e("create", "$1", "$2"), e("create", "$2", AUX), vers("$2", AUX, "$1"), vers("$1", "$2", AUX), vers("$1", AUX, "$1"), vers(INCONNU, AUX, "$1"), vers(B, AUX, "$1"), liste(S), liste(B)] + annuler
+    niv = lambda d, a=AUX, **p: ("send.adjust_level", dict(aux=a, db=d, **p))
+    yield "envois, sélection", "complet", [aux(0, 12, lane=20), aux(0, 12, lane=21), aux(1, 11, lane=22), pris(S, B, KICK, IMAGE), niv(3), niv(-6, "$1"), niv(70, "$1"), niv(-5, "$1"), niv(100, "$1"), niv(3, KICK), niv(3, INCONNU), niv(2, ids=[S]), niv(2, ids=[INCONNU]), ("selection.get", {}), niv(0), e("reset_level", S), e("reset_level", S), e("reset_level", KICK), e("reset_level", INCONNU), e("reset_level", S, INCONNU), ("selection.get", {}), pris(S, B, KICK, IMAGE), niv(66, "$2"), ("send.reset_selected", {}), ("send.reset_selected", {}),
+        cartes, ("send.copy", {}), ("send.paste", {}), ("send.remove_selected", {}), e("create", S), e("create", S, "$1"), e("create", S, "$2", position="chain", index=2), e("create", S, "$3", position="input"), choix(S, AUX), cartes, choix(S, "$2", mode="range"), choix(S, AUX, mode="toggle"), choix(S, "$3", mode="add"), choix(S, AUX, "$1", mode="toggle"), choix(S, mode="range"), choix(S, AUX, mode="x"), choix(S, INCONNU), choix(B, AUX), choix(B, AUX, mode="add"), choix(INST, AUX), choix(S), cartes, choix(S, "$2", AUX), ("send.copy", {}), cartes,
+        pris(B, G), ("send.paste", {}), liste(B), liste(G), ("send.paste", dict(ids=[KICK, IMAGE, "$1", AUX])), ("send.paste", dict(ids=[])), ("send.paste", dict(ids=[INCONNU])), ("clipboard.copy", {}), cartes, choix(S, "$2", AUX), ("send.remove_selected", {}), cartes, choix(S, "$1"), ("send.deselect", {}), cartes, liste(S), ("edit.undo", {}), liste(S)] + annuler
+    boucle = [aux(0, 12, lane=20), aux(0, 12, lane=21), e("create", INST, "$1"), e("create", "$1", "$2"), e("create", "$2", AUX)]
+    for politique in ("ask", "assume_yes", "assume_no"):
+        for reponse in ({}, dict(cut_routes=True), dict(cut_routes=False)):
+            dire = [("app.set_dialog_policy", dict(policy=politique)), ("app.dialogs", dict(clear=True))]; fin = tous + [("app.dialogs", dict(clear=True))] + annuler + tous + [("app.set_dialog_policy", dict(policy="ask"))]; nom = "routes coupées %s %s" % (politique, reponse.get("cut_routes")); st2 = lambda c, **p: ("stem." + c, dict(p, **reponse))
+            yield nom + ", stem", "complet", dire + boucle + [e("create", S), st2("assign", stem=VOIX, ids=["$1"]), liste(INST), st2("assign", stem=VOIX, ids=[INST]), st2("assign", stem=VOIX, ids=[AUX]), ("edit.undo", {}), ("edit.redo", {})] + fin
+            yield nom + ", groupe", "complet", dire + boucle + [("group.create", dict(ids=[INST, "$1"], **reponse)), ("group.create", dict(ids=[S, AUX], **reponse)), liste(S)] + fin
+            yield nom + ", supprimer", "complet", dire + boucle + [("object.delete", dict(ids=["$1"], **reponse)), liste(INST), ("object.delete", dict(ids=[INST], **reponse)), ("edit.undo", {}), ("edit.undo", {}), liste(INST), ("edit.redo", {})] + fin
+            yield nom + ", suite", "complet", dire + boucle + [("batch", dict(commands=[{"cmd": "stem.assign", "params": dict(stem=VOIX, ids=["$1"])}, {"cmd": "object.move", "params": dict(id=INST, start=10)}], **reponse)), ("batch", dict(commands=[{"cmd": "stem.assign", "params": dict(stem=VOIX, ids=[AUX])}, {"cmd": "object.move", "params": dict(id=INCONNU, start=10)}], **reponse))] + fin
+    for graine in range(TIRAGES):
+        r = random.Random(7300 + graine); objets = [S, B, KICK, MIDI, INST, G, VIDE, IMAGE]; auxes = ["$1", "$2", "$3", AUX]; lieux = ["$4", VOIX, MAIN]; a = lambda: r.choice(auxes); o = lambda: r.choice(objets + auxes); db = lambda: round(r.uniform(-70, 15), 2)
+        ou = lambda: r.choice([{}, dict(position="input"), dict(position="end"), dict(position="chain", index=r.randint(0, 6)), dict(before_plugin=P2), dict(after_plugin=P1), dict(follows_mix=r.random() < .5)])
+        gestes = [("group.expand", dict(id=G, expanded=True))] + [aux(r.randint(0, 3), r.randint(5, 14), lane=20 + i) for i in range(3)] + [st("add", name="Or")]; coupe = lambda: dict(cut_routes=r.random() < .7)
+        for _ in range(30):
+            gestes.append(r.choice([lambda: e("create", o(), a(), **ou()), lambda: e("create", o(), a(), **ou()), lambda: e("create", r.choice(auxes), a()), lambda: e("set_level", o(), a(), db=db()), lambda: e("enable", o(), a(), enabled=r.random() < .6), lambda: place(o(), a(), **ou()), lambda: vers(o(), a(), a()), lambda: e("remove", o(), a()), lambda: pris(*r.sample(objets + auxes, r.randint(1, 4))), lambda: niv(db() / 4, a()), lambda: e("reset_level", o(), a()),
+                lambda: choix(S, *r.sample(auxes, r.randint(1, 2)), mode=r.choice(["replace", "add", "toggle", "range"])), lambda: ("send.copy", {}), lambda: ("send.paste", {}), lambda: st("assign", stem=r.choice(lieux), ids=r.sample([S, B, INST, G] + auxes, r.randint(1, 2)), **coupe()), lambda: st("move", id=r.choice(lieux[:2]), index=r.randint(1, 2)), lambda: st("remove", id="$4", **coupe()) if r.random() < .2 else stems, lambda: ("edit.undo", {})])())
+            if gestes[-1][0] == "edit.undo": gestes += [pris(), ("send.deselect", {})]
+        yield "envois au hasard %d" % graine, "complet", gestes + tous + annuler
+
+
 def suites():
     temps = [-1, 0, 2.25, 8.5, 30]
     un_tempo = [("project.set_tempo", dict(bpm=b)) for b in (90, 90, 97.123456, 5, 900, 0, "x")]
@@ -357,7 +402,7 @@ def suites():
     yield from reglages()
     yield from coupes()
     yield from groupes()
-    yield from zones(); yield from reunions(); yield from lachers(); yield from collages(); yield from marques()
+    yield from zones(); yield from reunions(); yield from lachers(); yield from collages(); yield from marques(); yield from envois()
 
 
 def ranger(x):
@@ -376,6 +421,12 @@ def sans_reperes(x):
 def bac_perdu(projet):
     """Un plugin nomme un bac que le projet n'a pas."""
     texte = json.dumps(projet["items"]); return bool(set(re.findall(r'"linkID": "([^"]+)"', texte)) - {b["id"] for b in projet.get("fxLinks", [])})
+
+
+def touche_deux_fois(x):
+    """Coller un envoi dont la cible garde le souvenir d'une courbe : l'app Swift le note une deuxième fois."""
+    for v in x.values() if isinstance(x, dict) else x if isinstance(x, list) else (): touche_deux_fois(v)
+    if isinstance(x, dict) and "automationTouch" in x: x["automationTouch"] = [p for i, p in enumerate(x["automationTouch"]) if p not in x["automationTouch"][:i]]
 
 
 def trop_long(objets): return any(max(o.get("fadeIn", 0), o.get("fadeOut", 0)) > o["duration"] + 1e-9 or trop_long(o["kind"].get("children") or []) for o in objets)
@@ -397,7 +448,7 @@ def main():
                 for _ in range(app.ask("tab.list")["count"] - 1): app.ask("tab.close", discard=True)
                 ici = "%s/s%d" % (app.home, n); os.makedirs(ici); shutil.copy("%s/%s.objekat" % (FIX, projet), ici + "/a.objekat")
                 app.ask("project.new"); app.ask("project.open", path=ici + "/a.objekat", repair_plugin_ids=False); app.ask("selection.clear")       # l'app Swift garde la zone et le point d'insertion du projet d'avant
-            faux = 0; rien = seuls = False; poses = {swift: [], rust: []}
+            faux = 0; avant = None; rien = seuls = False; poses = {swift: [], rust: []}
             garde = False; perdu = {}
             for i, (cmd, p) in enumerate(suite):
                 garde |= "keep" in p or cmd in ("timesel.group", "timesel.copy", "timesel.cut")
@@ -411,6 +462,9 @@ def main():
                     if cmd == "transport.state": [r.pop(k) for k in ("playhead", *(("cursor", "displayed", "position") if "hasard" in nom or "coller" in nom else ()))]      # elle oublie d'amener la tête au curseur après un blanc inséré, et déplace le curseur en retard
                     if "coller" in nom and isinstance(r.get("caret"), dict): r["caret"].pop("time", None)          # le même retard
                     r.pop("engine_loop", None)
+                    if "envois" in nom: touche_deux_fois(fait)
+                    if cmd == "app.dialogs": r = {"dialogs": [{k: v for k, v in x.items() if k != "at"} for x in r["dialogs"] if i > 1]}      # ce que l'ouverture a dit
+                    if cmd == "debug.selection_send_scope": [r.pop(k, None) for k in ("new_ms", "reference_ms", "parents_checked")]
                     if "selection" in r: r["selection"] = [x for x in r["selection"] if x in la]                 # l'app Swift garde ceux qu'une annulation a enlevés
                     if cmd == "group.create" and "no group created" in r.get("error", ""):                       # fait, mais caché dans un groupe fermé : elle ne le retrouve pas
                         r = dict(id=app.ask("selection.get")["ids"][0], members=len(json.loads(vrai)["ids"])); poses[app].append(r["id"])
@@ -433,6 +487,8 @@ def main():
                 # Seize écarts voulus, où la suite s'arrête : ce pas vide ; ce collage de commentaires seuls ; un clip MIDI coupé par la zone, dans un groupe, qui arrive ouvert dans l'autre projet ; les commentaires sélectionnés, qu'elle lâche si un objet sélectionné part avec la zone coupée ; le côté Image, l'éditeur ou la séquence d'un objet coupé, qu'elle oublie si l'on change d'onglet avant d'annuler ; un collage plus bas que le clic, dans un groupe dont un enfant montre ses courbes ; un collage qui nomme un bac que l'annulation a retiré ; une copie d'objets disparus ; un groupe copié ouvert qu'elle replie ; un objet recouvert, puis rendu par l'annulation, qu'elle ne sélectionne plus ; une insertion qui replie au passage un groupe seul sur sa ligne ; un commentaire porté qu'elle perd avec son groupe recouvert ; l'envoi entre deux copies d'un glisser vise encore l'original (M-EDI-25) ; « copier » laisse liés les plugins d'une zone coupée en bout (M-EDI-24) ; une copie posée après celle d'un groupe ouvert change de
                 # ligne ; le reste d'un objet recouvert garde un fondu plus long que lui (M-CRB-14).
                 if cmd == "timesel.duplicate_time" and "nothing to duplicate" in b[0].get("error", "") and a[0].get("ids") and all(x.strip().startswith("/0/") for x in d): d = []      # rien ne s'est copié : elle répond l'original
+                if cmd in ("send.set_level", "send.adjust_level") and b[1] == avant: rien = True        # un niveau déjà au plus bas : elle pose un pas vide (M-EDI-26)
+                avant = b[1]
                 double = cmd in ("object.duplicate", "timesel.duplicate_time")
                 if d and (rien or cmd == "clipboard.paste" and all("/auxID: " in x or re.search(r"/children/\d+/(lane|pianoRollOpen): ", x) for x in d) or perdu.get(swift) and not perdu.get(rust) or any(c == "tab.select" for c, _ in suite[:i]) and all(re.search("/(imageSynoptics|editorLocks|midiSequences)", x) for x in d) or seuls and cmd in ("edit.undo", "edit.redo") or cmd.startswith("clipboard.") and "nothing selected" in b[0].get("error", "") or garde and cmd == "object.list" and len(a[0]["objects"]) < len(b[0]["objects"]) or p.get("alt") and all("/auxID: " in x or "/fade" in x and trop_long(a[1]["items"]) for x in d) or double and p.get("copied_plugins") == "copy" and all("/plugins/" in x or "/fxLinks" in x for x in d) or double and all(re.search(r"/items/\d+/lane: ", x) for x in d)
                           or cmd == "selection.get" and suite[i - 1][0] in ("edit.undo", "edit.redo", "timesel.cut") and all(set(a[0][k]) <= set(b[0][k]) for k in ("ids", "comment_ids"))

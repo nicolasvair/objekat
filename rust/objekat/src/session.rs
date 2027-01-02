@@ -1,11 +1,12 @@
 use crate::language::{Text, say};
 use crate::projet::{Chargement, Projet, charger, id};
-use objekat_api::{Host, Jobs};
+use objekat_api::{Error, Host, Jobs, Params};
+use objekat_edition::envois;
 use objekat_edition::presse::Presse;
-use objekat_modele::Id;
 use objekat_modele::montre::Mots;
+use objekat_modele::{Document, Id};
 use serde_json::{Value, json};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -19,6 +20,33 @@ pub struct Tab {
 pub struct Clipboard {
     pub content: Presse,
     pub origin: Option<Id>,
+}
+
+pub struct Edit {
+    pub before: Document,
+    /// Modifié depuis le dernier enregistrement, déjà avant elle.
+    pub modified: bool,
+    pub tab: Id,
+    /// La réponse donnée d'avance à « couper ou reprendre ? ».
+    pub cut_routes: Option<bool>,
+}
+
+/// Les envois choisis dans l'inspecteur, et ceux qu'on a copiés. Ils appartiennent à l'écran, pas au projet.
+#[derive(Default)]
+pub struct SendSelection {
+    pub sender: Option<Id>,
+    pub auxes: HashSet<Id>,
+    pub copied: Vec<envois::Copie>,
+    /// Le projet d'où ils viennent, tant que son onglet le tient encore.
+    pub origin: Option<Id>,
+    /// La dernière copie faite était celle-là.
+    pub last: bool,
+}
+
+impl SendSelection {
+    pub fn clear(&mut self) {
+        (self.sender, self.auxes) = (None, HashSet::new());
+    }
 }
 
 /// Ce que les commandes pilotent.
@@ -39,6 +67,9 @@ pub struct Session {
     pub last_load: Option<Chargement>,
     pub clipboard: Option<Clipboard>,
     in_batch: bool,
+    /// Ce qu'il faut pour reprendre la commande en cours.
+    pub edit: Option<Edit>,
+    pub sends: SendSelection,
 }
 
 impl Host for Session {
@@ -55,6 +86,19 @@ impl Host for Session {
     fn batch_ends(&mut self) {
         self.in_batch = false;
         self.project.historique.fermer(&self.project.doc);
+    }
+
+    fn edit_begins(&mut self, p: &Params) {
+        if !self.in_batch {
+            self.project.historique.commencer();
+            let cut_routes = p.0.get("cut_routes").and_then(Value::as_bool);
+            self.edit =
+                Some(Edit { before: self.project.doc.clone(), modified: self.project.modifie, tab: self.tab(), cut_routes });
+        }
+    }
+
+    fn edit_ends(&mut self, failed: bool) -> Result<(), Error> {
+        if self.in_batch { Ok(()) } else { crate::cables::regler(self, failed) }
     }
 }
 
@@ -74,6 +118,8 @@ impl Session {
             last_load: None,
             clipboard: None,
             in_batch: false,
+            edit: None,
+            sends: SendSelection::default(),
         }
     }
 
@@ -86,7 +132,7 @@ impl Session {
         self.record(title, info, "reported");
     }
 
-    fn record(&mut self, title: Text, info: String, answer: &str) {
+    pub fn record(&mut self, title: Text, info: String, answer: &str) {
         if self.dialogs.len() == 100 {
             self.dialogs.pop_front();
         }
@@ -127,6 +173,7 @@ impl Session {
         }
         let left = std::mem::replace(&mut self.project, shown);
         self.tabs[self.active].parked = Some(left);
+        self.sends.clear();
         self.active = i;
     }
 
@@ -148,6 +195,7 @@ impl Session {
 
     pub fn keep_copy(&mut self, content: Presse) {
         self.clipboard = Some(Clipboard { content, origin: Some(self.tab()) });
+        self.sends.last = false;
     }
 
     /// Lit un projet sans toucher à celui qui est ouvert.
@@ -169,6 +217,9 @@ impl Session {
         if let Some(c) = self.clipboard.as_mut().filter(|c| c.origin == Some(here)) {
             c.origin = None;
         }
+        self.sends.clear();
+        self.sends.origin.take_if(|o| *o == here);
+        crate::cables::eteindre_les_impossibles(self);
         if self.project.plus_recent.is_some() {
             self.notify(Text::NewerTitle, say(self.language, Text::NewerInfo, &[&self.project.nom]));
         }

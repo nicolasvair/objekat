@@ -27,6 +27,9 @@ pub struct Historique {
     geste: Option<Geste>,
     /// Plusieurs commandes pour un seul pas (`batch`).
     lot: Option<Lot>,
+    /// Les pas posés depuis [`Self::commencer`], et ce qu'ils ont empêché de refaire.
+    poses: usize,
+    ecartes: Vec<Pas>,
 }
 
 struct Geste {
@@ -67,7 +70,31 @@ impl Historique {
             self.faits.pop_front();
         }
         self.faits.push_back(Pas { doc: depart.clone(), boucle: None });
-        self.refaits.clear();
+        self.poses += 1;
+        self.ecartes.append(&mut self.refaits);
+    }
+
+    fn retirer(&mut self) {
+        self.faits.pop_back();
+        self.poses = self.poses.saturating_sub(1);
+    }
+
+    /// Ce qui suit pourra être repris en entier par [`Self::reprendre`].
+    pub fn commencer(&mut self) {
+        self.poses = 0;
+        self.ecartes.clear();
+    }
+
+    /// Comme si rien ne s'était passé depuis [`Self::commencer`], où le document était `avant`.
+    pub fn reprendre(&mut self, doc: &mut Document, boucle: &mut Boucle, avant: Document) {
+        self.geste = None;
+        for _ in 0..take(&mut self.poses) {
+            if let Some(b) = self.faits.pop_back().and_then(|p| p.boucle) {
+                *boucle = b;
+            }
+        }
+        self.refaits.append(&mut self.ecartes);
+        *doc = restaurer(doc, avant);
     }
 
     /// Un geste fini. Rend faux, et ne pose aucun pas, s'il ne change rien.
@@ -120,7 +147,7 @@ impl Historique {
             geste.refaits = self.refaits.clone();
             self.poser(&geste.depart);
         } else if revenu && geste.pose && self.lot.is_none() {
-            self.faits.pop_back();
+            self.retirer();
             self.refaits = take(&mut geste.refaits);
         }
         geste.pose = !revenu;
@@ -144,7 +171,7 @@ impl Historique {
     pub fn fermer(&mut self, doc: &Document) {
         self.geste = None;
         if let Some(lot) = self.lot.take().filter(|l| l.pose && meme(&l.depart, doc)) {
-            self.faits.pop_back();
+            self.retirer();
             self.refaits = lot.refaits;
         }
     }

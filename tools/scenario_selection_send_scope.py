@@ -179,6 +179,8 @@ def around(label, mutate, selection=None, undo=True):
 
 
 print("mutations")
+# The row of an infinite bus takes nothing else.
+free_rows = lambda: sorted(set(range(6, 13)) - {o[k] for o in objects() for k in ("lane", "display_lane") if o["id"] == auxes[3]})
 cur_aux = lambda: [o for o in objects() if o["kind"] == "aux"]
 top_clips = lambda: [o["id"] for o in objects() if o["kind"] == "clip" and not o["parent"]]
 
@@ -187,7 +189,7 @@ for rep in range(3):
     a = rnd.choice(auxes[:3])
     around("move aux in time #%d" % rep, lambda a=a: c.send("object.move", {"id": a, "start": float(rnd.randint(0, 20))}))
     # an aux moves to another lane
-    around("move aux to another lane #%d" % rep, lambda a=a: c.send("object.move", {"id": a, "lane": rnd.randint(6, 12)}))
+    around("move aux to another lane #%d" % rep, lambda a=a: c.send("object.move", {"id": a, "lane": rnd.choice(free_rows())}))
 
 around("assign a sender to a stem", lambda: c.send("stem.assign", {"stem": drums, "ids": rnd.sample(top_clips(), 12)}))
 around("assign an aux to the FX stem", lambda: c.send("stem.assign", {"stem": fx, "ids": [auxes[0]]}))
@@ -202,7 +204,7 @@ made = {}
 
 
 def create_group():
-    made["g"] = c.send("group.create", {"ids": members()})["id"]
+    made["g"] = c.send("group.create", {"ids": members(), "stem": fx})["id"]
 
 
 around("group.create", create_group)

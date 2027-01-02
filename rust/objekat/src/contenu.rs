@@ -4,6 +4,7 @@ use crate::commands::{Answer, done, identifiant};
 use crate::projet::Projet;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
+use objekat_edition::bus::Sortie;
 use objekat_modele::courbes::{Commentaire, Marqueur};
 use objekat_modele::montre::{self, Ligne};
 use objekat_modele::{Genre, Id, Objet, Plugin, Stem};
@@ -253,25 +254,20 @@ fn stems(s: &mut Session, _: &R, _: &Params) -> Answer {
     let main = doc.stems.first().map(|s| s.id);
     let montrer = |stem: &Stem| {
         let est_main = Some(stem.id) == main;
-        let paire = if est_main { Some(stem.output_pair.unwrap_or(0)) } else { stem.output_pair.filter(|_| !stem.route_to_main) };
-        let sortie = match paire {
-            Some(k) => format!("{}-{}", 2 * k + 1, 2 * k + 2),
-            None if stem.route_to_main => "main".into(),
-            None => "none".into(),
-        };
+        let sortie = Sortie::de(stem, est_main);
         json!({
             "id": stem.id.to_string(),
             "name": stem.name,
             "is_main": est_main,
             "format": stem.format.mot(),
             "color_index": stem.color_index,
-            "color_hex": stem.color_hex.map(|c| format!("#{c:06X}")),
+            "color_hex": crate::stems::couleur(stem.color_hex),
             "muted": stem.muted,
             "route_to_main": stem.route_to_main,
-            "output": sortie,
+            "output": sortie.mot(),
             "output_absent": false, // pas de carte ouverte avant le lot 3
             "latency": stem.latency.unwrap_or(512),
-            "own_latency": paire.is_some(),
+            "own_latency": matches!(sortie, Sortie::Paire(_)),
             "plugin_count": stem.plugins.iter().filter(|p| p.channel_pick.is_none()).count(),
         })
     };

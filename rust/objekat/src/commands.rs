@@ -5,7 +5,7 @@ use crate::contenu::{self, raison};
 use crate::language::{Text, say};
 use crate::projet::{Chargement, Echec, Projet, fichier_choisi};
 use crate::session::Session;
-use crate::{commentaires, gestes, groupes, lacher, marques, objets, onglets, places, presse, temps};
+use crate::{commentaires, envois, gestes, groupes, lacher, marques, objets, onglets, places, presse, stems, temps};
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
 use objekat_modele::document::{FORMAT, Grille};
 use objekat_modele::{Id, doublons, montre, notice};
@@ -183,6 +183,8 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(marques::all());
     all.extend(commentaires::all());
     all.extend(onglets::all());
+    all.extend(stems::all());
+    all.extend(envois::all());
     all
 }
 
@@ -231,6 +233,7 @@ fn dialogs(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
 
 fn new_project(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
     s.project = Projet::vide(s.language);
+    s.sends.clear();
     // Ce qu'on avait copié dans cet onglet part avec son projet.
     let here = s.tab();
     s.clipboard.take_if(|c| c.origin == Some(here));

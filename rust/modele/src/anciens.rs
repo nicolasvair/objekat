@@ -296,7 +296,7 @@ pub fn oublier_les_aux_partis(doc: &mut Document) {
 }
 
 /// Retire à toute profondeur les repères des aux que `part` désigne.
-fn retirer_reperes(chaine: &mut Liste<Plugin>, part: &dyn Fn(Id) -> bool) {
+pub fn retirer_reperes(chaine: &mut Liste<Plugin>, part: &dyn Fn(Id) -> bool) {
     chaine.garder(|p| !p.send_marker.as_ref().is_some_and(|m| part(m.aux_id)));
     chaine.iter_mut().flat_map(|p| p.series_mut()).for_each(|s| retirer_reperes(s, part));
 }

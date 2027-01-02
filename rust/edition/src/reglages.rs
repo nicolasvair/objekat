@@ -14,7 +14,7 @@ pub const GAIN: std::ops::RangeInclusive<f32> = -96.0..=40.0;
 const MEMOIRE: usize = 8;
 
 /// Le dernier réglage touché passe en tête : c'est lui que la bande d'automation propose. Ce n'est pas un pas d'annulation.
-fn toucher(o: &mut Objet, p: Parametre) {
+pub(crate) fn toucher(o: &mut Objet, p: Parametre) {
     if o.automation_touch.first().is_some_and(|c| c.parametre() == p) {
         return;
     }
@@ -205,7 +205,8 @@ pub fn renommer(doc: &Document, id: Id, nom: &str, mots: &Mots) -> Result<Docume
         d.name = nom;
     }
     let montre = doc.trouver(id).map(|o| mots.nom_montre(o, doc.record_inputs.as_ref())).unwrap_or_default();
-    suivre_le_nom(&mut doc, &cibles, montre.trim());
+    let renommes: Vec<(Id, String)> = cibles.iter().map(|id| (*id, montre.clone())).collect();
+    suivre_les_noms(&mut doc, &renommes);
     Ok(doc)
 }
 
@@ -225,21 +226,25 @@ pub fn renommer_tous(doc: &Document, ids: &[Id], nom: &str, mots: &Mots) -> Resu
     Ok((doc, ordre))
 }
 
-/// Les FX links nés de ces objets, et que personne n'a nommés, prennent ce nom ; un numéro les distingue des autres.
-fn suivre_le_nom(doc: &mut Document, sources: &[Id], nom: &str) {
-    let suit = |l: &objekat_modele::objet::Lien| !l.user_named && l.name_source_id.is_some_and(|s| sources.contains(&s));
-    if nom.is_empty() || !doc.fx_links.iter().any(suit) {
+/// Les FX links nés de ce qui change de nom, et que personne n'a nommés, prennent le nouveau ; un numéro les distingue des autres.
+pub(crate) fn suivre_les_noms(doc: &mut Document, renommes: &[(Id, String)]) {
+    let neuf = |l: &objekat_modele::objet::Lien| {
+        let source = l.name_source_id.filter(|_| !l.user_named)?;
+        renommes.iter().find(|(id, nom)| *id == source && !nom.trim().is_empty()).map(|(_, nom)| nom.trim())
+    };
+    if !doc.fx_links.iter().any(|l| neuf(l).is_some()) {
         return;
     }
     let utiles = liens_du_projet(doc);
     let mut pris: HashSet<String> =
-        doc.fx_links.iter().filter(|l| utiles.contains(&l.id) && !suit(l)).map(|l| l.name.clone()).collect();
-    for l in doc.fx_links.iter_mut().filter(|l| suit(l)) {
-        let neuf = nom_libre(nom, &pris);
+        doc.fx_links.iter().filter(|l| utiles.contains(&l.id) && neuf(l).is_none()).map(|l| l.name.clone()).collect();
+    for l in doc.fx_links.iter_mut() {
+        let Some(nom) = neuf(l) else { continue };
+        let nom = nom_libre(nom, &pris);
         if utiles.contains(&l.id) {
-            pris.insert(neuf.clone());
+            pris.insert(nom.clone());
         }
-        l.name = neuf;
+        l.name = nom;
     }
 }
 

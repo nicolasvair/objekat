@@ -9,8 +9,8 @@ use objekat_edition::objets::{self, Place};
 use objekat_edition::reperes::{self, Marque};
 use objekat_edition::zone::Zone;
 use objekat_edition::{
-    Atelier, Refus, Selection, allure, arbre, coupe, eclate, groupes, lacher, midi, place, presse, recouvre, reglages, reunir,
-    tempo, temps, zone,
+    Atelier, Refus, Selection, allure, arbre, bus, coupe, eclate, envois, groupes, lacher, midi, place, presse, recouvre,
+    reglages, reunir, routes, tempo, temps, zone,
 };
 use objekat_modele::document::Grille;
 use objekat_modele::montre::{self, Mots};
@@ -669,6 +669,7 @@ fn verifier(d: &Document, geste: &str) {
         }
     });
     d.parcourir(&mut |o| assert!(o.sends.iter().all(|s| aux.contains(&s.aux_id)), "{geste} : un envoi dans le vide"));
+    assert!(routes::juger(None, d).coupes.is_empty(), "{geste} : un envoi impossible");
     let mut notes = HashSet::new();
     for (_, c) in montre::commentaires(d) {
         assert!(notes.insert(c.id) && c.duration > 1e-6, "{geste} : le commentaire {:?}", c.id);
@@ -703,7 +704,7 @@ fn a_thousand_gestures_keep_the_project_sound() {
             d.parcourir(&mut |o| tous.push(o.id));
             let Some(qui) = (!tous.is_empty()).then(|| tous[hasard(tous.len() as u64) as usize]) else { break };
             let (t, ligne, duree) = (hasard(14000) as f64 / 1000.0 - 1.0, hasard(5) as i64, 0.02 + hasard(5000) as f64 / 1000.0);
-            let (geste, mut suite) = (hasard(32), vec![qui]);
+            let (geste, mut suite) = (hasard(39), vec![qui]);
             let (debut, mut lignes) = (t.max(0.0), std::collections::BTreeSet::from([ligne]));
             lignes.extend((0..hasard(4) as i64).map(|i| ligne + i));
             let zone = Zone { debut, fin: debut + duree, lignes, regle: hasard(4) == 0 };
@@ -817,6 +818,40 @@ fn a_thousand_gestures_keep_the_project_sound() {
                     };
                     a.doc = fait.unwrap_or(a.doc);
                 }
+                31..=37 => {
+                    suite.clear();
+                    let aux: Vec<Id> = envois::les_aux(&a.doc).iter().map(|o| o.id).collect();
+                    let stem = a.doc.stems[hasard(a.doc.stems.len() as u64) as usize].id;
+                    let (neuf, vers) = ((a.ids)(), a.doc.stems.len() as u64);
+                    match (geste, aux.get(hasard(1 + aux.len() as u64) as usize)) {
+                        (31, _) => a.doc = bus::ajouter(&a.doc, neuf, "Or", ligne, objekat_modele::document::Largeur::Stereo),
+                        (32, _) => a.doc = bus::deplacer(&a.doc, stem, hasard(vers) as usize),
+                        (33, _) if hasard(3) == 0 => a.doc = bus::enlever(&a.doc, stem),
+                        (33 | 34, _) => a.doc = bus::affecter(&a.doc, &[qui], stem).unwrap_or(a.doc),
+                        (_, None) => {
+                            let kind = json!({"type": "aux"});
+                            let o = (*projet(json!([objet(0, 0, 0.0, 1.0, kind)])).items[0]).clone();
+                            let o = Objet { id: neuf, start_time: t, duration: duree, ..o };
+                            a.doc = objets::poser(&a.doc, o, Place::Montree(ligne)).unwrap_or(a.doc);
+                            suite = vec![neuf];
+                        }
+                        (_, Some(aux)) => {
+                            let (aux, autre) = (*aux, tous[hasard(tous.len() as u64) as usize]);
+                            let place = [envois::Place::Entree, envois::Place::Fin, envois::Place::Chaine(ligne as usize)];
+                            let place = place[hasard(3) as usize];
+                            let copies = a.doc.trouver(autre).map_or(vec![], |o| envois::copier(o, &[aux]));
+                            let ids = &mut *a.ids;
+                            arbre::modifier(&mut a.doc, qui, |o| match geste {
+                                35 if envois::envoi(o, aux).is_some() => envois::enlever(o, &[aux]),
+                                36 if !o.est_image() => copies.iter().for_each(|c| c.coller(o, false, ids)),
+                                _ => {
+                                    envois::niveau(o, aux, t as f32 * -4.0);
+                                    envois::placer(o, aux, place, ids);
+                                }
+                            });
+                        }
+                    }
+                }
                 _ => {
                     let son: Value =
                         avec(modele.clone(), json!({"id": (a.ids)().to_string(), "startTime": t, "duration": duree}));
@@ -830,7 +865,9 @@ fn a_thousand_gestures_keep_the_project_sound() {
             for id in suite {
                 recouvre::regler(&mut a, id);
             }
-            let neuf = a.finir();
+            let mut neuf = a.finir();
+            let coupes = routes::juger(Some(&d), &neuf).coupes;
+            routes::couper(&mut neuf, &coupes);
             h.faire(&mut d, neuf);
             verifier(&d, &format!("geste {geste} à {t}"));
         }

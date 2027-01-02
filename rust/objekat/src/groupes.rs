@@ -204,6 +204,7 @@ fn choisir_le_stem(s: &mut Session, p: &Params, stems: &[Id]) -> Result<Id, Erro
             Err(impossible("no group created"))
         }
         _ => {
+            s.answered(Text::StemTitle, Text::StemInfo, "", "refused");
             let noms: Vec<String> = stems.iter().map(|id| format!("{id} ({})", nom_du_stem(s, *id))).collect();
             Err(impossible(&format!(
                 "this command needs an answer, nothing was done: the objects are on several stems: pass stem, one of {}",

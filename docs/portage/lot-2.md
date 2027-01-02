@@ -126,6 +126,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | E, le lâcher d'un glisser (`debug.move_drop`, `move_infinite_block`, `move_snap`, `trim_drop`, `snap_time`) | `memes_gestes.py` : 84 suites et 4114 commandes de plus, dont 3465 au hasard, pareil hors écarts ci-dessous. Le lâcher entre dans les mille gestes au hasard. `test_lane_insertion`, `test_nested_drop_target` et la part « déplacer » de `test_zero_floor` traduits. `time_lock`, `time_signature`, `group_move_snap` et `caret_move_snap` verts. |
 | F (copier, couper, coller, onglets) | `memes_gestes.py` : 168 suites et 6821 commandes de plus, dont 4854 au hasard, pareil hors écarts ci-dessous ; essayé aussi sur 1300 suites de collages au hasard. Copier et coller entrent dans les mille gestes au hasard. `test_cross_project_import` traduit, sauf ce qui regarde les fichiers des consolidés (lot 7). `PART=1/4` joue une part des suites, pour en lancer plusieurs à la fois. |
 | G, marqueurs et commentaires | `memes_gestes.py` : 67 suites et 4983 commandes de plus, dont 4574 au hasard, pareil hors écarts ci-dessous ; essayé aussi sur 400 suites au hasard. Poser un marqueur, écrire, déplacer et rogner un commentaire entrent dans les mille gestes au hasard. `comment_as_object` et `selection_snap` verts. |
+| G, stems, aux et envois | `memes_gestes.py` : 104 suites et 4897 commandes de plus, dont 3246 au hasard, pareil hors écarts ci-dessous ; essayé aussi sur 200 suites au hasard. Portée, boucles et rangs : toute la table `bridge_scope_cases.json`. Stems, aux et envois entrent dans les mille gestes au hasard : aucun envoi impossible après un geste. `test_send_position` et `test_send_chain` traduits, sauf leur part de lecture de fichier (lot 1). `time_join_aux` et `selection_send_scope` verts. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
 
@@ -216,6 +217,16 @@ une zone qui coupe le début d'une prise en boucle relisait la séquence au lieu
 - **Refaire** rend sélectionnée une marque revenue avec lui, comme un objet ; l'app Swift l'oublie.
 - **Une région décochée à l'export, puis supprimée**, le reste si on annule ; l'app Swift l'oublie en écrivant le fichier.
 
+Écarts de l'étape G, stems, aux et envois :
+
+- **Un aux créé sur une place prise** : il gagne, comme tout ce qu'on pose (M-EDI-09) ; l'app Swift laisse les deux superposés.
+  **À corriger dans `main`.**
+- **Baisser un envoi déjà au plus bas** ne fait pas de pas (M-EDI-26) ; l'app Swift en fait un, vide. **À corriger dans `main`.**
+- **Coller un envoi** sur un objet qui se souvient de sa courbe : l'app Swift note ce souvenir deux fois.
+
+`selection_send_scope` était plus vieux que deux règles, et rouge aussi sur l'app Swift : il évite maintenant la ligne d'un infini, et dit le
+stem d'un groupe fait d'objets de plusieurs stems.
+
 À trancher plus tard : au-delà de **512 lignes**, les deux apps posent tout sur la même.
 
 À trancher plus tard : M-CRB-20 dit que chaque objet garde **50 ms** à lui hors d'un crossfade ; les deux apps en gardent 10, comme pour un
@@ -225,17 +236,20 @@ reste recouvert (M-EDI-10).
 
 Repoussés avec ce qu'ils regardent : `debug.tempo_drag` (bande de tempo), `test_drag_rise_limit`, `test_vertical_lane_snap` et les largeurs en pixels
 de `test_lane_insertion` au lot 5 ; `debug.file_drop` au lot 3, donc `move_snap_start_priority` ; `duplicate_time_infinite` et
-`audit_tempo_marks` à l'étape G (`aux.create`, `automation.set_points`) ; la part d'édition de `zone_slivers`, `tempo_map` et
+`audit_tempo_marks` à l'étape G (`automation.set_points`) ; la part d'édition de `zone_slivers`, `tempo_map` et
 `group_tempo` aussi, sans ce qu'ils lisent du moteur, d'un export ou de la bande de tempo.
 
 Repoussés au lot 5, avec les menus : `selection.context_action`, `context_click`, `click`, donc les scénarios `group_heal`, qui demande le menu, et
 `select_xfade_comments`, qui clique. À
-l'étape G : `time_join_aux` (`aux.create`) et les cas
+l'étape G : les cas
 7 à 11 de `test_speed_warp.swift` (points d'une courbe de vitesse).
 
 Repoussés depuis l'étape F : `cross_paste` demande les plugins, `cross_paste_group_offset` la lecture et un export, `tab_work` les consolidés. Un
 consolidé collé ailleurs attend le lot 7 pour savoir où sont ses fichiers ; un clip MPE qui suit la référence, le lot 5 (refusé d'ici là). Un
 dossier déplacé entre la copie et le collage n'est pas suivi par le presse-papiers.
+
+Repoussés depuis les envois : `stem.set_latency`, `stem.latency`, `stem.level` et la paire absente d'une carte au lot 3 ; `send_clipboard`, `send_follow`
+et `aux_to_aux` aux lots 3 et 4 (plugins, export) ; `test_stem_reorder` (pixels) au lot 5.
 
 Coût, API comprise, 2 501 objets (L2-6) :
 
@@ -258,6 +272,11 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Réunir | 0,5 ms | 0,7 Mo |
 | Éclater | 0,33 ms | 0,4 Mo |
 | Marqueur, commentaire : poser, déplacer | 0,07 ms au plus ; aimanté, 0,11 ms | 2,1 Mo au plus |
+| Stem : ranger un objet, renommer, ajouter | 0,25, 0,23 et 0,36 ms | 0,8 Mo au plus |
+| Aux créé | 0,29 ms | trop peu pour se voir |
+| Envoi : créer, niveau, place | 0,46, 0,45 et 0,28 ms | trop peu pour se voir |
+| Envoi : niveau de 200 objets à la fois | 3,4 ms | 11,6 Mo |
+| Déplacer, annuler, quand 200 envois sont posés | 0,28 et 0,42 ms | |
 | Copier un objet | 0,10 ms | |
 | Coller, couper un objet | 0,22 et 0,39 ms | 0,9 Mo au plus |
 | Tout copier, tout coller (1 043 objets en haut) | 7 et 85 ms ; 47 ms ailleurs | |

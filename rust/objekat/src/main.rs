@@ -1,9 +1,11 @@
 //! Objekat. Lot 1 du portage : sans fenêtre, lire et écrire un projet par l'API (docs/portage/lot-1.md).
 
 mod arguments;
+mod cables;
 mod commands;
 mod commentaires;
 mod contenu;
+mod envois;
 mod gestes;
 mod groupes;
 mod lacher;
@@ -16,6 +18,7 @@ mod presse;
 mod projet;
 mod server;
 mod session;
+mod stems;
 mod temps;
 
 use arguments::Arguments;

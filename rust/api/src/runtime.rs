@@ -189,6 +189,9 @@ impl<H: Host> Task<H> for Batch<H> {
             }
         }
         host.batch_ends();
+        if let Err(refused) = host.edit_ends(self.stop_on_error && self.first_error.is_some()) {
+            return Progress::Done(Err(refused));
+        }
         let results = std::mem::take(&mut self.results);
         Progress::Done(match self.first_error.take() {
             Some(error) if self.stop_on_error => Err(Error { details: Some(json!({"results": results})), ..error }),

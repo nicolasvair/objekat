@@ -155,11 +155,16 @@ pub fn refus(r: Refus) -> Error {
 // Annuler, refaire
 
 fn annuler(s: &mut Session, _: &R, _: &Params) -> Answer {
-    if s.project.annuler() { ou_en_est(s) } else { Err(Error::new(Code::InvalidState, "nothing to undo")) }
+    if s.project.annuler() { remis(s) } else { Err(Error::new(Code::InvalidState, "nothing to undo")) }
 }
 
 fn refaire(s: &mut Session, _: &R, _: &Params) -> Answer {
-    if s.project.refaire() { ou_en_est(s) } else { Err(Error::new(Code::InvalidState, "nothing to redo")) }
+    if s.project.refaire() { remis(s) } else { Err(Error::new(Code::InvalidState, "nothing to redo")) }
+}
+
+fn remis(s: &mut Session) -> Answer {
+    crate::cables::eteindre_les_impossibles(s);
+    ou_en_est(s)
 }
 
 fn ou_en_est(s: &Session) -> Answer {

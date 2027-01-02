@@ -69,7 +69,7 @@ pub(crate) fn ranger(doc: &mut Document, groupe: Option<Id>, mut o: Objet) {
 }
 
 /// Un groupe n'a qu'un stem, celui de tout ce qu'il contient.
-fn donner_le_stem(o: &mut Objet, stem: Option<Id>) {
+pub(crate) fn donner_le_stem(o: &mut Objet, stem: Option<Id>) {
     o.stem_id = stem;
     if let Genre::Groupe(g) = &mut o.kind {
         let autre = |e: &&mut Arc<Objet>| e.stem_id != stem || e.est_groupe();

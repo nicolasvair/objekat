@@ -348,7 +348,7 @@ fn se_lie(p: &Plugin) -> bool {
 }
 
 /// Une entrée de chaîne qui n'est pas un plugin.
-fn contenant(id: Id, nom: &str) -> Plugin {
+pub(crate) fn contenant(id: Id, nom: &str) -> Plugin {
     let texte = format!(r#"{{"id":"{id}","name":"","manufacturer":"","identifier":"","formatName":""}}"#);
     Plugin { name: nom.into(), ..objekat_modele::json::lire(&texte).expect("une entrée nue se lit") }
 }

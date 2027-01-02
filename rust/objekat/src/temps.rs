@@ -496,13 +496,15 @@ fn reunir(s: &mut Session, p: &Params, pris: Vec<Id>) -> Result<bool, Error> {
     if let Some(oui) = voulu {
         return Ok(oui);
     }
-    if s.dialog_policy == "ask" {
+    let doc = &s.project.doc;
+    let noms: Vec<String> = pris.iter().filter_map(|id| Some(s.words.nom(doc.trouver(*id)?))).collect();
+    let sans_reponse = s.dialog_policy == "ask";
+    let reponse = if sans_reponse { "refused" } else { "keep_cut" };
+    s.answered(Text::JoinTitle, Text::JoinInfo, &noms.join(", "), reponse);
+    if sans_reponse {
         let message = "this command needs an answer, nothing was done: pass join_groups: true or false";
         return Err(impossible(message).with(json!({"kind": "time_join", "objects": textes(&pris)})));
     }
-    let doc = &s.project.doc;
-    let noms: Vec<String> = pris.iter().filter_map(|id| Some(s.words.nom(doc.trouver(*id)?))).collect();
-    s.answered(Text::JoinTitle, Text::JoinInfo, &noms.join(", "), "keep_cut");
     Ok(false)
 }
 

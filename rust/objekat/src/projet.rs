@@ -210,6 +210,11 @@ impl Projet {
         fait
     }
 
+    /// La commande en cours n'a pas lieu : le projet redevient `avant`.
+    pub fn reprendre(&mut self, avant: Document) {
+        self.historique.reprendre(&mut self.doc, &mut self.reperes.boucle, avant);
+    }
+
     /// Le texte du fichier, comme il serait écrit dans `ou` ; jamais enregistré, les chemins restent absolus.
     pub fn texte(&self, ou: Option<&Path>) -> String {
         let Some(ou) = ou else { return self.doc.texte() };

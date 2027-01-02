@@ -10,6 +10,12 @@ pub trait Host: Sized + 'static {
     /// Un `batch` commence, puis finit : tout ce qu'il a fait ne demande qu'un pas d'annulation.
     fn batch_begins(&mut self) {}
     fn batch_ends(&mut self) {}
+    /// Une commande qui peut écrire commence ; celles d'un `batch` passent aussi par ici.
+    fn edit_begins(&mut self, _: &Params) {}
+    /// Elle a fini, `failed` : en erreur. Ce qu'elle a fait peut encore être refusé.
+    fn edit_ends(&mut self, _failed: bool) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// Qui pose le pas d'annulation. Publié par `help` ; `Bus` prend effet avec l'annulation, au lot 2.
@@ -80,6 +86,15 @@ impl<H: Host> Registry<H> {
     pub fn execute(&self, host: &mut H, name: &str, params: &Params) -> Result<Step<H>, Error> {
         let command =
             self.commands.get(name).ok_or_else(|| Error::new(Code::UnknownCommand, format!("unknown command: {name}")))?;
-        (command.run)(host, self, params)
+        if command.undo == Undo::None {
+            return (command.run)(host, self, params);
+        }
+        host.edit_begins(params);
+        let outcome = (command.run)(host, self, params);
+        match &outcome {
+            Ok(Step::Wait(_)) => {} // `batch` : il finit lui-même
+            outcome => host.edit_ends(outcome.is_err())?,
+        }
+        outcome
     }
 }

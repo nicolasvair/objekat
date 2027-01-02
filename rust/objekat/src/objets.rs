@@ -273,7 +273,7 @@ pub fn existants(s: &Session, p: &Params, cle: &str) -> Result<Vec<Id>, Error> {
 }
 
 /// Les objets visés : ceux qu'on nomme, sinon la sélection.
-fn cibles(s: &Session, p: &Params) -> Result<Vec<Id>, Error> {
+pub fn cibles(s: &Session, p: &Params) -> Result<Vec<Id>, Error> {
     let ids = if p.0.contains_key("ids") { existants(s, p, "ids")? } else { s.project.selection.effectifs(&s.project.doc) };
     if ids.is_empty() { Err(impossible("no target object")) } else { Ok(ids) }
 }
