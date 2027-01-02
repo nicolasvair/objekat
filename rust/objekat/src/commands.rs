@@ -192,6 +192,9 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(crate::etages::all());
     all.extend(plugins::all());
     all.extend(crate::chaines::all());
+    all.extend(crate::largeurs::all());
+    all.extend(crate::mesures::all());
+    all.extend(crate::inspection::all());
     all.extend(liens::all());
     all.extend(crate::instruments::all());
     all.extend(crate::temoins::all());

@@ -32,7 +32,7 @@ pub fn situer(c: &[Plugin], id: Id) -> Option<(Serie, usize)> {
     chez(c, Serie::Racine, id)
 }
 
-fn serie_de(p: &Plugin, n: usize) -> Serie {
+pub(crate) fn serie_de(p: &Plugin, n: usize) -> Serie {
     if p.rack.is_some() { Serie::Voie(p.id, n) } else { Serie::Bac(p.id) }
 }
 
@@ -60,7 +60,7 @@ fn sur_l_entree(c: &mut Chaine, id: Id, f: &mut dyn FnMut(&mut Plugin)) -> bool 
     })
 }
 
-fn sur_la_serie(c: &mut Chaine, s: Serie, f: &mut dyn FnMut(&mut Chaine)) {
+pub(crate) fn sur_la_serie(c: &mut Chaine, s: Serie, f: &mut dyn FnMut(&mut Chaine)) {
     match s {
         Serie::Racine => f(c),
         Serie::Voie(id, n) => _ = dans(c, &|p| p.id == id && p.rack.is_some(), n, f),
@@ -663,7 +663,7 @@ mod tests {
         assert!(transferer(&doc, (h(1), h(1)), &[n(11)], false, None, &mut ids()).is_none());
     }
 
-    /// M-PLG-20
+    /// Le membre d’un bac attaché ne le quitte pas.
     #[test]
     fn what_cannot_leave_an_attached_block_stays_in_it() {
         let (mut neuf, nom) = (ids(), crate::liens::Nom { donne: Some("x"), source: None, sinon: "FX" });

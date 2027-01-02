@@ -7,6 +7,7 @@ pub mod arbre;
 pub mod bords;
 pub mod bus;
 pub mod cadre;
+pub mod canaux;
 pub mod chaines;
 pub mod copie;
 pub mod coupe;

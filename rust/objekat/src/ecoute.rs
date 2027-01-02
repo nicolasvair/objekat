@@ -41,6 +41,7 @@ pub struct Ouverte {
 #[derive(Default)]
 pub struct Ecoute {
     pub sons: Sons,
+    pub regards: crate::mesures::Regards,
     /// Aucune : `--no-audio`.
     pub machine: Option<Box<dyn Machine>>,
     /// La même, quand elle est simulée.

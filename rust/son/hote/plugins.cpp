@@ -109,6 +109,18 @@ juce::AudioProcessor::BusesLayout relire (juce::AudioPluginInstance& p, const vo
     return l;
 }
 
+/// Les bus d'une autre largeur, s'il l'accepte. Le bus de clé n'est pas libre : certains refusent un principal mono à côté d'une clé stéréo. On
+/// l'essaie à la largeur de l'entrée, telle quelle, à celle de la sortie, puis éteinte.
+std::optional<juce::AudioProcessor::BusesLayout> variante (juce::AudioProcessor& p, int in, int out) {
+    if (p.getBusCount (true) < 1 || p.getBusCount (false) < 1) return {};
+    const auto de = [] (int n) { return juce::AudioChannelSet::canonicalChannelSet (n); };
+    auto base = p.getBusesLayout(); if (base.inputBuses.size() > 0) base.inputBuses.getReference (0) = de (in); if (base.outputBuses.size() > 0) base.outputBuses.getReference (0) = de (out);
+    if (base.inputBuses.size() < 2) { if (p.checkBusesLayoutSupported (base)) return base; return {}; }
+    const auto avec = [&] (juce::AudioChannelSet cle) { auto l = base; for (int i = 1; i < l.inputBuses.size(); ++i) { auto& b = l.inputBuses.getReference (i); if (! b.isDisabled() || cle.isDisabled()) b = cle; } return l; };
+    for (const auto& l : { avec (de (in)), base, avec (de (out)), avec (juce::AudioChannelSet::disabled()) }) if (p.checkBusesLayoutSupported (l)) return l;
+    return {};
+}
+
 // Ceux qui réécrivent leur état à leur façon, et glissent si on le leur redonne : on ne le refait plus.
 std::set<juce::String> reticents;
 
@@ -177,8 +189,15 @@ struct Voie {
     // Sans sa courbe, un effet d'Objekat reprend la valeur du projet ; un plugin externe reste où elle l'a laissé.
     ~Voie() { for (auto& a : autos) if (a.rang >= 0 && a.rang < Instance::kMenes && --i.menes[(size_t) a.rang] == 0 && i.e) i.e->poser (a.rang, i.voulu[(size_t) a.rang]); }
 
+    // Un plugin de mesure : le tempo et la position qu'on lui dit, ou sa mesure, écrits dans le son.
+    void battue (juce::AudioBuffer<float>& b) {
+        if (! ici) { b.clear(); return; }
+        const auto& q = *ici; const bool mesure = i.e->at (0) > 0.5f; const int n = b.getNumSamples();
+        juce::FloatVectorOperations::fill (b.getWritePointer (0), (float) ((mesure ? q.mesure : q.tempo) / 1000), n);
+        juce::FloatVectorOperations::fill (b.getWritePointer (1), mesure ? (float) (q.temps * 100 + q.unite) / 10000 : (float) (q.noire / 1000), n);
+    }
     void traiter (juce::AudioBuffer<float>& b, juce::MidiBuffer& m) {
-        if (i.e) { i.e->calculer (b); return; }
+        if (i.e) { if (i.e->is ("beatProbe")) battue (b); else i.e->calculer (b); return; }
         const int n = b.getNumSamples(); if (n <= i.bloc) { i.p->processBlock (b, m); return; }
         auto& un = tampons().morceau;      // « Latence complexe » a de plus gros blocs que ce qu'on lui a annoncé
         for (int k = 0; k < n; k += i.bloc) { const int l = std::min (i.bloc, n - k); juce::AudioBuffer<float> part (b.getArrayOfWritePointers(), b.getNumChannels(), k, l); un.clear(); un.addEvents (m, k, l, -k); i.p->processBlock (part, un); }
@@ -330,6 +349,21 @@ void hote_plugin_redire (void* i, int32_t reglages) {
     p->updateHostDisplay (juce::AudioProcessorListener::ChangeDetails{}.withProgramChanged (true).withParameterInfoChanged (reglages != 0));
 }
 void hote_plugin_largeur (void* i, void* qui, Octets dire) { if (auto* p = de (i).p.get()) { const auto m = largeur (p->getBusesLayout()); dire (qui, m.getData(), (int64_t) m.getSize()); } }
+/// Cette largeur-là, s'il l'accepte ; sinon rien n'est dit. Lui ne change pas.
+void hote_plugin_variante (void* i, int32_t in, int32_t out, void* qui, Octets dire) {
+    auto* p = de (i).p.get(); if (! p) return;
+    if (const auto l = variante (*p, in, out)) { const auto m = largeur (*l); dire (qui, m.getData(), (int64_t) m.getSize()); }
+}
+/// Ses bus, d'un côté : rang, canaux, allumé, allumé d'usine, nom, disposition.
+void hote_plugin_bus (void* i, int32_t entrees, void* qui, void (*dire) (void*, int32_t, int32_t, int32_t, int32_t, const char*, const char*)) {
+    auto* p = de (i).p.get(); if (! p) return;
+    for (int k = 0; k < p->getBusCount (entrees != 0); ++k) {
+        auto* b = p->getBus (entrees != 0, k); const auto nom = b->getName(), forme = b->getCurrentLayout().getDescription();
+        dire (qui, k, b->getNumberOfChannels(), b->isEnabled(), b->isEnabledByDefault(), nom.toRawUTF8(), forme.toRawUTF8());
+    }
+}
+/// Vrai si son propre interrupteur le contourne.
+int32_t hote_plugin_contourne (void* i) { auto* p = de (i).p.get(); auto* q = p ? p->getBypassParameter() : nullptr; return q && q->getValue() >= 0.5f; }
 /// Le nom et la maison qu'il se donne.
 void hote_plugin_nom (void* i, void* qui, Attribut dire) { if (auto* p = de (i).p.get()) { const auto d = p->getPluginDescription(); dire (qui, d.name.toRawUTF8(), d.manufacturerName.toRawUTF8()); } }
 /// Une autre carte : la même instance, à une autre fréquence ou un autre bloc. Plus personne ne la joue à cet instant.

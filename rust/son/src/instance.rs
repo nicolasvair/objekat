@@ -26,7 +26,12 @@ pub struct Demande {
     pub frequence: f64,
     pub bloc: usize,
     pub hors_temps: bool,
+    /// Une main le pose : en stéréo s'il l'accepte (M-LIE-08).
+    pub en_stereo: bool,
 }
+
+/// Les entrées et les sorties du bus principal.
+pub type Largeur = (i32, i32);
 
 /// Ce qu'une instance rend pour être gardé dans le projet.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -47,6 +52,17 @@ pub struct Reglage {
     pub valeur: f32,
     pub defaut: f32,
     pub texte: String,
+}
+
+/// Un des bus d'un plugin, tel qu'il est ouvert.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bus {
+    pub rang: i32,
+    pub canaux: i32,
+    pub allume: bool,
+    pub allume_d_usine: bool,
+    pub nom: String,
+    pub forme: String,
 }
 
 /// Fermée sur le fil principal quand plus personne ne la tient.
@@ -118,6 +134,19 @@ extern "C" fn noter_reglage(vers: *mut c_void, rang: i32, nom: *const c_char, va
     unsafe { &mut *vers.cast::<Vec<Reglage>>() }.push(r);
 }
 
+extern "C" fn noter_bus(
+    vers: *mut c_void,
+    rang: i32,
+    canaux: i32,
+    allume: i32,
+    d_usine: i32,
+    nom: *const c_char,
+    forme: *const c_char,
+) {
+    let b = Bus { rang, canaux, allume: allume != 0, allume_d_usine: d_usine != 0, nom: mot(nom), forme: mot(forme) };
+    unsafe { &mut *vers.cast::<Vec<Bus>>() }.push(b);
+}
+
 /// L'état d'un plugin jamais ouvert dans ce projet : sa description exacte. Rien : il n'est pas sur cette machine.
 fn decrire(d: &Demande) -> Option<Etat> {
     let (format, identifiant, nom) = (c(&d.format), c(&d.identifiant), c(&d.nom));
@@ -167,6 +196,15 @@ impl Instance {
 
     /// Ouvre un plugin de la machine, et rend l'état d'où il part. Sur le fil principal.
     pub(crate) fn externe(d: &Demande) -> Result<(Self, Etat), String> {
+        let (i, etat) = Self::externe_tel_quel(d)?;
+        if d.en_stereo && !d.instrument && i.largeur() != (2, 2) {
+            let autre = i.variante((2, 2)).and_then(|v| i.a_cette_largeur(d, &etat, &v, (2, 2)));
+            return Ok((autre.unwrap_or(i), etat));
+        }
+        Ok((i, etat))
+    }
+
+    fn externe_tel_quel(d: &Demande) -> Result<(Self, Etat), String> {
         let etat = d.etat.clone().or_else(|| decrire(d)).ok_or("this plugin is not installed")?;
         let (format, identifiant) = (c(&d.format), c(&d.identifiant));
         // Un VST3 peut en contenir plusieurs, et son fichier s'appeler autrement.
@@ -191,6 +229,46 @@ impl Instance {
             n_reglages: 0,
         };
         Ok((Self::de(&demande, None)?, etat))
+    }
+
+    /// Une autre du même plugin, dans le même état et à cette largeur ; rien s'il ne la prend pas finalement. `etat` : ce que le projet sait de
+    /// lui. Sur le fil principal.
+    pub(crate) fn a_cette_largeur(&self, d: &Demande, etat: &Etat, bus: &[u8], voulue: Largeur) -> Option<Self> {
+        let mut etat = etat.clone();
+        self.lire().noter(&mut etat, &d.identifiant);
+        etat.poser_largeur(bus);
+        let (neuve, _) = Self::externe_tel_quel(&Demande { etat: Some(etat), ..d.clone() }).ok()?;
+        (neuve.largeur() == voulue).then_some(neuve)
+    }
+
+    /// Les entrées et les sorties de son bus principal.
+    pub fn largeur(&self) -> Largeur {
+        let f = self.fiche();
+        (f.entrees_principales, f.sorties_principales)
+    }
+
+    /// Ses bus tels que l'état les garde.
+    pub(crate) fn bus(&self) -> Vec<u8> {
+        self.lire().largeur
+    }
+
+    /// Ses bus à cette autre largeur, s'il l'accepte.
+    pub(crate) fn variante(&self, (entrees, sorties): Largeur) -> Option<Vec<u8>> {
+        let mut out: Vec<u8> = vec![];
+        let dire = || unsafe { hote::hote_plugin_variante(self.ici(), entrees, sorties, (&raw mut out).cast(), noter_octets) };
+        fil::sur(dire);
+        (!out.is_empty()).then_some(out)
+    }
+
+    pub fn les_bus(&self, entrees: bool) -> Vec<Bus> {
+        let mut out: Vec<Bus> = vec![];
+        fil::sur(|| unsafe { hote::hote_plugin_bus(self.ici(), i32::from(entrees), (&raw mut out).cast(), noter_bus) });
+        out
+    }
+
+    /// Son propre interrupteur le contourne.
+    pub fn contourne(&self) -> bool {
+        self.interne.is_none() && fil::sur(|| unsafe { hote::hote_plugin_contourne(self.ici()) }) != 0
     }
 
     pub(crate) fn ici(&self) -> *mut c_void {

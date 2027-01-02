@@ -172,6 +172,11 @@ impl Monde {
         Self::finir(vus)
     }
 
+    /// Tous ses éléments, dans l'ordre du projet, les stems à la fin.
+    pub fn elements(&self) -> impl Iterator<Item = (Id, Sorte)> + '_ {
+        self.noeuds.iter().map(|n| (n.id, n.sorte))
+    }
+
     pub fn decrit(elements: &[Element]) -> Self {
         let rang: HashMap<Id, usize> = elements.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
         let noeud = |e: &Element| {

@@ -4,7 +4,7 @@
 
 pub mod cartes;
 pub mod catalogue;
-mod effets;
+pub mod effets;
 mod empreinte;
 mod etat;
 pub mod fichiers;
@@ -16,8 +16,9 @@ mod hote;
 pub mod instance;
 pub mod lecture;
 mod lieu;
-mod metre;
+pub mod metre;
 pub mod notes;
+pub mod oreille;
 pub mod plan;
 pub mod plugins;
 mod postes;

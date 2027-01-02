@@ -228,6 +228,8 @@ impl Session {
     pub fn leaves_project(&mut self) {
         self.ecoute.arreter();
         self.solo = Solo::default();
+        // Un autre projet peut tenir les mêmes plugins, à d'autres réglages.
+        self.suivi = None;
     }
 
     pub fn new(language: &'static str, records_recent: bool, address: &Path) -> Self {
@@ -356,6 +358,7 @@ impl Session {
         let result = load.resultat.as_ref().map(|o| o.envois_changes.clone()).map_err(String::clone);
         self.last_load = Some(load);
         let sends = result?;
+        self.capture(); // un réglage pas enregistré s'en va avec son projet, pas avec son plugin
         self.leaves_project();
         self.project = project.expect("an opening that succeeds gives a project");
         self.disques.oublier();

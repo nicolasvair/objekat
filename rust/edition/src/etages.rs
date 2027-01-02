@@ -17,7 +17,7 @@ pub struct Hote {
 }
 
 /// Où, dans cette chaîne.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Serie {
     Racine,
     /// Une branche d'un bloc parallèle.

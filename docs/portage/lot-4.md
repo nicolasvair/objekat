@@ -179,3 +179,19 @@ Relevé des commandes que chacun appelle. Ceux qui demandent un Audio Unit d'App
 - **Un défaut de l'app Swift**, corrigé ici seulement : porter d'un coup vers un autre objet un plugin et un membre de FX link faisait disparaître le
   second. Il reste à sa place.
 - **Jamais écouté.**
+
+### Étape E : canaux, sidechain, gains, mesures, latence
+
+- **Mêmes gestes, même projet que l'app Swift** (`memes_chaines.py`, Mac) : câbles, choix de canal, largeur d'un plugin, clé de sidechain, gains d'entrée et
+  de sortie, fenêtres verrouillées, lectures de la chaîne jouée, mêlés aux gestes des étapes C et D. Le son des clés est comparé par `meme_son.py`.
+- **Le chemin d'un plugin** : une entrée mono reçoit la gauche, la droite ou la somme ; une sortie mono va des deux côtés. Un câble dit combien de canaux il
+  porte ; changer la largeur ne recrée pas le plugin et garde ses réglages.
+- **Sidechain** : la clé est le son d'un objet ou d'un stem, alignée sur la latence. Refusée si elle ferait une boucle, avec la raison.
+- **Mesures** : crête, niveau moyen et niveau perçu (BS.1770) avant et après chaque plugin. Rien ne reste d'une lecture à l'autre.
+- **Scénarios verts sur Mac** : `bridge_latency`, `channel_picks`, `channel_width`, `fader_width`, `gain_stage`, `group_midi_proof`, `instrument_branches`,
+  `mono_fold`, `mono_parallel`, `mono_remove`, `parking_leftovers`, `plugin_expert`, `plugin_meters`, `sidechain`, `tempo_plugins P G L V`.
+- **Scénarios qui attendent un autre lot** : `cable_channels`, `crossings`, `channel_mode`, `bridge_sends` et `tempo_plugins K` (consolidation, lot 7) ; `latency_tip`, `render_smoothing`,
+  `insertion_width`, `group_type` (entrées, lot 8) ; `editor_locks` (vidéo, lot 10) ; `tempo_plugins I` (étape G) et `A` (lot 10).
+- **Un défaut trouvé et corrigé** : rouvrir un projet, ou passer à un onglet qui tient les mêmes plugins, pouvait garder un réglage jamais enregistré.
+- **Écart voulu** : au départ de la lecture, le VU oublie ce qui s'est entendu avant.
+- **Jamais écouté.**

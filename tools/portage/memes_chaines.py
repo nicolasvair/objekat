@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Les deux apps devant les mêmes gestes sur des chaînes de plugins : mêmes réponses, même projet après chacun (docs/portage/lot-4.md, étapes C et D).
+"""Les deux apps devant les mêmes gestes sur des chaînes de plugins : mêmes réponses, même projet après chacun (docs/portage/lot-4.md, étapes C à E).
 
     memes_chaines.py APP_SWIFT APP_RUST [TIRAGES] [PREMIER]
 
-Sur Mac, sans fenêtre ni vraie carte. La largeur choisie à la pose (monoFold) attend l'étape E. Effets d'Objekat, et deux instruments d'Apple. Chaque tirage part d'un projet neuf et fait des gestes au hasard, choisis dans ce
+Sur Mac, sans fenêtre ni vraie carte. Effets d'Objekat, un effet mono et deux instruments d'Apple. Chaque tirage part d'un projet neuf et fait des gestes au hasard, choisis dans ce
 que l'app Swift montre ; un identifiant tiré par l'une est celui que l'autre a tiré au même endroit. TRACE=1 : dit chaque geste.
 """
 import json, os, random, re, sys
@@ -11,7 +11,7 @@ import aller_retour
 from aller_retour import App, diff
 UUID = re.compile(r"[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}")
 ICI = os.path.dirname(os.path.abspath(__file__)); SON = os.path.normpath(ICI + "/../fixtures/bip.wav"); TRACE = os.environ.get("TRACE")
-EFFETS = ["4bandEq", "reverb", "delay", "compressor", "chorus", "lowpass"]; INSTRUMENTS = ["aumu,dls ,appl", "aumu,samp,appl"]; LIENS = float(os.environ.get("LIENS", ".5")); INTRUS = "000000EE-0000-4000-8000-0000000000EE"
+EFFETS = ["4bandEq", "reverb", "delay", "compressor", "chorus", "lowpass"]; INSTRUMENTS = ["aumu,dls ,appl", "aumu,samp,appl"]; ATTEND = ("debug.engine_chain", "debug.chain_audit", "debug.plugin_buses", "plugin.latency", "stem.latency", "plugin.channel_layouts", "plugin.set_channel_layout"); MONO = "aufx,lpas,appl"; LIENS, CANAUX = float(os.environ.get("LIENS", ".4")), float(os.environ.get("CANAUX", ".4")); INTRUS = "000000EE-0000-4000-8000-0000000000EE"
 
 
 class Deux:
@@ -33,14 +33,17 @@ class Deux:
 
     def neutre(self, x):
         def sans(v):
-            if isinstance(v, dict): return {k: sans(w) for k, w in v.items() if k not in ("colorIndex", "color_index", "sourceFile", "monoFold", "mono_fold", "path", "filePath", "modified", "name_source") and not (k == "stateXML" and isinstance(w, str) and re.search(r'<PLUGIN type="\w+"/>\s*$', w))}
+            if isinstance(v, dict): return {k: sans(w) for k, w in v.items() if k not in ("colorIndex", "color_index", "sourceFile", "instance", "path", "filePath", "modified", "name_source") and not (k == "stateXML" and isinstance(w, str) and re.search(r'<PLUGIN type="\w+"/>\s*$', w))}
             if isinstance(v, str) and "<PLUGIN" in v: return re.sub(r'muted="([0-9.]+)"', lambda m: 'muted="%d"' % (float(m[1]) >= .5), re.sub(r'"(-?[0-9.]+(?:e-?[0-9]+)?)"', lambda m: '"%.5g"' % float(m[1]), re.sub(r"\s+", " ", v)))     # le même nombre, écrit autrement
             return [sans(w) for w in v] if isinstance(v, list) else v
         return sans(x)
 
     def faire(self, cmd, **p):
         """Rend la réponse de l'app Swift, et ce qui diffère. Rien si son projet vient de se casser, pas l'autre."""
+        if cmd in ATTEND: [x.ask("wait_idle", timeout_ms=5000) for x in self.apps]
         a, b = self.apps[0].ask(cmd, **p), self.apps[1].ask(cmd, **self.traduire(p)); d = []
+        if cmd == "debug.chain_audit": a, b = (json.loads(re.sub(r"\b[0-9A-F]{8}\b(?!-)", "x", json.dumps(x))) for x in (a, b))     # des identifiants coupés
+        if a.get("locks"): a["locks"].sort(key=lambda v: self.vers.get(v["editor"], ""))     # rangés par identifiant, donc au hasard
         fa, fb = (x.ask("project.get_state") for x in self.apps)
         if not sain(fb): d.append("projet: un bac n'a plus la forme de sa définition (app Rust)")
         elif not sain(fa): return a, None
@@ -90,6 +93,7 @@ def decor(f, r):
     hotes = [un, deux, notes[0], notes[2], gm, aux, stem, boite]
     for h in hotes + [un, un, notes[0], stem, gm]:
         for _ in range(r.randint(0, 3)): f("plugin.add", host=h, identifier=r.choice(EFFETS), format="TracktionInternal")
+        if r.random() < .3: f("plugin.add", host=h, identifier=MONO)
     for h in (un, notes[0], gm, stem): f("plugin.branch", host=h, **r.choice([{}, {"series": "root", "at": 0}]))
     for h in (notes[0], gm):
         for _ in range(r.randint(1, 3)): f("instrument.add", id=h, identifier=r.choice(INSTRUMENTS))
@@ -111,6 +115,18 @@ def geste(r, deux, hotes, joueurs):
     bloc = r.choice(b) if b else (INTRUS, 1); j = r.choice(joueurs); ij = [p["id"] for p in voir(j).get("instruments") or []] or [INTRUS]
     liens = deux.apps[0].ask("fxlink.list").get("links") or []; l = r.choice(liens) if liens else {}; lk = l.get("id", INTRUS); m = [(x["host"], x["block"]) for k in liens for x in k["members"]]
     hb, bac = r.choice(m) if m else (h, INTRUS); les_def = list(feuilles(l.get("plugins") or [])) or [INTRUS]; d = r.choice(les_def); ici = {"host": hb, "block": bac}
+    if r.random() < CANAUX:
+        hc = r.choice([h, h, hb]); tous = list(feuilles(voir(hc).get("plugins") or [])) or [INTRUS]; x = r.choice(tous + tous + [INTRUS] + ij); lui = {"host": hc, "plugin": x}; db = lambda: r.choice([0, -3, 1.5, 7.126, 30, -24])
+        k = r.choice(deux.apps[0].ask("chain.cables", host=hc).get("cables") or [{"series": "root", "index": 0}]); ce = lambda c: ("chain.set_cable", dict(host=hc, series=k["series"], index=k["index"] + (r.random() < .1) * 9, choice=c))
+        cle = r.choice(hotes + [INTRUS, None]); gains = {n: db() for n in ("input", "output", "compensation") if r.random() < .6}
+        return r.choice([
+            *[lambda: ce(r.choice(["stereo", "left", "right", "sum"]))] * 6, lambda: ce("x"), lambda: ("chain.cables", dict(host=hc)), lambda: ("chain.cables", dict(host=h)),
+            *[lambda: ("plugin.add", dict(host=hc, identifier=MONO))] * 2, *[lambda: ("plugin.remove", lui)] * 2, *[lambda: ("plugin.set_mono_fold", dict(lui, fold=r.choice(["left", "right", "sum", "x"])))] * 3,
+            lambda: ("plugin.channel_layouts", lui), *[lambda: ("plugin.set_channel_layout", dict(lui, variant=r.choice(["mono", "stereo", "mono_stereo", "x"])))] * 3,
+            lambda: ("plugin.sidechain_sources", lui), *[lambda: ("plugin.set_sidechain", dict(lui, source=cle))] * 3, lambda: ("debug.plugin_buses", dict(plugin=x)),
+            lambda: ("plugin.trims", dict(plugin=x)), *[lambda: ("plugin.set_trims", dict(plugin=x, **gains))] * 2, lambda: ("plugin.nudge_trims", dict(plugin=x, delta=db())), lambda: ("plugin.loudness", dict(plugin=x)), lambda: ("plugin.gain_match", dict(plugin=x)),
+            lambda: ("debug.engine_chain", dict(id=hc)), lambda: ("debug.chain_audit", dict(host=hc)), lambda: ("debug.send_marker_audit", {}), lambda: ("plugin.latency", lui), lambda: ("stem.latency", dict(stem=hc)),
+            lambda: ("plugin.editor_lock", dict(editor=x, locked=r.random() < .7, **({"x": 3, "y": 4.5} if r.random() < .8 else {}))), lambda: ("plugin.editor_locks", {}), lambda: ("plugin.level", lui), lambda: ("debug.escape", dict(windows_open=r.random() < .5))])()
     if r.random() < LIENS:
         dans = list(feuilles(voir(hb).get("plugins") or [])) or [INTRUS]; seuls = [p["id"] for p in c if not p.get("voices") and p.get("plugins") is None] or [INTRUS]
         return r.choice([

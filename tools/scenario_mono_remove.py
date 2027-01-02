@@ -547,7 +547,7 @@ def section_E(inst):
     inst.idle()
     blk_bE = next(e for e in inst.entries(b) if e.get("is_fx_block"))
     blk_b = blk_bE["id"]
-    lpb = next(x["id"] for x in blk_bE["plugins"] if x.get("identifier") == LP)
+    lpb = next(x["id"] for x in blk_bE["plugins"] if x.get("identifier", "").rsplit("/")[-1] == LP.rsplit("/")[-1])
     inst.wait_loaded(b, lpb)
     inst.set_cable(a, 1, "sum", series="block-" + blk_a)
     rows_b = inst.cables(b, "block-" + blk_b)
@@ -559,7 +559,7 @@ def section_E(inst):
     state_before = (inst.shape(a), inst.shape(b))
     inst.send("plugin.remove", {"host": a, "plugin": next(
         x["id"] for x in next(e for e in inst.entries(a) if e.get("is_fx_block"))["plugins"]
-        if x.get("identifier") == LP)})
+        if x.get("identifier", "").rsplit("/")[-1] == LP.rsplit("/")[-1])})
     inst.idle()
     check("after: no pick on either member", inst.picks(a) == [] and inst.picks(b) == [], (inst.shape(a), inst.shape(b)))
     definition = inst.send("fxlink.get", {"link": lid})

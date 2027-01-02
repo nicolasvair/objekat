@@ -208,6 +208,13 @@ pub(crate) fn courbe(
     (!v.is_empty()).then(|| Courbe { reglage, points: v.into() })
 }
 
+/// La valeur d'une courbe à l'instant `t` de son objet.
+pub fn valeur_d_une_courbe(points: &[Point], t: f64) -> f32 {
+    let mut v: Vec<OPPoint> = points.iter().map(|p| OPPoint { t: p.t, v: p.v, c: p.c.clamp(-1.0, 1.0) }).collect();
+    v.sort_by(|a, b| a.t.total_cmp(&b.t));
+    unsafe { moteur::api::op_curve_value(v.as_ptr(), v.len() as i32, t) }
+}
+
 /// Le volume et le pan de l'objet en cours.
 fn courbes_du_fader(c: &Construction) -> Vec<Courbe> {
     let volume = courbe(c, |p| p == Parametre::Volume, (-96.0, 40.0), (-96.0, 40.0), 0);

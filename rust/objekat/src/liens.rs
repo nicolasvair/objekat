@@ -3,6 +3,7 @@
 use crate::chaines::{dire, la_chaine};
 use crate::commands::{Answer, done, identifiant, opt_identifiant};
 use crate::etages::{hote, nom};
+use crate::largeurs::avec_les_mesures;
 use crate::objets::{identifiants, impossible};
 use crate::places::textes;
 use crate::plugins::{choisir, installer, nouveau};
@@ -12,7 +13,7 @@ use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::divergences::{self, Divergence, Reference};
 use objekat_edition::etages::{Chaine, Hote, Serie};
 use objekat_edition::liens::{self, Nom};
-use objekat_edition::{chaines, etages};
+use objekat_edition::{canaux, chaines, etages};
 use objekat_modele::objet::{Lien, Plugin, Rack};
 use objekat_modele::{Document, Id};
 use serde_json::{Value, json};
@@ -126,7 +127,9 @@ pub fn all() -> Vec<Command<Session>> {
             undo: Undo::Handled,
             run: |s, _, p| {
                 let (lien, d) = (le_lien(s, p)?, identifiant(p, "plugin")?);
-                let neuf = liens::retirer(&s.project.doc, lien, &HashSet::from([d]), &mut neuf_id);
+                let mut defs = HashSet::from([d]);
+                defs.extend(avec_les_mesures(s, |m| canaux::emportes_de_la_definition(&s.project.doc, lien, &defs, m)));
+                let neuf = liens::retirer(&s.project.doc, lien, &defs, &mut neuf_id);
                 let neuf = neuf.ok_or_else(|| inconnu("unknown definition plugin".into()))?;
                 changer(s, lien, |_| neuf)
             },

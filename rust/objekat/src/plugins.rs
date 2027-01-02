@@ -16,9 +16,10 @@ use objekat_edition::routes::{self, Monde};
 use objekat_modele::courbes::Parametre;
 use objekat_modele::etat::{Etat, base64};
 use objekat_modele::internes::{self, en_decibels};
-use objekat_modele::objet::Plugin;
+use objekat_modele::objet::{Plugin, Somme};
 use objekat_modele::{Document, Id};
 use objekat_son::catalogue::{self, Type};
+use objekat_son::plan::valeur_d_une_courbe;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -358,6 +359,7 @@ fn ne_s_ouvre_pas(t: &Type) -> Error {
 /// Un plugin neuf, tel qu'une main le pose.
 pub fn nouveau(t: &Type) -> Plugin {
     let mut plugin = Plugin::nouveau(neuf(), &t.nom, &t.fabricant, &t.format, &t.identifiant);
+    plugin.mono_fold = Some(Somme::Somme); // ce que lit une entrée mono
     if t.format == internes::FORMAT {
         plugin.state_xml = Some(Etat::interne(&t.identifiant).brut()); // les externes le reçoivent de leur instance
     }
@@ -374,6 +376,10 @@ pub fn installer(s: &mut Session, t: &Type, pose: Id, doc: Document) -> Result<(
         return s.project.faire(|_| Ok::<_, Error>(doc));
     }
     let avant = s.project.doc.clone();
+    let lien = etages::trouver(&doc, pose).and_then(|(_, p)| p.link_group_id);
+    let mut poses = vec![pose];
+    doc.parcourir_les_plugins(&mut |p, _| poses.extend((lien.is_some() && p.link_group_id == lien).then_some(p.id)));
+    s.plugins.ouvrir_en_stereo(poses);
     s.project.faire(|_| Ok::<_, Error>(doc))?;
     s.suivre_les_plugins();
     s.plugins.attendre(pose, PATIENCE);
@@ -425,12 +431,16 @@ fn boutons(s: &Session, id: Id, textes: bool) -> Vec<Bouton> {
             let c: &objekat_modele::courbes::Courbe = c;
             c.param.parametre() == Parametre::Plugin(id, parametre)
         };
-        objet.and_then(|o| o.automation.iter().find(sa)).map_or(0, |c| c.points.len())
+        objet.and_then(|o| o.automation.iter().find(sa)).map(|c| &c.points).filter(|p| !p.is_empty())
     };
+    let nombre = |id: &str| points(id).map_or(0, |p| p.len());
+    // Sous une courbe, un réglage se lit où est la tête ; celui d'un plugin externe s'y trouve déjà.
+    let tete = s.ecoute.position() - objet.filter(|o| !o.is_infinite).map_or(0.0, |o| o.start_time);
+    let ici = |id: &str, v: f32, (bas, haut)| points(id).map_or(v, |p| valeur_d_une_courbe(p, tete).clamp(bas, haut));
     let etat = Etat::de(p);
     if let Some(i) = internes::de(p) {
         let un = |r: &'static internes::Reglage| {
-            let v = r.valeur(etat.as_ref());
+            let v = ici(r.id, r.valeur(etat.as_ref()), (r.bas, r.haut));
             Bouton {
                 nom: r.nom.into(),
                 id: r.id.into(),
@@ -438,7 +448,7 @@ fn boutons(s: &Session, id: Id, textes: bool) -> Vec<Bouton> {
                 bas: r.bas,
                 haut: r.haut,
                 texte: r.texte(v),
-                points: points(r.id),
+                points: nombre(r.id),
                 ou: Ou::Etat(r.propriete),
             }
         };
@@ -448,6 +458,7 @@ fn boutons(s: &Session, id: Id, textes: bool) -> Vec<Bouton> {
     // Le dosage est à Objekat, pas au plugin.
     let dosage = |nom: &str, id: &str, propriete, defaut| {
         let v = etat.as_ref().and_then(|e| e.nombre(propriete)).unwrap_or(defaut);
+        let v = ici(id, v, (0.0, 1.0));
         let texte = internes::decibels(en_decibels(v), 1, -100.0);
         Bouton {
             nom: nom.into(),
@@ -456,7 +467,7 @@ fn boutons(s: &Session, id: Id, textes: bool) -> Vec<Bouton> {
             bas: 0.0,
             haut: 1.0,
             texte,
-            points: points(id),
+            points: nombre(id),
             ou: Ou::Etat(propriete),
         }
     };
@@ -469,7 +480,7 @@ fn boutons(s: &Session, id: Id, textes: bool) -> Vec<Bouton> {
         let id = r.rang.to_string();
         l.push(Bouton {
             nom: if *n > 1 { format!("{nom} ({n})") } else { nom },
-            points: points(&id),
+            points: nombre(&id),
             id,
             valeur: r.valeur,
             bas: 0.0,
@@ -482,7 +493,7 @@ fn boutons(s: &Session, id: Id, textes: bool) -> Vec<Bouton> {
 }
 
 /// Un plugin, instruments compris, et l'objet ou le stem qui le porte.
-fn le_plugin(doc: &Document, id: Id) -> Option<(Id, &Plugin)> {
+pub fn le_plugin(doc: &Document, id: Id) -> Option<(Id, &Plugin)> {
     if let Some((h, p)) = etages::trouver(doc, id) {
         return Some((h.id, p));
     }

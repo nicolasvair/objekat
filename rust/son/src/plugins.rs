@@ -4,7 +4,7 @@
 
 use crate::fil;
 use crate::hote::FicheDePlugin;
-use crate::instance::{self, Demande, ETAT, FORME, Instance, Lu, Ouverte, REGLE};
+use crate::instance::{self, Demande, ETAT, FORME, Instance, Largeur, Lu, Ouverte, REGLE};
 use crate::plan::Instances;
 use objekat_modele::etat::Etat;
 use objekat_modele::internes;
@@ -27,6 +27,9 @@ struct Tenu {
     forme: bool,
     format: String,
     identifiant: String,
+    instrument: bool,
+    /// Ses bus à d'autres largeurs, demandés une fois.
+    largeurs: HashMap<Largeur, Option<Vec<u8>>>,
     /// L'état que le document et l'instance ont en commun.
     etat: Option<Brut>,
     /// Le document n'a pas encore son dernier état.
@@ -50,6 +53,8 @@ impl Tenu {
             forme: false,
             format,
             identifiant,
+            instrument: false,
+            largeurs: HashMap::new(),
             accord: etat.clone(),
             etat,
             sale: false,
@@ -83,6 +88,45 @@ impl Tenu {
         octets(&self.etat)
     }
 
+    /// Ce qu'il faut pour en ouvrir une autre comme elle.
+    fn demande(&self, etat: Etat, frequence: f64, bloc: usize) -> Demande {
+        Demande {
+            format: self.format.clone(),
+            identifiant: self.identifiant.clone(),
+            nom: etat.get("name").unwrap_or_default().to_owned(),
+            instrument: self.instrument,
+            etat: Some(etat),
+            frequence,
+            bloc,
+            hors_temps: false,
+            en_stereo: false,
+        }
+    }
+
+    /// Cette autre prend sa place. Le son change : la lecture la redemande.
+    fn remplacer(&mut self, neuve: Instance) {
+        neuve.nouvelles(); // ce qu'elle dit en s'ouvrant n'est un geste de personne
+        self.fiche = neuve.fiche();
+        self.quoi = Arc::new(neuve);
+        self.largeurs.clear();
+        self.forme = false;
+    }
+
+    /// Le document lui rend un autre état. Ses entrées et sorties ne changent qu'en la rouvrant.
+    fn reprendre(&mut self, e: &Etat, frequence: f64, bloc: usize) {
+        let voulue = e.largeur().filter(|l| !self.instrument && !l.is_empty());
+        let avant = self.etat.as_ref().and_then(|e| Etat::lire(&e.lire::<String>()?)?.largeur());
+        if let Some(l) = voulue.filter(|l| avant.as_ref() != Some(l) && self.quoi.bus() != *l) {
+            let mut e = e.clone();
+            e.poser_largeur(&l);
+            let demande = self.demande(e, frequence, bloc);
+            if let Ok((neuve, _)) = fil::sur(|| Instance::externe(&demande)) {
+                return self.remplacer(neuve);
+            }
+        }
+        self.quoi.reprendre(e);
+    }
+
     /// Vrai si sa latence, sa largeur ou sa queue ne sont plus les mêmes.
     fn relire(&mut self) -> bool {
         self.forme = false;
@@ -94,6 +138,16 @@ impl Tenu {
 fn octets(e: &Option<Brut>) -> Vec<u8> {
     let lu = e.as_ref().and_then(|e| Etat::lire(&e.lire::<String>()?));
     lu.map_or(vec![], |e| e.octets())
+}
+
+/// Pourquoi une largeur n'est pas prise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refus {
+    PasExterne,
+    PasOuvert,
+    PasSoutenue,
+    /// Il disait l'accepter, et s'ouvre autrement.
+    Refusee,
 }
 
 struct Ouvert {
@@ -134,6 +188,10 @@ pub struct Registre {
     pub meneurs: HashMap<Id, Id>,
     /// Un état vu une fois, qu'on attend de revoir pareil.
     instables: HashMap<Id, Vec<u8>>,
+    /// Ceux qu'une main vient de poser : à ouvrir en stéréo s'ils l'acceptent.
+    en_stereo: HashSet<Id>,
+    /// Les largeurs acceptées en paroles seulement.
+    refus: HashSet<(Id, Largeur)>,
 }
 
 /// Les instances ouvertes, telles que la lecture les prend.
@@ -161,6 +219,8 @@ impl Default for Registre {
             reglages_donnes: 0,
             meneurs: HashMap::new(),
             instables: HashMap::new(),
+            en_stereo: HashSet::new(),
+            refus: HashSet::new(),
         }
     }
 }
@@ -214,15 +274,17 @@ impl Registre {
                 None => neufs.push((p, instrument)),
                 Some(t) if t.etat == p.state_xml => {}
                 Some(t) => {
+                    let avant = (t.quoi.serie, t.fiche);
+                    match t.quoi.interne {
+                        Some(i) => t.quoi.regler(&i.valeurs(Etat::de(p).as_ref())),
+                        None => _ = Etat::de(p).map(|e| t.reprendre(&e, self.frequence, self.bloc)),
+                    }
                     t.etat.clone_from(&p.state_xml);
                     t.accord.clone_from(&p.state_xml);
                     (t.sale, t.main, t.regle) = (false, 0, true);
-                    match t.quoi.interne {
-                        Some(i) => t.quoi.regler(&i.valeurs(Etat::de(p).as_ref())),
-                        None => _ = Etat::de(p).map(|e| t.quoi.reprendre(&e)),
-                    }
                     t.on_l_a_pose();
-                    formes |= t.relire();
+                    t.relire();
+                    formes |= avant != (t.quoi.serie, t.fiche);
                 }
             }
         });
@@ -266,7 +328,7 @@ impl Registre {
         if let Some(k) = la(true).or_else(|| la(false)) {
             let (_, _, mut t) = self.reserve.remove(k);
             if t.etat != etat {
-                let _ = Etat::de(p).map(|e| t.quoi.reprendre(&e));
+                let _ = Etat::de(p).map(|e| t.reprendre(&e, self.frequence, self.bloc));
                 t.etat = etat;
                 t.on_l_a_pose();
             }
@@ -285,6 +347,7 @@ impl Registre {
             frequence: self.frequence,
             bloc: self.bloc,
             hors_temps: false,
+            en_stereo: !instrument && self.en_stereo.remove(&p.id),
         };
         self.attente.push_back((p.id, demande, etat));
     }
@@ -350,7 +413,7 @@ impl Registre {
             Err(_) => {}
             Ok((i, mut fiche, e)) if attendu => {
                 let quoi = Arc::new(i);
-                let Demande { format, identifiant, frequence, bloc, .. } = o.demande;
+                let Demande { format, identifiant, instrument, frequence, bloc, .. } = o.demande;
                 if (frequence, bloc) != (self.frequence, self.bloc) {
                     quoi.preparer(self.frequence, self.bloc);
                     fiche = quoi.fiche();
@@ -358,7 +421,7 @@ impl Registre {
                 let (sale, neuf) = (o.etat.is_none(), o.etat.is_none().then_some(e));
                 let t = Tenu::nouveau(quoi, fiche, (format, identifiant), o.etat);
                 let groupe = self.groupes.get(&o.id).copied();
-                self.tenus.insert(o.id, Tenu { sale, neuf, groupe, ..t });
+                self.tenus.insert(o.id, Tenu { sale, neuf, groupe, instrument, ..t });
                 self.jouees = None;
             }
             Ok(_) => {} // plus personne ne le veut
@@ -410,6 +473,68 @@ impl Registre {
 
     pub fn tenu(&self, id: Id) -> Option<&Arc<Instance>> {
         self.tenus.get(&id).map(|t| &t.quoi)
+    }
+
+    /// Les prochains de ces plugins qui s'ouvriront le feront en stéréo, s'ils l'acceptent (M-LIE-08).
+    pub fn ouvrir_en_stereo(&mut self, ids: impl IntoIterator<Item = Id>) {
+        self.en_stereo = ids.into_iter().collect();
+    }
+
+    /// Les entrées et les sorties d'un plugin externe ouvert.
+    pub fn largeur(&self, id: Id) -> Option<Largeur> {
+        let t = self.tenus.get(&id).filter(|t| t.quoi.interne.is_none())?;
+        Some((t.fiche.entrees_principales, t.fiche.sorties_principales))
+    }
+
+    /// Le retard qu'il prend, s'il est ouvert.
+    pub fn latence(&self, id: Id) -> Option<i32> {
+        self.tenus.get(&id).map(|t| t.fiche.latence)
+    }
+
+    /// Un plugin externe ouvert a de quoi lire une clé.
+    pub fn lit_une_cle(&self, id: Id) -> bool {
+        let externe = self.tenus.get(&id).filter(|t| t.quoi.interne.is_none());
+        externe.is_some_and(|t| t.fiche.entrees > 2 || t.fiche.entrees > t.fiche.sorties)
+    }
+
+    /// Il accepte cette largeur. Il a déjà la sienne.
+    pub fn accepte(&mut self, id: Id, l: Largeur) -> bool {
+        self.largeur(id) == Some(l) || (!self.refus.contains(&(id, l)) && self.bus_a(id, l).is_some())
+    }
+
+    fn bus_a(&mut self, id: Id, l: Largeur) -> Option<Vec<u8>> {
+        let t = self.tenus.get_mut(&id).filter(|t| t.quoi.interne.is_none())?;
+        t.largeurs.entry(l).or_insert_with(|| t.quoi.variante(l)).clone()
+    }
+
+    /// Le rouvre à cette largeur, dans le même état. Vrai s'il a changé. S'il ne la prend pas, il reste comme il était, et on ne le lui
+    /// redemande plus.
+    pub fn elargir(&mut self, id: Id, l: Largeur) -> Result<bool, Refus> {
+        let t = self.tenus.get(&id).ok_or(Refus::PasOuvert)?;
+        if t.quoi.interne.is_some() {
+            return Err(Refus::PasExterne);
+        }
+        if self.largeur(id) == Some(l) {
+            return Ok(false);
+        }
+        if self.refus.contains(&(id, l)) {
+            return Err(Refus::Refusee);
+        }
+        let bus = self.bus_a(id, l).ok_or(Refus::PasSoutenue)?;
+        let (frequence, bloc) = (self.frequence, self.bloc);
+        let t = self.tenus.get_mut(&id).expect("vu juste au-dessus");
+        t.ecouter(&mut self.gestes);
+        let connu = t.etat.as_ref().and_then(|e| Etat::lire(&e.lire::<String>()?)).or_else(|| t.neuf.clone());
+        let connu = connu.unwrap_or_default();
+        let demande = t.demande(connu.clone(), frequence, bloc);
+        let Some(neuve) = fil::sur(|| t.quoi.a_cette_largeur(&demande, &connu, &bus, l)) else {
+            self.refus.insert((id, l));
+            return Err(Refus::Refusee);
+        };
+        t.remplacer(neuve);
+        t.sale = true;
+        self.jouees = None;
+        Ok(true)
     }
 
     /// Ce que la lecture peut jouer. La même adresse tant que rien ne s'est ouvert, fermé, ni n'a changé de latence.
@@ -586,6 +711,7 @@ pub fn a_un_rendu(frequence: f64, bloc: usize) -> Instances {
                         frequence,
                         bloc,
                         hors_temps: true,
+                        en_stereo: false,
                     };
                     fil::sur(|| Instance::externe(&demande)).ok()?.0
                 }

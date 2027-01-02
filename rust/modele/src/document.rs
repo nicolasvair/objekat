@@ -18,6 +18,15 @@ mots! { pub enum Grille { Temps = "Time", Bpm = "BPM" } }
 mots! { pub enum Largeur { Mono = "mono", Stereo = "stereo" } }
 
 objet! {
+    /// Une fenêtre verrouillée : son coin haut gauche à l'écran, et si elle se rouvre avec le projet.
+    pub struct Place {
+        x: f64 = "x" requis;
+        y: f64 = "y" requis;
+        open: bool = "open" requis;
+    }
+}
+
+objet! {
     /// Une copie coûte quelques pointeurs par objet du premier niveau : les objets sont partagés (L1-4).
     pub struct Document {
         readme: Option<Brut> = "_readme" sauf(None);

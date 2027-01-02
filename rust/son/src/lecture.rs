@@ -1,6 +1,7 @@
 //! Le lecteur : ce que l'app pilote. Trois fils à lui : la séance calcule d'avance, l'atelier monte chaque nouvel état du projet, et la carte
 //! appelle [`Sortie`]. L'app n'attend aucun des trois.
 
+use crate::effets::ecouter;
 pub use crate::etat::latence_jouee;
 use crate::etat::{Cadre, Cles, Etat};
 use crate::fils::{aides, sans_minuscules, temps_reel};
@@ -163,7 +164,7 @@ impl Lecteur {
             atterri: AtomicI64::new(i64::MIN),
             servi: AtomicU64::new(0),
             prepare: AtomicU64::new(0),
-            metres: Metres::default(),
+            metres: Metres::a(reglage.frequence),
             averti: Box::new(averti),
             bande: Bande::default(),
             blocs: AtomicU64::new(0),
@@ -249,6 +250,7 @@ impl Lecteur {
         if !self.joue {
             self.voulu = self.tete();
             self.joue = true;
+            self.p.metres.vider(self.p.echange.maintenant.load(Acquire));
             self.poster(Geste::Jouer(self.voulu));
         }
     }
@@ -294,6 +296,15 @@ impl Lecteur {
     /// Le plus fort de ce qu'on a entendu d'un bus depuis la dernière lecture, une seconde au plus : 1 = plein niveau.
     pub fn crete(&self, bus: Id) -> f32 {
         self.p.metres.lire(bus, self.p.echange.maintenant.load(Acquire), self.reglage.frequence as i64)
+    }
+
+    /// La même chose d'un plugin, à sa sortie, s'il est demandé à [`Self::mesures_des_plugins`].
+    pub fn crete_d_un_plugin(&self, id: Id) -> f32 {
+        self.p.metres.lire_un_plugin(id, self.p.echange.maintenant.load(Acquire), self.reglage.frequence as i64)
+    }
+
+    pub fn mesures_des_plugins(&self) -> &Metres {
+        &self.p.metres
     }
 
     /// Garde ce qui sort de la paire `paire`, à partir du prochain départ.
@@ -471,6 +482,7 @@ fn atelier(p: &Partage, cadre: &Cadre, sons: &Sons, seance: &Thread) {
             if let Nom::Stem(bus) = n.nom {
                 n.metre = Some(p.metres.prendre(bus));
             }
+            ecouter(&mut n.effets, &|id| p.metres.prise(id));
         }
         let mut neuf = Box::new(Etat::monter(&Arc::new(plan), &mut cles, cadre, contexte.complexe, &p.echange.horloge));
         // Celui que la séance joue : elle le garde tant qu'on ne lui en donne pas un autre.

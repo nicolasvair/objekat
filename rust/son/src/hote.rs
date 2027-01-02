@@ -62,6 +62,9 @@ pub struct FicheDePlugin {
     pub reglages: i32,
 }
 
+/// Un bus d'un plugin : rang, canaux, allumé, allumé d'usine, nom, disposition.
+pub type UnBus = extern "C" fn(*mut c_void, i32, i32, i32, i32, *const c_char, *const c_char);
+
 /// Où en est la tête, pour le plugin qui joue. `noire`, `mesure` : sa place, et celle où sa mesure a commencé.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -131,6 +134,9 @@ unsafe extern "C" {
     pub fn hote_plugin_etat(i: *mut c_void, qui: *mut c_void, dire: Octets);
     pub fn hote_plugin_etat_poser(i: *mut c_void, octets: *const c_void, n: i64, avec_programme: i32, k: i32) -> i32;
     pub fn hote_plugin_largeur(i: *mut c_void, qui: *mut c_void, dire: Octets);
+    pub fn hote_plugin_variante(i: *mut c_void, entrees: i32, sorties: i32, qui: *mut c_void, dire: Octets);
+    pub fn hote_plugin_bus(i: *mut c_void, entrees: i32, qui: *mut c_void, dire: UnBus);
+    pub fn hote_plugin_contourne(i: *mut c_void) -> i32;
     pub fn hote_plugin_nom(i: *mut c_void, qui: *mut c_void, dire: Attribut);
     pub fn hote_plugin_preparer(i: *mut c_void, frequence: f64, bloc: i32);
     pub fn hote_tempo(t: f64);

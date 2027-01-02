@@ -6,6 +6,7 @@ use crate::fils::{Fil, entrer, sortir};
 use crate::horloge::Horloge;
 use crate::hote::{self, CourbeDeVoie, ReglageDeVoie, op_sinc_table};
 use crate::lieu::Lieu;
+use crate::oreille::entendre;
 use crate::plan::{Courbe, MAIN, Plan};
 use moteur::api::{Engine, OPConfig, OPCurve, OPFx, OPMidi, OPNode, OPPass, OPSend, OPSource, OPTick, Ring, op_curve_value};
 use std::ffi::c_void;
@@ -196,6 +197,14 @@ impl Listes {
             }
         }
         f.print = empreinte::effet(e, &f);
+        let (q, [entree, sortie]) = (&e.ecoute, &e.ecoute.prises);
+        f.ear_in = entree.as_ref().map_or(ptr::null_mut(), |p| p.oreille.adresse());
+        if let Some(p) = sortie {
+            f.meter = p.vu.adresse();
+            if q.sortie.is_some() {
+                (f.ear_out, f.ear_gain) = (p.oreille.adresse(), q.compense);
+            }
+        }
         f
     }
 
@@ -274,7 +283,7 @@ impl Graphe {
             process: jouer,
             thread_start: entrer,
             thread_stop: sortir,
-            ear: None,
+            ear: Some(entendre),
         };
         let moteur = unsafe {
             let m = moteur::api::op_create(&c);

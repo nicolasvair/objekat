@@ -81,6 +81,14 @@ pub enum Text {
     CardLostTitle,
     EjectExport,
     CardLostInfo,
+    LatencyMin,
+    LatencyBuffer,
+    LatencyOff,
+    LatencyPlugin,
+    LatencyPlugins,
+    LatencyRow,
+    LatencyTotal,
+    NoCardAvailable,
 }
 
 /// Le texte, ses `%1`, `%2`… remplacés.
@@ -91,6 +99,16 @@ pub fn say(language: &str, text: Text, values: &[&str]) -> String {
             "%1 — not there, the project waits for it",
             "%1 — ausente, el proyecto la espera",
         ],
+        Text::LatencyMin => ["min (%1)", "min (%1)", "mín. (%1)"],
+        Text::LatencyBuffer => ["Latence buffer : %1", "Buffer latency: %1", "Latencia del búfer: %1"],
+        Text::LatencyOff => ["0 (éteint)", "0 (off)", "0 (apagado)"],
+        Text::LatencyPlugin => ["Latence plugin : %1", "Plugin latency: %1", "Latencia del plugin: %1"],
+        Text::LatencyPlugins => ["Latence des plugins : %1", "Plugins latency: %1", "Latencia de los plugins: %1"],
+        Text::LatencyRow => ["%1 : %2", "%1: %2", "%1: %2"],
+        Text::LatencyTotal => ["Latence totale : %1", "Total latency: %1", "Latencia total: %1"],
+        Text::NoCardAvailable => {
+            ["Aucune carte son disponible", "No audio device available", "Ninguna tarjeta de sonido disponible"]
+        }
         Text::CardStopped => ["arrêtée", "stopped", "detenida"],
         Text::NoCard => ["Aucune carte son", "No audio device", "Ninguna tarjeta de sonido"],
         Text::NothingToLock => [

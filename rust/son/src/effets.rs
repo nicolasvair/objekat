@@ -2,12 +2,14 @@
 
 use crate::instance::Ouverte;
 use crate::lieu::Lieu;
+use crate::metre::Prise;
 use crate::plan::{Construction, Courbe, courbe};
 use objekat_modele::Id;
 use objekat_modele::courbes::Parametre;
 use objekat_modele::etat::Etat;
 use objekat_modele::internes::{self, Interne, Reglage};
 use objekat_modele::objet::{Plugin, Somme};
+use std::sync::Arc;
 
 #[derive(Clone, PartialEq)]
 pub enum Sorte {
@@ -47,11 +49,70 @@ pub struct Effet {
     pub courbes: Vec<Courbe>,
     /// Zéro, ou le numéro de la clé qu'il lit : celui de l'envoi qui la lui porte.
     pub cle: i32,
+    /// Le plugin, le bloc ou le choix de canal qu'il est dans la chaîne. Aucun : un gain autour d'eux, un envoi, le canal d'un fichier.
+    pub id: Option<Id>,
+    pub ecoute: Ecoute,
+}
+
+/// Ce qu'on peut mesurer ici, et de quel plugin. Un compresseur d'Objekat joue avec ses gains en trois effets : le premier voit ce qui entre, le
+/// dernier ce qui sort.
+#[derive(Clone, Default)]
+pub struct Ecoute {
+    pub(crate) entree: Option<Id>,
+    pub(crate) sortie: Option<Id>,
+    /// Le niveau seul.
+    pub(crate) vu: Option<Id>,
+    /// La compensation, déjà dans ce qui sort.
+    pub(crate) compense: f32,
+    /// Posées par qui fait jouer le plan.
+    pub(crate) prises: [Option<Arc<Prise>>; 2],
+}
+
+/// Ce qu'on en lit ne s'entend pas.
+impl PartialEq for Ecoute {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Ecoute {
+    fn autour(id: Id, p: &Plugin) -> Self {
+        let compense = 10f32.powf(p.compensation_db / 20.0);
+        Self { entree: Some(id), sortie: Some(id), vu: Some(id), compense, prises: Default::default() }
+    }
+}
+
+/// Branche chaque plugin sur ce qui le mesure.
+pub(crate) fn ecouter(effets: &mut [Effet], prise: &impl Fn(Id) -> Arc<Prise>) {
+    for e in effets {
+        if let Sorte::Parallele(voies) = &mut e.sorte {
+            voies.iter_mut().for_each(|v| ecouter(v, prise));
+        }
+        let q = &mut e.ecoute;
+        q.prises = [q.entree, q.sortie.or(q.vu)].map(|id| id.map(prise));
+    }
+}
+
+/// Ce plugin, ou ce bloc, joue quelque part là-dedans.
+pub fn a_sa_place<'a>(effets: impl IntoIterator<Item = &'a Effet>, id: Id) -> bool {
+    effets
+        .into_iter()
+        .any(|e| e.id == Some(id) || matches!(&e.sorte, Sorte::Parallele(voies) if voies.iter().any(|v| a_sa_place(v, id))))
+}
+
+/// Le retard que prend le son dans cette chaîne : des branches, celui de la plus lente.
+pub fn latence(effets: &[Effet]) -> i32 {
+    let un = |e: &Effet| match &e.sorte {
+        Sorte::Plugin(b) => b.quoi.fiche.latence,
+        Sorte::Parallele(voies) => voies.iter().map(|v| latence(v)).max().unwrap_or(0),
+        _ => 0,
+    };
+    effets.iter().map(un).sum()
 }
 
 impl From<Sorte> for Effet {
     fn from(sorte: Sorte) -> Self {
-        Self { sorte, courbes: vec![], cle: 0 }
+        Self { sorte, courbes: vec![], cle: 0, id: None, ecoute: Default::default() }
     }
 }
 
@@ -112,7 +173,7 @@ fn serie(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugin], instrum
     for p in chaine {
         if let Some(choix) = &p.channel_pick {
             if p.is_enabled {
-                vers.push(Sorte::Canal(rang(choix.mode)).into());
+                vers.push(Effet { id: Some(p.id), ..Sorte::Canal(rang(choix.mode)).into() });
                 choisi = true;
             }
             continue;
@@ -137,7 +198,7 @@ fn serie(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugin], instrum
                 v
             });
             let voies = voies.collect();
-            vers.push(Sorte::Parallele(voies).into());
+            vers.push(Effet { id: Some(p.id), ..Sorte::Parallele(voies).into() });
         } else if let Some(b) = &p.fx_block {
             let allume = if b.is_detached { b.local.as_ref().is_none_or(|l| l.is_enabled) } else { c.bac_allume(b.link_id) };
             if allume {
@@ -190,18 +251,24 @@ fn simple(c: &mut Construction, vers: &mut Vec<Effet>, p: &Plugin, instrument: b
         };
         let courbes = interne.map_or_else(|| courbes_externes(c, p.id), |i| courbes(c, p.id, i));
         let cle = c.cle(p);
-        return vers.push(Effet { sorte: Sorte::Plugin(Box::new(branche)), courbes, cle });
+        let ecoute = Ecoute::autour(p.id, p);
+        return vers.push(Effet { sorte: Sorte::Plugin(Box::new(branche)), courbes, cle, id: Some(p.id), ecoute });
     };
     let v = i.valeurs(Etat::de(p).as_ref());
     let courbes = courbes(c, p.id, i);
     if let Ok(reglages) = <[f32; 6]>::try_from(&v[..]) {
         let (avant, apres) = (p.input_trim_db, p.output_trim_db + p.compensation_db);
+        let ici = vers.len();
         vers.extend((avant != 0.0).then(|| gain(avant)));
-        vers.push(Effet { sorte: Sorte::Compresseur(reglages), courbes, cle: c.cle(p) });
+        vers.push(Effet { courbes, cle: c.cle(p), id: Some(p.id), ..Sorte::Compresseur(reglages).into() });
         vers.extend((apres != 0.0).then(|| gain(apres)));
+        let dernier = vers.len() - 1;
+        vers[dernier].ecoute = Ecoute { entree: None, ..Ecoute::autour(p.id, p) };
+        vers[ici].ecoute.entree = Some(p.id);
     } else {
         let muet = f32::from(v[2] != 0.0);
-        vers.push(Effet { sorte: Sorte::Gain([v[0], v[1], muet]), courbes, cle: 0 });
+        let ecoute = Ecoute { vu: Some(p.id), ..Default::default() };
+        vers.push(Effet { courbes, id: Some(p.id), ecoute, ..Sorte::Gain([v[0], v[1], muet]).into() });
     }
 }
 

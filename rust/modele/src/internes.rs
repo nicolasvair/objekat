@@ -124,6 +124,7 @@ static FILTRE: [Reglage; 2] =
 static HAUTEUR: [Reglage; 1] = [r("Semitones", "semitones up", "semitonesUp", (-24.0, 24.0, 0.0), DemiTons)];
 static RETARD: [Reglage; 1] = [cache("time", (0.0, 5.0, 0.0))];
 static GAIN: [Reglage; 1] = [cache("gainDb", (-200.0, 200.0, 0.0))];
+static BATTUE: [Reglage; 1] = [cache("what", (0.0, 1.0, 0.0))];
 static ECRETEUR: [Reglage; 1] = [cache("ceilingDb", (-200.0, 200.0, 0.0))];
 
 const fn i(id: &'static str, nom: &'static str, reglages: &'static [Reglage]) -> Interne {
@@ -131,7 +132,7 @@ const fn i(id: &'static str, nom: &'static str, reglages: &'static [Reglage]) ->
 }
 
 /// Dans l'ordre du catalogue, puis ceux qu'on n'y montre pas : les étages de gain et les plugins de mesure des essais.
-pub static TOUS: [Interne; 14] = [
+pub static TOUS: [Interne; 15] = [
     i("4bandEq", "Equalizer", &EGALISEUR),
     i("reverb", "Reverb", &REVERBE),
     Interne { dans_le_graphe: true, ..i("compressor", "Compressor", &COMPRESSEUR) },
@@ -145,6 +146,7 @@ pub static TOUS: [Interne; 14] = [
     i("latencyTester", "", &RETARD),
     i("gainTester", "", &GAIN),
     i("clipTester", "", &ECRETEUR),
+    i("beatProbe", "", &BATTUE),
     i("objKeyProbe", "", &[]),
 ];
 

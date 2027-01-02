@@ -5,17 +5,20 @@ use crate::commands::{Answer, done, identifiant};
 use crate::contenu;
 use crate::etages::{hote, nom};
 use crate::language::{Text, say};
+use crate::largeurs::avec_les_mesures;
 use crate::objets::{identifiants, impossible};
 use crate::places::textes;
 use crate::plugins::{SEULS, completer};
 use crate::projet::id as neuf_id;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
+use objekat_edition::arbre::modifier;
+use objekat_edition::canaux;
 use objekat_edition::chaines::{self, Depart, Endroit, Issue};
 use objekat_edition::envois::CAPACITE;
 use objekat_edition::etages::{self, Chaine, Hote, Serie};
 use objekat_edition::liens;
-use objekat_modele::objet::Plugin;
+use objekat_modele::objet::{Canaux, Plugin};
 use objekat_modele::{Document, Id};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -288,9 +291,16 @@ fn retirer(s: &mut Session, _: &R, p: &Params) -> Answer {
 
 /// Les instances d'un bac attaché s'en vont de sa définition, donc de tous ses membres.
 fn oter(s: &mut Session, h: Hote, ids: &[Id]) -> Result<(), Error> {
-    let (par_lien, siens) = partager(la_chaine(s, h)?, ids);
+    let (par_lien, mut siens) = partager(la_chaine(s, h)?, ids);
     let mut neuf = s.project.doc.clone();
-    for (lien, defs) in par_lien {
+    // Un plugin mono part avec le canal qu'on lui avait choisi : derrière lui, le câble redevient stéréo.
+    let (choix, du_fichier) = avec_les_mesures(s, |m| canaux::emportes(&s.project.doc, h, &siens, m));
+    siens.extend(choix);
+    if du_fichier {
+        modifier(&mut neuf, h.id, |o| o.channel_mode = Canaux::Stereo);
+    }
+    for (lien, mut defs) in par_lien {
+        defs.extend(avec_les_mesures(s, |m| canaux::emportes_de_la_definition(&neuf, lien, &defs, m)));
         neuf = liens::retirer(&neuf, lien, &defs, &mut neuf_id).unwrap_or(neuf);
     }
     if !siens.is_empty() {

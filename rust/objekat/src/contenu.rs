@@ -156,6 +156,7 @@ fn get(s: &mut Session, _: &R, p: &Params) -> Answer {
         "loop_end": o.loop_range_end,
         "missing_descendant": dessous,
         "channel_mode": o.channel_mode.mot(),
+        "engine_channel_mode": clip.map(|_| o.channel_mode.mot()),
         "channels": son.map(|f| f.canaux),
         "source_sample_rate": son.map(|f| f.frequence),
         "source_bit_depth": son.map(|f| f.bits).filter(|b| *b > 0),

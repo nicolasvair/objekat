@@ -200,6 +200,7 @@ impl Ecoute {
         let reveil = self.reveil.clone();
         let averti = move || _ = reveil.as_ref().map(|e| e.send(Event::Woken));
         let (mut lecteur, sortie) = Lecteur::nouveau(reglage, self.sons.clone(), self.charge.clone(), averti);
+        lecteur.mesures_des_plugins().demander(&self.regards.demandes());
         lecteur.aller(self.tete);
         if self.joue {
             lecteur.jouer();
