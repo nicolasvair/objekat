@@ -56,6 +56,16 @@ pub fn regler_la_boucle(doc: &Document, id: Id, debut: f64, fin: f64) -> Documen
     arbre::chaque(doc, &[id], |o| (o.loop_range_start, o.loop_range_end) = (Some(debut), Some(fin)))
 }
 
+/// Jusqu'où il peut s'allonger : au suivant de sa ligne. Celui avec qui il se croise est déjà atteint.
+pub(crate) fn place(doc: &Document, o: &Objet) -> f64 {
+    let chemin = arbre::chemin(doc, o.id);
+    let freres = chemin.iter().rev().nth(1).map_or(&doc.items[..], |g| g.enfants());
+    let suivant = freres.iter().filter(|f| f.id != o.id && f.lane == o.lane && f.start_time > o.start_time);
+    let suivant = suivant.map(|f| f.start_time).fold(f64::INFINITY, f64::min);
+    let croise = if croises::partenaires(freres, o).1.is_some() { o.duration } else { 0.0 };
+    (suivant - o.start_time).max(DUREE_MIN).max(croise)
+}
+
 /// La vitesse d'un clip. Son début ne bouge pas, sa longueur change, et s'arrête au suivant (M-GRP-28) ; fondus, courbes et marqueurs suivent
 /// la matière. Sous une courbe de vitesse, rien : c'est elle qui s'entend.
 pub fn regler_la_vitesse(a: &mut Atelier, id: Id, voulue: f64) -> Result<(), Refus> {
@@ -67,13 +77,7 @@ pub fn regler_la_vitesse(a: &mut Atelier, id: Id, voulue: f64) -> Result<(), Ref
     if o.a_des_points(Parametre::Vitesse) {
         return Ok(());
     }
-    let chemin = arbre::chemin(&a.doc, id);
-    let freres = chemin.iter().rev().nth(1).map_or(&a.doc.items[..], |g| g.enfants());
-    let suivant = freres.iter().filter(|f| f.id != id && f.lane == o.lane && f.start_time > o.start_time);
-    let suivant = suivant.map(|f| f.start_time).fold(f64::INFINITY, f64::min);
-    // Celui avec qui il se croise est déjà atteint.
-    let croise = if croises::partenaires(freres, o).1.is_some() { o.duration } else { 0.0 };
-    let place = (suivant - o.start_time).max(DUREE_MIN).max(croise);
+    let place = place(&a.doc, o);
     croises::en_suivant(a, &[id], |a| arbre::modifier(&mut a.doc, id, |o| accelerer(o, vitesse, place)));
     Ok(())
 }

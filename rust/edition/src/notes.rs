@@ -136,11 +136,11 @@ pub fn ecrire(
     text: String,
     ids: Ids,
 ) -> Option<(Document, Id)> {
-    let (debut, fin) = (de.min(a), de.max(a));
-    if fin - debut <= 1e-9 {
-        return None;
+    let (start_time, fin) = (de.min(a).max(0.0), de.max(a));
+    if fin - start_time <= 1e-9 {
+        return None; // vide, ou tout entier avant zéro
     }
-    let (id, start_time) = (ids(), debut.max(0.0));
+    let id = ids();
     let note = Commentaire {
         id: Some(id),
         start_time,

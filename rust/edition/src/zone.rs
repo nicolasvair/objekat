@@ -124,16 +124,12 @@ pub(crate) fn sans_descendants(doc: &Document, ids: &[Id]) -> Vec<Id> {
 pub(crate) fn vider_les_lignes(a: &mut Atelier, portee: &Portee, temps: &Range<f64>, sauf: &[Id]) -> bool {
     let mut touches = portee.touches(&a.doc, temps);
     touches.retain(|id| !sauf.contains(id));
-    let mut paires = croises::autour(&a.doc, &touches);
-    for id in &touches {
-        if let Some(droite) = percer(a, *id, temps) {
-            paires.iter_mut().filter(|p| p.0 == *id).for_each(|p| p.0 = droite);
-        }
-    }
+    let paires = croises::autour(&a.doc, &touches);
+    let perces: Vec<(Id, Id)> = touches.iter().filter_map(|id| Some((*id, percer(a, *id, temps)?))).collect();
     for id in &touches {
         percer_les_notes(a, *id, temps);
     }
-    paires.into_iter().for_each(|(g, d)| croises::refaire(&mut a.doc, g, d));
+    recouvre::recroiser(a, paires, &perces);
     !touches.is_empty()
 }
 

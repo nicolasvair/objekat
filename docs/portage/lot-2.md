@@ -1,6 +1,6 @@
 # Lot 2 : éditer et annuler
 
-1er janvier 2027. **Acceptée en entier le 1er janvier 2027.** Étapes A à F faites, et le début de G (marqueurs, commentaires). Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+1er janvier 2027. **Acceptée en entier le 1er janvier 2027, faite le 2.** Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 Décidé d'avance : le **format 61** (carte de tempo) se porte en premier.
 
 **Fini quand** les scénarios du point 6 sont verts sur macOS, Linux et Windows ; qu'une même suite de gestes donne le même projet dans les
@@ -127,6 +127,7 @@ Relevé des commandes que chacun appelle ; un scénario qui cache un autre besoi
 | F (copier, couper, coller, onglets) | `memes_gestes.py` : 168 suites et 6821 commandes de plus, dont 4854 au hasard, pareil hors écarts ci-dessous ; essayé aussi sur 1300 suites de collages au hasard. Copier et coller entrent dans les mille gestes au hasard. `test_cross_project_import` traduit, sauf ce qui regarde les fichiers des consolidés (lot 7). `PART=1/4` joue une part des suites, pour en lancer plusieurs à la fois. |
 | G, marqueurs et commentaires | `memes_gestes.py` : 67 suites et 4983 commandes de plus, dont 4574 au hasard, pareil hors écarts ci-dessous ; essayé aussi sur 400 suites au hasard. Poser un marqueur, écrire, déplacer et rogner un commentaire entrent dans les mille gestes au hasard. `comment_as_object` et `selection_snap` verts. |
 | G, stems, aux et envois | `memes_gestes.py` : 104 suites et 4897 commandes de plus, dont 3246 au hasard, pareil hors écarts ci-dessous ; essayé aussi sur 200 suites au hasard. Portée, boucles et rangs : toute la table `bridge_scope_cases.json`. Stems, aux et envois entrent dans les mille gestes au hasard : aucun envoi impossible après un geste. `test_send_position` et `test_send_chain` traduits, sauf leur part de lecture de fichier (lot 1). `time_join_aux` et `selection_send_scope` verts. |
+| G, courbes, et copier, couper, coller comme au clavier | `memes_gestes.py` : 73 suites et 5096 commandes de plus, dont 4593 au hasard, pareil hors écarts ci-dessous ; essayé aussi sur 250 suites au hasard. Les courbes entrent dans les mille gestes au hasard. `test_automation_curve_shape`, `test_automation_transform`, `test_automation_rows_in_zone` et les cas 7 à 11 de `test_speed_warp` traduits, moins le cran d'un glisser, le ⇧ et le dessin du cadre (lot 5) et ce que reçoit le moteur (lot 3). `automation_clipboard`, `audit_tempo_marks`, `duplicate_time_infinite`, `speed_drag` et `zone_slivers` verts ; `tempo_map` (M G C P T R) et `group_tempo` (N C T) aussi, sur le Mac. |
 
 Écart voulu : l'app Swift arrondit à 5 décimales les temps des expressions MIDI en écrivant ; l'app Rust garde le nombre exact (M-PRJ-28).
 
@@ -224,6 +225,25 @@ une zone qui coupe le début d'une prise en boucle relisait la séquence au lieu
 - **Baisser un envoi déjà au plus bas** ne fait pas de pas (M-EDI-26) ; l'app Swift en fait un, vide. **À corriger dans `main`.**
 - **Coller un envoi** sur un objet qui se souvient de sa courbe : l'app Swift note ce souvenir deux fois.
 
+Écarts de l'étape G, courbes :
+
+- **Un geste qui ne change rien** (point reposé, molette au bout, passage vide collé sur du vide) ne fait pas de pas (M-EDI-26) ; l'app Swift en
+  fait un, vide. **À corriger dans `main`.**
+- **Un passage plat** ne se courbe pas à la molette (I-CRB-04) ; celle de l'app Swift le courbe. **À corriger dans `main`.**
+- **Une courbe de vitesse hors d'un clip audio** est refusée (M-CRB-12) ; l'API Swift la pose. **À corriger dans `main`.**
+- **Un crossfade** suit quand la courbe de vitesse change la durée d'un des deux objets (M-CRB-19). **À corriger dans `main`.**
+- **Points pris par une zone** : ils se lisent dans la zone, qui reste juste après un geste ; l'app Swift les lâche et garde la zone.
+
+Trouvés par les mille gestes, sur quatre-vingts autres tirages, et présents dans les deux apps. Corrigés dans l'app Rust, **à corriger dans `main`** :
+
+- **Un objet posé, ou une coupe, en plein crossfade** laissait deux morceaux l'un sur l'autre. L'objet de droite gagne, comme partout (M-EDI-09).
+- **Un commentaire écrit tout entier avant zéro** naissait avec une durée négative : refusé, comme un commentaire vide.
+- **Un groupe percé au bord d'un enfant** gardait un morceau d'une fraction de microseconde (M-EDI-10), ou un fondu plus long que lui (M-CRB-14).
+
+À trancher plus tard, pareil dans les deux apps : trois gestes peuvent encore laisser deux objets l'un sur l'autre, dans 8 tirages sur 80 de
+mille gestes. **Insérer, refermer ou dupliquer du temps** là où le tempo varie : un aux ou un groupe garde ses mesures, donc s'allonge.
+**Refermer des lignes d'un groupe ouvert** : le groupe glisse sur son voisin. **Glisser une zone** dont un bord tombe dans un crossfade.
+
 `selection_send_scope` était plus vieux que deux règles, et rouge aussi sur l'app Swift : il évite maintenant la ligne d'un infini, et dit le
 stem d'un groupe fait d'objets de plusieurs stems.
 
@@ -235,14 +255,12 @@ reste recouvert (M-EDI-10).
 À trancher plus tard : un infini qui **entre dans un groupe** le reste, dans les deux apps, alors que M-GRP-12 le réserve au premier niveau.
 
 Repoussés avec ce qu'ils regardent : `debug.tempo_drag` (bande de tempo), `test_drag_rise_limit`, `test_vertical_lane_snap` et les largeurs en pixels
-de `test_lane_insertion` au lot 5 ; `debug.file_drop` au lot 3, donc `move_snap_start_priority` ; `duplicate_time_infinite` et
-`audit_tempo_marks` à l'étape G (`automation.set_points`) ; la part d'édition de `zone_slivers`, `tempo_map` et
-`group_tempo` aussi, sans ce qu'ils lisent du moteur, d'un export ou de la bande de tempo.
+de `test_lane_insertion` au lot 5 ; `debug.file_drop` au lot 3, donc `move_snap_start_priority`. `tempo_map` (S), `group_tempo` (B, K, S) et
+`zone_slivers` attendent encore ce qu'ils lisent du moteur, d'un export, des consolidés ou de la bande de tempo.
 
-Repoussés au lot 5, avec les menus : `selection.context_action`, `context_click`, `click`, donc les scénarios `group_heal`, qui demande le menu, et
-`select_xfade_comments`, qui clique. À
-l'étape G : les cas
-7 à 11 de `test_speed_warp.swift` (points d'une courbe de vitesse).
+Repoussés au lot 5, avec les menus : `selection.context_action`, `context_click`, `click`, donc les scénarios `group_heal` et
+`infinite_menu_shift`, qui demandent le menu, et `select_xfade_comments`, qui clique. `escape` demande le solo (lot 3) et `rename_many` le
+raccourci (lot 5). `edit.copy`, `edit.cut` et `edit.paste` ignorent encore les plugins (lot 4) et les notes (lot 5).
 
 Repoussés depuis l'étape F : `cross_paste` demande les plugins, `cross_paste_group_offset` la lecture et un export, `tab_work` les consolidés. Un
 consolidé collé ailleurs attend le lot 7 pour savoir où sont ses fichiers ; un clip MPE qui suit la référence, le lot 5 (refusé d'ici là). Un
@@ -277,6 +295,8 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Envoi : créer, niveau, place | 0,46, 0,45 et 0,28 ms | trop peu pour se voir |
 | Envoi : niveau de 200 objets à la fois | 3,4 ms | 11,6 Mo |
 | Déplacer, annuler, quand 200 envois sont posés | 0,28 et 0,42 ms | |
+| Courbe : poser 40 points, tenir un point, celui d'une vitesse, molette | 0,25, 0,18, 0,13 et 0,19 ms | 0,5 Mo au plus |
+| Lire les rangées de 200 objets ouverts | 1,4 ms | |
 | Copier un objet | 0,10 ms | |
 | Coller, couper un objet | 0,22 et 0,39 ms | 0,9 Mo au plus |
 | Tout copier, tout coller (1 043 objets en haut) | 7 et 85 ms ; 47 ms ailleurs | |

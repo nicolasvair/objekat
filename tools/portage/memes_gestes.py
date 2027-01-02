@@ -13,6 +13,8 @@ from aller_retour import App, FIX, diff, normal
 G, SON, INFINI, NOTES = ("000000%02X-0000-4000-8000-0000000000%02X" % (n, n) for n in (0x67, 0x64, 0x6C, 0x66))
 TIRAGES = int(os.environ.get("TIRAGES", 60))
 NEUFS = {"aux.create": "id", "stem.add": "id", "marker_lane.create": "lane", "marker.add": "marker", "object.add_marker": "marker", "comment.create": "comment"}
+TRACE = os.environ.get("TRACE")
+MAINS = ("automation.drag_point", "automation.wheel_curvature", "automation.straighten", "edit.cut", "edit.paste")
 VITE = [{"at": 0, "bpm": 90}, {"at": 8, "bpm": 180}, {"at": 8, "bpm": 60}]
 
 
@@ -302,7 +304,7 @@ def marques():
         o("move_marker", S, marker="$1", at=3.1), o("move_marker", S, marker="$1", rel=-.5), o("move_marker", S, marker="$1", at=2.97, snap=True), o("move_marker", S, marker="$4", at=1), o("move_marker", INCONNU, marker="$4", at=1), o("move_marker", S, marker="$1"), o("move_marker", S, marker="$1", at=1, duration=1), o("set_marker_color", S, marker="$1", color_index=3), o("set_marker_color", S, marker=MS), o("set_marker_color", S, marker=INCONNU),
         o("remove_marker", S, marker=MS), o("remove_marker", S, marker=MS), o("list_markers", S)] + annuler + [o("list_markers", S)]
     for v in (False, True):
-        yield "marques, commentaires %s" % v, "complet", [ouvre(v), k("create", **{"from": 2, "to": 5, "lane": 3, "text": "un"}), k("create", **{"from": 4, "to": 3, "lane": 3, "text": "**deux**"}), k("create", **{"from": -2, "to": 1}), k("create", **{"from": -2, "to": -1}), k("create", **{"from": 2, "to": 2}), k("create", **{"from": 2}), k("create", **{"from": 1, "to": 3, "lane": 1, "parent": G}), k("create", **{"from": 1, "to": 3, "lane": -4, "parent": S}), k("create", **{"from": 1, "to": 3, "parent": None}), k("list"),
+        yield "marques, commentaires %s" % v, "complet", [ouvre(v), k("create", **{"from": 2, "to": 5, "lane": 3, "text": "un"}), k("create", **{"from": 4, "to": 3, "lane": 3, "text": "**deux**"}), k("create", **{"from": -2, "to": 1}), k("create", **{"from": 2, "to": 2}), k("create", **{"from": 2}), k("create", **{"from": 1, "to": 3, "lane": 1, "parent": G}), k("create", **{"from": 1, "to": 3, "lane": -4, "parent": S}), k("create", **{"from": 1, "to": 3, "parent": None}), k("list"),
             note("set_text", N0, text="neuf"), note("set_text", N0, text="neuf"), note("set_text", INCONNU, text="neuf"), note("set_color", N0, color_index=7), note("set_color", N0), note("set_color", INCONNU), note("move", N0, at=3), note("move", N0, at=-1, duration=0), note("move", N1, at=2.5, duration=1.2, lane=3), k("list"), note("move", N1, at=1, parent=G, lane=1), note("move", N1, at=1.5, parent=None), note("move", N1, at=1.2, parent=S), note("move", N1, at=1, parent=VIDE), note("move", INCONNU, at=1), note("move", N1), k("list"),
             k("crop", ids=[N0, N1], edge="start", dt=.3), k("crop", ids=[N0, N1], edge="end", dt=-9), k("crop", ids=["$1", "$2"], edge="end", dt=4), k("crop", ids=["$1"], edge="start", dt=-9), k("crop", ids=[INCONNU], edge="end", dt=1), k("crop", ids=[], edge="end", dt=1), k("crop", ids=[N1], edge="haut", dt=1), k("crop", ids=[N1], edge="end", dt=0), note("remove", N0), note("remove", N0), note("remove", "$1"), k("list")] + annuler + [k("list")]
         bande = [rang("create", name="a"), rang("create", name="b"), rang("create", name="c")] + [m("add", at=t, lane="$%d" % (i % 3 + 1), **d) for i, (t, d) in enumerate(((1, {}), (2, {}), (3, dict(duration=2)), (4, {}), (5, {}), (6, {}), (4.5, dict(duration=3))))]
@@ -368,6 +370,45 @@ def envois():
         yield "envois au hasard %d" % graine, "complet", gestes + tous + annuler
 
 
+def automations():
+    """Les courbes : poser, prendre, tenir, courber, redresser, copier un passage ; celle de la vitesse emporte l'objet."""
+    B, KICK, INST, IMAGE, AUX, MIDI, FX = ("000000%s-0000-4000-8000-0000000000%s" % (n, n) for n in ("6D", "68", "69", "6A", "05", "66", "6E")); INCONNU = "000000EE-0000-4000-8000-0000000000EE"
+    c = lambda nom, i=B, q="volume", **p: ("automation." + nom, dict(id=i, param=q, **p)); pose = lambda i, q, *pts: c("set_points", i, q, points=[dict(zip("tvc", x)) for x in pts]); liste = lambda i=B: ("automation.list", dict(id=i)); ouvre = lambda i, **p: ("automation.open", dict(id=i, **p))
+    rangs = ("automation.rows", {}); zone = lambda a, b, *l: ("timesel.set", dict(start=a, end=b, lanes=list(l))); COPIER, COUPER, COLLER = (("edit." + x, {}) for x in ("copy", "cut", "paste")); annuler = [("edit.undo", {})] * 6 + [("edit.redo", {})] * 6; sel = lambda *i: ("selection.set", dict(ids=list(i))); get = ("selection.get", {})
+    curseur = lambda l, t: ("caret.set", dict(lane=l, time=t)); tire = lambda i, q, k, t, v=None, neuf=True, fin=False: c("drag_point", i, q, index=k, t=t, new_gesture=neuf, end=fin, **({} if v is None else dict(v=v))); son = lambda i: [("object.get", dict(id=i)), liste(i)]
+    yield "courbes, poser", "complet", [liste(), liste(SON), liste(INCONNU), ("automation.list", {}), pose(B, "volume", (0, -6), (.5, 99, 2), (1, -200)), pose(B, "volume", (0, -6), (.5, 99, 2), (1, -200)), pose(B, "pan", (.2, -3), (3, .5, -.5), (-1, 0)), pose(B, "send:" + AUX, (0, -70), (1, 9)), pose(B, "plugin:%s:mix/2:a" % FX, (0, 2)), pose(B, "video:%s:x" % FX, (0, -2)), pose(B, "chainInGain", (0, 0)), pose(B, {"type": "chainInGain"}, (0, 30)), pose(B, {"type": "send", "auxID": AUX}, (0, -3)), pose(B, {"type": "send"}, (0, 0)), pose(B, {"type": "rien"}, (0, 0)), pose(B, 3, (0, 0)), pose(B, "send:x", (0, 0)),
+        ("automation.set_points", dict(id=B, points=[])), ("automation.set_points", dict(id=B, param="volume")), c("set_points", points=[{"t": 1}]), c("set_points", points=[{"t": 1, "v": 0}, 3]), c("set_points", points=3), liste(), ouvre(B), ouvre(B), ouvre(B, open=True), ouvre(INCONNU), rangs, pose(B, "volume"), pose(B, "volume"), rangs, pose(KICK, "volume", (0, 0)), pose(G, "pan", (0, 0), (2, 1)), pose(MIDI, "volume", (0, 1)), pose(AUX, "volume", (0, 1)), liste()] + annuler + [liste()]
+    yield "courbes, prendre", "complet", [pose(B, "volume", (0, -6, .5), (.5, 0, -.3), (1, -20), (.25, 3)), pose(B, "pan", (.5, 0, .2), (.9, 1)), ouvre(B, open=True), rangs, c("select_points", indices=[0, 2]), rangs, c("select_points", indices=[7]), c("select_points", indices=[-1]), c("select_points", indices="x"), c("select_points", indices=[]), rangs, c("select_points", KICK, indices=[]), c("select_points", KICK, indices=[0]), c("select_points", indices=[0, 1, 3]), ("automation.straighten", dict(selection=True)), c("straighten"), c("straighten"), c("straighten", index=9), c("straighten", q="pan", index=0), ("automation.straighten", {}), zone(3, 4, 4, 5), rangs, get, zone(3, 3.3, 4), rangs, ("timesel.clear", {}), rangs, zone(0, 3, 4), rangs, ("selection.clear", {}), rangs, zone(3, 4, 4, 5), ("automation.straighten", dict(selection=True))] + annuler
+    for q, a, b in (("volume", -12, 12), ("pan", -.5, .5), ("speed", -5, 7)):
+        base = pose(B, q, (0, a), (.5, b), (.8, a, .4)); roue = lambda k, n, **p: c("wheel_curvature", B, q, index=k, steps=n, **p)
+        yield "courbes, tenir " + q, "complet", [base, liste(), tire(B, q, 1, .6), tire(B, q, 1, .7, b + .2), tire(B, q, 1, .3, 200), tire(B, q, 1, .4, None, False), tire(B, q, 1, 5, a, False, True), tire(B, q, 0, -.5), tire(B, q, 0, .1, 0, True, True), tire(B, q, 9, 0), tire(B, q, -1, 0), c("drag_point", index=0)] + son(B) + annuler + son(B)
+        yield "courbes, molette " + q, "complet", [base, roue(0, 1), roue(0, 2), roue(0, -2, new_gesture=False), roue(0, -1, new_gesture=False), roue(0, -1, new_gesture=False), roue(0, -1, new_gesture=False), roue(0, -3, new_gesture=False), roue(1, 50), roue(1, -7), roue(2, 3), roue(5, 1), roue(1, 0)] + son(B) + annuler + son(B)
+    for i, decrit in ((B, "simple"), (SON, "boucle à l'envers"), (KICK, "dans un groupe"), (INST, "instrument")):
+        regle = [("object.set_reversed", dict(id=i, reversed=True)), ("object.set_fades", dict(id=i, fade_in=.2, fade_out=.3))] if i == KICK else [("object.set_fades", dict(id=i, fade_in=.2, fade_out=.3)), ("object.add_marker", dict(id=i, rel=.4, duration=.3)), ("object.add_marker", dict(id=i, rel=-.2))]
+        yield "courbes, vitesse " + decrit, "complet", [("group.expand", dict(id=G, expanded=True))] + regle + [pose(i, "volume", (0, 0), (.5, -6), (1.5, -12), (-1, 2)), pose(i, "speed", (0, 0), (.5, 12), (.8, -12, .5))] + son(i) + [pose(i, "speed", (0, 0), (.5, -12), (.8, -12, .5))] + son(i) + [tire(i, "speed", 1, .3, 5)] + son(i) + [tire(i, "speed", 1, 50, -12)] + son(i) + [tire(i, "speed", 2, .4)] + son(i) + [pose(i, "speed", (0, -48))] + son(i) + [pose(i, "speed")] + son(i) + annuler + son(i)
+    yield "courbes, passage", "complet", [pose(B, "volume", (.1, -6, .5), (.5, 0, -.3), (.9, -20), (3, 3)), pose(B, "pan", (.5, 1, .2), (.9, -1)), pose(INST, "volume", (.2, 3), (1, -10), (1.5, 0)), pose(INST, "send:" + AUX, (.5, -10)), ouvre(B, open=True), ouvre(INST, open=True), rangs, COLLER, zone(3, 3.6, 7), rangs, COPIER, zone(9, 9.5, 3, 4), rangs, COLLER, get, rangs, COLLER, liste(INST), COUPER, liste(INST), zone(3, 4, 7, 8), COPIER, zone(9.2, 11, 3, 4), COLLER, liste(INST), zone(3, 4, 8), COPIER, zone(9.2, 11, 3), COLLER, liste(INST), rangs, ("selection.clear", {}), COPIER, curseur(7, 3.25), rangs, COLLER, liste(), ("edit.undo", {}), ("project.set_snap", dict(enabled=True)), curseur(7, 3.3), COLLER, liste(), curseur(7, 50), rangs, sel(KICK), COPIER, curseur(20, 1), COLLER,
+        sel(B), COPIER, c("select_points", indices=[0]), COPIER, COUPER, liste(), curseur(20, 4), COLLER, zone(0, 1, 0), COPIER, COUPER, curseur(20, 8), COLLER, sel(KICK), COUPER, curseur(20, 11), COLLER, COUPER, COUPER] + annuler
+    for graine in range(TIRAGES):
+        r = random.Random(9100 + graine); objets = [B, KICK, INST, SON]; quoi = ["volume", "pan", "speed", "send:" + AUX]; o = lambda: r.choice(objets); q = lambda: r.choice(quoi); x = lambda a, b: round(r.uniform(a, b), 3)
+        val = lambda p: x(-1, 1) if p == "pan" else x(-20, 20); pts = lambda p: [(x(-.5, 2.5), val(p), *r.choice([(), (), (x(-1, 1),)])) for _ in range(r.randint(1, 5))]
+        def lance():
+            i, p = o(), q(); return pose(i, p, *pts(p))
+        gestes = [("group.expand", dict(id=G, expanded=True))] + [pose(i, p, *pts(p)) for i in objets for p in r.sample(quoi, 2)] + [ouvre(i, open=True) for i in r.sample(objets, 2)] + [rangs]
+        for _ in range(30):
+            def tenir():
+                i, p, k = o(), q(), r.randint(0, 3); return [tire(i, p, k, x(0, 2), val(p), n == 0) for n in range(r.randint(1, 3))]
+            gestes += r.choice([tenir, tenir, lambda: [lance()], lambda: [c("wheel_curvature", o(), q(), index=r.randint(0, 3), steps=r.randint(-6, 6))], lambda: [c("straighten", o(), q())], lambda: [zone(a := x(0, 11), a + x(.1, 3), *r.sample(range(0, 14), 3)), COPIER], lambda: [zone(a := x(0, 11), a + x(.1, 3), *r.sample(range(0, 14), 3)), COLLER, get], lambda: [zone(a := x(0, 11), a + x(.1, 3), r.randint(0, 14)), rangs, COUPER], lambda: [curseur(r.randint(0, 14), x(0, 12)), COLLER],
+                lambda: [ouvre(o())], lambda: [("object.set_speed", dict(id=o(), ratio=x(.5, 2)))], lambda: [("object.trim", dict(id=B, start=x(2, 4), duration=x(.5, 2)))], lambda: [("edit.undo", {})], lambda: [("selection.clear", {})], lambda: [rangs]])()
+            if gestes[-1][0] == "edit.undo": gestes += [("selection.clear", {})]
+        yield "courbes au hasard %d" % graine, "complet", gestes + [rangs] + [liste(i) for i in objets] + annuler
+
+
+def plat(points, rang):
+    """Le passage que ce point ouvre n'a pas de pente."""
+    apres = [q for q in points if q["t"] > points[rang]["t"]]
+    return bool(apres) and min(apres, key=lambda q: q["t"])["v"] == points[rang]["v"]
+
+
 def suites():
     temps = [-1, 0, 2.25, 8.5, 30]
     un_tempo = [("project.set_tempo", dict(bpm=b)) for b in (90, 90, 97.123456, 5, 900, 0, "x")]
@@ -402,7 +443,7 @@ def suites():
     yield from reglages()
     yield from coupes()
     yield from groupes()
-    yield from zones(); yield from reunions(); yield from lachers(); yield from collages(); yield from marques(); yield from envois()
+    yield from zones(); yield from reunions(); yield from lachers(); yield from collages(); yield from marques(); yield from envois(); yield from automations()
 
 
 def ranger(x):
@@ -460,9 +501,11 @@ def main():
                     fait = app.ask("project.get_state"); la = json.dumps(fait)
                     for k in {"ids", "inspector_ids", "effective_ids", "comment_ids"} & set(r) if not cmd.startswith("selection.set") else (): r[k] = [x for x in r[k] if x in la]; r["count"] = len(r.get("ids", ()))
                     if cmd == "transport.state": [r.pop(k) for k in ("playhead", *(("cursor", "displayed", "position") if "hasard" in nom or "coller" in nom else ()))]      # elle oublie d'amener la tête au curseur après un blanc inséré, et déplace le curseur en retard
-                    if "coller" in nom and isinstance(r.get("caret"), dict): r["caret"].pop("time", None)          # le même retard
+                    if ("coller" in nom or "courbes" in nom) and isinstance(r.get("caret"), dict): r["caret"].pop("time", None)          # le même retard
                     r.pop("engine_loop", None)
                     if "envois" in nom: touche_deux_fois(fait)
+                    if cmd == "automation.rows" and "hasard" in nom: r.pop("selected_points")                     # elle lâche les points de la zone après un geste, la zone restant
+                    if r.get("selected_points"): r["selected_points"].sort(key=str)                             # un ensemble : sans ordre
                     if cmd == "app.dialogs": r = {"dialogs": [{k: v for k, v in x.items() if k != "at"} for x in r["dialogs"] if i > 1]}      # ce que l'ouverture a dit
                     if cmd == "debug.selection_send_scope": [r.pop(k, None) for k in ("new_ms", "reference_ms", "parents_checked")]
                     if "selection" in r: r["selection"] = [x for x in r["selection"] if x in la]                 # l'app Swift garde ceux qu'une annulation a enlevés
@@ -478,7 +521,7 @@ def main():
                         sans_reperes(fait); perdu[app] = bac_perdu(fait)
                         if suite[i - 1][0] == "tab.select": r.pop("comment_ids", None)                            # au retour dans un onglet, elle a lâché les commentaires (I-PRJ-02)
                     return normal(json.loads(unicodedata.normalize("NFC", re.sub(r'"(?=(%s|sons)/)' % re.escape(app.home[1:]), '"/', json.dumps([r, fait], ensure_ascii=False)).replace(app.home, "<ici>"))), connus)
-                a, b = vu(swift), vu(rust)
+                a, b = vu(swift), vu(rust); TRACE and print(i, cmd, b[1] == avant, a[0].get("error"), str(swift.ask("app.info").get("undo_depth")))
                 if cmd == "debug.trim_drop" and p.get("edge") == "end" and b[0].get("dt") == 0: rien = True      # un bord droit qui ne bouge pas : l'app Swift pose un pas vide, et relit les notes
                 if cmd == "clipboard.paste" and not a[0].get("ids", 1): seuls = True           # des commentaires seuls : pas de pas à eux, annuler défait aussi le geste d'avant
                 if cmd == "clipboard.paste" and "error" in a[0] and "error" in b[0]: rien = True                # refusé : elle pose un pas vide
@@ -488,6 +531,13 @@ def main():
                 # ligne ; le reste d'un objet recouvert garde un fondu plus long que lui (M-CRB-14).
                 if cmd == "timesel.duplicate_time" and "nothing to duplicate" in b[0].get("error", "") and a[0].get("ids") and all(x.strip().startswith("/0/") for x in d): d = []      # rien ne s'est copié : elle répond l'original
                 if cmd in ("send.set_level", "send.adjust_level") and b[1] == avant: rien = True        # un niveau déjà au plus bas : elle pose un pas vide (M-EDI-26)
+                if d and cmd == "automation.wheel_curvature" and plat(b[0]["points"], p["index"]): rien = True       # un passage plat ne se courbe pas (I-CRB-04)
+                if cmd in MAINS and "error" not in b[0] and b[1] == avant:                   # une main qui ne change rien y laisse un pas vide (M-EDI-26) : on l'ôte, pour que les deux apps annulent ensemble
+                    vrai = swift.ask("project.get_state")
+                    if "error" not in swift.ask("edit.undo"):
+                        fait = diff(vrai, swift.ask("project.get_state"))
+                        if fait: swift.ask("edit.redo")
+                        if TRACE: print("  ote", cmd, fait[:4])
                 avant = b[1]
                 double = cmd in ("object.duplicate", "timesel.duplicate_time")
                 if d and (rien or cmd == "clipboard.paste" and all("/auxID: " in x or re.search(r"/children/\d+/(lane|pianoRollOpen): ", x) for x in d) or perdu.get(swift) and not perdu.get(rust) or any(c == "tab.select" for c, _ in suite[:i]) and all(re.search("/(imageSynoptics|editorLocks|midiSequences)", x) for x in d) or seuls and cmd in ("edit.undo", "edit.redo") or cmd.startswith("clipboard.") and "nothing selected" in b[0].get("error", "") or garde and cmd == "object.list" and len(a[0]["objects"]) < len(b[0]["objects"]) or p.get("alt") and all("/auxID: " in x or "/fade" in x and trop_long(a[1]["items"]) for x in d) or double and p.get("copied_plugins") == "copy" and all("/plugins/" in x or "/fxLinks" in x for x in d) or double and all(re.search(r"/items/\d+/lane: ", x) for x in d)

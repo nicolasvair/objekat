@@ -3,6 +3,7 @@
 use crate::arbre::chemin;
 use crate::bords::face_neuve;
 use crate::copie::{Atelier, Paires, viser_les_copies};
+use crate::recouvre::{self, MIETTE};
 use crate::zone::sans_descendants;
 use crate::{croises, midi, reglages, tempo};
 use objekat_modele::courbes::{Courbe, Marqueur};
@@ -35,12 +36,13 @@ pub fn couper(a: &mut Atelier, ids: &[Id], t: f64, garder: Option<Cote>, fenetre
     if fenetre {
         ids = sans_descendants(&a.doc, &ids);
     }
-    let mut paires = croises::autour(&a.doc, &ids);
+    let paires = croises::autour(&a.doc, &ids);
+    let mut coupes = vec![];
     let mut r = Coupe::default();
     for id in ids {
         let Some(avant) = a.doc.trouver(id).cloned() else { continue };
         let Some(neuf) = couper_un(a, id, t, fenetre) else { continue };
-        paires.iter_mut().filter(|p| p.0 == id).for_each(|p| p.0 = neuf);
+        coupes.push((id, neuf));
         let (gauche, droite) = (t - avant.start_time, avant.start_time + avant.duration - t);
         let plus_court = match garder {
             None => {
@@ -70,7 +72,7 @@ pub fn couper(a: &mut Atelier, ids: &[Id], t: f64, garder: Option<Cote>, fenetre
             r.suivent.push((id, neuf));
         }
     }
-    paires.into_iter().for_each(|(g, d)| croises::refaire(&mut a.doc, g, d));
+    recouvre::recroiser(a, paires, &coupes);
     r
 }
 
@@ -195,10 +197,10 @@ type Moitie = Option<Arc<Objet>>;
 /// Ce que l'instant `t` laisse d'un objet de chaque côté. Un aux ne se coupe pas : il va où il dure le plus.
 pub(crate) fn fendre(a: &mut Atelier, o: &Arc<Objet>, t: f64, cadre: &Cadre, copies: &mut Paires) -> (Moitie, Moitie) {
     let (gauche, droite) = (t - o.start_time, o.start_time + o.duration - t);
-    if droite <= 0.0 || (o.est_aux() && gauche > 0.0 && gauche >= droite) {
+    if droite <= MIETTE || (o.est_aux() && gauche > MIETTE && gauche >= droite) {
         return (Some(o.clone()), None);
     }
-    if gauche <= 0.0 || o.est_aux() {
+    if gauche <= MIETTE || o.est_aux() {
         return (None, Some(o.clone()));
     }
     let (mut g, mut d) = moities(a, o, t, cadre);

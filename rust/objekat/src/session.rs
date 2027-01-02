@@ -1,6 +1,8 @@
+use crate::courbes::Wheel;
 use crate::language::{Text, say};
 use crate::projet::{Chargement, Projet, charger, id};
 use objekat_api::{Error, Host, Jobs, Params};
+use objekat_edition::courbes::Passage;
 use objekat_edition::envois;
 use objekat_edition::presse::Presse;
 use objekat_modele::montre::Mots;
@@ -70,6 +72,9 @@ pub struct Session {
     /// Ce qu'il faut pour reprendre la commande en cours.
     pub edit: Option<Edit>,
     pub sends: SendSelection,
+    /// Le passage de courbes copié.
+    pub curves: Option<Passage>,
+    pub wheel: Option<Wheel>,
 }
 
 impl Host for Session {
@@ -120,6 +125,8 @@ impl Session {
             in_batch: false,
             edit: None,
             sends: SendSelection::default(),
+            curves: None,
+            wheel: None,
         }
     }
 

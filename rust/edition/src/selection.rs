@@ -1,5 +1,6 @@
 //! Ce qui est sélectionné. Ce n'est pas dans le document : un objet qui n'y est plus n'est plus montré, et revient avec lui (refaire).
 
+use crate::courbes::Pris;
 use crate::reperes::{self, Marque};
 use crate::{arbre, croises, notes};
 use objekat_modele::{Document, Id, Objet, montre};
@@ -17,6 +18,8 @@ pub struct Selection {
     rangee: Option<Id>,
     /// Gauche, droite.
     croises: BTreeSet<(Id, Id)>,
+    /// Des points d'automation. Sous une zone, ce sont ceux qu'elle couvre, et cette liste ne compte pas.
+    pub points: Vec<Pris>,
 }
 
 /// Ce qu'un clic sur une marque change autour de la sélection.
@@ -133,6 +136,7 @@ impl Selection {
             self.objets.clear();
         }
         self.croises.clear();
+        self.points.clear();
         self.rangee = None;
         if !self.marques.contains(&marque) {
             self.marques.push(marque);
@@ -214,6 +218,7 @@ impl Selection {
             return;
         }
         self.poser_les_marques(vec![]);
+        self.points.clear();
         self.rangee = None;
         if pris.is_empty() {
             self.croises = [paire].into();

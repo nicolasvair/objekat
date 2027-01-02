@@ -1,6 +1,6 @@
 //! Ce que l'écran et l'API montrent d'un document : le nom des objets, et leur ligne une fois les groupes dépliés.
 
-use crate::courbes::{Cible, Commentaire};
+use crate::courbes::{Commentaire, Parametre};
 use crate::midi::{Canal, Cotes, Entree, ReglagesEntrees};
 use crate::objet::{Genre, Objet};
 use crate::{Document, Id};
@@ -256,10 +256,9 @@ pub fn montre_ses_enfants(o: &Objet) -> bool {
 
 fn ouvre(o: &Objet) -> i64 {
     if o.automation_open {
-        // Une bande vierge propose le volume ; la carte d'un groupe a sa rangée, sous ses courbes.
-        let vierge = o.automation.is_empty() && o.automation_touch.is_empty();
+        // La carte d'un groupe a sa rangée, sous ses courbes.
         let tempo = o.est_groupe() && o.own_tempo.is_some();
-        return (courbes_montrees(o).len() + usize::from(vierge) + usize::from(tempo)).max(1) as i64;
+        return (rangees(o).len() + usize::from(tempo)).max(1) as i64;
     }
     match &o.kind {
         Genre::Groupe(g) if g.is_expanded => {
@@ -272,17 +271,19 @@ fn ouvre(o: &Objet) -> i64 {
     }
 }
 
-/// Les rangées d'automation d'un objet ouvert : les courbes qui ont des points, puis celle qu'on vient de toucher.
-fn courbes_montrees(o: &Objet) -> Vec<&Cible> {
-    let mut out: Vec<&Cible> = vec![];
-    for c in o.automation.iter().filter(|c| !c.points.rien()) {
-        if !out.contains(&&c.param) {
-            out.push(&c.param);
+/// Les rangées d'automation d'un objet ouvert : les courbes qui ont des points, puis le dernier réglage touché ; le volume sur une bande
+/// vierge (I-CRB-09).
+pub fn rangees(o: &Objet) -> Vec<Parametre<'_>> {
+    let mut out: Vec<Parametre> = vec![];
+    for p in o.automation.iter().filter(|c| !c.points.rien()).map(|c| c.param.parametre()) {
+        if !out.contains(&p) {
+            out.push(p);
         }
     }
     match o.automation_touch.first() {
-        Some(c) if o.resout(c) && !o.a_des_points(c.parametre()) => out.push(c),
-        _ => {} // sans courbe ni réglage touché, le volume : une rangée, que `ouvre` compte déjà
+        Some(c) if o.resout(c) && !o.a_des_points(c.parametre()) => out.push(c.parametre()),
+        None if o.automation.is_empty() => out.push(Parametre::Volume),
+        _ => {}
     }
     out
 }

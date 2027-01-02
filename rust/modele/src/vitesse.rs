@@ -157,6 +157,61 @@ impl Vitesse {
     }
 }
 
+/// Ce que consomme un passage, par seconde.
+fn moyenne(p: &Point, q: &Point) -> f64 {
+    let mut n = noeuds(p, q);
+    n.push((1.0, f64::from(q.v)));
+    n.windows(2).map(|n| consomme(n[0].1, n[1].1, n[1].0 - n[0].0)).sum::<f64>().max(1e-12)
+}
+
+/// La courbe `neuve`, mise à la place d'`ancienne` : un point laissé tel quel suit sa matière, celui qu'on a touché reste où on l'a mis
+/// (M-CRB-11). Si rien n'est resté, c'est une autre courbe, et rien ne bouge.
+pub fn reporter(ancienne: &[Point], neuve: &[Point], avant: &Vitesse) -> Vec<Point> {
+    let mut restants: Vec<&Point> = ancienne.iter().collect();
+    let intacts: Vec<bool> =
+        neuve.iter().map(|p| restants.iter().position(|o| *o == p).map(|j| restants.remove(j)).is_some()).collect();
+    let mut out = neuve.to_vec();
+    if !intacts.contains(&true) {
+        return out;
+    }
+    let mut ordre: Vec<usize> = (0..neuve.len()).collect();
+    ordre.sort_by(|a, b| neuve[*a].t.total_cmp(&neuve[*b].t));
+    const ECART: f64 = 1e-6;
+    // Le point d'avant, et la source consommée jusqu'à lui : maintenant, et par l'ancienne courbe.
+    let mut precedent: Option<(Point, f64, f64)> = None;
+    let mut glisse = 0.0;
+    for k in ordre {
+        let mut p = neuve[k].clone();
+        let jadis = avant.source(p.t);
+        let ici = if p.t <= 0.0 && precedent.as_ref().is_none_or(|(d, ..)| d.t <= 0.0) {
+            jadis
+        } else if intacts[k] {
+            let mut u = jadis + glisse;
+            p.t = match &precedent {
+                Some((d, la, _)) => {
+                    // Sa matière est déjà passée : il garde son écart avec celui d'avant.
+                    if let (true, Some((_, _, avant))) = (u <= la + ECART, &precedent) {
+                        let apres = la + (jadis - avant).max(ECART);
+                        glisse += apres - u;
+                        u = apres;
+                    }
+                    d.t + (u - la) / moyenne(d, &p)
+                }
+                None => u / rapport(f64::from(p.v)),
+            };
+            u
+        } else {
+            match &precedent {
+                Some((d, la, _)) => la + (p.t - d.t) * moyenne(d, &p),
+                None => p.t * rapport(f64::from(p.v)),
+            }
+        };
+        out[k] = p.clone();
+        precedent = Some((p, ici, jadis));
+    }
+    out
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -169,7 +224,7 @@ pub(crate) mod tests {
         (a - b).abs() < 1e-9
     }
 
-    // tools/test_speed_warp.swift, cas 1 à 6 ; les points qui suivent la matière (7 à 11) viennent avec la vitesse, étape D.
+    // tools/test_speed_warp.swift, cas 1 à 6.
     #[test]
     fn what_a_speed_consumes() {
         let plate = Vitesse::courbe(&[], 2.0);
@@ -195,5 +250,30 @@ pub(crate) mod tests {
         let somme: f64 = (0..200_000).map(|i| v.rapport((f64::from(i) + 0.5) * pas) * pas).sum();
         assert!((somme - v.source(2.9)).abs() < 1e-6);
         assert!(pres(v.depuis(0.8).source(1.0), v.source(1.8) - v.source(0.8)));
+    }
+
+    // Les cas 7 à 11.
+    #[test]
+    fn the_other_points_follow_their_matter() {
+        let plate: Vec<Point> = (0..4).map(|t| pt(f64::from(t), 0.0, 0.0)).collect();
+        let avant = Vitesse::courbe(&plate, 1.0);
+        let touchee = |t: f64, v: f32| {
+            let mut c = plate.clone();
+            (c[1].t, c[1].v) = (t, v);
+            reporter(&plate, &c, &avant)
+        };
+        for (t, v) in [(1.0, 12.0), (1.5, -12.0)] {
+            let r = touchee(t, v);
+            let apres = Vitesse::courbe(&r, 1.0);
+            assert_eq!((r[0].t, r[1].t, r[1].v), (0.0, t, v));
+            assert!(pres(apres.source(r[2].t), 2.0) && pres(apres.source(r[3].t), 3.0));
+            assert_eq!(r[2].t < 2.0 && r[3].t < 3.0, v > 0.0); // plus vite, ce qui suit arrive plus tôt
+        }
+        let autre = [pt(0.3, 5.0, 0.0), pt(1.1, -5.0, 0.0)];
+        assert_eq!(reporter(&plate, &autre, &avant), autre);
+        let r = touchee(1.0, 48.0); // la matière du suivant est déjà passée
+        assert!(r.windows(2).all(|p| p[0].t < p[1].t), "{r:?}");
+        let premier = Vitesse::courbe(&[pt(0.7, (12.0 * 1.5f64.log2()) as f32, 0.0)], 1.5);
+        assert!((premier.source(2.0) - 3.0).abs() < 1e-6);
     }
 }

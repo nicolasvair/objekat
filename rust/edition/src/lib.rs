@@ -6,8 +6,10 @@ pub mod allure;
 pub mod arbre;
 pub mod bords;
 pub mod bus;
+pub mod cadre;
 pub mod copie;
 pub mod coupe;
+pub mod courbes;
 pub mod croises;
 pub mod eclate;
 pub mod envois;
@@ -58,6 +60,9 @@ pub enum Refus {
     TempsVerrouille,
     AraInverse,
     AraVitesse,
+    AraCourbe,
+    /// M-CRB-12
+    CourbeDeVitesse,
     AraEnBoucle,
     AraSousUneBoucle,
     /// Il n'existe pas, ou ne peut pas boucler.
@@ -110,6 +115,7 @@ impl Refus {
             Self::LigneInfinie => Some("infiniteRow"),
             Self::AraInverse => Some("reversed"),
             Self::AraVitesse => Some("speedNotOne"),
+            Self::AraCourbe => Some("speedCurve"),
             Self::AraEnBoucle => Some("looped"),
             Self::AraSousUneBoucle => Some("ancestorLooped"),
             _ => None,
@@ -132,6 +138,10 @@ impl fmt::Display for Refus {
             Self::TempsVerrouille => f.write_str("time is locked: only the lane can move"),
             Self::AraInverse => f.write_str("an ARA source cannot be used on a reversed object"),
             Self::AraVitesse => f.write_str("an ARA source needs a speed of 1 (reset the speed first)"),
+            Self::AraCourbe => {
+                f.write_str("an ARA source needs a constant speed of 1: it does not go with a speed curve")
+            }
+            Self::CourbeDeVitesse => f.write_str("only an audio clip takes a speed curve"),
             Self::AraEnBoucle => f.write_str("an ARA source cannot be used on a looping object (loops are not supported yet)"),
             Self::AraSousUneBoucle => {
                 f.write_str("an ARA source cannot be used inside a looping group (loops are not supported yet)")

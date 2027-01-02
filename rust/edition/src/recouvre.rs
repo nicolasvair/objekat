@@ -55,8 +55,8 @@ pub fn regler(a: &mut Atelier, id: Id) {
         return;
     }
     let ids: Vec<Id> = dessous.iter().map(|o| o.id).collect();
-    let mut paires = croises::autour(&a.doc, &ids);
-    let mut change_de_main = |de: Id, vers: Id| paires.iter_mut().filter(|p| p.0 == de).for_each(|p| p.0 = vers);
+    let paires = croises::autour(&a.doc, &ids);
+    let mut perces = vec![];
     let choix = std::mem::replace(&mut a.choix, Choix::Lier);
     // Les sons d'abord : l'ordre des objets du projet est celui de l'app Swift.
     let (sons, autres): (Vec<_>, Vec<_>) = dessous.into_iter().partition(|o| o.clip().is_some());
@@ -75,7 +75,7 @@ pub fn regler(a: &mut Atelier, id: Id) {
                     recadrer(o, debut, fin);
                 });
             }
-            Reste::Deux => change_de_main(o.id, trouer(a, &o, de, jusqu)),
+            Reste::Deux => perces.push((o.id, trouer(a, &o, de, jusqu))),
         }
     }
     for o in autres {
@@ -88,20 +88,30 @@ pub fn regler(a: &mut Atelier, id: Id) {
                     a.finir_a(o.id, de - o.start_time);
                     continue;
                 };
-                change_de_main(o.id, droite);
+                perces.push((o.id, droite));
                 if !o.est_hublot() {
                     creuser(a, o.id, de, jusqu);
                 }
-                modifier(&mut a.doc, o.id, |g| (g.duration, g.fade_out) = (de - o.start_time, 0.0));
+                modifier(&mut a.doc, o.id, |g| {
+                    (g.duration, g.fade_out) = (de - o.start_time, 0.0);
+                    serrer_les_fondus(g);
+                });
             }
         }
     }
-    // Leurs autres crossfades suivent ; celui qui n'en est plus un est un recouvrement comme un autre (M-CRB-16).
-    for (g, d) in paires {
-        croises::refaire(&mut a.doc, g, d);
-        regler(a, d);
-    }
+    recroiser(a, paires, &perces);
     a.choix = choix;
+}
+
+/// Après avoir coupé des objets, leurs crossfades suivent, d'un morceau droit quand il y en a un. Celui qui n'en est plus un est un
+/// recouvrement comme un autre (M-CRB-16) : l'objet de droite gagne, et le sien aussi s'il est coupé lui-même.
+pub(crate) fn recroiser(a: &mut Atelier, paires: Vec<(Id, Id)>, coupes: &[(Id, Id)]) {
+    let droit = |id: Id| coupes.iter().find(|c| c.0 == id).map(|c| c.1);
+    for (g, d) in paires {
+        croises::refaire(&mut a.doc, droit(g).unwrap_or(g), d);
+        regler(a, d);
+        droit(d).into_iter().for_each(|d| regler(a, d));
+    }
 }
 
 /// Un son ne montre plus que `de`..`a` ; sa matière ne bouge pas.

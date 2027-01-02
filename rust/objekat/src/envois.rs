@@ -742,14 +742,14 @@ fn enlever_la_selection(s: &mut Session, _: &R, _: &Params) -> Answer {
     done(json!({"removed": aux.len()}))
 }
 
-fn copier(s: &mut Session, _: &R, _: &Params) -> Answer {
+pub fn copier(s: &mut Session, _: &R, _: &Params) -> Answer {
     let (o, aux) = pris(s)?;
     let copies = envois::copier(o, &aux);
     (s.sends.copied, s.sends.origin, s.sends.last) = (copies, Some(s.tab()), true);
     done(json!({"copied": s.sends.copied.len(), "clipboard": s.sends.copied.len()}))
 }
 
-fn coller(s: &mut Session, _: &R, p: &Params) -> Answer {
+pub fn coller(s: &mut Session, _: &R, p: &Params) -> Answer {
     if s.sends.copied.is_empty() {
         return Err(impossible("the send clipboard is empty"));
     }

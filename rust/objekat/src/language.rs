@@ -59,6 +59,7 @@ pub enum Text {
     StemPicture,
     SendPaste,
     RefusalTitle,
+    AraSpeedCurve,
 }
 
 /// Le texte, ses `%1`, `%2`… remplacés.
@@ -181,6 +182,11 @@ pub fn say(language: &str, text: Text, values: &[&str]) -> String {
             "None of the copied sends can go onto this selection.",
             "Ninguno de los envíos copiados puede ir en esta selección.",
         ],
+        Text::AraSpeedCurve => [
+            "Une source ARA exige une vitesse constante de 1 : elle ne va pas avec une courbe de vitesse.",
+            "An ARA source needs a constant speed of 1: it does not go with a speed curve.",
+            "Una fuente ARA exige una velocidad constante de 1: no es compatible con una curva de velocidad.",
+        ],
         Text::RefusalTitle => ["Geste refusé", "Gesture refused", "Gesto rechazado"],
         Text::AlreadyOpen => ["Fichier déjà ouvert", "File Already Open", "Archivo ya abierto"],
         Text::AlreadyOpenInfo => [
@@ -261,6 +267,7 @@ mod tests {
             (Text::StemPicture, "refusal.stem.picture"),
             (Text::SendPaste, "refusal.sendPaste"),
             (Text::RefusalTitle, "refusal.title"),
+            (Text::AraSpeedCurve, "ara.refusal.speedCurve"),
         ];
         for (text, key) in texts {
             for language in SUPPORTED {

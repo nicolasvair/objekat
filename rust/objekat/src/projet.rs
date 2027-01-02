@@ -1,6 +1,7 @@
 //! Le projet ouvert : son document, son fichier, son dossier (docs/portage/lot-1.md, `objekat::projet`).
 
 use crate::language::{Text, say};
+use objekat_edition::courbes::{self, Pris, Rangee};
 use objekat_edition::zone::Zone;
 use objekat_edition::{Boucle, Historique, Selection, tempo};
 use objekat_modele::document::{FORMAT, Grille, Refus};
@@ -185,6 +186,21 @@ impl Projet {
         change
     }
 
+    /// Les points d'automation pris, par la zone ou un à un.
+    pub fn points_pris(&self) -> Vec<Pris> {
+        match &self.reperes.zone {
+            Some(z) => courbes::pris_par_la_zone(&self.doc, z),
+            None => self.selection.points.iter().filter(|p| p.tient(&self.doc)).cloned().collect(),
+        }
+    }
+
+    /// La rangée d'automation où le dernier clic a laissé le point d'insertion.
+    pub fn rangee_au_curseur(&self) -> Option<Rangee<'_>> {
+        let (r, pris) = (&self.reperes, self.selection.objets(&self.doc));
+        r.zone.is_none().then_some(())?;
+        courbes::au_curseur(&self.doc, r.ligne?, r.curseur, &pris)
+    }
+
     /// Plus rien de sélectionné, ni zone.
     pub fn tout_lacher(&mut self) {
         self.selection.vider();
@@ -200,12 +216,14 @@ impl Projet {
 
     pub fn annuler(&mut self) -> bool {
         let fait = self.historique.annuler(&mut self.doc, &mut self.reperes.boucle);
+        self.selection.points.clear(); // leurs rangs ne nomment plus les mêmes
         self.modifie |= fait;
         fait
     }
 
     pub fn refaire(&mut self) -> bool {
         let fait = self.historique.refaire(&mut self.doc, &mut self.reperes.boucle);
+        self.selection.points.clear(); // leurs rangs ne nomment plus les mêmes
         self.modifie |= fait;
         fait
     }

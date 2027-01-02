@@ -2,9 +2,11 @@
 
 mod arguments;
 mod cables;
+mod clavier;
 mod commands;
 mod commentaires;
 mod contenu;
+mod courbes;
 mod envois;
 mod gestes;
 mod groupes;

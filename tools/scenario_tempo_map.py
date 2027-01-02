@@ -67,7 +67,7 @@ JUMP = Map((0, 120), (16, 120), (16, 60))      # 120 for 8 s, then half as fast
 class App:
     def __init__(self, tag):
         self.sock = "/tmp/objk-tm-%d-%s.sock" % (os.getpid(), tag)
-        self.proc = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--virtual-audio", "--virtual-midi", "--socket=" + self.sock],
+        self.proc = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--virtual-audio", *(["--virtual-midi"] if tag in "SK" else []), "--socket=" + self.sock],
                                      stdout=subprocess.DEVNULL, stderr=open(os.path.join(WORK, tag + ".err"), "w"), env=dict(os.environ, OBJ_SKIP_REAL_CARD="1"))
         for _ in range(240):
             if os.path.exists(self.sock): break
@@ -89,7 +89,11 @@ class App:
         if self.inst: self("instrument.set", id=i, **self.inst)
         for k, b in enumerate(beats): self("midi.add_note", id=i, pitch=60 + k, start_beat=b, length_beats=.25, velocity=127)
         return i
-    def beats(self, i): return [n["start_beat"] for n in sorted(self("midi.list_notes", id=i)["notes"], key=lambda n: n["pitch"])]
+    def beats(self, i):
+        """Read in the saved state, which an edition with no engine also answers."""
+        flat = lambda l: [x for o in l for x in [o] + flat(o["kind"].get("children", []))]
+        o = next(o for o in flat(self("project.get_state")["items"]) if o["id"] == i)
+        return [n["startBeat"] for n in sorted(o["kind"]["notes"], key=lambda n: n["pitch"])]
     def curve(self, i): return [q["t"] for l in self("automation.list", id=i)["lanes"] for q in l["points"]]
     def tone(self, start, dur, lane=0): return self("object.add", path=TONE, lane=lane, start=start, duration=dur)["id"]
     def close(self):
@@ -180,17 +184,17 @@ def P(a):
         a("debug.move_drop", id=i, dl=0, dt=11.0); held(i, "the same by the hand's release"); a("edit.undo")
         a("debug.move_drop", id=s, dl=0, dt=11.0); check(L + "a sound keeps its length", near(a.at(s), (12, 1)), a.at(s)); a("edit.undo")
         seen = set(a.objs()); a("debug.move_drop", id=i, dl=0, dt=11.0, alt=True); held((set(a.objs()) - seen).pop(), "an ⌥ copy"); a("edit.undo")
-        a("selection.set", ids=[i]); a("clipboard.copy"); a("transport.seek", seconds=12.0); seen = set(a.objs()); a("clipboard.paste")
+        a("selection.set", ids=[i]); a("clipboard.copy"); a("caret.set", lane=0, time=12.0); seen = set(a.objs()); a("clipboard.paste")
         held((set(a.objs()) - seen).pop(), "a paste"); a("edit.undo")
         g = a("group.create", ids=[i])["id"]; a("group.expand", id=g, expanded=True); a("object.move", id=g, start=12)
         check(L + "a group and its content", near(a.at(g), (12, long[0])) and near(a.beats(i), long[1], 1e-5), (a.at(g), a.beats(i))); a("edit.undo")
-        a("timesel.set", start=1, end=2, lanes=[0]); a("timesel.copy"); a("timesel.clear"); a("transport.seek", seconds=12.0); seen = set(a.objs()); a("clipboard.paste")
+        a("timesel.set", start=1, end=2, lanes=[0]); a("timesel.copy"); a("timesel.clear"); a("caret.set", lane=0, time=12.0); seen = set(a.objs()); a("clipboard.paste")
         new = list(set(a.objs()) - seen)
         check(L + "the piece of a zone", any(near(a.at(o)[1], long[0] / 2) for o in new), [a.at(o) for o in new])
 
 def T(a):
     a.new(); i = a.midi(1, 3, [0, 1, 3]); a("selection.set", ids=[i]); a("clipboard.copy")
-    a("tab.new"); a("project.set_grid_mode", mode="bpm"); a("project.set_tempo", bpm=60); a("transport.seek", seconds=4.0); a("clipboard.paste")
+    a("tab.new"); a("project.set_grid_mode", mode="bpm"); a("project.set_tempo", bpm=60); a("caret.set", lane=0, time=4.0); a("clipboard.paste")
     o = list(a.objs())[0]
     check("P into another tab, half as fast, in bars", near(a.at(o), (4, 4)) and near(a.beats(o), [0, 1, 3], 1e-5), (a.at(o), a.beats(o)))
     a("edit.undo"); a("project.set_grid_mode", mode="time"); a("clipboard.paste"); o = list(a.objs())[0]

@@ -13,7 +13,7 @@ Optional: a project holding 0-length clips (the user's) — the engine must crea
 """
 import math, os, struct, sys, tempfile, wave
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-from objekat_cli import ObjekatClient
+from objekat_cli import ObjekatClient, ObjekatError
 
 SOCK = sys.argv[1]; REPRO = sys.argv[2] if len(sys.argv) > 2 else None
 fails = []
@@ -40,12 +40,16 @@ with ObjekatClient(SOCK) as c:
         return [o for o in cmd("object.list")["objects"] if o.get("kind") == "clip"]
     def engine():
         cmd("wait_idle", timeout_ms=5000)
-        return {e["id"]: e["end"] - e["start"] for e in cmd("debug.engine_layout")["entries"]}
+        try: return {e["id"]: e["end"] - e["start"] for e in cmd("debug.engine_layout")["entries"]}
+        except ObjekatError as e:
+            if "unknown command" not in str(e): raise
+            return None
 
     def assert_clean(tag):
         cs = clips(); eng = engine()
         tiny = [o for o in cs if o["duration"] < FLOOR]
         check(tag + ": no clip under 1 ms", not tiny, str([(o["start"], o["duration"]) for o in tiny]))
+        if eng is None: print("not checked  " + tag + ": engine length (this app has no engine yet)"); return cs
         bad = [(o["start"], o["duration"], eng.get(o["id"])) for o in cs
                if eng.get(o["id"]) is not None and abs(eng[o["id"]] - o["duration"]) > 1e-4]
         check(tag + ": engine length = model length", not bad, str(bad))

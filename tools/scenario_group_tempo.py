@@ -97,12 +97,12 @@ def C(a):
         check(L + "dissolved: nothing moves (M-TMP-16)", near(t, base), (t, base)); a("edit.undo")
     g, i = fresh(); h, j = group(a, start=a.at(g)[0] + a.at(g)[1], beats=(0, 1)); b = heard(a, g) + heard(a, h)
     a("group.heal", ids=[g, h]); check("C joined: the map of the left one, nothing moves", near(heard(a, g), b) and a("group.tempo", id=g)["own"], (heard(a, g), b)); a("edit.undo")
-    g, i = fresh(); a("timesel.set", start=2, end=3.5, lanes=[0]); a("timesel.copy"); a("timesel.clear"); a("transport.seek", seconds=12.0); b = set(a.objs()); a("clipboard.paste")
+    g, i = fresh(); a("timesel.set", start=2, end=3.5, lanes=[0]); a("timesel.copy"); a("timesel.clear"); a("caret.set", lane=0, time=12.0); b = set(a.objs()); a("clipboard.paste")
     c = [o for o in new(a, b) if a.objs()[o]["kind"] == "group"][0]; a("group.expand", id=c, expanded=True) if not kids(a, c) else None
     check("C a zone of it: the piece has the map", near([t for t in heard(a, c) if t < 13.5], [12, 13]) and near(bpms(a, c, [12.5, 14.2]), [60, 120]), (heard(a, c), bpms(a, c, [12.5, 14.2])))
     e = a.refused("object.set_infinite", id=g, on=True); check("C no infinite with its own tempo (M-TMP-17)", e and "tempo" in e, e)
     a.new(); g, i = group(a); a("object.set_infinite", id=g, on=True); e = a.refused("group.set_own_tempo", id=g, on=True); check("C and no tempo for an infinite", e and "infinite" in e, e)
-    g, i = fresh(); a("selection.set", ids=[g]); a("clipboard.copy"); a("tab.new"); a("project.set_grid_mode", mode="bpm"); a("project.set_tempo", bpm=200); a("transport.seek", seconds=5.0); a("clipboard.paste")
+    g, i = fresh(); a("selection.set", ids=[g]); a("clipboard.copy"); a("tab.new"); a("project.set_grid_mode", mode="bpm"); a("project.set_tempo", bpm=200); a("caret.set", lane=0, time=5.0); a("clipboard.paste")
     c = [o["id"] for o in a.objs().values() if o["kind"] == "group"][0]; a("group.expand", id=c, expanded=True) if not kids(a, c) else None
     check("C pasted into another project: it keeps its tempo", near(heard(a, c), [5, 6, 7, 7.5]), heard(a, c))
 

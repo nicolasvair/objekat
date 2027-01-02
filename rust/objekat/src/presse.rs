@@ -75,7 +75,7 @@ fn garder(s: &mut Session, presse: Option<Presse>) -> (usize, usize) {
     s.clipboard.as_ref().map_or((0, 0), |c| (c.content.objets(), c.content.notes()))
 }
 
-fn copier(s: &mut Session) -> Result<(usize, usize), Error> {
+pub fn copier(s: &mut Session) -> Result<(usize, usize), Error> {
     let (doc, sel) = (&s.project.doc, &s.project.selection);
     let (ids, notes) = (sel.effectifs(doc), sel.commentaires(doc));
     if ids.is_empty() && notes.is_empty() {
@@ -85,12 +85,12 @@ fn copier(s: &mut Session) -> Result<(usize, usize), Error> {
     Ok(garder(s, presse))
 }
 
-fn copier_la_zone(s: &mut Session) -> Result<(usize, usize), Error> {
+pub fn copier_la_zone(s: &mut Session) -> Result<(usize, usize), Error> {
     let presse = Presse::copier_la_zone(&s.project.doc, &la_zone(s)?, &mut id, &s.words);
     Ok(garder(s, presse))
 }
 
-fn couper(s: &mut Session, _: &R, _: &Params) -> Answer {
+pub fn couper(s: &mut Session, _: &R, _: &Params) -> Answer {
     let (cut, comments) = copier(s)?;
     let (ids, notes) = (s.project.selection.effectifs(&s.project.doc), s.project.selection.commentaires(&s.project.doc));
     s.project.faire(|d| Ok::<_, Error>(objets::enlever_les_commentaires(&objets::enlever(d, &ids), &notes)))?;
@@ -98,7 +98,7 @@ fn couper(s: &mut Session, _: &R, _: &Params) -> Answer {
     done(json!({"cut": cut, "comments": comments}))
 }
 
-fn poser(s: &mut Session, _: &R, p: &Params) -> Answer {
+pub fn poser(s: &mut Session, _: &R, p: &Params) -> Answer {
     let plugins = plugins_des_copies(p)?;
     // Sorti le temps du geste, puis rendu.
     let presse = s.clipboard.take().ok_or_else(|| impossible("clipboard empty"))?;

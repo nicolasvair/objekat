@@ -23,9 +23,7 @@ sub-lane in a group; a nested group; negative time; varispeed 1.5; the undo (ONE
 Exit: 0 if every assertion passes, 1 otherwise.
 """
 
-import os, struct, sys, tempfile
-
-import numpy as np
+import math, os, struct, sys, tempfile, wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -54,15 +52,11 @@ def check(label, ok, detail=""):
 
 
 def write_tone(path):
-    n = int(FILE_SECONDS * SR)
-    x = 0.2 * np.sin(2 * np.pi * 220 * np.arange(n) / SR)
-    i = np.round(x * (2 ** 23 - 1)).astype(np.int32)
-    b = np.stack([i & 255, (i >> 8) & 255, (i >> 16) & 255], axis=1).astype(np.uint8)
-    data = np.repeat(b, 2, axis=0).tobytes()
-    with open(path, "wb") as f:
-        f.write(b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVE")
-        f.write(b"fmt " + struct.pack("<IHHIIHH", 16, 1, 2, SR, SR * 6, 6, 24))
-        f.write(b"data" + struct.pack("<I", len(data)) + data)
+    """24-bit stereo, the same second repeated (220 Hz falls on it), so that it is written at once."""
+    one = b"".join(struct.pack("<i", round(0.2 * math.sin(2 * math.pi * 220 * i / SR) * (2 ** 23 - 1)))[:3] * 2 for i in range(SR))
+    with wave.open(path, "wb") as f:
+        f.setparams((2, 3, SR, 0, "NONE", ""))
+        f.writeframes(one * int(FILE_SECONDS))
 
 
 TONE = os.path.join(WORK, "tone.wav")

@@ -287,6 +287,7 @@ fn poser_la_zone(s: &mut Session, r: &R, p: &Params) -> Answer {
     let zone = Zone { debut, fin, lignes, regle };
     let (doc, sel) = (&s.project.doc, &mut s.project.selection);
     sel.lacher_la_rangee();
+    sel.points.clear();
     if regle {
         sel.lacher_toutes_les_marques();
     }
@@ -302,6 +303,7 @@ fn poser_la_zone(s: &mut Session, r: &R, p: &Params) -> Answer {
 }
 
 fn oter_la_zone(s: &mut Session, r: &R, p: &Params) -> Answer {
+    s.project.selection.points = s.project.points_pris(); // ce qu'elle prenait le reste
     s.project.reperes.zone = None;
     selection(s, r, p)
 }
