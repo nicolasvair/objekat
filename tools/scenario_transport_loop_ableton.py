@@ -135,6 +135,7 @@ def anomalies(samples, wraps=()):
         if any(abs(p0 - hi) < 0.15 and abs(p1 - lo) < 0.15 and p1 < p0 for hi, lo in wraps):
             continue
         out.append((round(t1, 3), round(p0, 3), round(p1, 3)))
+        print("        read around: " + " ".join("%.3f@%.3f" % (p, t) for t, p in samples if t1 - 0.4 < t < t1 + 0.05))
     return out
 
 

@@ -113,6 +113,23 @@ pub fn all() -> Vec<Command<Session>> {
             run: sortir,
         },
         Command {
+            name: "stem.set_latency",
+            summary: "« Complex latency »: how far ahead a stem that leaves by the card is computed, in samples (the Main too); 0 = the card's own. Kept while the option is off (`audio.set_complex_latency`) and while the stem goes to the Main, whose latency it then follows. `played`: what it is now, never less than the card's. Refused during a recording.",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "Target stem." },
+                Param { name: "frames", kind: "int", required: true, doc: "0, or a power of two up to 2048. 512 to begin with." },
+            ],
+            undo: Undo::Handled,
+            run: retarder,
+        },
+        Command {
+            name: "stem.level",
+            summary: "Instantaneous audio level of the bus (VU). Read only.",
+            params: &[Param { name: "id", kind: "uuid", required: false, doc: "Target stem; default = all." }],
+            undo: Undo::None,
+            run: niveau,
+        },
+        Command {
             name: "stem.route_to_main",
             summary: "Sums (or not) the stem's bus into the main mix. The same as `stem.set_output` with `main` or `none`.",
             params: &[
@@ -240,10 +257,31 @@ fn sortir(s: &mut Session, _: &R, p: &Params) -> Answer {
     }
     regler(s, |d| bus::sortir(d, id, par))?;
     let stem = relu(s, id)?;
-    // Pas de carte ouverte avant le lot 3 : aucune paire ne manque.
+    let sortie = Sortie::de(stem, rang == 0);
     done(json!({
-        "id": id.to_string(), "output": Sortie::de(stem, rang == 0).mot(), "output_absent": false, "route_to_main": stem.route_to_main,
+        "id": id.to_string(), "output": sortie.mot(), "output_absent": s.ecoute.paire_absente(sortie), "route_to_main": stem.route_to_main,
     }))
+}
+
+fn retarder(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let (id, _) = le_stem(s, p, "id")?;
+    let images = p.int("frames")?;
+    if !bus::est_une_latence(images) {
+        return Err(mauvais(format!("frames {images}: 0, or a power of two from 16 to {}", bus::LATENCE_MAXIMALE)));
+    }
+    regler(s, |d| bus::latence(d, id, images))?;
+    let gardee = relu(s, id)?.latency.unwrap_or(bus::LATENCE);
+    done(json!({"id": id.to_string(), "latency": gardee, "played": s.ecoute.latence_jouee(gardee)}))
+}
+
+fn niveau(s: &mut Session, _: &R, p: &Params) -> Answer {
+    if p.opt_str("id")?.is_some() {
+        let (id, _) = le_stem(s, p, "id")?;
+        return done(json!({"id": id.to_string(), "level": s.ecoute.niveau(id)}));
+    }
+    let niveaux: serde_json::Map<String, Value> =
+        s.project.doc.stems.iter().map(|b| (b.id.to_string(), s.ecoute.niveau(b.id).into())).collect();
+    done(json!({"levels": niveaux}))
 }
 
 fn rendre_au_main(s: &mut Session, _: &R, p: &Params) -> Answer {

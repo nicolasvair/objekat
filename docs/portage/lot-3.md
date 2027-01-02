@@ -109,16 +109,22 @@ Plusieurs de ces scénarios calculent avec numpy : la CI l'installera, pour les 
 
 ## 8. Résultats
 
-### Étape D, en cours, 2 janvier 2027
+### Étape D, 2 janvier 2027
 
 | Quoi | Résultat |
 |---|---|
 | Solo (M-MIX-30 à 35) | posé sur la copie que le moteur reçoit, jamais dans le projet ; `aux_solo` 45 sur 45, `solo_hold` 19 sur 19 |
 | Étage de gain | poser, lire, régler ; dans un bac attaché, chaque membre le reçoit ; `send_follow` vert |
 | Écarts du lot 2 corrigés | un son percé dont il reste moins de 10 ms à gauche laisse un objet neuf à droite (M-EDI-10) ; annuler rallume la boucle éteinte par du temps retiré (M-EDI-18) |
-| Scénarios ajoutés à la CI | `automation_curve`, `aux_solo`, `group_tempo`, `send_follow`, `solo_hold`, `spec_edit`, `tempo_map`, `zero_floor` |
+| Vu-mètres | Main et stems, après leur chaîne ; `stem_meters` 9 sur 9 (il remet l'étage à 0 dB au lieu de l'enlever, vert aussi sur l'app Swift) |
+| Sorties par paire | un stem quitte le Main et va sur 3-4 ; l'export le garde |
+| Latence complexe | un fil par latence choisie ; `complex_latency`, parts `route`, `dry`, `play` : mêmes échantillons, aucun clic quand on change en lecture |
+| Charge, 120 sons à 44,1 kHz, carte à 64 | sans l'option : 81 % d'un cœur, comme l'app Swift ; avec deux étages (2 048 et 128) : 63 %, aucun bloc manqué (app Swift, compilée en Debug : 53 %, 75 à 83 manqués) |
+| Scénarios ajoutés à la CI | `automation_curve`, `aux_solo`, `complex_latency` (sauf Windows), `group_tempo`, `send_follow`, `solo_hold`, `spec_edit`, `stem_meters`, `tempo_map`, `zero_floor` |
 
-Reste à faire à cette étape : vu-mètres, sorties par paire, latence complexe.
+Avec plusieurs étages, chacun n'a qu'une aide : davantage, et les fils se gênent (plus de 100 blocs manqués en 4 s).
+
+Reporté : `stem.latency` (latences de plugins) au lot 4 ; `audio.monitor_delay` et la latence des entrées au lot 8.
 
 Trois parts demandent autre chose : l'écran (`spec_edit I-CRB-16`, `group_tempo B`, lot 5), un consolidé (`group_tempo K`), ou une entrée MIDI simulée (`tempo_map S`).
 `rust_engine` compare l'app au prototype du moteur : `meme_son.py` le remplace ici.

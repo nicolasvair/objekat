@@ -2,20 +2,22 @@
 //! Les vraies cartes viennent à l'étape E du lot 3 : sans carte simulée, le transport avance comme un texte qu'on lit sans voix.
 
 use crate::commands::{Answer, done};
+use crate::gestes::mauvais;
 use crate::objets::impossible;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Event, Param, Params, Registry, Undo};
+use objekat_edition::bus::{self, Sortie};
 use objekat_edition::solo::{self, Solo};
 use objekat_edition::{Boucle, routes};
 use objekat_modele::objet::Genre;
 use objekat_modele::{Document, Id};
 use objekat_son::fichiers::{Ecrivain, Format};
-use objekat_son::lecture::{Lecteur, Reglage};
+use objekat_son::lecture::{Lecteur, Reglage, latence_jouee};
 use objekat_son::plan::{Contexte, Nom, Plan};
 use objekat_son::simulee::{self, Carte};
 use objekat_son::sons::Sons;
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -39,9 +41,18 @@ pub struct Ecoute {
     tete: f64,
     /// Où la lecture s'est mise en pause.
     pause: Option<f64>,
-    /// Le projet que le lecteur a reçu, et la boucle.
-    donne: Option<(Document, Solo)>,
+    /// Le projet que le lecteur a reçu, avec « Latence complexe » ou sans, et la boucle.
+    donne: Option<(Document, Solo, bool)>,
     boucle: Boucle,
+    autre: Autre,
+}
+
+/// La catégorie « Autre » du menu audio : celle de la machine, tant que le projet ne la verrouille pas (M-AUD-12).
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Autre {
+    complexe: bool,
+    /// Celle de ce qui s'écoute en direct ; 0 : celle de la carte. Sans effet avant les entrées (lot 8).
+    entrees: i64,
 }
 
 /// Le document tel qu'on l'entend : un solo est posé sur la copie, jamais dans le projet.
@@ -81,10 +92,13 @@ impl Ecoute {
     /// Donne au lecteur ce qui a changé, si quelque chose a changé.
     pub fn suivre(&mut self, doc: &Document, solo: &Solo, voulue: Boucle) {
         let Some(o) = &mut self.ouverte else { return };
-        if !self.donne.as_ref().is_some_and(|(d, s)| s == solo && meme_son(d, doc)) {
-            let (doc, solo) = (doc.clone(), solo.clone());
-            self.donne = Some((doc.clone(), solo.clone()));
-            o.lecteur.suivre(move || entendu(doc, &solo));
+        if !self.donne.as_ref().is_some_and(|(d, s, c)| s == solo && *c == self.autre.complexe && meme_son(d, doc)) {
+            let (doc, solo, complexe) = (doc.clone(), solo.clone(), self.autre.complexe);
+            self.donne = Some((doc.clone(), solo.clone(), complexe));
+            o.lecteur.suivre(move || {
+                let (doc, contexte) = entendu(doc, &solo);
+                (doc, Contexte { complexe, ..contexte })
+            });
         }
         if self.joue && self.boucle != voulue {
             self.boucler(voulue);
@@ -146,6 +160,23 @@ impl Ecoute {
     /// Ce que l'affichage montre : la tête en lecture ou en pause, sinon le curseur.
     fn montree(&self, curseur: f64) -> f64 {
         if self.joue { self.position() } else { self.pause.unwrap_or(curseur) }
+    }
+
+    /// La carte n'a pas la paire choisie (S-AUD-09). Sans carte, rien ne manque.
+    pub fn paire_absente(&self, sortie: Sortie) -> bool {
+        let Sortie::Paire(k) = sortie else { return false };
+        k > 0 && self.ouverte.as_ref().is_some_and(|o| k >= (o.carte.reglage.sorties / 2) as i64)
+    }
+
+    /// Ce que devient une latence choisie, jamais moins que celle de la carte (M-AUD-13).
+    pub fn latence_jouee(&self, voulue: i64) -> i64 {
+        self.ouverte.as_ref().map_or(voulue, |o| latence_jouee(voulue as usize, o.lecteur.reglage.bloc) as i64)
+    }
+
+    /// Le vu-mètre d'un bus : 0 à -60 dB, 1 à plein niveau.
+    pub fn niveau(&self, bus: Id) -> f64 {
+        let crete = self.ouverte.as_ref().map_or(0.0, |o| o.lecteur.crete(bus));
+        ((20.0 * f64::from(crete).log10() + 60.0) / 60.0).clamp(0.0, 1.0)
     }
 
     /// Ce que `app.info` dit du son.
@@ -236,6 +267,28 @@ pub fn all() -> Vec<Command<Session>> {
             ],
             undo: Undo::None,
             run: sonder,
+        },
+        Command {
+            name: "audio.set_complex_latency",
+            summary: "« Complex latency »: off (the default), what is heard live is computed at the card's buffer and all the rest at 512, or the card's if it is larger. On, the inputs (`input_latency`), the Main and each stem that leaves by the card (`stem.set_latency`) have their own. The sound goes down and comes back; the place of a take and the sound of an export never change. Not remembered: only a choice in the menu is. Refused during a recording, or when the project has it locked (`audio.lock`, `other`). With no argument: only the answer.",
+            params: &[
+                Param { name: "on", kind: "bool", required: false, doc: "The option. Absent = as it is." },
+                Param {
+                    name: "input_latency",
+                    kind: "int",
+                    required: false,
+                    doc: "Of what is heard live, in samples: 0 (the card's), or a power of two up to 2048.",
+                },
+            ],
+            undo: Undo::None,
+            run: latence_complexe,
+        },
+        Command {
+            name: "audio.outputs",
+            summary: "The outputs of the card, by pair: `{pair, names, present}`, and the pairs the project goes to that the card does not have (`present: false`).",
+            params: &[],
+            undo: Undo::None,
+            run: paires,
         },
         Command {
             name: "audio.virtual.status",
@@ -380,11 +433,39 @@ fn sonder(s: &mut Session, _: &R, p: &Params) -> Answer {
             done(json!({"engine": "rust", "probe_installed": true, "ready": m.blocs > 0, "head": l.tete(), "clock": m.horloge,
                 "sampleRate": l.reglage.frequence, "block": l.reglage.bloc, "session_block": l.bloc_de_seance,
                 "output_pairs": l.reglage.paires, "from": m.depart, "kept": m.garde, "blocks": m.blocs, "late_callbacks": m.retards,
-                "odd_blocks": m.travers, "missed": m.manques, "edits": m.editions, "preroll": m.amorce, "prepare_ms": m.prepare, "serve_ms": m.cout,
+                "odd_blocks": m.travers, "missed": m.manques, "edits": m.editions, "resets": m.sauts, "complex_latency": s.ecoute.autre.complexe, "preroll": m.amorce, "prepare_ms": m.prepare, "serve_ms": m.cout,
                 "worst_serve_ms": m.pire}))
         }
         _ => Err(Error::new(Code::BadParams, "reset | dump | stats")),
     }
+}
+
+fn latence_complexe(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let mut a = s.ecoute.autre;
+    a.complexe = p.opt_bool("on")?.unwrap_or(a.complexe);
+    if let Some(n) = p.opt_int("input_latency")? {
+        if !bus::est_une_latence(n) {
+            return Err(mauvais(format!("input_latency {n}: 0, or a power of two from 16 to {}", bus::LATENCE_MAXIMALE)));
+        }
+        a.entrees = n;
+    }
+    s.ecoute.autre = a;
+    let jouee = s.ecoute.latence_jouee(if a.complexe { a.entrees } else { 0 });
+    done(
+        json!({"complex_latency": a.complexe, "input_latency": a.entrees, "input_latency_played": jouee, "isolation": "off", "isolated": []}),
+    )
+}
+
+fn paires(s: &mut Session, _: &R, _: &Params) -> Answer {
+    let n = s.ecoute.ouverte.as_ref().map_or(0, |o| o.carte.reglage.sorties / 2);
+    let la = |k: usize| json!({"pair": Sortie::Paire(k as i64).mot(), "names": [format!("Out {}", 2 * k + 1), format!("Out {}", 2 * k + 2)], "present": true});
+    let sorties = s.project.doc.stems.iter().enumerate().map(|(i, b)| Sortie::de(b, i == 0));
+    let absentes: BTreeSet<i64> = sorties
+        .filter(|q| s.ecoute.paire_absente(*q))
+        .filter_map(|q| if let Sortie::Paire(k) = q { Some(k) } else { None })
+        .collect();
+    let absentes = absentes.into_iter().map(|k| json!({"pair": Sortie::Paire(k).mot(), "names": [], "present": false}));
+    done(json!({"pairs": (0..n).map(la).chain(absentes).collect::<Vec<_>>(), "open": n}))
 }
 
 fn etat_simule(s: &Session) -> Value {

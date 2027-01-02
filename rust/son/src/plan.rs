@@ -2,6 +2,7 @@
 
 use crate::effets::{self, Effet, Sorte};
 use crate::empreinte;
+use crate::metre::Metre;
 use crate::sons::{Son, Sons};
 use moteur::api::{OPFold, OPKnot, OPNode, OPPoint};
 use objekat_modele::Id;
@@ -14,7 +15,7 @@ use std::sync::Arc;
 pub(crate) const CLIP: i32 = 0;
 pub(crate) const GROUPE: i32 = 1;
 pub(crate) const AUX: i32 = 2;
-const STEM: i32 = 3;
+pub(crate) const STEM: i32 = 3;
 pub(crate) const MAIN: i32 = 4;
 pub(crate) const ENVOI: i32 = 9;
 
@@ -26,6 +27,8 @@ pub(crate) const AU_REPERE: i32 = 3;
 
 /// Un bus sans début ni fin.
 const TOUJOURS: (f64, f64) = (-1e5, 2e5);
+/// Celle d'un bus tant qu'on n'en a pas choisi une autre (M-AUD-11).
+pub const LATENCE: usize = 512;
 /// En dessous, un envoi se tait.
 const SILENCE: f32 = -60.0;
 
@@ -64,6 +67,8 @@ pub struct Noeud {
     /// Les groupes bornés qui le contiennent, du plus grand au plus petit.
     pub replis: Arc<[OPFold]>,
     pub effets: Vec<Effet>,
+    /// Sa crête, pour un bus : posé par qui fait jouer le plan.
+    pub metre: Option<Arc<Metre>>,
 }
 
 pub struct EnvoiPose {
@@ -83,6 +88,8 @@ pub struct EnvoiPose {
 pub struct Racine {
     pub noeud: usize,
     pub paire: Option<usize>,
+    /// Celle qu'il a choisie, en échantillons ; elle ne sert qu'à « Latence complexe ».
+    pub latence: usize,
 }
 
 #[derive(Default)]
@@ -105,6 +112,10 @@ pub struct Contexte {
     pub sous_solo: bool,
     /// Entendus par leurs seuls envois.
     pub sans_direct: HashSet<Id>,
+    /// Les paires de la carte. Aucune : un export, qui garde dans le Main un stem qui n'y va pas.
+    pub paires: Option<usize>,
+    /// « Latence complexe » est allumée.
+    pub complexe: bool,
 }
 
 struct Attente {
@@ -180,7 +191,7 @@ fn courbes_du_fader(c: &Construction) -> Vec<Courbe> {
 
 impl Noeud {
     fn nouveau(nom: Nom, op: OPNode) -> Self {
-        Self { nom, op, courbes: vec![], vitesse: Arc::new([]), replis: Arc::new([]), effets: vec![] }
+        Self { nom, op, courbes: vec![], vitesse: Arc::new([]), replis: Arc::new([]), effets: vec![], metre: None }
     }
 
     /// Un maillon d'un envoi : la fenêtre et les fondus de ce nœud, objet ou groupe ; son volume et son pan si l'envoi les suit.
@@ -274,7 +285,6 @@ impl Plan {
         }
         c.poser_les_envois();
         c.plan.laisses = c.laisses;
-        c.plan.racines = vec![Racine { noeud: main, paire: Some(0) }];
         empreinte::poser(&mut c.plan);
         Some(c.plan)
     }
@@ -319,7 +329,23 @@ impl<'a> Construction<'a> {
     fn stem(&mut self, s: &Stem, main: Option<usize>) -> usize {
         let mut n =
             Noeud::nouveau(Nom::Stem(s.id), op_vide(if main.is_some() { STEM } else { MAIN }, main.map_or(-1, |m| m as i32)));
-        n.op.muted = i32::from(s.muted);
+        let (k, a_part) = (self.plan.noeuds.len(), main.is_some() && !s.route_to_main);
+        let sort = self.contexte.paires.is_some() && a_part && s.output_pair.is_some();
+        n.op.muted = match self.contexte.paires {
+            _ if s.muted => 1,
+            Some(_) if a_part && !sort => 2,
+            _ => 0,
+        };
+        if sort {
+            n.op.parent = -1;
+        }
+        if sort || main.is_none() {
+            let voulue = usize::try_from(s.output_pair.unwrap_or(0)).ok().filter(|p| *p < self.contexte.paires.unwrap_or(1));
+            // La carte n'a pas la paire : le Main sort par la première, un autre stem se tait (S-AUD-09).
+            let paire = voulue.or(main.is_none().then_some(0));
+            let latence = s.latency.map_or(LATENCE, |l| l.max(0) as usize);
+            self.plan.racines.push(Racine { noeud: k, paire, latence });
+        }
         n.effets = self.chaine(&s.plugins);
         self.ajouter(n)
     }

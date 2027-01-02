@@ -5,7 +5,7 @@ use crate::empreinte;
 use crate::fils::{Fil, entrer, sortir};
 use crate::horloge::Horloge;
 use crate::hote::op_sinc_table;
-use crate::plan::{Courbe, Plan};
+use crate::plan::{Courbe, MAIN, Plan};
 use moteur::api::{Engine, OPConfig, OPCurve, OPFx, OPMidi, OPNode, OPSend, OPSource, OPTick, Ring};
 use std::ffi::c_void;
 use std::ptr;
@@ -131,6 +131,8 @@ impl Listes {
         (op.fx, op.num_fx) = self.effets(&n.effets);
         (op.warp, op.num_warp) = (adresse(&n.vitesse), n.vitesse.len() as i32);
         (op.folds, op.num_folds) = (adresse(&n.replis), n.replis.len() as i32);
+        // Le Main se lit avant son fader, un stem après le sien.
+        (op.meter, op.meter_pre) = (n.metre.as_ref().map_or(ptr::null(), |m| m.adresse()), i32::from(op.kind == MAIN));
         op
     }
 
@@ -254,6 +256,14 @@ impl Graphe {
     /// Aucun des deux ne joue pendant ce temps ; `ancien` vit jusqu'à [`Self::lacher`].
     pub unsafe fn suivre(&mut self, ancien: *mut Self, horloge: i64, amorce: i32) -> i64 {
         unsafe { moteur::api::op_morph(self.moteur, (*ancien).moteur, horloge, amorce) }
+    }
+
+    /// Repartir ailleurs après un silence : ne reprend de l'ancien que ce qui ne tient pas à l'horloge.
+    ///
+    /// # Safety
+    /// Aucun des deux ne joue pendant ce temps.
+    pub unsafe fn heriter(&mut self, ancien: &Self) {
+        unsafe { moteur::api::op_handoff(self.moteur, ancien.moteur) };
     }
 
     /// Ne se sert plus de l'ancien.

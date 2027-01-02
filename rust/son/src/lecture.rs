@@ -1,12 +1,15 @@
 //! Le lecteur : ce que l'app pilote. Trois fils à lui : la séance calcule d'avance, l'atelier monte chaque nouvel état du projet, et la carte
 //! appelle [`Sortie`]. L'app n'attend aucun des trois.
 
+pub use crate::etat::latence_jouee;
 use crate::etat::{Cadre, Cles, Etat};
 use crate::fils::{aides, sans_minuscules, temps_reel};
-use crate::plan::{Contexte, Plan};
+use crate::metre::Metres;
+use crate::plan::{Contexte, Nom, Plan};
 use crate::seance::{Echange, Seance, Sonde};
 use crate::sons::Sons;
 use objekat_modele::Document;
+use objekat_modele::Id;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Arc, Condvar, Mutex};
@@ -66,6 +69,7 @@ struct Partage {
     servi: AtomicU64,
     /// Ce qu'a pris la préparation du dernier état, en microsecondes.
     prepare: AtomicU64,
+    metres: Metres,
     averti: Box<dyn Fn() + Send + Sync>,
     bande: Bande,
     blocs: AtomicU64,
@@ -117,7 +121,7 @@ impl Lecteur {
             fin: reglage.fin,
         };
         let p = Arc::new(Partage {
-            echange: Arc::new(Echange::nouveau()),
+            echange: Arc::new(Echange::nouveau(reglage.frequence, bloc)),
             sonde: Arc::default(),
             gestes: Mutex::default(),
             chantier: Mutex::new(Chantier { document: None, libre: true, vieux: None }),
@@ -129,6 +133,7 @@ impl Lecteur {
             atterri: AtomicI64::new(i64::MIN),
             servi: AtomicU64::new(0),
             prepare: AtomicU64::new(0),
+            metres: Metres::default(),
             averti: Box::new(averti),
             bande: Bande::default(),
             blocs: AtomicU64::new(0),
@@ -146,7 +151,6 @@ impl Lecteur {
             p: p.clone(),
             seance: seance.thread().clone(),
             bloc,
-            de_seance: bloc_de_seance as i64,
             paires: cadre.paires,
             frequence: reglage.frequence,
             entre: false,
@@ -240,6 +244,11 @@ impl Lecteur {
         self.boucle
     }
 
+    /// Le plus fort de ce qu'on a entendu d'un bus depuis la dernière lecture, une seconde au plus : 1 = plein niveau.
+    pub fn crete(&self, bus: Id) -> f32 {
+        self.p.metres.lire(bus, self.p.echange.maintenant.load(Acquire), self.reglage.frequence as i64)
+    }
+
     /// Garde ce qui sort de la paire `paire`, à partir du prochain départ.
     pub fn enregistrer(&self, paire: usize, secondes: f64) {
         self.p.bande.preparer(paire.min(self.reglage.paires - 1), (secondes * self.reglage.frequence) as usize, ATTEND);
@@ -259,6 +268,7 @@ impl Lecteur {
             travers: p.travers.load(Relaxed),
             manques: s.manques.load(Relaxed),
             editions: s.editions.load(Relaxed),
+            sauts: s.sauts.load(Relaxed),
             amorce: s.amorce.load(Relaxed),
             prepare: ms(&p.prepare),
             cout: ms(&s.cout),
@@ -292,6 +302,8 @@ pub struct Mesures {
     /// Blocs joués sans que la séance les ait préparés à temps.
     pub manques: u64,
     pub editions: u64,
+    /// Ceux qui ont passé par un court silence.
+    pub sauts: u64,
     pub amorce: i64,
     /// La préparation du dernier état du projet, en ms.
     pub prepare: f64,
@@ -313,7 +325,7 @@ fn seance(p: &Partage, cadre: &Cadre) {
             let premier = p.neuf.lock().unwrap().take();
             match premier {
                 Some((n, etat)) => {
-                    seance = Some(Seance::commencer(etat, p.echange.clone(), p.sonde.clone(), cadre.frequence, cadre.carte));
+                    seance = Some(Seance::commencer(etat, p.echange.clone(), p.sonde.clone()));
                     p.servir(n);
                     p.liberer(None);
                 }
@@ -382,6 +394,7 @@ fn atelier(p: &Partage, cadre: &Cadre, sons: &Sons, seance: &Thread) {
                     drop(c);
                     drop(vieux);
                     sons.balayer();
+                    p.metres.balayer();
                     c = p.chantier.lock().unwrap();
                     continue;
                 }
@@ -396,19 +409,22 @@ fn atelier(p: &Partage, cadre: &Cadre, sons: &Sons, seance: &Thread) {
             }
         };
         let debut = Instant::now();
-        let (doc, contexte) = entendu();
-        let Some(plan) = Plan::de(&doc, sons, &contexte) else {
+        let (doc, mut contexte) = entendu();
+        contexte.paires = Some(cadre.paires);
+        let Some(mut plan) = Plan::de(&doc, sons, &contexte) else {
             p.servir(numero); // sans Main, rien ne se joue : on garde ce qui s'entend
             p.liberer(None);
             continue;
         };
-        let mut neuf = Box::new(Etat::monter(&Arc::new(plan), &mut cles, cadre, &p.echange.horloge));
+        for n in &mut plan.noeuds {
+            if let Nom::Stem(bus) = n.nom {
+                n.metre = Some(p.metres.prendre(bus));
+            }
+        }
+        let mut neuf = Box::new(Etat::monter(&Arc::new(plan), &mut cles, cadre, contexte.complexe, &p.echange.horloge));
         // Celui que la séance joue : elle le garde tant qu'on ne lui en donne pas un autre.
         if let Some(ancien) = unsafe { en_place.as_ref() } {
-            for (a, b) in neuf.etages.iter_mut().zip(&ancien.etages) {
-                unsafe { a.graphe.preparer(&b.graphe) };
-            }
-            unsafe { neuf.trajet.preparer(&ancien.trajet) };
+            unsafe { neuf.preparer(ancien) };
         }
         p.prepare.store(debut.elapsed().as_micros() as u64, Relaxed);
         en_place = &raw const *neuf;
@@ -424,7 +440,6 @@ pub struct Sortie {
     p: Arc<Partage>,
     seance: Thread,
     bloc: usize,
-    de_seance: i64,
     paires: usize,
     frequence: f64,
     entre: bool,
@@ -460,12 +475,12 @@ impl Sortie {
         let mut la = [std::ptr::null_mut(); CANAUX];
         for k in (0..n).step_by(self.bloc) {
             la.iter_mut().zip(&canaux[..m]).for_each(|(l, c)| *l = unsafe { c.add(k) });
-            let c = p.echange.maintenant.load(Relaxed);
-            if !unsafe { p.echange.bloc(self.bloc, &la[..m]) } {
+            let (e, c) = (&p.echange, p.echange.maintenant.load(Relaxed));
+            if !unsafe { e.bloc(self.bloc, &la[..m]) } {
                 return silence(k);
             }
             unsafe { p.bande.garder(c, &la[..m], self.bloc) };
-            if c / self.de_seance != (c + self.bloc as i64) / self.de_seance || p.echange.presse.load(Acquire) {
+            if e.passer_la_main(c, self.bloc as i64) || e.presse.load(Acquire) {
                 self.seance.unpark();
             }
         }
@@ -476,7 +491,10 @@ impl Sortie {
     pub fn attendre(&self) -> bool {
         let e = &self.p.echange;
         let debut = Instant::now();
-        let pret = || e.ecrit.load(Acquire) >= e.maintenant.load(Relaxed) + self.de_seance + self.bloc as i64;
+        let pret = || {
+            let loin = e.maintenant.load(Relaxed) + self.bloc as i64;
+            e.actifs().iter().all(|p| p.fait.load(Acquire) >= loin + p.bloc.load(Relaxed))
+        };
         while !pret() {
             if debut.elapsed() > Duration::from_secs(10) {
                 return false;

@@ -26,9 +26,10 @@ with ObjekatClient(sys.argv[1]) as c:
     m, x = levels(); check("Main and stem read the tone's peak", near(m, PEAK) and near(x, PEAK), "%.2f %.2f" % (m, x)); full = heard()
     m, x = levels(False); time.sleep(.3); m, x = levels(False); check("stopped, both read nothing", m <= -59 and x <= -59, "%.1f %.1f" % (m, x))
     stage = lambda host: c.send("plugin.add_gain_stage", {"host": host, "face": "gain", "gain_db": -12.0})["plugin"]["id"]
+    flat = lambda g: c.send("plugin.set_param", {"plugin": g, "index": 0, "value": 0.0})
     g = stage(X); idle(); m, x = levels(); check("a stem is read after its own chain", near(m, PEAK - 12) and near(x, PEAK - 12), "%.2f %.2f" % (m, x))
-    c.send("plugin.remove", {"host": X, "plugin": g}); g = stage(main); idle(); m, x = levels(); check("the Main too", near(m, PEAK - 12) and near(x, PEAK), "%.2f %.2f" % (m, x))
-    h = heard(); check("...which is heard", near(h, full - 12), "%.2f" % (h - full)); c.send("plugin.remove", {"host": main, "plugin": g})
+    flat(g); g = stage(main); idle(); m, x = levels(); check("the Main too", near(m, PEAK - 12) and near(x, PEAK), "%.2f %.2f" % (m, x))
+    h = heard(); check("...which is heard", near(h, full - 12), "%.2f" % (h - full)); flat(g)
     c.send("stem.route_to_main", {"id": X, "on": False}); idle(); m, x = levels(); check("detached: the stem still reads", near(x, PEAK), "%.2f" % x); check("detached: the Main does not get it", m <= -59, "%.2f" % m)
     h = heard(); check("...and an export keeps it", near(h, full), "%.2f" % (h - full))
     c.send("stem.route_to_main", {"id": X, "on": True}); idle(); m, x = levels(); check("attached again", near(m, PEAK) and near(x, PEAK), "%.2f %.2f" % (m, x))

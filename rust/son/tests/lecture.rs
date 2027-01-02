@@ -116,21 +116,26 @@ struct Banc {
     l: Lecteur,
     sortie: Sortie,
     bloc: usize,
-    canaux: [Vec<f32>; 2],
+    canaux: Vec<Vec<f32>>,
+    complexe: bool,
 }
 
 impl Banc {
     fn neuf(bloc: usize, doc: &Document) -> Self {
-        let (l, sortie) = Lecteur::nouveau(Reglage { frequence: SR, bloc, paires: 1, fin: true }, Sons::default(), || {});
-        let mut b = Self { l, sortie, bloc, canaux: [vec![0.0; bloc], vec![0.0; bloc]] };
+        Self::sur(bloc, 1, false, doc)
+    }
+
+    fn sur(bloc: usize, paires: usize, complexe: bool, doc: &Document) -> Self {
+        let (l, sortie) = Lecteur::nouveau(Reglage { frequence: SR, bloc, paires, fin: true }, Sons::default(), || {});
+        let mut b = Self { l, sortie, bloc, canaux: vec![vec![0.0; bloc]; 2 * paires], complexe };
         b.suivre(doc);
         b.finir();
         b
     }
 
     fn suivre(&mut self, doc: &Document) {
-        let doc = doc.clone();
-        self.l.suivre(|| (doc, Contexte::default()));
+        let (doc, complexe) = (doc.clone(), self.complexe);
+        self.l.suivre(move || (doc, Contexte { complexe, ..Default::default() }));
     }
 
     fn tourner(&mut self, n: usize) {
@@ -138,7 +143,7 @@ impl Banc {
             if self.l.mesures().horloge > 0 || self.l.a_jour() {
                 assert!(self.sortie.attendre(), "the session stopped: {:?}", self.l.mesures());
             }
-            let adresses = [self.canaux[0].as_mut_ptr(), self.canaux[1].as_mut_ptr()];
+            let adresses: Vec<*mut f32> = self.canaux.iter_mut().map(|c| c.as_mut_ptr()).collect();
             SUR_LA_CARTE.set(true);
             unsafe { self.sortie.rappel(&adresses, self.bloc) };
             SUR_LA_CARTE.set(false);
@@ -157,8 +162,12 @@ impl Banc {
 
     /// Ce que donne une lecture de `n` images depuis `de`.
     fn jouer(&mut self, de: f64, n: usize) -> [Vec<f32>; 2] {
+        self.jouer_la_paire(0, de, n)
+    }
+
+    fn jouer_la_paire(&mut self, paire: usize, de: f64, n: usize) -> [Vec<f32>; 2] {
         assert!(!self.l.joue(), "the tape waits for a start");
-        self.l.enregistrer(0, 30.0);
+        self.l.enregistrer(paire, 30.0);
         self.l.aller(de);
         self.l.jouer();
         while self.l.mesures().garde < n as i64 {
@@ -278,4 +287,93 @@ fn an_edit_elsewhere_leaves_a_sound_alone() {
     }
     pareils(&b.l.bande().map(|v| v[..96_000].to_vec()), &voulu, "untouched");
     assert!(b.l.mesures().editions > 5, "{:?}", b.l.mesures());
+}
+
+/// Le stem et le Main, chacun sa sortie et sa latence ; un objet du stem envoie aussi vers un aux du Main.
+fn sortis(d: &Dossier, main: (Value, i64), stem: (Value, i64)) -> Document {
+    let mut items: Vec<Value> = (1..9).map(|i| clip(d, i, 0.17 * f64::from(i), 1.1)).collect();
+    for i in [1, 2, 5] {
+        items[i]["stemID"] = json!(nom(STEM));
+    }
+    items[2]["sends"] = json!([{"auxID": nom(40), "levelDb": -3.0, "enabled": true}]);
+    items.push(
+        json!({"id": nom(40), "startTime": 0, "duration": 3, "lane": 9, "volume": -2, "pan": 0.1, "kind": {"type": "aux"}}),
+    );
+    let bus = |i, n: &str, (paire, latence): (Value, i64)| {
+        json!({"id": nom(i), "name": n, "colorIndex": 0, "format": "stereo", "routeToMain": paire == "main" || i == MAIN,
+            "outputPair": if paire.is_number() { paire } else { Value::Null }, "latency": latence})
+    };
+    let texte = json!({"version": 62, "bpm": 120, "stems": [bus(MAIN, "Main", main), bus(STEM, "Drums", stem)], "items": items});
+    Document::lire(texte.to_string().as_bytes()).unwrap()
+}
+
+fn ecart(a: &[Vec<f32>; 2], b: &[Vec<f32>; 2]) -> f32 {
+    a.iter().zip(b).flat_map(|(a, b)| a.iter().zip(b)).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+}
+
+#[test]
+fn outputs_and_latencies_move_no_sample() {
+    let d = Dossier::neuf("etages");
+    let deux = |b: &mut Banc, n| [0, 1].map(|k| b.jouer_la_paire(k, 0.0, n));
+    let n = 60_000;
+    let voulu = deux(&mut Banc::sur(64, 2, false, &sortis(&d, (json!(0), 512), (json!(1), 512))), n);
+    assert!(voulu.iter().all(|p| p[0].iter().any(|x| x.abs() > 0.1)));
+    for (main, stem) in [(64, 2048), (2048, 0), (256, 1024), (512, 512)] {
+        let mut b = Banc::sur(64, 2, true, &sortis(&d, (json!(0), main), (json!(1), stem)));
+        for (k, p) in deux(&mut b, n).iter().enumerate() {
+            // Un son relu à une autre fréquence compte sa place depuis le début du bloc : d'un bloc à l'autre, le dernier bit peut changer.
+            let ecart = ecart(p, &voulu[k]);
+            assert!(ecart < 1e-6, "Main {main}, stem {stem}, pair {k}: {ecart}");
+        }
+        assert_eq!(b.l.mesures().manques, 0);
+        // La paire que la carte n'a pas : le stem se tait, le Main garde la sienne.
+        let mut b = Banc::sur(64, 1, true, &sortis(&d, (json!(3), main), (json!(1), stem)));
+        let ecart = ecart(&b.jouer(0.0, n), &voulu[0]);
+        assert!(ecart < 1e-6, "a pair the card does not have: {ecart}");
+    }
+    let tout = exporte(&sortis(&d, (json!(0), 512), (json!("main"), 512)), 0, n);
+    pareils(&exporte(&sortis(&d, (json!(0), 64), (json!(1), 2048)), 0, n), &tout, "an export keeps every stem");
+    assert_eq!(DEMANDES.load(Relaxed), 0, "the card's thread asked for memory");
+}
+
+#[test]
+fn outputs_and_latencies_changed_while_it_plays() {
+    let d = Dossier::neuf("bascules");
+    let choix = |k: u32| [json!("main"), json!(0), json!(1), Value::Null][k as usize].clone();
+    let (mut b, mut graine) = (Banc::sur(64, 2, false, &sortis(&d, (json!(0), 512), (json!("main"), 512))), 5u32);
+    let mut hasard = |n: u32| {
+        graine = graine.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (graine >> 8) % n
+    };
+    b.l.aller(0.0);
+    b.l.jouer();
+    b.l.boucler(Some((0.0, 2.5)));
+    let (mut doc, mut avant) = (None, 0);
+    for k in 0..200 {
+        b.complexe = hasard(4) > 0;
+        let latence = |n| if n == 0 { 0 } else { 32i64 << n };
+        let (main, stem) = ((json!(hasard(2)), latence(hasard(7))), (choix(hasard(4)), latence(hasard(7))));
+        let neuf = sortis(&d, main, stem);
+        b.suivre(&neuf);
+        doc = Some(neuf);
+        if k % 3 == 0 {
+            b.finir();
+        }
+        b.tourner(hasard(3000) as usize);
+        let m = b.l.mesures();
+        assert!(m.horloge > avant && b.l.joue());
+        avant = m.horloge;
+    }
+    b.finir();
+    let m = b.l.mesures();
+    assert!(m.sauts > 20 && m.editions > 20 && m.manques == 0, "{m:?}");
+    b.l.boucler(None);
+    b.l.arreter();
+    b.tourner(8192);
+    let doc = doc.unwrap();
+    let mut neuf = Banc::sur(64, 2, b.complexe, &doc);
+    for k in 0..2 {
+        pareils(&b.jouer_la_paire(k, 0.0, 60_000), &neuf.jouer_la_paire(k, 0.0, 60_000), "after the changes");
+    }
+    assert_eq!(DEMANDES.load(Relaxed), 0, "the card's thread asked for memory");
 }

@@ -4,7 +4,7 @@ use crate::commands::{Answer, done, identifiant};
 use crate::projet::Projet;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
-use objekat_edition::bus::Sortie;
+use objekat_edition::bus::{self, Sortie};
 use objekat_modele::courbes::{Commentaire, Marqueur};
 use objekat_modele::montre::{self, Ligne};
 use objekat_modele::{Genre, Id, Objet, Plugin, Stem};
@@ -270,8 +270,8 @@ fn stems(s: &mut Session, _: &R, _: &Params) -> Answer {
             "muted": stem.muted,
             "route_to_main": stem.route_to_main,
             "output": sortie.mot(),
-            "output_absent": false, // pas de carte ouverte avant le lot 3
-            "latency": stem.latency.unwrap_or(512),
+            "output_absent": s.ecoute.paire_absente(sortie),
+            "latency": stem.latency.unwrap_or(bus::LATENCE),
             "own_latency": matches!(sortie, Sortie::Paire(_)),
             "plugin_count": stem.plugins.iter().filter(|p| p.channel_pick.is_none()).count(),
         })

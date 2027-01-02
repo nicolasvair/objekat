@@ -5,9 +5,11 @@
   route    a stem on 1-2, on 3-4, nowhere, back to the Main; two stems on one pair add up, aligned whatever their latencies;
            its objects still feed the auxes of the Main; the Main on 3-4
   export   the same samples with the option off and on, whatever the latencies and the pairs
+  dry      the same, with no plugin
   delay    a click of the project comes back by a cable and is heard live: the delay measured in what the card plays is the
            one announced, to the sample; straight, through a group, with a plugin of 20 ms in the group and on the Main
   live     while playing: listening switched, latencies, outputs, the option changed: playback goes on, no click, no lost block
+  play     the same, with no input
   punch    record pressed while playing, a MIDI group heard, large cards: the take is there and starts where it was pressed,
            even while the listening of the lap before is still being switched
   absent   the card has no 3-4: the Main on 1-2, a stem silent, said; the card that has it comes: both play there again
@@ -179,11 +181,11 @@ def route():
     check("2-3 is not a pair, 100 is not a latency", refused(a, "stem.set_output", id=s, output="2-3") and refused(a, "stem.set_latency", id=s, frames=100))
 
 
-def exports():
+def exports(plugin=True):
     a = app(); main = fresh(a, "export"); A, B = noise("a", 1), noise("b", 2)
     s, oa = stem(a, "A", A, 0); t, _ = stem(a, "B", B, 1)
-    a("debug.add_test_plugin", host=oa, type="latencyTester", latency_ms=20); settle(a)
-    ref = export(a, "ref"); check("the reference sounds (%.0f dB)" % rms(ref), rms(ref) > -30)
+    if plugin: a("debug.add_test_plugin", host=oa, type="latencyTester", latency_ms=20)
+    settle(a); ref = export(a, "ref"); check("the reference sounds (%.0f dB)" % rms(ref), rms(ref) > -30)
     for il, lm, ls in ((0, 512, 512), (256, 2048, 0), (2048, 64, 1024)):
         a("audio.set_complex_latency", on=True, input_latency=il); a("stem.set_latency", id=main, frames=lm); a("stem.set_latency", id=s, frames=ls)
         check("option on, inputs %d, Main %d, stem %d: the same samples" % (il, lm, ls), np.array_equal(export(a, "x"), ref))
@@ -219,10 +221,12 @@ def delay():
         a("input.disable"); time.sleep(0.4); check("inputs closed: nothing to announce", a("audio.monitor_delay", input="1")["delay"] is None)
 
 
-def live():
-    a = app("in:2,out:4,sr:48000,bs:128"); main = fresh(a, "live"); a("input.enable")
+def live(inputs=True):
+    a = app("in:2,out:4,sr:48000,bs:128"); main = fresh(a, "live")
+    if inputs: a("input.enable")
     x = np.sin(2 * np.pi * 220 * np.arange(60 * SR) / SR) * 0.3; f = sound("sine", x); s, _ = stem(a, "S", f, 0); a("object.add", path=f, lane=1, start=0)
-    a("audio.virtual.set_input", channel=0, signal="sine", frequency=220, amplitude=0.1); settle(a)
+    if inputs: a("audio.virtual.set_input", channel=0, signal="sine", frequency=220, amplitude=0.1)
+    settle(a)
     slope = 2 * np.pi * 220 / SR * 0.7            # the three together, at most
 
     def during(label, steps, quiet=True):
@@ -236,10 +240,10 @@ def live():
             check("%s, on %s: goes on, no click (%.4f)" % (label, ("1-2", "3-4")[pair - 1], jump), st["playing"] and jump < slope + 0.7 / 240 + 0.002, (st, jump, slope))
         return p
     S = lambda **k: ("audio.set_complex_latency", k); L = lambda i, n: ("stem.set_latency", {"id": i, "frames": n}); O = lambda i, o: ("stem.set_output", {"id": i, "output": o}); I = lambda on: ("input.monitor", {"first": 0, "on": on})
-    during("off, listening switched", [I(True), I(False), I(True), I(False)])
+    if inputs: during("off, listening switched", [I(True), I(False), I(True), I(False)])
     a("stem.set_output", id=s, output="3-4"); a("stem.set_output", id=s, output="main")
     during("the option switched", [S(on=True), S(on=False), S(on=True)])
-    during("on, listening switched", [I(True), I(False), I(True)])
+    if inputs: during("on, listening switched", [I(True), I(False), I(True)])
     during("the Main's latency", [L(main, 2048), L(main, 0), L(main, 1024)])
     during("a stem's output", [O(s, "3-4"), O(s, "none"), O(s, "3-4"), O(s, "main")])
     a("stem.set_output", id=s, output="3-4")
@@ -320,7 +324,7 @@ def file():
 
 
 if __name__ == "__main__":
-    for n, f in (("route", route), ("export", exports), ("delay", delay), ("live", live), ("punch", punch), ("absent", absent), ("file", file)):
+    for n, f in (("route", route), ("export", exports), ("dry", lambda: exports(False)), ("delay", delay), ("live", live), ("play", lambda: live(False)), ("punch", punch), ("absent", absent), ("file", file)):
         if not WANT or n in WANT: print("— " + n, flush=True); f()
     shutil.rmtree(WORK, ignore_errors=True)
     print("\n" + ("ALL PASS" if not ko else "%d FAILED" % ko)); sys.exit(1 if ko else 0)

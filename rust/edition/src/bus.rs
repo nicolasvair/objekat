@@ -147,6 +147,19 @@ pub fn sortir(doc: &Document, id: Id, par: Sortie) -> Document {
     })
 }
 
+/// La latence d'un bus tant qu'on n'en choisit pas une autre : elle n'est pas écrite (M-AUD-11).
+pub const LATENCE: i64 = 512;
+pub const LATENCE_MAXIMALE: i64 = 2048;
+
+/// Celle de la carte (0), ou une taille.
+pub fn est_une_latence(n: i64) -> bool {
+    n == 0 || (16..=LATENCE_MAXIMALE).contains(&n) && n.count_ones() == 1
+}
+
+pub fn latence(doc: &Document, id: Id, images: i64) -> Document {
+    regler(doc, id, |s| s.latency = Some(images).filter(|n| *n != LATENCE))
+}
+
 fn regler(doc: &Document, id: Id, f: impl FnOnce(&mut Stem)) -> Document {
     let mut doc = doc.clone();
     if let Some(s) = doc.stems.iter_mut().find(|s| s.id == id) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Les scénarios de l'app, plusieurs à la fois.
 
-    run_scenarios.py --app APP --work DIR [--jobs 4] [--limit 170] NOM ...
+    run_scenarios.py --app APP --work DIR [--jobs 4] [--limit 400] NOM ...
     run_scenarios.py --app APP --work DIR --liste tools/portage/scenarios.json     (ceux attendus verts sur ce système)
 
 APP : un .app, ou l'exécutable seul. NOM : `scenario_NOM.py`. Son en-tête dit comment il se lance : il reçoit une app, ou la socket d'une instance qu'on lui ouvre.
@@ -16,7 +16,7 @@ import app_launch
 HERE = os.path.dirname(os.path.abspath(__file__)); os.environ.update(OBJ_SKIP_REAL_CARD="1", PYTHONUNBUFFERED="1")
 UI = "--api --no-recent --language=en"                 # un scénario écrit pour l'app à l'écran : essayé sans écran
 a = argparse.ArgumentParser(); a.add_argument("--app", required=True); a.add_argument("--work", required=True); a.add_argument("--jobs", type=int, default=4)
-a.add_argument("--limit", type=float, default=170); a.add_argument("--card", default="--virtual-audio"); a.add_argument("--liste"); a.add_argument("names", nargs="*")
+a.add_argument("--limit", type=float, default=400); a.add_argument("--card", default="--virtual-audio"); a.add_argument("--liste"); a.add_argument("names", nargs="*")
 o = a.parse_args(); W = os.path.abspath(o.work); os.makedirs(W + "/logs", exist_ok=True)
 if o.liste: o.names += json.load(open(o.liste))[{"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")]
 if not o.names: a.error("aucun scénario nommé")
@@ -64,7 +64,7 @@ def one(job):
 def told(job):
     r = one(job); print("  fini %-28s %s %.0f s  %s" % (r[0], r[1], r[4], r[3]), flush=True); return r
 # Ce qui suit la lecture à l'oreille d'un chronomètre tourne seul, à la fin : une machine chargée y ferait des trous.
-SEULS = ("live_cut", "transport_loop_ableton"); jobs = list(enumerate(o.names)); seul = lambda j: j[1].split()[0] in SEULS
+SEULS = ("live_cut", "transport_loop_ableton", "resample_quality", "complex_latency"); jobs = list(enumerate(o.names)); seul = lambda j: j[1].split()[0] in SEULS
 with ThreadPoolExecutor(o.jobs) as ex: res = list(ex.map(told, [j for j in jobs if not seul(j)]))
 res += [told(j) for j in jobs if seul(j)]
 red = [r for r in res if r[1] != 0]

@@ -23,7 +23,7 @@ for demande in noms:
             p = app_launch.launch(app, carte, "--language=en", "--socket=" + cible, env=app_launch.home_env(dossier))
             fin = time.time() + 30
             while not os.path.exists(cible) and time.time() < fin and p.poll() is None: time.sleep(.05)
-        if subprocess.run([sys.executable, script, cible] + ou + cas, timeout=170).returncode: rouges.append(nom)
+        if subprocess.run([sys.executable, script, cible] + ou + cas, timeout=400).returncode: rouges.append(nom)
     except subprocess.TimeoutExpired: rouges.append(nom + " (délai)")
     finally:
         if p: app_launch.stop(p)

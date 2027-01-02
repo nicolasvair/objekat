@@ -4,17 +4,14 @@
 use crate::etat::Etat;
 use crate::graphe::Graphe;
 use crate::horloge::Horloge;
+use crate::postes::{ETAGES, NULLE_PART, PAS, Palier, Poste};
 use moteur::api::Seg;
 use std::ptr::null_mut;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Jamais.
-const NULLE_PART: i64 = i64::MIN;
-/// Le pas des demandes au disque, et l'avance qu'elles prennent, en secondes.
-const PAS: i64 = 4096;
-const AVANCE: f64 = 2.0;
 /// Un départ attend ses premiers sons au plus ça.
 const PATIENCE: Duration = Duration::from_millis(400);
 /// La plus petite avance d'un geste, en échantillons.
@@ -23,10 +20,15 @@ const MARGE: i64 = 256;
 const AMORCE: i32 = 16;
 /// Sous 5 ms, une boucle relancerait chaque son des dizaines de fois par bloc.
 const BOUCLE_MINIMALE: f64 = 0.005;
+/// Le temps que met le rideau à tomber, ou à se lever, en secondes.
+const RIDEAU: f64 = 0.005;
 
-/// Ce que se disent la séance et le fil de la carte.
+/// Ce que se disent la séance, les fils des étages et celui de la carte.
 pub struct Echange {
     pub horloge: Arc<Horloge>,
+    pub frequence: f64,
+    /// Le bloc de la carte.
+    pub carte: i64,
     /// Ce qui est sorti de la carte.
     pub maintenant: AtomicI64,
     /// Ce que la carte joue, puis ce qu'elle jouera à partir de `bascule`.
@@ -37,23 +39,53 @@ pub struct Echange {
     besoin: AtomicI64,
     /// Un raccord ou un départ attend : la séance veut être réveillée à chaque bloc.
     pub presse: AtomicBool,
-    /// Jusqu'où c'est calculé, et si rien ne reste à faire.
-    pub ecrit: AtomicI64,
+    /// Rien ne reste à faire.
     pub calme: AtomicBool,
+
+    pub postes: [Poste; ETAGES],
+    /// Ceux qui servent.
+    pub etages: AtomicUsize,
+    /// Chaque étage a son fil ; sinon c'est celui de la séance.
+    pub equipe: AtomicBool,
+    pub joue: AtomicBool,
+    /// La séance attend le prochain bloc d'un étage, n'importe lequel.
+    pub attendu: AtomicBool,
+    pub fini: AtomicBool,
+
+    /// Le rideau : ce qui sort se tait (`tombe`), plus rien ne tourne sur le fil de la carte (`tombe_fait`), puis le son remonte à
+    /// l'horloge `leve`.
+    tombe: AtomicBool,
+    tombe_fait: AtomicBool,
+    leve: AtomicI64,
+    /// Au seul fil de la carte : ce qu'il laisse passer.
+    ouverture: AtomicU32,
+    commence: AtomicBool,
 }
 
 impl Echange {
-    pub fn nouveau() -> Self {
+    pub fn nouveau(frequence: f64, carte: usize) -> Self {
         Self {
             horloge: Arc::new(Horloge::de(Seg::default())),
+            frequence,
+            carte: carte as i64,
             maintenant: AtomicI64::new(0),
             trajet: AtomicPtr::new(null_mut()),
             suivant: AtomicPtr::new(null_mut()),
             bascule: AtomicI64::new(0),
             besoin: AtomicI64::new(NULLE_PART),
             presse: AtomicBool::new(false),
-            ecrit: AtomicI64::new(0),
             calme: AtomicBool::new(false),
+            postes: Default::default(),
+            etages: AtomicUsize::new(0),
+            equipe: AtomicBool::new(false),
+            joue: AtomicBool::new(false),
+            attendu: AtomicBool::new(false),
+            fini: AtomicBool::new(false),
+            tombe: AtomicBool::new(false),
+            tombe_fait: AtomicBool::new(false),
+            leve: AtomicI64::new(NULLE_PART),
+            ouverture: AtomicU32::new(1.0f32.to_bits()),
+            commence: AtomicBool::new(false),
         }
     }
 
@@ -62,10 +94,15 @@ impl Echange {
     /// # Safety
     /// Un seul fil à la fois. Chaque adresse tient un bloc de la carte, et la séance n'a pas rendu ses graphes.
     pub unsafe fn bloc(&self, n: usize, sorties: &[*mut f32]) -> bool {
+        if !self.commence.load(Acquire) {
+            return false;
+        }
         let c = self.maintenant.load(Relaxed);
         let mut t = self.trajet.load(Acquire);
         if t.is_null() {
-            return false;
+            sorties.iter().for_each(|s| unsafe { s.write_bytes(0, n) });
+            self.maintenant.store(c + n as i64, Release);
+            return true;
         }
         let suivant = self.suivant.load(Acquire);
         if !suivant.is_null() && c >= self.bascule.load(Relaxed) {
@@ -79,65 +116,34 @@ impl Echange {
             for (k, paire) in sorties.as_chunks::<2>().0.iter().enumerate().skip(1) {
                 (*t).sortie_vers(k, paire[0], paire[1]);
             }
+            self.rideau(c, n, sorties);
         }
         self.maintenant.store(c + n as i64, Release);
         true
     }
-}
 
-/// Ce que coûte un bloc, en moyenne qui suit.
-#[derive(Default)]
-struct Cout {
-    ms: f64,
-    n: u32,
-}
-
-impl Cout {
-    fn ajouter(&mut self, ms: f64) {
-        self.n = self.n.saturating_add(1);
-        self.ms += (1.0 / f64::from(self.n)).max(0.05) * (ms - self.ms);
-    }
-}
-
-/// Où en est un étage.
-struct Palier {
-    graphe: *mut Graphe,
-    bloc: i64,
-    amorce: i64,
-    /// Jusqu'où c'est calculé, et où s'arrêter pour un raccord.
-    fait: i64,
-    arret: i64,
-    /// Jusqu'où il se sert encore de l'état d'avant.
-    besoin: i64,
-    demande: i64,
-    a_l_arret: Cout,
-    en_marche: Cout,
-    gauche: Vec<f32>,
-    droite: Vec<f32>,
-}
-
-impl Palier {
-    fn de(e: &mut crate::etat::Etage) -> Self {
-        let mut p = Self {
-            graphe: null_mut(),
-            bloc: e.bloc as i64,
-            amorce: 0,
-            fait: 0,
-            arret: i64::MAX,
-            besoin: NULLE_PART,
-            demande: NULLE_PART,
-            a_l_arret: Cout::default(),
-            en_marche: Cout::default(),
-            gauche: vec![0.0; e.bloc],
-            droite: vec![0.0; e.bloc],
-        };
-        p.viser(&mut e.graphe);
-        p
-    }
-
-    fn viser(&mut self, g: &mut Graphe) {
-        self.graphe = g;
-        self.amorce = i64::from(g.amorce()) * self.bloc;
+    /// # Safety
+    /// Comme [`Self::bloc`].
+    unsafe fn rideau(&self, c: i64, n: usize, sorties: &[*mut f32]) {
+        let (tombe, mut g) = (self.tombe.load(Acquire), f32::from_bits(self.ouverture.load(Relaxed)));
+        if !tombe && g >= 1.0 {
+            return;
+        }
+        let (leve, pas) = (self.leve.load(Relaxed), (1.0 / (RIDEAU * self.frequence)) as f32);
+        for i in 0..n {
+            if tombe {
+                g = (g - pas).max(0.0);
+            } else if c + i as i64 >= leve {
+                g = (g + pas).min(1.0);
+            }
+            sorties.iter().for_each(|s| unsafe { *s.add(i) *= g });
+        }
+        self.ouverture.store(g.to_bits(), Relaxed);
+        if tombe && g <= 0.0 {
+            self.trajet.store(null_mut(), Relaxed);
+            self.tombe.store(false, Relaxed);
+            self.tombe_fait.store(true, Release);
+        }
     }
 }
 
@@ -150,12 +156,15 @@ enum Etape {
     Cascade(usize),
     /// Au tour de la carte, puis que l'ancien ait fini de s'éteindre.
     Carte,
+    /// Il ne se raccorde pas : la carte se tait, et tout repart.
+    Rideau,
 }
 
 /// Ce que `perf.audio_probe` en raconte.
 #[derive(Default)]
 pub struct Sonde {
     pub editions: AtomicU64,
+    pub sauts: AtomicU64,
     pub manques: AtomicU64,
     pub amorce: AtomicI64,
     /// Microsecondes : le dernier bloc en moyenne, et le pire.
@@ -166,45 +175,74 @@ pub struct Sonde {
 pub struct Seance {
     e: Arc<Echange>,
     sonde: Arc<Sonde>,
-    frequence: f64,
-    carte: i64,
     etat: Box<Etat>,
     neuf: Option<Box<Etat>>,
     vieux: Option<Box<Etat>>,
     etape: Etape,
-    paliers: Vec<Palier>,
+    equipiers: Vec<JoinHandle<()>>,
+    /// Jusqu'où chaque étage se sert encore de l'état d'avant.
+    besoins: [i64; ETAGES],
     segment: Seg,
     froid: Option<Instant>,
     /// Ceux des états déjà partis.
     manques: u64,
-    pire: f64,
 }
 
-// Les adresses qu'elle garde sont celles de ses propres états.
-unsafe impl Send for Seance {}
-
 impl Seance {
-    pub fn commencer(mut etat: Box<Etat>, e: Arc<Echange>, sonde: Arc<Sonde>, frequence: f64, carte: usize) -> Self {
-        let paliers = etat.etages.iter_mut().map(Palier::de).collect();
+    pub fn commencer(etat: Box<Etat>, e: Arc<Echange>, sonde: Arc<Sonde>) -> Self {
         let mut s = Self {
             e,
             sonde,
-            frequence,
-            carte: carte as i64,
             etat,
             neuf: None,
             vieux: None,
             etape: Etape::Repos,
-            paliers,
+            equipiers: vec![],
+            besoins: [NULLE_PART; ETAGES],
             segment: Seg::default(),
             froid: None,
             manques: 0,
-            pire: 0.0,
         };
+        s.installer(0);
         s.manque_en(s.segment.time);
-        s.servir(&AtomicBool::new(false));
+        while !s.e.au_calme() {
+            s.servir(&AtomicBool::new(false));
+            if s.e.equipe.load(Relaxed) {
+                std::thread::park_timeout(Duration::from_millis(1));
+            }
+        }
         s.e.trajet.store(&raw mut s.etat.trajet, Release);
+        s.e.commence.store(true, Release);
         s
+    }
+
+    /// Pose l'état tout entier, chaque étage à sa place, calculé jusqu'à `fait`.
+    fn installer(&mut self, fait: i64) {
+        let (e, n) = (self.e.clone(), self.etat.etages.len());
+        {
+            let mut t = e.tenir(0..ETAGES);
+            let modele = t.paliers[0].couts();
+            for (k, etage) in self.etat.etages.iter_mut().enumerate() {
+                let p = &mut *t.paliers[k];
+                let avant = if k < e.etages.load(Relaxed) { p.couts() } else { modele };
+                p.viser(etage);
+                p.estimer(avant);
+                p.demande = NULLE_PART;
+                e.postes[k].bloc.store(p.bloc, Relaxed);
+                e.postes[k].arret.store(i64::MAX, Relaxed);
+                e.postes[k].fait.store(fait, Release);
+            }
+            e.etages.store(n, Release);
+            self.sonde.amorce.store(t.paliers[..n].iter().map(|p| p.amorce).max().unwrap_or(0), Relaxed);
+            e.equipe.store(n > 1, Release);
+        }
+        for t in if n > 1 { self.equipiers.len()..n } else { 0..0 } {
+            let (e, moi) = (self.e.clone(), std::thread::current());
+            let fil = std::thread::Builder::new().name(format!("étage {}", t + 1));
+            let fil = fil.spawn(move || e.tenir_poste(t, &moi)).expect("le système donne un fil");
+            let _ = self.e.postes[t].fil.set(fil.thread().clone());
+            self.equipiers.push(fil);
+        }
     }
 
     fn ici(&self) -> i64 {
@@ -220,50 +258,16 @@ impl Seance {
         self.etape != Etape::Repos
     }
 
-    // ---- calculer
-
-    fn regard(&self, p: &Palier) -> i64 {
-        2 * p.bloc
-    }
-
-    fn reste(&self, p: &Palier) -> bool {
-        // Vers un raccord : au plus vite.
-        p.fait < p.arret && (p.arret != i64::MAX || p.fait < self.ici() + self.carte + self.regard(p))
-    }
-
-    /// Un étage attend ceux qu'il lit.
-    fn peut(&self, t: usize) -> bool {
-        let p = &self.paliers[t];
-        self.reste(p) && self.paliers[..t].iter().all(|u| u.fait >= p.fait + p.bloc)
-    }
-
+    /// Plus rien à calculer sur ce fil.
     pub fn au_calme(&self) -> bool {
-        !self.paliers.iter().any(|p| self.reste(p))
-    }
-
-    fn bloc(&mut self, t: usize) {
-        let (debut, p) = (Instant::now(), &mut self.paliers[t]);
-        unsafe { (*p.graphe).bloc(p.fait, &mut p.gauche, &mut p.droite) };
-        let ms = debut.elapsed().as_secs_f64() * 1e3;
-        if self.segment.playing != 0 { &mut p.en_marche } else { &mut p.a_l_arret }.ajouter(ms);
-        p.fait += p.bloc;
-        self.pire = self.pire.max(ms);
-        if t == 0 {
-            self.e.ecrit.store(p.fait, Release);
-        }
+        self.e.equipe.load(Relaxed) || self.e.au_calme()
     }
 
     fn servir(&mut self, quitter: &AtomicBool) {
-        let mut encore = true;
-        while encore {
-            encore = false;
-            for t in 0..self.paliers.len() {
-                while !quitter.load(Relaxed) && self.peut(t) {
-                    self.demander_d_avance();
-                    self.bloc(t);
-                    encore = true;
-                }
-            }
+        if self.e.equipe.load(Relaxed) {
+            self.e.actifs().iter().for_each(Poste::reveiller);
+        } else {
+            while !quitter.load(Relaxed) && self.e.calculer(0) {}
         }
     }
 
@@ -272,37 +276,19 @@ impl Seance {
         self.raccorder();
         self.servir(quitter);
         self.raccorder();
-        while matches!(self.etape, Etape::Cascade(_)) && !self.au_calme() && !quitter.load(Relaxed) {
-            self.servir(quitter);
-            self.raccorder();
-        }
     }
 
     // ---- les longs fichiers
 
-    /// Deux morceaux par bloc au plus : tout redemander d'un coup après un geste prendrait le temps de calculer ce qui presse.
-    fn demander_d_avance(&mut self) {
-        let avance = (AVANCE * self.frequence) as i64;
-        for p in &mut self.paliers {
-            p.demande = p.demande.max(p.fait);
-            for _ in 0..2 {
-                if p.demande < p.fait + avance {
-                    unsafe { (*p.graphe).demander(None, p.demande, PAS) };
-                    p.demande += PAS;
-                }
-            }
-        }
-    }
-
     fn redemander(&mut self) {
-        self.paliers.iter_mut().for_each(|p| p.demande = NULLE_PART);
+        self.e.tenir(0..self.etat.etages.len()).paliers.iter_mut().for_each(|p| p.demande = NULLE_PART);
     }
 
     /// Combien de morceaux manquent encore à un départ en `temps` ; ils sont demandés.
     fn manque_en(&self, temps: i64) -> i32 {
         let prevue = Horloge::de(Seg { time: temps, ..Seg::default() });
         prevue.poser(&Seg { clock: 0, time: temps, playing: 1, ..self.segment });
-        let fin = (0.35 * self.frequence) as i64;
+        let fin = (0.35 * self.e.frequence) as i64;
         let pas = (0..fin).step_by(PAS as usize);
         pas.flat_map(|c| self.etat.etages.iter().map(move |e| (c, e)))
             .map(|(c, e)| e.graphe.demander(Some(&prevue), c, PAS))
@@ -330,8 +316,9 @@ impl Seance {
 
     // ---- le transport
 
-    /// L'avance d'un geste : le temps mesuré qu'il faut pour refaire ce qui était prêt, une fois et demie.
-    fn delai(&self, joue: bool) -> i64 {
+    /// L'avance d'un geste : le temps mesuré qu'il faut pour refaire ce qui était prêt, une fois et demie. Un étage attend ceux qu'il lit :
+    /// leurs avances s'ajoutent.
+    fn delai<'a>(&self, paliers: impl Iterator<Item = &'a Palier>, joue: bool) -> i64 {
         let un = |p: &Palier| {
             let (arret, marche) = (p.a_l_arret.ms, p.en_marche.ms);
             let ms = match (joue, p.en_marche.n) {
@@ -341,26 +328,30 @@ impl Seance {
             };
             1.5 * ms * (p.amorce / p.bloc + 2) as f64
         };
-        MARGE.max((self.paliers.iter().map(un).sum::<f64>() * self.frequence / 1000.0) as i64)
+        MARGE.max((paliers.map(un).sum::<f64>() * self.e.frequence / 1000.0) as i64)
     }
 
     /// Partir, sauter ou s'arrêter, au plus tôt : ce qui était prêt d'avance est refait à partir de là. `temps` absent : où l'on est.
     /// Rend l'horloge où cela s'entend.
     pub fn poser(&mut self, temps: Option<i64>, joue: bool) -> i64 {
-        let haut = self.paliers[0].bloc;
-        let c = (self.ici() + self.carte + self.etat.avance + self.delai(joue) + haut - 1) / haut * haut;
+        let e = self.e.clone();
+        let mut t = e.tenir(0..self.etat.etages.len());
+        let haut = t.paliers[0].bloc;
+        let delai = self.delai(t.paliers.iter().map(|p| &**p), joue);
+        let c = (self.ici() + e.carte + self.etat.avance + delai + haut - 1) / haut * haut;
         let s = &mut self.segment;
-        s.time = temps.unwrap_or_else(|| self.e.horloge.lire(c).0);
+        s.time = temps.unwrap_or_else(|| e.horloge.lire(c).0);
         (s.clock, s.playing) = (c, i32::from(joue));
-        self.e.horloge.poser(s);
-        for (p, e) in self.paliers.iter_mut().zip(&self.etat.etages) {
-            if c - p.amorce < p.fait {
-                e.anneaux.iter().for_each(|a| a.rembobiner(c));
-                p.fait = c - p.amorce;
+        e.horloge.poser(s);
+        e.joue.store(joue, Relaxed);
+        for ((p, etage), poste) in t.paliers.iter_mut().zip(&self.etat.etages).zip(&e.postes) {
+            if c - p.amorce < poste.fait.load(Relaxed) {
+                etage.anneaux.iter().for_each(|a| a.rembobiner(c));
+                poste.fait.store(c - p.amorce, Release);
             }
+            p.demande = NULLE_PART;
         }
-        self.e.ecrit.store(self.paliers[0].fait, Release);
-        self.redemander();
+        drop(t);
         if !joue {
             self.manque_en(self.segment.time);
         }
@@ -369,12 +360,15 @@ impl Seance {
 
     /// Une boucle qui change ne refait rien : elle vaut à partir de ce qui n'est pas encore calculé, et jamais avant le dernier geste.
     pub fn boucler(&mut self, a: i64, b: i64) {
-        let b = if b > a { b.max(a + (BOUCLE_MINIMALE * self.frequence) as i64) } else { b };
-        let h = self.paliers.iter().map(|p| p.fait + p.amorce).fold(self.segment.clock, i64::max);
-        let (temps, joue) = self.e.horloge.lire(h);
+        let e = self.e.clone();
+        let b = if b > a { b.max(a + (BOUCLE_MINIMALE * e.frequence) as i64) } else { b };
+        let mut t = e.tenir(0..self.etat.etages.len());
+        let prets = t.paliers.iter().zip(&e.postes).map(|(p, poste)| poste.fait.load(Relaxed) + p.amorce);
+        let h = prets.fold(self.segment.clock, i64::max);
+        let (temps, joue) = e.horloge.lire(h);
         self.segment = Seg { clock: h, time: temps, loop_in: a, loop_out: b, playing: i32::from(joue), pad: 0 };
-        self.e.horloge.poser(&self.segment);
-        self.redemander();
+        e.horloge.poser(&self.segment);
+        t.paliers.iter_mut().for_each(|p| p.demande = NULLE_PART);
     }
 
     // ---- passer à l'état suivant
@@ -382,8 +376,13 @@ impl Seance {
     /// Un état du projet, préparé pour suivre celui-ci. Seulement au repos.
     pub fn recevoir(&mut self, neuf: Box<Etat>) {
         debug_assert!(!self.occupee());
+        if neuf.saute {
+            self.e.tombe.store(true, Release);
+            self.etape = Etape::Rideau;
+        } else {
+            self.etape = Etape::Pret;
+        }
         self.neuf = Some(neuf);
-        self.etape = Etape::Pret;
     }
 
     /// Celui qui ne sert plus à rien, à détruire ailleurs.
@@ -391,51 +390,76 @@ impl Seance {
         self.vieux.take_if(|_| self.etape == Etape::Repos)
     }
 
+    /// Chaque étage a-t-il un peu d'avance sur la carte, et le premier, que les autres lisent, est-il le plus avancé ? Sinon, le prochain
+    /// bloc de l'un d'eux nous rappelle : c'est dit avant de regarder.
+    fn assez_d_avance(&self) -> bool {
+        self.e.attendu.store(true, SeqCst);
+        let (ici, carte, postes) = (self.ici(), self.e.carte, self.e.actifs());
+        let haut = postes[0].fait.load(Acquire);
+        let tot = |p: &Poste| {
+            let fait = p.fait.load(Acquire);
+            fait < ici + (4 * carte).min(carte + Echange::regard(p.bloc.load(Relaxed))) || fait > haut
+        };
+        let assez = !postes.iter().any(tot);
+        if assez {
+            self.e.attendu.store(false, Relaxed);
+        }
+        assez
+    }
+
     fn raccorder(&mut self) {
+        let e = self.e.clone();
         if self.etape == Etape::Pret {
-            // Il faut un peu d'avance sur la carte, et que le premier étage, que les autres lisent, soit le plus avancé.
-            let (ici, haut) = (self.ici(), self.paliers[0].fait);
-            let tot = |p: &Palier| p.fait < ici + (4 * self.carte).min(self.carte + self.regard(p)) || p.fait > haut;
-            if self.paliers.iter().any(tot) {
+            if !self.assez_d_avance() {
                 return;
             }
-            let neuf = self.neuf.as_ref().expect("prêt");
-            let pas = (haut..haut + (0.25 * self.frequence) as i64).step_by(PAS as usize);
+            let (haut, neuf) = (e.postes[0].fait.load(Acquire), self.neuf.as_ref().expect("prêt"));
+            let pas = (haut..haut + (0.25 * e.frequence) as i64).step_by(PAS as usize);
             let manque = pas.map(|c| neuf.etages.iter().map(|e| e.graphe.demander(None, c, PAS)).sum::<i32>()).sum();
             if !self.chaud(manque) {
                 return;
             }
-            self.e.besoin.store(NULLE_PART, Relaxed);
-            self.e.bascule.store(haut, Relaxed);
-            self.paliers[1..].iter_mut().for_each(|p| p.arret = haut);
-            self.passer(0);
+            e.besoin.store(NULLE_PART, Relaxed);
+            let mut t = e.tenir(0..1);
+            // Les autres s'y arrêteront : ils ne dépassent jamais le premier.
+            let w = e.postes[0].fait.load(Acquire);
+            e.bascule.store(w, Relaxed);
+            e.actifs()[1..].iter().for_each(|p| p.arret.store(w, Release));
+            self.passer(0, &mut t.paliers[0], w);
             self.etape = Etape::Cascade(0);
         }
-        while let Etape::Cascade(t) = self.etape {
-            let w = self.e.bascule.load(Relaxed);
-            let Some(p) = self.paliers.get(t + 1) else {
+        while let Etape::Cascade(k) = self.etape {
+            let w = e.bascule.load(Relaxed);
+            let Some(p) = e.actifs().get(k + 1) else {
                 self.a_la_carte();
                 break;
             };
             // L'ancien s'éteint en lisant déjà ce que l'étage du dessus vient d'écrire.
-            if p.fait != w || self.paliers[t].fait == w {
-                break;
+            if p.fait.load(Acquire) != w || e.postes[k].fait.load(Acquire) == w {
+                e.attendu.store(true, Release);
+                if p.fait.load(Acquire) != w || e.postes[k].fait.load(Acquire) == w {
+                    break;
+                }
             }
-            self.passer(t + 1);
-            self.paliers[t + 1].arret = i64::MAX;
-            self.etape = Etape::Cascade(t + 1);
+            let mut t = e.tenir(k + 1..k + 2);
+            self.passer(k + 1, &mut t.paliers[0], w);
+            p.arret.store(i64::MAX, Release);
+            self.etape = Etape::Cascade(k + 1);
         }
-        if self.etape == Etape::Carte && self.e.suivant.load(Acquire).is_null() {
+        if self.etape == Etape::Carte && e.suivant.load(Acquire).is_null() {
             self.finir();
+        }
+        if self.etape == Etape::Rideau && e.tombe_fait.swap(false, AcqRel) {
+            self.repartir();
         }
     }
 
     /// Un étage passe à l'état suivant, à l'horloge où il s'est arrêté.
-    fn passer(&mut self, t: usize) {
-        let (p, neuf) = (&mut self.paliers[t], self.neuf.as_mut().expect("un état attend"));
-        let g = &mut neuf.etages[t].graphe;
-        p.besoin = unsafe { g.suivre(p.graphe, p.fait, if t == 0 { AMORCE } else { 0 }) };
-        p.viser(g);
+    fn passer(&mut self, t: usize, p: &mut Palier, w: i64) {
+        let etage = &mut self.neuf.as_mut().expect("un état attend").etages[t];
+        self.sonde.amorce.store(i64::from(etage.graphe.amorce()) * p.bloc, Relaxed);
+        self.besoins[t] = unsafe { etage.graphe.suivre(p.graphe(), w, if t == 0 { AMORCE } else { 0 }) };
+        p.viser(etage);
     }
 
     fn a_la_carte(&mut self) {
@@ -451,29 +475,56 @@ impl Seance {
 
     fn finir(&mut self) {
         // L'ancien s'éteint encore dans le neuf.
-        let besoin = self.e.besoin.load(Relaxed);
-        if self.paliers.iter().any(|p| p.fait < p.besoin) || self.ici() < besoin.saturating_add(self.carte) {
+        let (e, besoin) = (self.e.clone(), self.e.besoin.load(Relaxed));
+        let encore = |(p, b): (&Poste, &i64)| p.fait.load(Acquire) < *b;
+        if e.actifs().iter().zip(&self.besoins).any(encore) || self.ici() < besoin.saturating_add(e.carte) {
             return;
         }
-        self.paliers.iter_mut().for_each(|p| unsafe { (*p.graphe).lacher() });
-        self.manques += self.vieux.as_ref().map_or(0, |v| v.manques());
+        e.tenir(0..self.etat.etages.len()).paliers.iter().for_each(|p| unsafe { (*p.graphe()).lacher() });
         self.sonde.editions.fetch_add(1, Relaxed);
         self.etape = Etape::Repos;
+        self.compter_les_manques();
+    }
+
+    fn compter_les_manques(&mut self) {
+        self.manques += self.vieux.as_ref().map_or(0, |v| v.manques());
+    }
+
+    /// Le rideau est tombé : plus rien ne tourne sur le fil de la carte. L'état suivant prend la place, un peu plus loin.
+    fn repartir(&mut self) {
+        let e = self.e.clone();
+        let mut neuf = self.neuf.take().expect("un état attend");
+        {
+            let _t = e.tenir(0..ETAGES);
+            unsafe { neuf.heriter(&self.etat) };
+            // Plus personne ne calcule l'ancien.
+            e.actifs().iter().for_each(|p| p.arret.store(NULLE_PART, Release));
+        }
+        self.vieux = Some(std::mem::replace(&mut self.etat, neuf));
+        self.installer(i64::MAX / 4);
+        let c = self.poser(None, self.joue());
+        e.leve.store(c, Relaxed);
+        e.trajet.store(&raw mut self.etat.trajet, Release);
+        self.sonde.sauts.fetch_add(1, Relaxed);
+        self.etape = Etape::Repos;
+        self.compter_les_manques();
     }
 
     pub fn raconter(&self) {
-        let ms = |p: &Palier| if p.en_marche.n > 0 { p.en_marche.ms } else { p.a_l_arret.ms };
-        let s = &self.sonde;
+        let (s, e) = (&self.sonde, &self.e);
         s.manques.store(self.manques + self.etat.manques(), Relaxed);
-        s.amorce.store(self.paliers.iter().map(|p| p.amorce).max().unwrap_or(0), Relaxed);
-        s.cout.store((self.paliers.iter().map(ms).fold(0.0, f64::max) * 1e3) as u64, Relaxed);
-        s.pire.store((self.pire * 1e3) as u64, Relaxed);
-        self.e.calme.store(self.au_calme() && !self.presse(), Release);
+        let plus = |f: fn(&Poste) -> u64| e.actifs().iter().map(f).max().unwrap_or(0);
+        s.cout.store(plus(|p| p.cout.load(Relaxed)), Relaxed);
+        s.pire.store(plus(|p| p.pire.load(Relaxed)), Relaxed);
+        e.calme.store(e.au_calme() && !self.presse(), Release);
     }
 
     /// Ses états, à garder tant que la carte peut encore les lire.
     #[allow(clippy::vec_box)] // elle en tient l'adresse
-    pub fn restes(self) -> Vec<Box<Etat>> {
+    pub fn restes(mut self) -> Vec<Box<Etat>> {
+        self.e.fini.store(true, Release);
+        self.e.postes.iter().for_each(Poste::reveiller);
+        self.equipiers.drain(..).for_each(|f| _ = f.join());
         [Some(self.etat), self.neuf, self.vieux].into_iter().flatten().collect()
     }
 }
