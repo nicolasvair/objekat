@@ -263,10 +263,13 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
     // L'entrée latérale `k` d'un nœud, reconnue par son rang dans la chaîne.
     let rank = |fx: &[Slot], k: Option<usize>| k.map(|k| { let mut v = vec![]; side_order(fx, &mut v); v.iter().position(|&z| z == k).unwrap_or(0) });
     let out_print = |nd: &Node, out: usize| if out == 0 { 0 } else { nd.taps[out - 1].print };
+    // Les arêtes de l'ancien, par nœud d'où elles partent : un bus en reçoit des milliers, un nœud en donne quelques-unes.
+    let mut leaves: Vec<Vec<(usize, usize)>> = vec![vec![]; s.ins.len()];
+    for (j, v) in s.ins.iter().enumerate() { for (k, y) in v.iter().enumerate() { leaves[y.0].push((j, k)); } }
     // L'arête de `j`, dans l'ancien, qui est celle-ci dans le neuf.
     let twin = |i: usize, x: &(usize, usize, Option<usize>, i64), j: usize, from: &[Option<usize>]| -> Option<usize> {
         let c = from[x.0]?;
-        s.ins[j].iter().position(|y| y.0 == c && out_print(nb(x.0), x.1) == out_print(so(c), y.1) && rank(&nb(i).fx, x.2) == rank(&so(j).fx, y.2))
+        leaves[c].iter().filter(|l| l.0 == j).map(|l| l.1).find(|&k| { let y = &s.ins[j][k]; out_print(nb(x.0), x.1) == out_print(so(c), y.1) && rank(&nb(i).fx, x.2) == rank(&so(j).fx, y.2) })
     };
     // Une entrée ou un clavier n'ont pas d'avance. Un FEED lit un anneau que l'autre moteur a déjà raccordé.
     let still = |i: usize, j: usize| matches!(nb(i).kind, INPUT | KEYS | FEED) || d.shape[i].lout + d.shape[i].lat == s.shape[j].lout + s.shape[j].lat && d.shape[i].lout == s.shape[j].lout;
@@ -293,8 +296,9 @@ pub unsafe extern "C" fn op_morph_prepare(dst: *mut Engine, src: *mut Engine, tw
     let mut joins = vec![];
     for (i, j) in from.iter().enumerate() {
         let Some(j) = *j else { continue };
-        let kept: Vec<usize> = d.ins[i].iter().filter_map(|x| twin(i, x, j, &from)).collect();
-        for (k, x) in s.ins[j].iter().enumerate() { if !kept.contains(&k) {
+        let mut kept = vec![false; s.ins[j].len()];
+        for x in &d.ins[i] { if let Some(k) = twin(i, x, j, &from) { kept[k] = true; } }
+        for (k, x) in s.ins[j].iter().enumerate() { if !kept[k] {
             extra[x.0] = true;
             let mut a = vec![];
             side_order(&nb(i).fx, &mut a);

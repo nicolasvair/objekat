@@ -27,7 +27,8 @@ with open(APP + "/Contents/MacOS/objekat", "w") as f:
 os.chmod(APP + "/Contents/MacOS/objekat", 0o755)
 
 def one(job):
-    k, name = job; t0 = time.time(); script = "%s/scenario_%s.py" % (HERE, name); text = open(script).read(); log = "%s/logs/%s.log" % (W, name); app = None
+    k, asked = job; name, *more = asked.split(); t0 = time.time();          # « nom cas… » : ces cas seulement
+    script = "%s/scenario_%s.py" % (HERE, name); text = open(script).read(); log = "%s/logs/%s.log" % (W, name); app = None
     d = "%s/run/%s" % (W, name); shutil.rmtree(d, ignore_errors=True); os.makedirs(d); sock = "/tmp/ob%d.%d.sock" % (os.getpid(), k); proc = None
     use = re.search(r"scenario_%s\.py ([^\n;]*)" % name, text); sockets = use and "sock" in use.group(1).split(" ")[0]
     start = re.search(r"objekat --headless([^\n]*)", text.replace("\\\n", " ")); flags = start.group(1) if start else UI
@@ -44,6 +45,7 @@ def one(job):
         elif use and "--app=" in use.group(1): argv = ["--app=" + APP]
         elif use and "objekat/binary" in use.group(1): argv = [APP + "/Contents/MacOS/objekat"]
         else: argv = [APP]
+        argv += more
         f.write("%s\n" % argv); f.flush()
         run = subprocess.Popen([sys.executable, script, *argv], stdout=f, stderr=subprocess.STDOUT, cwd=d, env=dict(os.environ, APP_LOG=log + ".app"), start_new_session=True)
         try: code = run.wait(o.limit)

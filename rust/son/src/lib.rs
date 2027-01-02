@@ -3,11 +3,18 @@
 //! Traduit de `host.cpp`, `session.h` et `bounce.h`, sans passer par le JSON : le document est lu tel qu'il est en mémoire.
 
 mod effets;
+mod empreinte;
+mod etat;
 pub mod fichiers;
+mod fils;
 mod graphe;
+mod horloge;
 mod hote;
+pub mod lecture;
 pub mod plan;
 pub mod rendu;
+mod seance;
+pub mod simulee;
 pub mod sons;
 
 pub use moteur::api::{OPCurve, OPFold, OPKnot, OPNode, OPPoint, OPSend};

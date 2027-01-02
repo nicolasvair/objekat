@@ -7,6 +7,7 @@ mod commands;
 mod commentaires;
 mod contenu;
 mod courbes;
+mod ecoute;
 mod envois;
 mod export;
 mod gestes;
@@ -25,7 +26,7 @@ mod stems;
 mod temps;
 
 use arguments::Arguments;
-use objekat_api::{Event, Registry};
+use objekat_api::{Event, Host, Registry};
 use session::Session;
 use std::path::Path;
 use std::process::ExitCode;
@@ -66,6 +67,12 @@ fn main() -> ExitCode {
         Err(why) => return refuse(format!("[API] could not start: {why}")),
     };
     session.events = Some(events.clone());
+    let simulated = arguments.flag("virtual-audio") || arguments.value("virtual-audio").is_some();
+    if simulated && !arguments.flag("no-audio") {
+        let wanted = arguments.value("virtual-audio").unwrap_or_default();
+        session.ecoute.simuler(objekat_son::simulee::Reglage::lire(wanted), Some(events.clone()));
+        session.moved_on();
+    }
     session.address = endpoint.path().display().to_string();
     if let Err(e) = objekat_systeme::on_stop(move || drop(events.send(Event::Stop))) {
         eprintln!("signals: {e}");

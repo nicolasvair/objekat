@@ -28,6 +28,7 @@ import os, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import app_launch
 from objekat_cli import ObjekatClient, ObjekatError
 
 if len(sys.argv) != 2:
@@ -35,7 +36,7 @@ if len(sys.argv) != 2:
     sys.exit(2)
 
 APP = sys.argv[1]
-BIN = os.path.join(APP, "Contents", "MacOS", "objekat")
+BIN = app_launch.executable(APP)
 if not os.path.exists(BIN):
     print("not an app bundle: %s" % APP)
     sys.exit(2)
@@ -59,7 +60,7 @@ def section(t):
 
 
 tmp = tempfile.mkdtemp(prefix="objk-looptr-")
-sock = "/tmp/objk-looptr-%d.sock" % os.getpid()
+sock = os.path.join(app_launch.temp_root(), "objk-looptr-%d%s" % (os.getpid(), app_launch.ADDRESS_EXT))
 if os.path.exists(sock):
     os.remove(sock)
 proc = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--virtual-audio",

@@ -12,8 +12,8 @@ import app_launch
 
 app = os.path.abspath(sys.argv[1]); rouges = []
 with open(OUTILS + "/portage/scenarios.json", encoding="utf-8") as f: noms = json.load(f)[(sys.argv[2:] or ["windows"])[0]]
-for nom in noms:
-    print("== " + nom, flush=True); script = "%s/scenario_%s.py" % (OUTILS, nom)
+for demande in noms:
+    nom, *cas = demande.split(); print("== " + demande, flush=True); script = "%s/scenario_%s.py" % (OUTILS, nom)
     with open(script, encoding="utf-8") as f: recoit = re.search(r"scenario_%s\.py[ \t]+(\S+)(?:[ \t]+([/<]\S*))?" % nom, f.read())
     p = None; cible = app; dossier = app_launch.temp_dir("objsc"); ou = [os.path.join(dossier, "travail")] if recoit and recoit[2] else []
     try:
@@ -22,7 +22,7 @@ for nom in noms:
             p = app_launch.launch(app, "--no-audio", "--language=en", "--socket=" + cible, env=app_launch.home_env(dossier))
             fin = time.time() + 30
             while not os.path.exists(cible) and time.time() < fin and p.poll() is None: time.sleep(.05)
-        if subprocess.run([sys.executable, script, cible] + ou, timeout=170).returncode: rouges.append(nom)
+        if subprocess.run([sys.executable, script, cible] + ou + cas, timeout=170).returncode: rouges.append(nom)
     except subprocess.TimeoutExpired: rouges.append(nom + " (délai)")
     finally:
         if p: app_launch.stop(p)

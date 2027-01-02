@@ -34,6 +34,7 @@ import math, os, shutil, struct, subprocess, sys, tempfile, time, wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import app_launch
 from objekat_cli import ObjekatClient, ObjekatError
 
 if len(sys.argv) != 2:
@@ -41,13 +42,13 @@ if len(sys.argv) != 2:
     sys.exit(2)
 
 APP = sys.argv[1]
-BIN = os.path.join(APP, "Contents", "MacOS", "objekat")
+BIN = app_launch.executable(APP)
 if not os.path.exists(BIN):
     print("not an app bundle: %s" % APP)
     sys.exit(2)
 
-WORK = tempfile.mkdtemp(prefix="objacid_", dir="/tmp")   # short: a UNIX socket path is capped at ~103 bytes
-SOCK = os.path.join(WORK, "s.sock")
+WORK = app_launch.temp_dir("objacid_")   # short: a UNIX socket path is capped at ~103 bytes
+SOCK = os.path.join(WORK, "s" + app_launch.ADDRESS_EXT)
 RATE = 48000
 SECS = 2.0
 FREQ = 440.0

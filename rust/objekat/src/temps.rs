@@ -8,7 +8,7 @@ use crate::objets::{existants, impossible, selection};
 use crate::places::{atelier, choix, plugins_des_copies, textes, verifier_la_suite};
 use crate::projet::id;
 use crate::session::Session;
-use objekat_api::{Command, Error, Param, Params, Registry, Undo};
+use objekat_api::{Command, Error, Host, Param, Params, Registry, Undo};
 use objekat_edition::coupe::{self, Cote};
 use objekat_edition::place::{Cibles, aimanter};
 use objekat_edition::temps::{self, Pose, Quoi};
@@ -175,7 +175,6 @@ pub fn all() -> Vec<Command<Session>> {
             undo: Undo::None,
             run: boucler_la_selection,
         },
-        Command { name: "transport.state", summary: "Current playback state.", params: &[], undo: Undo::None, run: lecture },
         Command {
             name: "timesel.delete",
             summary: "Deletes the content of the time selection (without going through the clipboard). A hole pierced inside an object that mappings are aimed at asks, or takes `mapping_on_cut`.",
@@ -438,20 +437,10 @@ fn bornes(b: Boucle) -> Value {
     b.map_or(Value::Null, |(a, b)| json!([a, b]))
 }
 
-fn la_boucle(s: &Session) -> Answer {
-    done(json!({"enabled": s.project.reperes.en_boucle, "region": bornes(s.project.reperes.boucle)}))
-}
-
-/// À l'arrêt, tout est au curseur ; la lecture vient au lot 4.
-fn lecture(s: &mut Session, _: &R, _: &Params) -> Answer {
-    let (r, doc) = (&s.project.reperes, &s.project.doc);
-    let t = r.curseur;
-    let mut reponse = json!({"playing": false, "position": t, "playhead": t, "displayed": t, "paused_at": null, "cursor": t,
-        "tempo": doc.carte().points()[0].bpm, "loop_enabled": r.en_boucle});
-    if r.boucle.is_some() {
-        reponse["loop_region"] = bornes(r.boucle);
-    }
-    done(reponse)
+fn la_boucle(s: &mut Session) -> Answer {
+    s.moved_on(); // en lecture, elle agit tout de suite
+    let r = &s.project.reperes;
+    done(json!({"enabled": r.en_boucle, "region": bornes(r.boucle), "engine_loop": s.ecoute.etat_de_la_boucle()}))
 }
 
 // Effacer, refermer, insérer

@@ -36,8 +36,11 @@ pub mod api {
     pub use crate::auto::{OPCurve, OPPoint, OPTick};
     pub use crate::clip::{op_warp_source, OPKnot};
     pub use crate::disk::{op_stream_create, op_stream_failed, op_stream_release};
-    pub use crate::map::{op_map_create, op_map_destroy, op_map_push, Map, Seg};
+    pub use crate::disk::op_stream_stats;
+    pub use crate::map::{op_map_create, op_map_destroy, op_map_push, op_map_time, Map, Seg};
     pub use crate::midi::{OPMidi, OPNote, OPPass};
+    pub use crate::morph::{op_morph, op_morph_end, op_morph_prepare};
+    pub use crate::{op_handoff, op_node_lead, op_output, op_ring_create, op_ring_destroy, op_ring_missed, op_ring_rewind, op_set_ring, Ring};
     pub use crate::{op_create, op_destroy, op_prefetch, op_preroll, op_process, op_set_map, Engine, OPConfig, OPFold, OPFx, OPNode, OPSend, OPSource};
 }
 

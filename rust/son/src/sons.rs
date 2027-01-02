@@ -142,4 +142,9 @@ impl Sons {
     pub fn oublier(&self, chemin: &str) {
         self.0.lock().unwrap().remove(chemin);
     }
+
+    /// Ce que plus aucun graphe ne joue s'en va, et son fichier se referme : un disque dont un fichier est ouvert ne s'éjecte pas.
+    pub fn balayer(&self) {
+        self.0.lock().unwrap().retain(|_, s| Arc::strong_count(s) > 1);
+    }
 }

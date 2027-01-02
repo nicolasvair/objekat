@@ -1,9 +1,11 @@
 //! Un rendu : le projet joué hors du temps, à côté de la lecture et sans rien lui prendre, avec sa propre horloge.
 
 use crate::fichiers::{Ecrivain, Format};
-use crate::graphe::{Graphe, Reglages, entrer};
+use crate::fils::sans_minuscules;
+use crate::graphe::{Graphe, Montage, Reglages};
+use crate::horloge::Horloge;
 use crate::plan::Plan;
-use moteur::api::{Map, Seg};
+use moteur::api::Seg;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -91,26 +93,6 @@ impl Echec {
     }
 }
 
-/// L'horloge d'un rendu : arrêtée au départ pendant que le graphe s'amorce, puis en marche.
-struct Horloge(*mut Map);
-
-impl Horloge {
-    fn de(depart: i64) -> Self {
-        let h = Self(moteur::api::op_map_create());
-        for (clock, playing) in [(-(1 << 40), 0), (0, 1)] {
-            let s = Seg { clock, time: depart, playing, ..unsafe { std::mem::zeroed() } };
-            unsafe { moteur::api::op_map_push(h.0, &s) };
-        }
-        h
-    }
-}
-
-impl Drop for Horloge {
-    fn drop(&mut self) {
-        unsafe { moteur::api::op_map_destroy(self.0) };
-    }
-}
-
 /// Joue `plan` et donne chaque bloc à `vers`, avec sa place dans le rendu ; `vers` rend faux pour s'arrêter. Rend vrai si tout a été lu.
 /// Le fil qui appelle y perd ses nombres minuscules : lui en donner un.
 pub fn jouer(
@@ -120,19 +102,21 @@ pub fn jouer(
     total: i64,
     mut vers: impl FnMut(i64, &mut [f32], &mut [f32]) -> bool,
 ) -> bool {
-    let fils = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2).clamp(1, 6));
-    let horloge = Horloge::de(de);
+    let fils = crate::fils::aides();
+    // Arrêtée au départ pendant que le graphe s'amorce, puis en marche.
+    let horloge = Arc::new(Horloge::de(Seg { time: de, ..Seg::default() }));
+    horloge.poser(&Seg { time: de, playing: 1, ..Seg::default() });
     let refus = |p: &Plan| p.sons.iter().map(|s| s.refus()).sum::<u32>();
     let avant = refus(&plan);
-    // L'horloge est libérée après lui : les variables partent dans l'ordre inverse de leur naissance.
-    let mut g = unsafe { Graphe::monter(plan, Reglages { frequence, bloc: BLOC, fils, hors_temps: true }, horloge.0) };
-    entrer(std::ptr::null_mut(), -1);
+    let reglages = Reglages { frequence, bloc: BLOC, fils, hors_temps: true, fin: true };
+    let mut g = Graphe::monter(&plan, &Montage::entier(&plan), reglages, &horloge);
+    sans_minuscules();
     let (mut gauche, mut droite) = (vec![0.0; BLOC], vec![0.0; BLOC]);
     let (mut a, avance) = (-i64::from(g.amorce()) * BLOC as i64, (AVANCE * frequence) as i64);
     let mut vu = a;
     while a < total {
         while vu < a + avance {
-            g.demander(vu, PAS as i32);
+            g.demander(None, vu, PAS);
             vu += PAS;
         }
         g.bloc(a, &mut gauche, &mut droite);
@@ -144,7 +128,7 @@ pub fn jouer(
         }
         a += BLOC as i64;
     }
-    refus(g.plan()) == avant
+    refus(&plan) == avant
 }
 
 /// Rend `plan` dans un fichier. Sur un fil à lui.

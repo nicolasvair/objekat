@@ -79,16 +79,24 @@ pub struct Session {
     /// Le passage de courbes copié.
     pub curves: Option<Passage>,
     pub wheel: Option<Wheel>,
+    pub ecoute: crate::ecoute::Ecoute,
 }
 
 impl Host for Session {
     fn in_flight(&self) -> Vec<String> {
         let jobs = self.jobs.running();
-        if jobs.is_empty() { vec![] } else { vec![format!("jobs running: {}", jobs.join(", "))] }
+        let busy = (!jobs.is_empty()).then(|| format!("jobs running: {}", jobs.join(", ")));
+        let silent = (!self.ecoute.a_jour()).then(|| "the last change is not heard yet".to_owned());
+        busy.into_iter().chain(silent).collect()
     }
 
     fn woken(&mut self) {
         crate::export::finish(self);
+    }
+
+    fn moved_on(&mut self) {
+        let r = &self.project.reperes;
+        self.ecoute.suivre(&self.project.doc, r.boucle.filter(|_| r.en_boucle));
     }
 
     fn batch_begins(&mut self) {
@@ -137,6 +145,7 @@ impl Session {
             sends: SendSelection::default(),
             curves: None,
             wheel: None,
+            ecoute: Default::default(),
         }
     }
 
@@ -187,6 +196,7 @@ impl Session {
 
     pub fn select_tab(&mut self, i: usize) {
         let Some(mut shown) = self.tabs[i].parked.take() else { return };
+        self.ecoute.arreter();
         // Un lot qui change d'onglet laisse un pas dans chacun.
         if self.in_batch {
             self.project.historique.fermer(&self.project.doc);
@@ -229,6 +239,7 @@ impl Session {
         let result = load.resultat.as_ref().map(|o| o.envois_changes.clone()).map_err(String::clone);
         self.last_load = Some(load);
         let sends = result?;
+        self.ecoute.arreter();
         self.project = project.expect("an opening that succeeds gives a project");
         if self.in_batch {
             self.project.historique.ouvrir(&self.project.doc);

@@ -6,8 +6,8 @@ use crate::language::{Text, say};
 use crate::projet::{Chargement, Echec, Projet, fichier_choisi};
 use crate::session::Session;
 use crate::{
-    clavier, commentaires, courbes, envois, export, gestes, groupes, lacher, marques, objets, onglets, places, presse, stems,
-    temps,
+    clavier, commentaires, courbes, ecoute, envois, export, gestes, groupes, lacher, marques, objets, onglets, places, presse,
+    stems, temps,
 };
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
 use objekat_modele::document::{FORMAT, Grille};
@@ -181,6 +181,7 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(places::all());
     all.extend(groupes::all());
     all.extend(temps::all());
+    all.extend(ecoute::all());
     all.extend(lacher::all());
     all.extend(presse::all());
     all.extend(marques::all());

@@ -1,6 +1,7 @@
 //! Le graphe d'un projet : des nœuds (objets, groupes, aux, stems) et des envois, dans l'ordre du document.
 
 use crate::effets::{self, Effet, Sorte};
+use crate::empreinte;
 use crate::sons::{Son, Sons};
 use moteur::api::{OPFold, OPKnot, OPNode, OPPoint};
 use objekat_modele::Id;
@@ -21,7 +22,7 @@ pub(crate) const ENVOI: i32 = 9;
 const A_L_ENTREE: i32 = 0;
 const AVANT_FADER: i32 = 1;
 const APRES_FADER: i32 = 2;
-const AU_REPERE: i32 = 3;
+pub(crate) const AU_REPERE: i32 = 3;
 
 /// Un bus sans début ni fin.
 const TOUJOURS: (f64, f64) = (-1e5, 2e5);
@@ -74,11 +75,20 @@ pub struct EnvoiPose {
     pub repere: i32,
     /// Ni fenêtre ni niveau : le nœud suivant les porte.
     pub nu: bool,
+    /// Voir [`crate::empreinte`].
+    pub empreinte: u64,
+}
+
+/// Un bus qui sort sur la carte, et par quelle paire (aucune : il se tait).
+pub struct Racine {
+    pub noeud: usize,
+    pub paire: Option<usize>,
 }
 
 #[derive(Default)]
 pub struct Plan {
     pub noeuds: Vec<Noeud>,
+    pub racines: Vec<Racine>,
     pub envois: Vec<EnvoiPose>,
     pub sons: Vec<Arc<Son>>,
     /// Les plugins qui laissent passer le son, faute de lot 4.
@@ -260,6 +270,8 @@ impl Plan {
         }
         c.poser_les_envois();
         c.plan.laisses = c.laisses;
+        c.plan.racines = vec![Racine { noeud: main, paire: Some(0) }];
+        empreinte::poser(&mut c.plan);
         Some(c.plan)
     }
 }
@@ -444,7 +456,7 @@ impl<'a> Construction<'a> {
             n
         });
         let repere = repere.unwrap_or(0);
-        let envoi = EnvoiPose { de: moi, vers: 0, prise, niveau: e.level_db, courbe, repere, nu: false };
+        let envoi = EnvoiPose { de: moi, vers: 0, prise, niveau: e.level_db, courbe, repere, nu: false, empreinte: 0 };
         self.attente.push(Attente { envoi, vers: e.aux_id, suit, noeud });
     }
 

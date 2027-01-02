@@ -14,10 +14,11 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import app_launch
 from objekat_cli import ObjekatClient
 
 APP, WANT = sys.argv[1], sys.argv[2:]
-BIN = os.path.join(APP, "Contents", "MacOS", "objekat")
+BIN = app_launch.executable(APP)
 SR, ko, serial = 48000, 0, 0
 WORK = tempfile.mkdtemp(prefix="objcut-")
 SEC = 40
@@ -33,7 +34,7 @@ def check(label, cond, detail=""):
 def app(bs=256, *more):
     global serial
     serial += 1
-    sock = "/tmp/objct%d-%d.sock" % (os.getpid(), serial)
+    sock = os.path.join(app_launch.temp_root(), "objct%d-%d%s" % (os.getpid(), serial, app_launch.ADDRESS_EXT))
     p = subprocess.Popen([BIN, "--headless", "--api", "--no-recent", "--language=en", "--socket=" + sock,
                           "--virtual-audio=bs:%d" % bs, *more],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

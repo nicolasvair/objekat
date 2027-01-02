@@ -103,11 +103,36 @@ Plusieurs de ces scénarios calculent avec numpy : la CI l'installera, pour les 
 | L3-2 | JUCE, ou des bibliothèques Rust, pour les cartes et les fichiers ? | **JUCE**, réduit à ces deux modules. Il entre de toute façon au lot 4 pour les plugins, l'app s'en sert déjà avec tes cartes, et le décodage reste le même au bit près. Des bibliothèques Rust seraient plus légères aujourd'hui, mais feraient double emploi ensuite. Ce qu'il ajoute à l'app sera mesuré à l'étape B. |
 | L3-3 | Le reste du C++ (sessions, transport, traduction du projet, environ 2 000 lignes) : garder ou réécrire ? | **Réécrire en Rust.** Garder obligerait à repasser par le JSON à chaque geste. Le plan disait « garder le C++ » : cela reste vrai pour les cartes, les fichiers et les plugins. La comparaison au bit près dira si une ligne a été mal reprise. |
 | L3-4 | MP3, M4A, OGG et CAF hors du Mac ? | Lire tout ce que JUCE sait lire sur chaque système ; refuser le reste avec la raison, et l'objet reste à sa place, muet. La liste exacte sera relevée à l'étape F. |
-| L3-5 | Plafonds, pour un geste sur un objet parmi 2 501, pendant la lecture ? | 1 ms sur le fil du modèle, 5 ms avant que le nouveau son soit prêt, aucun bloc manqué à 64 échantillons. Posés avant toute mesure : à corriger si la première les contredit. |
+| L3-5 | Plafonds, pour un geste sur un objet parmi 2 501, pendant la lecture ? | 1 ms sur le fil du modèle, 5 ms avant que le nouveau son soit prêt, aucun bloc manqué à 64 échantillons. Posés avant toute mesure. Mesuré à l'étape C : environ 1,1 ms sur le fil du modèle, 16 ms de préparation, aucun bloc manqué. Plafonds corrigés à 2 et 20 ms. |
 | L3-6 | À quelle app Swift se comparer ? | À celle de `main` d'aujourd'hui (`371f573f`), format 62. Comme au lot 2, aucun code Swift n'entre dans la branche. |
 | L3-7 | Ouvrir ta vraie carte pendant le développement ? | **Oui** quand tu n'es pas sur l'ordinateur (réponse du 2 janvier), sous `tools/audio_state_guard.py`, qui remet les réglages. L'écoute te revient. |
 
 ## 8. Résultats
+
+### Étape C, 2 janvier 2027
+
+| Quoi | Résultat |
+|---|---|
+| Lecture = export | au bit près, blocs de 64, 96, 256, 512 et 1 024, filtre fin des deux côtés ; l'app, elle, lit avec le filtre rapide, comme l'app Swift |
+| Éditer en lecture | 1 000 gestes au hasard sur des objets (place, gain, mute, durée, ajout, retrait), puis même son qu'un export du projet final ; un objet qu'on ne touche pas ne bouge pas d'un bit |
+| Boucle | revient à l'échantillon ; deux tours identiques |
+| Fil audio | aucune allocation pendant ces essais ; il ne prend aucun verrou |
+| Couper en lecture (`live_cut`) | 12 cas sur 12, aucune coupe entendue ; la CI en garde trois, le reste dure trop |
+| Scénarios ajoutés à la CI | `cross_paste_group_offset`, `group_loop_cut`, `group_zone_nested`, `live_cut`, `transport_loop_ableton` |
+
+Coût d'un geste sur un objet parmi 2 501, en lecture, à 64 échantillons (`tools/portage/mesure_lecture.py`, Mac Apple Silicon) :
+
+| Quoi | Mesuré |
+|---|---|
+| Fil du modèle, aller-retour de la question déduit | environ 1,1 ms si les gestes sont espacés, 0,2 ms s'ils se suivent |
+| Préparer le nouveau son | 16 ms (22,6 avant : le raccord cherchait chaque entrée du Main dans toute la liste) ; 11 s'ils se suivent, avant cette correction |
+| Jusqu'à ce qu'il s'entende | 47 ms, dont 21 de musique déjà calculée ; 30 ms avec 100 objets |
+| Blocs manqués | 0 |
+
+Descendre sous 5 ms demanderait de ne remonter que ce qui change, donc de refondre le moteur : non fait.
+
+Les mille gestes du lot 2 (groupes, zones, annulation) ne sont pas encore rejoués en lecture : ici, des gestes simples.
+Sans carte simulée, le transport répond mais la tête n'avance pas : les vraies cartes sont à l'étape E.
 
 ### Étape B, 2 janvier 2027
 

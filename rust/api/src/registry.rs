@@ -9,6 +9,8 @@ pub trait Host: Sized + 'static {
     fn in_flight(&self) -> Vec<String>;
     /// Un travail en fond a fini : prendre son résultat.
     fn woken(&mut self) {}
+    /// Une commande a fini, quoi qu'elle ait fait.
+    fn moved_on(&mut self) {}
     /// Un `batch` commence, puis finit : tout ce qu'il a fait ne demande qu'un pas d'annulation.
     fn batch_begins(&mut self) {}
     fn batch_ends(&mut self) {}
@@ -89,13 +91,19 @@ impl<H: Host> Registry<H> {
         let command =
             self.commands.get(name).ok_or_else(|| Error::new(Code::UnknownCommand, format!("unknown command: {name}")))?;
         if command.undo == Undo::None {
-            return (command.run)(host, self, params);
+            let outcome = (command.run)(host, self, params);
+            host.moved_on();
+            return outcome;
         }
         host.edit_begins(params);
         let outcome = (command.run)(host, self, params);
         match &outcome {
             Ok(Step::Wait(_)) => {} // `batch` : il finit lui-même
-            outcome => host.edit_ends(outcome.is_err())?,
+            outcome => {
+                let ended = host.edit_ends(outcome.is_err());
+                host.moved_on();
+                ended?;
+            }
         }
         outcome
     }

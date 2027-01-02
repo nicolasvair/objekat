@@ -15,6 +15,10 @@ publish = false
 serde = { version = "1.0.228", default-features = false }
 serde_json = { version = "1.0.150", features = ["float_roundtrip", "raw_value", "unbounded_depth"] }
 
+# Le moteur calcule : sans optimisation, ses essais prendraient des minutes.
+[profile.dev.package.moteur]
+opt-level = 2
+
 [profile.release]
 lto = true
 codegen-units = 1
