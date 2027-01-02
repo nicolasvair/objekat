@@ -1,6 +1,6 @@
 //! Un projet rendu de bout en bout : fichier lu, graphe, moteur, fichier écrit. Le même son que l'app Swift se vérifie sur Mac (meme_son.py).
 
-use objekat_modele::{Document, Id};
+use objekat_modele::Document;
 use objekat_son::fichiers::{Ecrivain, Format, Lecteur};
 use objekat_son::plan::{Contexte, Plan};
 use objekat_son::rendu::{Demande, Echec, exporter};
@@ -54,10 +54,9 @@ fn lire(f: &Path) -> [Vec<f32>; 2] {
 /// Un son posé à `debut`, de `duree` secondes.
 fn projet(son: &Path, debut: f64, duree: f64) -> Document {
     let n = |i: u32| format!("000000{i:02X}-0000-4000-8000-0000000000{i:02X}");
-    let texte = serde_json::json!({"formatVersion": 62, "bpm": 120, "stems": [{"id": n(1), "name": "Main", "colorIndex": 0, "format": "stereo"}],
+    let texte = serde_json::json!({"version": 62, "bpm": 120, "stems": [{"id": n(1), "name": "Main", "colorIndex": 0, "format": "stereo"}],
         "items": [{"id": n(2), "startTime": debut, "duration": duree, "lane": 0,
-            "kind": {"clip": {"filePath": son, "sourceOffset": 0, "fileDuration": duree, "speedRatio": 1, "isReversed": false}}}]});
-    assert!(Id::parse(&n(2)).is_some());
+            "kind": {"type": "clip", "filePath": son, "sourceOffset": 0, "fileDuration": duree, "speedRatio": 1, "isReversed": false}}]});
     Document::lire(texte.to_string().as_bytes()).unwrap()
 }
 
@@ -67,6 +66,7 @@ fn demande(a: f64, format: Format) -> Demande {
 
 fn rendre(doc: &Document, vers: &Path, d: &Demande) -> Result<(), Echec> {
     let plan = Plan::de(doc, &Sons::default(), &Contexte::default()).unwrap();
+    assert_eq!((plan.noeuds.len(), plan.sons.len()), (2, 1), "the Main and its object");
     exporter(Arc::new(plan), vers, d, &AtomicBool::new(false))
 }
 
@@ -83,7 +83,8 @@ fn a_bare_sound_goes_through_untouched() {
         assert_eq!(g.len(), 144_000);
         for (r, s) in [(&g, &source[0]), (&dr, &source[1])] {
             assert!(r[..24_000].iter().chain(&r[120_000..]).all(|x| *x == 0.0), "{nom}: silence around");
-            assert!(r[24_000..120_000] == s[..], "{nom}: same samples");
+            let autres = r[24_000..120_000].iter().zip(&s[..]).enumerate().filter(|(_, (a, b))| a != b);
+            assert_eq!(autres.clone().count(), 0, "{nom}: same samples, {:?}", autres.take(4).collect::<Vec<_>>());
         }
     }
 }
