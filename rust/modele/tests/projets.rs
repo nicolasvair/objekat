@@ -189,7 +189,7 @@ fn anonymer(v: &mut Value, connus: &str) {
 
 #[test]
 fn old_formats_become_what_the_swift_app_makes_of_them() {
-    for n in [25, 31, 42, 56, 59] {
+    for n in [25, 31, 42, 56, 59, 61] {
         let v = projet(&format!("format-{n}"));
         let mut attendu = projet(&format!("format-{n}.attendu"));
         for ajout in ["viewport", "leftPanel"] {
@@ -248,10 +248,16 @@ fn an_empty_project_is_readable_and_explained() {
 fn deep_groups_fit_in_the_stack() {
     let mut o = json!({"type": "aux"});
     let objet = |kind: Value| json!({"id": "00000001-0000-4000-8000-000000000001", "startTime": 0, "duration": 1, "lane": 0, "volume": 0, "pan": 0, "fadeIn": 0, "fadeOut": 0, "isMuted": false, "plugins": [], "kind": kind});
-    for _ in 0..100 {
-        o = json!({"type": "group", "children": [objet(o)], "isExpanded": true});
+    let groupe = |kind: Value| {
+        let mut g = objet(kind);
+        g["groupType"] = json!("audio");
+        g
+    };
+    o = json!({"type": "group", "children": [objet(o)], "isExpanded": true});
+    for _ in 1..100 {
+        o = json!({"type": "group", "children": [groupe(o)], "isExpanded": true});
     }
-    let v = json!({"version": FORMAT, "items": [objet(o)], "tempo": 120, "timeSigNumerator": 4, "timeSigDenominator": 4, "gridMode": "Time", "snapEnabled": true,
+    let v = json!({"version": FORMAT, "items": [groupe(o)], "tempo": 120, "timeSigNumerator": 4, "timeSigDenominator": 4, "gridMode": "Time", "snapEnabled": true,
         "stems": [{"id": "00000002-0000-4000-8000-000000000001", "name": "Main", "colorIndex": 0, "format": "stereo", "plugins": [], "routeToMain": true, "muted": false}]});
     pareils(&v, &aller_retour(&v));
     let doc = ouvrir(&v).0;
@@ -443,8 +449,8 @@ fn every_key_of_the_swift_app_is_known_here() {
         ("SoundObject/InputChains.swift", "struct MidiInputChain", 0, &[midi::ChaineMidi::CLES]),
         ("Shared/VideoTimeMap.swift", "struct VideoEffect", 0, &[EffetImage::CLES, EffetImage::GARDEES]),
     ];
-    // Le format 61 vient de `main` ; le Swift de cette branche est resté au 60 (lot 2, L2-1).
-    let d_apres = ["tempoMap", "ownTempo", "countedIn"];
+    // Les formats 61 et 62 viennent de `main` ; le Swift de cette branche est resté au 60 (lot 2, L2-1).
+    let d_apres = ["tempoMap", "ownTempo", "countedIn", "groupType", "instrumentSlots"];
     for (fichier, genre, rang, ici) in toutes {
         let ici = ici.iter().flat_map(|l| l.iter()).filter(|c| !d_apres.contains(c));
         let ici: BTreeSet<String> = ici.map(|c| c.to_string()).collect();
@@ -466,7 +472,7 @@ fn every_known_key_is_in_a_test_project() {
         }
     }
     let mut la = BTreeSet::new();
-    for n in ["complet", "format-25", "format-31", "format-42", "format-56"] {
+    for n in ["complet", "format-25", "format-31", "format-42", "format-56", "format-61"] {
         cles(&projet(n), &mut la);
     }
     // Les trims du format 25 ont leur propre essai.

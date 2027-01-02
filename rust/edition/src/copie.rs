@@ -224,7 +224,7 @@ impl<'a> Atelier<'a> {
             Choix::Copier | Choix::Garder => self.chaine(&o.plugins, None, &mut paires),
             Choix::Rien => {
                 let mut nue = o.plugins.clone();
-                nue.garder(|p| p.send_marker.is_some() || p.visage_gain().is_some());
+                sans_plugin(&mut nue);
                 self.chaine(&nue, None, &mut paires)
             }
         };
@@ -339,9 +339,17 @@ fn qui_porte(doc: &Document, plugin: Id) -> Option<Objet> {
     qui
 }
 
-/// Un plugin seul, ou un bloc parallèle qui n'en contient pas d'autre sorte : ce qui peut entrer dans un FX link.
+/// La chaîne d'une copie qui ne prend aucun plugin : étages de gain, places des envois, branches des instruments.
+fn sans_plugin(chaine: &mut Liste<Plugin>) {
+    chaine.garder(|p| p.send_marker.is_some() || p.visage_gain().is_some() || p.est_le_bloc_des_instruments());
+    chaine.iter_mut().filter(|p| p.est_le_bloc_des_instruments()).flat_map(|p| p.series_mut()).for_each(sans_plugin);
+}
+
+/// Un plugin seul, ou un bloc parallèle qui n'en contient pas d'autre sorte : ce qui peut entrer dans un FX link. Les branches des
+/// instruments sont à l'objet.
 fn se_lie(p: &Plugin) -> bool {
     match &p.rack {
+        Some(r) if r.instrument_slots.is_some() => false,
         Some(r) => r.voices.iter().flat_map(|v| v.iter()).all(|p| p.channel_pick.is_some() || se_lie(p)),
         None => !p.est_contenant(),
     }

@@ -11,11 +11,16 @@ Interface : [../interface/midi.md](../interface/midi.md) · Son : [../moteur/mid
 
 ## Groupe instrument
 
-- **M-MID-05** Un groupe peut porter un instrument. Il joue les clips vides qu'il contient.
+- **M-MID-46** Un groupe est audio ou MIDI ; son type est choisi, enregistré et annulable. Un groupe neuf est MIDI s'il ne contient que des clips MIDI vides, ou s'il naît d'une entrée MIDI posée sur la timeline ; sinon il est audio. Un sous-groupe d'un groupe MIDI est toujours MIDI.
+- **M-MID-47** Passer en MIDI est refusé si le contenu l'interdit (M-MID-07) ; passer en audio, s'il reste un instrument ou plusieurs branches. L'entrée de l'ancien type est alors retirée, les effets restent. Poser un instrument ou donner une entrée MIDI à un groupe audio le passe en MIDI, si c'est permis ; un groupe qui a une entrée audio refuse l'instrument, et un groupe MIDI refuse l'entrée audio.
+- **M-MID-05** Un groupe MIDI peut porter un ou plusieurs instruments. Ils jouent les clips vides qu'il contient.
 - **M-MID-06** Un clip vide sans groupe instrument est muet, et le reste jusqu'à ce qu'il en trouve un.
-- **M-MID-07** Un groupe instrument ne contient, à toute profondeur, ni audio, ni consolidé, ni aux, ni autre instrument, et n'a pas d'entrée audio.
+- **M-MID-07** Un groupe MIDI, avec ou sans instrument, ne contient, à toute profondeur, ni audio, ni consolidé, ni aux, ni autre instrument, et n'a pas d'entrée audio.
 - **M-MID-08** Un geste qui casserait cette règle est refusé en entier.
 - **M-MID-09** Les effets d'un clip vide sont gardés mais éteints.
+- **M-MID-48** Chaque instrument d'un groupe ou d'un clip MIDI a sa branche, une chaîne avec son gain et son mute (M-PLG-01), puis viennent les effets communs. En ajouter un crée une branche, à 0 dB.
+- **M-MID-49** Retirer ou remplacer un instrument garde sa branche et sa chaîne. Supprimer la branche retire l'instrument et sa chaîne. Quand il n'en reste qu'une, M-PLG-03 s'applique : ses plugins passent devant les effets communs, dans la même chaîne.
+- **M-MID-50** Ancien projet : un groupe qui a un instrument ou une entrée MIDI devient MIDI, ses sous-groupes aussi, les autres audio. Exception : s'il a une entrée MIDI mais que son contenu l'interdit (M-MID-07), il devient audio et perd cette entrée. Ses effets deviennent les effets communs. Le son ne change pas.
 
 ## Entrées
 

@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 /// Le format écrit ; celui de `SessionSchema.swift`.
-pub const FORMAT: i64 = 61;
+pub const FORMAT: i64 = 62;
 /// Le plus ancien qui s'ouvre (M-PRJ-08).
 pub const PLUS_ANCIEN: i64 = 25;
 

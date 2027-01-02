@@ -95,6 +95,7 @@
    "duration": 5,
    "fadeIn": 0,
    "fadeOut": 0,
+   "groupType": "audio",
    "id": "00000067-0000-4000-8000-000000000067",
    "isMuted": false,
    "kind": {
@@ -204,7 +205,7 @@
  "tempo": 120,
  "timeSigDenominator": 4,
  "timeSigNumerator": 4,
- "version": 61,
+ "version": 62,
  "viewport": {
   "blockHeight": 40,
   "pixelsPerSecond": 120.5,

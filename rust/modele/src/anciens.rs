@@ -2,10 +2,11 @@
 //!
 //! Un consolidé resté OUVERT dans le fichier est gardé ouvert : le refermer demande la longueur de son, donc un disque (lot 3).
 
+use crate::branches;
 use crate::courbes::{Cible, Commentaire, Courbe, Parametre};
 use crate::document::FORMAT;
 use crate::json::{Brut, Liste};
-use crate::objet::{Bac, Depart, Envoi, Genre, Lien, Objet, Plugin, SortieBac};
+use crate::objet::{Bac, Depart, Envoi, Genre, GenreGroupe, Lien, Objet, Plugin, SortieBac};
 use crate::{Document, Id, Stem};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -86,6 +87,11 @@ fn completer(o: &mut Objet, neuf: &mut dyn FnMut() -> Id) {
     if !autre.rien() && bon.rien() {
         std::mem::swap(bon, autre);
     }
+    if o.record_input.is_some() {
+        o.record_midi_input = None; // une seule source, et la carte gagne
+    }
+    genre_de_groupe(o);
+    branches::ranger(o, neuf);
     for m in &mut *o.markers {
         nommer(&mut m.id, neuf);
         m.duration = 0.0; // un marqueur d'objet n'est pas une région
@@ -106,6 +112,21 @@ fn completer(o: &mut Objet, neuf: &mut dyn FnMut() -> Id) {
             envoi.refusal = None;
         }
         chaine_d_envoi(&mut envoi.plugins);
+    }
+}
+
+/// Format 62 : un groupe est audio ou MIDI (M-MID-50). Les enfants sont déjà passés.
+fn genre_de_groupe(o: &mut Objet) {
+    if !o.est_groupe() {
+        return;
+    }
+    match o.group_type {
+        Some(_) if o.instruments().rien() => {}
+        Some(_) => o.group_type = Some(GenreGroupe::Midi),
+        None if !o.instruments().rien() => o.devenir_midi(),
+        None if o.record_midi_input.is_none() => o.group_type = Some(GenreGroupe::Audio),
+        None if o.enfants().iter().all(|e| e.faute_sous_du_midi().is_none()) => o.devenir_midi(),
+        None => (o.record_midi_input, o.group_type) = (None, Some(GenreGroupe::Audio)),
     }
 }
 

@@ -1,6 +1,6 @@
 # Lot 3 : entendre
 
-2 janvier 2027. **Proposition, à accepter avant de coder.** Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+2 janvier 2027. **Acceptée le jour même.** Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 
 **Fini quand** un projet sans plugin rend le même son dans les deux apps, au bit près ; que la lecture et l'export donnent le même son ; que les
 scénarios du point 6 sont verts sur les trois systèmes ; et que tu as écouté un projet sur ta carte.
@@ -33,7 +33,7 @@ Commandes : `transport.*`, `audio.*`, `solo.*`, `stem.latency`, `set_latency`, `
 
 | Étape | Contenu |
 |---|---|
-| A | Format 62 |
+| A | Format 62. **Fait** : lire, convertir, écrire, `group.set_type`, refus (M-MID-07, 46, 47, 50), branches gardées par les copies |
 | B | Le moteur dans `rust/`, sur les trois systèmes ; document → graphe ; lire les sons ; rendre un projet dans un fichier |
 | C | Carte simulée, transport, boucle, éditer pendant la lecture |
 | D | Mute, solo, envois, étage de gain, vu-mètres, sorties par paire, latence complexe |
@@ -105,4 +105,4 @@ Plusieurs de ces scénarios calculent avec numpy : la CI l'installera, pour les 
 | L3-4 | MP3, M4A, OGG et CAF hors du Mac ? | Lire tout ce que JUCE sait lire sur chaque système ; refuser le reste avec la raison, et l'objet reste à sa place, muet. La liste exacte sera relevée à l'étape F. |
 | L3-5 | Plafonds, pour un geste sur un objet parmi 2 501, pendant la lecture ? | 1 ms sur le fil du modèle, 5 ms avant que le nouveau son soit prêt, aucun bloc manqué à 64 échantillons. Posés avant toute mesure : à corriger si la première les contredit. |
 | L3-6 | À quelle app Swift se comparer ? | À celle de `main` d'aujourd'hui (`371f573f`), format 62. Comme au lot 2, aucun code Swift n'entre dans la branche. |
-| L3-7 | Ouvrir ta vraie carte pendant le développement ? | Jamais sans te le demander. Tout se fait sur la carte simulée ; les essais réels se font en une fois, à la fin de l'étape E. |
+| L3-7 | Ouvrir ta vraie carte pendant le développement ? | **Oui** quand tu n'es pas sur l'ordinateur (réponse du 2 janvier), sous `tools/audio_state_guard.py`, qui remet les réglages. L'écoute te revient. |

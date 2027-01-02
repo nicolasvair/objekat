@@ -10,6 +10,14 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 - **I-MID-04** Clic droit : désactiver ou réactiver des notes. Désactivée, une note est grisée.
 - **I-MID-05** Coller se fait au point d'insertion ; le clip s'allonge si besoin, sauf s'il est en boucle.
 - **I-MID-06** Un clip vide sans instrument au-dessus de lui est signalé dans le synoptique ; la timeline ne le marque pas.
+
+## Synoptique d'un groupe et d'un clip MIDI
+
+- **I-MID-44** En tête du synoptique d'un groupe, son nom sur toute la largeur ; dessous, le choix Audio / MIDI, puis infini, boucle et tempo propre. Un type impossible est grisé, avec sa raison (M-MID-47).
+- **I-MID-45** Un groupe audio n'a pas de zone MIDI. L'entrée reste au-dessus du groupe ; son menu ne propose que les entrées de la carte pour un groupe audio, que les entrées MIDI pour un groupe MIDI.
+- **I-MID-46** La zone MIDI, en bleu, ne contient que les instruments, côte à côte, et à leur droite un « + » qui en ajoute un. Dans un groupe, elle forme un seul bloc avec la tête (I-MID-44). Dessous, sans cadre, un fil descend de chacun dans son chemin : ses plugins, son gain, son mute, et la corbeille qui supprime la branche, comme toute branche parallèle. Les chemins se rejoignent avant les effets communs. Un seul instrument : un simple fil, sans gain ni corbeille.
+- **I-MID-47** La croix d'un instrument laisse son emplacement vide, avec « + Instrument », en orange ; sa chaîne reste dessous.
+- **I-MID-48** Dans un sous-groupe d'un groupe MIDI, la zone MIDI dit seulement « Joué par », avec le nom du groupe qui porte l'instrument.
 - **I-MID-21** Le menu des expressions commence par « Masquer », puis la vélocité, les expressions que le clip contient, et les autres.
 - **I-MID-22** Dès que deux notes d'un clip sont sélectionnées, un cadre les entoure toutes, même hors de la vue ; ses poignées restent au milieu de la partie visible. Tirer son bord gauche ou droit étire leur temps, débuts et longueurs, en proportion ; l'autre bord ne bouge pas. Rien d'autre ne s'y tire. ⇧ ralentit, ⌘ inverse l'aimant. C'est le cadre des automations (I-CRB-17).
 - **I-MID-23** À droite de la barre du piano-roll, trois boutons : l'ouvrir en bas de la timeline, l'ouvrir dans sa fenêtre, le fermer (comme le double-clic). Recliquer sur l'emplacement en cours, en bleu, le ramène sous le bloc. Le double-clic rouvre au dernier emplacement choisi. Un seul éditeur hors de son bloc à la fois. La zone du bas est celle du MIDI mapping (I-CTL-03) : ouvrir l'un y ferme l'autre.
@@ -49,14 +57,14 @@ Modèle : [../modele/midi.md](../modele/midi.md) · Son : [../moteur/midi.md](..
 
 ### Intervalles justes d'une note
 
-- **I-MID-38** Quand une seule note MPE est sélectionnée et que la hauteur est choisie, ses intervalles justes se dessinent en vert au-dessus et au-dessous, dans toute la partie visible, chacun avec son rapport : 6/5, 5/4, 4/3, 3/2, 8/5, 5/3, 7/4, 2/1, et les mêmes aux octaves suivantes. Ils suivent sa courbe ; avant et après la note, ils gardent sa première et sa dernière hauteur. Aucune extension n'est nécessaire, et tous les modes de la grille les montrent.
-- **I-MID-39** Tirer la courbe d'une autre note s'aimante aux traits verts comme à la grille ; à distance égale, le vert l'emporte. La sélection ne change pas pendant ce geste : la note verte reste le repère.
+- **I-MID-38** Avec une extension qui apporte des intervalles (M-CTL-19), un sélecteur « intervalle », à côté de la grille, choisit celui à montrer : « Aucun », ou un seul à la fois, dans l’ordre de l’extension. Chacun dit son nom, son rapport et sa taille en demi-tons (quinte, 3/2 : 7,02). Il vaut pour le projet, hors de l’historique ; un projet neuf n’en montre aucun. Quand une seule note MPE est sélectionnée et que la hauteur est choisie, deux traits verts le marquent, un au-dessus et un au-dessous, sans les octaves suivantes, chacun avec son rapport. Ils suivent la courbe de la note ; avant et après elle, ils gardent sa première et sa dernière hauteur. Tous les modes de la grille les montrent. Sans extension, il n’y a ni sélecteur ni traits.
+- **I-MID-39** Tirer la courbe d'une autre note s'aimante aux deux traits verts comme à la grille ; à distance égale, le vert l'emporte. La sélection ne change pas pendant ce geste : la note verte reste le repère.
 
 ### Accordage de référence
 
 - **I-MID-40** Un bouton « Accordage » dans la ligne d'options d'un clip MPE dit son rôle : « Libre », « Référence » ou « Suit la référence » (M-MID-39 à M-MID-44). Dès que le projet a une référence, le mode « Intervalles » propose « Selon la référence » : les traits changent alors avec ses accords, au fil du temps ; un clip de la référence, lui, garde alors les demi-tons. Une note posée dans un clip qui suit est juste d'emblée.
 - **I-MID-41** Le même menu a « Figer l'accordage » (M-MID-44) et, clip en « Référence » avec l'extension « Intervalles justes », « Accorder… » (M-MID-45). Clic droit sur une note qui suit : la détacher ou la rattacher. Une note détachée a un contour pointillé.
-- **I-MID-42** « Accorder… » ouvre un panneau : pureté (du piano aux accords purs), notes tenues (de libres à fixes), septième naturelle ou classique. Le résultat se voit et s'entend pendant le réglage ; Annuler rend tout. S'il y a des notes sélectionnées, elles seules bougent, les autres servent d'appui.
+- **I-MID-42** « Accorder… » ouvre un panneau : pureté (du piano aux accords purs), notes tenues (de libres à fixes), septième naturelle ou classique. Le résultat se voit et s'entend pendant le réglage. Un interrupteur « Écouter l’accordage » rend les notes d'origine le temps de comparer, panneau ouvert et réglages gardés ; il est toujours mis à l'ouverture. Valider garde l'accordage, même interrupteur coupé ; Annuler rend tout. S'il y a des notes sélectionnées, elles seules bougent, les autres servent d'appui.
 
 ## Enregistrer
 

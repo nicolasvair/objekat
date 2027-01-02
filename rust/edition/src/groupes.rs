@@ -8,6 +8,7 @@ use crate::recouvre::MIETTE;
 use crate::reglages::{fondre_l_entree, fondre_la_sortie};
 use crate::{Refus, croises, place, recouvre, tempo};
 use objekat_modele::courbes::Commentaire;
+use objekat_modele::objet::GenreGroupe;
 use objekat_modele::tempo::Cadre;
 use objekat_modele::{Document, Genre, Id, Objet};
 use std::collections::HashMap;
@@ -351,6 +352,37 @@ pub(crate) fn donner_une_ligne(doc: &mut Document, id: Id) {
 }
 
 // Ouvrir
+
+/// Le genre d'un groupe, celui d'un groupe du dessus compris ; rien pour un consolidé (M-MID-46).
+pub fn genre(doc: &Document, id: Id) -> Option<GenreGroupe> {
+    let chemin = chemin(doc, id);
+    chemin.last().filter(|g| g.est_groupe() && g.definition_id.is_none())?;
+    Some(if chemin.iter().any(|g| g.est_groupe_midi()) { GenreGroupe::Midi } else { GenreGroupe::Audio })
+}
+
+/// Le groupe devient audio ou MIDI ; l'entrée de l'ancien genre s'en va, les effets restent (M-MID-47).
+pub fn changer_de_genre(doc: &Document, id: Id, voulu: GenreGroupe) -> Result<Document, Refus> {
+    let chemin = chemin(doc, id);
+    let (g, dessus) = chemin.split_last().ok_or(Refus::GroupeInconnu(id))?;
+    let faute = match voulu {
+        GenreGroupe::Midi => g.enfants().iter().find_map(|e| e.faute_sous_du_midi()),
+        GenreGroupe::Audio if dessus.iter().any(|g| g.est_groupe_midi()) => Some("insideMIDIGroup"),
+        GenreGroupe::Audio if !g.instruments().rien() => Some("instrumentLeft"),
+        GenreGroupe::Audio => g.bloc_des_instruments().map(|_| "branchesLeft"),
+    };
+    if let Some(faute) = faute {
+        return Err(Refus::GroupeInstrument(faute));
+    }
+    let mut neuf = doc.clone();
+    modifier(&mut neuf, id, |g| {
+        (g.record_input, g.record_midi_input) = (None, None);
+        match voulu {
+            GenreGroupe::Midi => g.devenir_midi(),
+            GenreGroupe::Audio => g.group_type = Some(voulu),
+        }
+    });
+    Ok(neuf)
+}
 
 /// Montre ou cache le contenu d'un groupe. Ce n'est pas un geste qui s'annule. Quand ses courbes sont montrées, elles sont à la place de son
 /// contenu : elles se ferment d'abord, et le groupe reste comme il était.

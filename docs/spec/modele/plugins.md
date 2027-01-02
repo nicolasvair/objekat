@@ -7,6 +7,7 @@ Interface : [../interface/plugins.md](../interface/plugins.md) · Son : [../mote
 - **M-PLG-01** Une chaîne est une suite de plugins, d'étages de gain et de blocs parallèles. Une branche est une chaîne, avec son gain et son mute.
 - **M-PLG-02** Formats : Audio Unit et VST3, plus les effets internes.
 - **M-PLG-03** Un bloc réduit à une seule branche redevient une suite simple.
+- **M-PLG-13** Le son de cette branche ne change pas : si son gain n'est pas à 0 dB ou si elle est muette, un étage de gain (M-MIX-09) prend son gain et son mute, à la fin de ce qu'elle contenait.
 - **M-PLG-04** Un instrument n'est pas dans la chaîne : il est la source d'un clip MIDI ou d'un groupe. Plusieurs instruments se superposent : chaque note les joue tous et leurs sorties s'additionnent.
 
 ## Identité et réglages

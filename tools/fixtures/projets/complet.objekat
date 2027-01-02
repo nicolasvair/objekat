@@ -594,6 +594,7 @@
    "duration": 8,
    "fadeIn": 0,
    "fadeOut": 0,
+   "groupType": "midi",
    "id": "00000067-0000-4000-8000-000000000067",
    "isMuted": false,
    "kind": {
@@ -675,7 +676,31 @@
       "mpe": true,
       "pan": 0,
       "pianoRollOpen": true,
-      "plugins": [],
+      "plugins": [
+       {
+        "colorIndex": 5,
+        "formatName": "",
+        "id": "000000F2-0000-4000-8000-0000000000F2",
+        "identifier": "",
+        "isEnabled": true,
+        "manufacturer": "",
+        "name": "//",
+        "rack": {
+         "instrumentSlots": [
+          true,
+          false
+         ],
+         "voices": [
+          [],
+          []
+         ],
+         "wetDb": [
+          0,
+          -3
+         ]
+        }
+       }
+      ],
       "startTime": 1,
       "tuningRole": "reference",
       "volume": 0
@@ -851,6 +876,7 @@
    "duration": 1,
    "fadeIn": 0,
    "fadeOut": 0,
+   "groupType": "audio",
    "id": "0000006B-0000-4000-8000-00000000006B",
    "isMuted": false,
    "kind": {
@@ -861,10 +887,6 @@
    "lane": 6,
    "pan": 0,
    "plugins": [],
-   "recordMidiInput": {
-    "id": "clavier-1",
-    "name": "Clavier"
-   },
    "startTime": 0,
    "volume": 0
   },
@@ -872,6 +894,7 @@
    "duration": 1,
    "fadeIn": 0,
    "fadeOut": 0,
+   "groupType": "audio",
    "id": "0000006C-0000-4000-8000-00000000006C",
    "isMuted": false,
    "kind": {
@@ -1108,7 +1131,7 @@
    ]
   ]
  },
- "version": 61,
+ "version": 62,
  "viewport": {
   "blockHeight": 40,
   "pixelsPerSecond": 120.5,

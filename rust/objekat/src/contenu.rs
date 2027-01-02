@@ -143,6 +143,7 @@ fn get(s: &mut Session, _: &R, p: &Params) -> Answer {
         "fade_in_bend": o.fade_in_curve.0.amount,
         "fade_out_bend": o.fade_out_curve.0.amount,
         "infinite": o.est_bus_infini(),
+        "group_type": objekat_edition::groupes::genre(doc, id).map(|g| g.mot()),
         "loop": o.loop_enabled,
         "loop_start": o.loop_range_start,
         "loop_end": o.loop_range_end,

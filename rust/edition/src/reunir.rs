@@ -122,6 +122,7 @@ fn ne_suit_pas(g: &Objet, d: &Objet, jointure: f64, zone: Option<&Range<f64>>, r
         return Some(Refus::ReunirPasASuivre);
     }
     match (&g.kind, &d.kind) {
+        (Genre::Groupe(_), Genre::Groupe(_)) if g.est_groupe_midi() != d.est_groupe_midi() => return Some(Refus::ReunirGenres),
         (Genre::Groupe(_), Genre::Groupe(_)) | (Genre::Aux(_), Genre::Aux(_)) | (Genre::Midi(_), Genre::Midi(_)) => {}
         (Genre::Clip(_), Genre::Clip(_)) if g.est_image() == d.est_image() => {
             if d_une_traite(g, d).is_none() {
@@ -531,6 +532,7 @@ impl Reunion<'_, '_> {
         if let (Some(x), Some(y)) = (&a.rack, &b.rack) {
             return x.wet_db == y.wet_db
                 && x.voice_mutes == y.voice_mutes
+                && x.instrument_slots == y.instrument_slots
                 && x.voices.len() == y.voices.len()
                 && x.voices.iter().zip(&y.voices).all(|(a, b)| self.memes_chaines(a, b, sans_etat));
         }

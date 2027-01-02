@@ -3,6 +3,7 @@
 //! Les champs portent le nom de leur clé dans le fichier ; la notice ([`notice`]) dit ce que chacun veut dire.
 
 pub mod anciens;
+pub mod branches;
 pub mod chemins;
 pub mod courbes;
 pub mod document;

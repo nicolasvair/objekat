@@ -55,6 +55,7 @@
    "duration": 5,
    "fadeIn": 0,
    "fadeOut": 0,
+   "groupType": "audio",
    "id": "00000067-0000-4000-8000-000000000067",
    "isMuted": false,
    "kind": {
@@ -160,9 +161,9 @@
    "name": "Voix",
    "plugins": [
     {
-     "colorIndex": 9,
+     "colorIndex": 4,
      "formatName": "TracktionInternal",
-     "id": "DDE51630-D2E1-445D-AB11-5D1FACB76182",
+     "id": "F7618430-3EB6-4E74-8048-3D37C3CAF27A",
      "identifier": "objGainStage",
      "isEnabled": true,
      "manufacturer": "OBJEKAT",
@@ -176,7 +177,7 @@
  "tempo": 120,
  "timeSigDenominator": 4,
  "timeSigNumerator": 4,
- "version": 61,
+ "version": 62,
  "viewport": {
   "blockHeight": 40,
   "pixelsPerSecond": 120.5,

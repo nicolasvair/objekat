@@ -45,12 +45,12 @@ pub fn poser(doc: &Document, mut o: Objet, place: Place) -> Result<Document, Ref
     Ok(doc)
 }
 
-/// Un groupe instrument, ou ce qu'il contient, ne prend que des notes (M-MID-07).
+/// Un groupe MIDI, ou ce qu'il contient, ne prend que des notes (M-MID-07).
 pub(crate) fn accepte<'o>(doc: &Document, groupe: Id, mut objets: impl Iterator<Item = &'o Objet>) -> Result<(), Refus> {
-    if chemin(doc, groupe).iter().all(|g| g.instruments().rien()) {
+    if !chemin(doc, groupe).iter().any(|g| g.est_groupe_midi()) {
         return Ok(());
     }
-    objets.find_map(faute_sous_un_instrument).map_or(Ok(()), |f| Err(Refus::GroupeInstrument(f)))
+    objets.find_map(Objet::faute_sous_du_midi).map_or(Ok(()), |f| Err(Refus::GroupeInstrument(f)))
 }
 
 /// Ajoute l'objet à ce groupe, dont il prend le stem, ou au premier niveau. Rien n'est vérifié ici.
@@ -74,17 +74,6 @@ pub(crate) fn donner_le_stem(o: &mut Objet, stem: Option<Id>) {
     if let Genre::Groupe(g) = &mut o.kind {
         let autre = |e: &&mut Arc<Objet>| e.stem_id != stem || e.est_groupe();
         g.children.iter_mut().filter(autre).for_each(|e| donner_le_stem(Arc::make_mut(e), stem));
-    }
-}
-
-/// Ce qui, dans `o`, ne peut pas vivre sous un groupe qui porte un instrument : l'instrument couvre tout autre son.
-pub(crate) fn faute_sous_un_instrument(o: &Objet) -> Option<&'static str> {
-    match &o.kind {
-        _ if o.definition_id.is_some() => Some("consolidatedChild"),
-        Genre::Clip(_) => Some("audioChild"),
-        Genre::Aux(_) => Some("auxChild"),
-        _ if !o.instruments().rien() => Some("childWithInstrument"),
-        _ => o.enfants().iter().find_map(|e| faute_sous_un_instrument(e)),
     }
 }
 

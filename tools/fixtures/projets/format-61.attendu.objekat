@@ -1,0 +1,505 @@
+{
+ "gridMode": "Time",
+ "items": [
+  {
+   "duration": 4,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "groupType": "midi",
+   "id": "00000016-0000-4000-8000-000000000016",
+   "isMuted": false,
+   "kind": {
+    "children": [
+     {
+      "duration": 2,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "id": "00000012-0000-4000-8000-000000000012",
+      "isMuted": false,
+      "kind": {
+       "lengthBeats": 4,
+       "notes": [
+        {
+         "id": "00000011-0000-4000-8000-000000000011",
+         "lengthBeats": 1,
+         "pitch": 60,
+         "startBeat": 0,
+         "velocity": 100
+        }
+       ],
+       "type": "midiClip"
+      },
+      "lane": 0,
+      "pan": 0,
+      "plugins": [],
+      "startTime": 0,
+      "volume": 0
+     },
+     {
+      "duration": 4,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "groupType": "midi",
+      "id": "00000015-0000-4000-8000-000000000015",
+      "isMuted": false,
+      "kind": {
+       "children": [
+        {
+         "duration": 2,
+         "fadeIn": 0,
+         "fadeOut": 0,
+         "id": "00000014-0000-4000-8000-000000000014",
+         "isMuted": false,
+         "kind": {
+          "lengthBeats": 4,
+          "notes": [
+           {
+            "id": "00000013-0000-4000-8000-000000000013",
+            "lengthBeats": 1,
+            "pitch": 60,
+            "startBeat": 0,
+            "velocity": 100
+           }
+          ],
+          "type": "midiClip"
+         },
+         "lane": 0,
+         "pan": 0,
+         "plugins": [],
+         "startTime": 0,
+         "volume": 0
+        }
+       ],
+       "isExpanded": false,
+       "type": "group"
+      },
+      "lane": 1,
+      "pan": 0,
+      "plugins": [],
+      "startTime": 0,
+      "volume": 0
+     }
+    ],
+    "isExpanded": false,
+    "type": "group"
+   },
+   "lane": 0,
+   "pan": 0,
+   "plugins": [],
+   "recordMidiInput": {
+    "id": "essai-midi",
+    "name": "Clavier"
+   },
+   "startTime": 0,
+   "volume": 0
+  },
+  {
+   "duration": 4,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "groupType": "audio",
+   "id": "0000001A-0000-4000-8000-00000000001A",
+   "isMuted": false,
+   "kind": {
+    "children": [
+     {
+      "duration": 2,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "id": "00000018-0000-4000-8000-000000000018",
+      "isMuted": false,
+      "kind": {
+       "lengthBeats": 4,
+       "notes": [
+        {
+         "id": "00000017-0000-4000-8000-000000000017",
+         "lengthBeats": 1,
+         "pitch": 60,
+         "startBeat": 0,
+         "velocity": 100
+        }
+       ],
+       "type": "midiClip"
+      },
+      "lane": 0,
+      "pan": 0,
+      "plugins": [],
+      "startTime": 0,
+      "volume": 0
+     },
+     {
+      "duration": 2,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "id": "00000019-0000-4000-8000-000000000019",
+      "isMuted": false,
+      "kind": {
+       "fileDuration": 2,
+       "filePath": "sons/absent.wav",
+       "isReversed": false,
+       "sourceOffset": 0,
+       "speedRatio": 1,
+       "type": "clip"
+      },
+      "lane": 1,
+      "pan": 0,
+      "plugins": [],
+      "startTime": 0,
+      "volume": 0
+     }
+    ],
+    "isExpanded": false,
+    "type": "group"
+   },
+   "lane": 1,
+   "pan": 0,
+   "plugins": [],
+   "startTime": 0,
+   "volume": 0
+  },
+  {
+   "duration": 4,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "groupType": "midi",
+   "id": "00000022-0000-4000-8000-000000000022",
+   "isMuted": false,
+   "kind": {
+    "children": [
+     {
+      "duration": 2,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "id": "0000001C-0000-4000-8000-00000000001C",
+      "isMuted": false,
+      "kind": {
+       "lengthBeats": 4,
+       "notes": [
+        {
+         "id": "0000001B-0000-4000-8000-00000000001B",
+         "lengthBeats": 1,
+         "pitch": 60,
+         "startBeat": 0,
+         "velocity": 100
+        }
+       ],
+       "type": "midiClip"
+      },
+      "lane": 0,
+      "pan": 0,
+      "plugins": [],
+      "startTime": 0,
+      "volume": 0
+     },
+     {
+      "duration": 4,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "groupType": "midi",
+      "id": "0000001F-0000-4000-8000-00000000001F",
+      "isMuted": false,
+      "kind": {
+       "children": [
+        {
+         "duration": 2,
+         "fadeIn": 0,
+         "fadeOut": 0,
+         "id": "0000001E-0000-4000-8000-00000000001E",
+         "isMuted": false,
+         "kind": {
+          "lengthBeats": 4,
+          "notes": [
+           {
+            "id": "0000001D-0000-4000-8000-00000000001D",
+            "lengthBeats": 1,
+            "pitch": 60,
+            "startBeat": 0,
+            "velocity": 100
+           }
+          ],
+          "type": "midiClip"
+         },
+         "lane": 0,
+         "pan": 0,
+         "plugins": [],
+         "startTime": 0,
+         "volume": 0
+        }
+       ],
+       "isExpanded": false,
+       "type": "group"
+      },
+      "lane": 1,
+      "pan": 0,
+      "plugins": [],
+      "startTime": 0,
+      "volume": 0
+     }
+    ],
+    "isExpanded": false,
+    "type": "group"
+   },
+   "lane": 2,
+   "pan": 0,
+   "plugins": [
+    {
+     "colorIndex": 7,
+     "formatName": "",
+     "id": "FAFD48C9-3F2D-4CF6-8E2A-F1F52A9B5FCF",
+     "identifier": "",
+     "isEnabled": true,
+     "manufacturer": "",
+     "name": "//",
+     "rack": {
+      "instrumentSlots": [
+       true,
+       true
+      ],
+      "voices": [
+       [],
+       []
+      ],
+      "wetDb": [
+       0,
+       0
+      ]
+     }
+    },
+    {
+     "colorIndex": 3,
+     "formatName": "AudioUnit",
+     "id": "00000023-0000-4000-8000-000000000023",
+     "identifier": "AudioUnit:Effects/aufx,0111,Essa",
+     "isEnabled": true,
+     "manufacturer": "Essai",
+     "name": "Commun",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"123\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+    }
+   ],
+   "startTime": 0,
+   "volume": 0,
+   "zoneInstruments": [
+    {
+     "colorIndex": 3,
+     "formatName": "AudioUnit",
+     "id": "00000020-0000-4000-8000-000000000020",
+     "identifier": "AudioUnit:Effects/aufx,0123,Essa",
+     "isEnabled": true,
+     "manufacturer": "Essai",
+     "name": "Un",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"123\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+    },
+    {
+     "colorIndex": 3,
+     "formatName": "AudioUnit",
+     "id": "00000021-0000-4000-8000-000000000021",
+     "identifier": "AudioUnit:Effects/aufx,0123,Essa",
+     "isEnabled": true,
+     "manufacturer": "Essai",
+     "name": "Deux",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"123\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+    }
+   ]
+  },
+  {
+   "duration": 4,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "groupType": "audio",
+   "id": "00000026-0000-4000-8000-000000000026",
+   "isMuted": false,
+   "kind": {
+    "children": [
+     {
+      "duration": 2,
+      "fadeIn": 0,
+      "fadeOut": 0,
+      "id": "00000025-0000-4000-8000-000000000025",
+      "isMuted": false,
+      "kind": {
+       "lengthBeats": 4,
+       "notes": [
+        {
+         "id": "00000024-0000-4000-8000-000000000024",
+         "lengthBeats": 1,
+         "pitch": 60,
+         "startBeat": 0,
+         "velocity": 100
+        }
+       ],
+       "type": "midiClip"
+      },
+      "lane": 0,
+      "pan": 0,
+      "plugins": [],
+      "startTime": 0,
+      "volume": 0
+     }
+    ],
+    "isExpanded": false,
+    "type": "group"
+   },
+   "lane": 3,
+   "pan": 0,
+   "plugins": [],
+   "startTime": 0,
+   "volume": 0
+  },
+  {
+   "duration": 2,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "id": "00000029-0000-4000-8000-000000000029",
+   "instruments": [
+    {
+     "colorIndex": 3,
+     "formatName": "AudioUnit",
+     "id": "00000027-0000-4000-8000-000000000027",
+     "identifier": "AudioUnit:Effects/aufx,0123,Essa",
+     "isEnabled": true,
+     "manufacturer": "Essai",
+     "name": "Seul",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"123\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+    }
+   ],
+   "isMuted": false,
+   "kind": {
+    "lengthBeats": 4,
+    "notes": [
+     {
+      "id": "00000028-0000-4000-8000-000000000028",
+      "lengthBeats": 1,
+      "pitch": 60,
+      "startBeat": 0,
+      "velocity": 100
+     }
+    ],
+    "type": "midiClip"
+   },
+   "lane": 4,
+   "pan": 0,
+   "plugins": [],
+   "startTime": 0,
+   "volume": 0
+  },
+  {
+   "duration": 2,
+   "fadeIn": 0,
+   "fadeOut": 0,
+   "id": "0000002E-0000-4000-8000-00000000002E",
+   "instruments": [
+    {
+     "colorIndex": 3,
+     "formatName": "AudioUnit",
+     "id": "0000002A-0000-4000-8000-00000000002A",
+     "identifier": "AudioUnit:Effects/aufx,0123,Essa",
+     "isEnabled": true,
+     "manufacturer": "Essai",
+     "name": "Un",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"123\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+    },
+    {
+     "colorIndex": 3,
+     "formatName": "AudioUnit",
+     "id": "0000002B-0000-4000-8000-00000000002B",
+     "identifier": "AudioUnit:Effects/aufx,0123,Essa",
+     "isEnabled": true,
+     "manufacturer": "Essai",
+     "name": "Deux",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"123\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+    },
+    {
+     "colorIndex": 3,
+     "formatName": "AudioUnit",
+     "id": "0000002C-0000-4000-8000-00000000002C",
+     "identifier": "AudioUnit:Effects/aufx,0123,Essa",
+     "isEnabled": true,
+     "manufacturer": "Essai",
+     "name": "Trois",
+     "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"123\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
+    }
+   ],
+   "isMuted": false,
+   "kind": {
+    "lengthBeats": 4,
+    "notes": [
+     {
+      "id": "0000002D-0000-4000-8000-00000000002D",
+      "lengthBeats": 1,
+      "pitch": 60,
+      "startBeat": 0,
+      "velocity": 100
+     }
+    ],
+    "type": "midiClip"
+   },
+   "lane": 5,
+   "pan": 0,
+   "plugins": [
+    {
+     "colorIndex": 9,
+     "formatName": "",
+     "id": "9A9FA958-7EF4-4848-9F73-4BEAB9A0A89E",
+     "identifier": "",
+     "isEnabled": true,
+     "manufacturer": "",
+     "name": "//",
+     "rack": {
+      "instrumentSlots": [
+       true,
+       true,
+       true
+      ],
+      "voices": [
+       [],
+       [],
+       []
+      ],
+      "wetDb": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   ],
+   "startTime": 0,
+   "volume": 0
+  }
+ ],
+ "leftPanel": {
+  "tab": "liste",
+  "width": 308.69140625
+ },
+ "snapEnabled": true,
+ "stems": [
+  {
+   "colorIndex": 0,
+   "format": "stereo",
+   "id": "00000001-0000-4000-8000-000000000001",
+   "muted": false,
+   "name": "Main",
+   "plugins": [],
+   "routeToMain": true
+  },
+  {
+   "colorIndex": 7,
+   "format": "stereo",
+   "id": "00000002-0000-4000-8000-000000000002",
+   "muted": false,
+   "name": "Voix",
+   "plugins": [],
+   "routeToMain": true
+  }
+ ],
+ "tempo": 120,
+ "timeSigDenominator": 4,
+ "timeSigNumerator": 4,
+ "version": 62,
+ "viewport": {
+  "blockHeight": 40,
+  "pixelsPerSecond": 120.5,
+  "scrollX": 0,
+  "scrollY": 0
+ }
+}

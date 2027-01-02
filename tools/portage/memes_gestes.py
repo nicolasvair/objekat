@@ -130,6 +130,11 @@ def groupes():
         yield "grouper " + mode, "complet", m + [gr(S, IMAGE), gr(S, IMAGE, stem=VOIX), sel, ouvre(A), liste, gr(S), liste, dis(A), liste, gr(MIDI, KICK), liste, sel, dis(C), dis(G), liste, gr(S, KICK), gr(INCONNU), gr(), ("selection.clear", {}), ("group.create", {}), prend(B, INST), ("group.create", {}), dis(B)] + annuler
         yield "dissoudre " + mode, "complet", m + [trim(G, 1.5, 1.2), dis(G), liste, ("edit.undo", {}), trim(G, 2.5, 5), dis(G), ("edit.undo", {}), fin(G, 1.5), cut(1.2, G, window_only=True), dis(G), dis(VIDE), dis(INFINI)] + annuler
         yield "entrer et sortir " + mode, "complet", m + [("project.set_tempo_map", dict(points=VITE)), entre(B, G), entre(B, G, child_lane=3), entre(INST, G, child_lane=1), entre(G, G), entre(G, VIDE), entre(VIDE, G), entre(S, INCONNU), entre(S, INFINI), sort(MIDI), sort(KICK, lane=0), sort(S, lane=9), sort(S), sort(INCONNU), move(G, start=5), entre(MIDI, G), liste] + annuler * 2
+    genre = lambda i, t: ("group.set_type", dict(id=i, type=t)); note = lambda a, l: ("midi.create_clip", dict(start=a, end=a + 1, lane=l)); lis = lambda *i: [("object.get", dict(id=x)) for x in i]
+    yield "audio ou MIDI", "complet", [note(20, 30), note(21, 30), note(24, 31), add(path=W, lane=32, start=20), gr(A, C), gr("$5"), ouvre("$6")] + lis("$5", "$6", S, G) + [
+        genre("$5", "audio"), genre("$6", "audio"), genre("$6", "audio"), genre("$5", "midi"), genre("$6", "midi"), entre(E, "$6"), entre(E, "$5"), entre(D, "$5"), genre("$6", "x"), genre(S, "midi"), genre(INCONNU, "midi"), genre(G, "audio"), genre(G, "midi"),
+        genre("$6", "audio"), entre(E, "$6"), genre("$6", "midi"), ("object.duplicate", dict(id="$6"))] + annuler * 2 + [note(40, 34), note(42, 34), note(44, 34), liste] + annuler
+    yield "couper et réunir des groupes MIDI", "complet", [note(20, 30), note(23, 30), gr(A, C), cut(20.5, D), liste, genre(D, "audio"), ("group.heal", dict(ids=[D, E])), genre(D, "midi"), ("group.heal", dict(ids=[D, E])), liste] + annuler
     # Sur des lignes libres : l'app Swift laisse deux objets superposés quand la place est prise (M-EDI-09).
     notes = [("midi.create_clip", dict(start=1, end=3.2, lane=30)), ("midi.add_note", dict(id=A, pitch=60, start_beat=1, length_beats=1)), ("midi.add_note", dict(id=A, pitch=200, start_beat=-1, length_beats=0, velocity=300)), ("midi.add_note", dict(id=S, pitch=6, start_beat=1, length_beats=1)), ("midi.create_clip", dict(start=2, end=1)), sel]
     yield "clip MIDI", "complet", notes + [("midi.create_clip", dict(start=-1, end=.1, lane=40)), boucle(A), bornes(A, .5, 1), fin(A, 5), trim(A, 2, 4), cut(3, A), boucle(A), ("midi.add_note", dict(id=MIDI, pitch=61, start_beat=.5, length_beats=.25)), ("midi.create_clip", dict(start=20, end=20.1, lane=3))] + annuler
@@ -393,7 +398,8 @@ def automations():
         val = lambda p: x(-1, 1) if p == "pan" else x(-20, 20); pts = lambda p: [(x(-.5, 2.5), val(p), *r.choice([(), (), (x(-1, 1),)])) for _ in range(r.randint(1, 5))]
         def lance():
             i, p = o(), q(); return pose(i, p, *pts(p))
-        gestes = [("group.expand", dict(id=G, expanded=True))] + [pose(i, p, *pts(p)) for i in objets for p in r.sample(quoi, 2)] + [ouvre(i, open=True) for i in r.sample(objets, 2)] + [rangs]
+        # Une copie d'ici d'abord : sinon un collage reprend ce qu'une suite d'avant a copié.
+        gestes = [("selection.set", dict(ids=[B])), ("edit.copy", {}), ("selection.clear", {}), ("group.expand", dict(id=G, expanded=True))] + [pose(i, p, *pts(p)) for i in objets for p in r.sample(quoi, 2)] + [ouvre(i, open=True) for i in r.sample(objets, 2)] + [rangs]
         for _ in range(30):
             def tenir():
                 i, p, k = o(), q(), r.randint(0, 3); return [tire(i, p, k, x(0, 2), val(p), n == 0) for n in range(r.randint(1, 3))]

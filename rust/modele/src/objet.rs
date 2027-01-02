@@ -10,6 +10,7 @@ use crate::vitesse::Vitesse;
 use crate::{Id, mots, objet};
 use std::sync::Arc;
 
+mots! { pub enum GenreGroupe { Audio = "audio", Midi = "midi" } }
 mots! { pub enum Canaux { Stereo = "lr", Gauche = "l", Droite = "r", Centre = "c" } }
 mots! { pub enum Prise { Muette = "mute", Ajoute = "add" } }
 mots! { pub enum Somme { Gauche = "left", Droite = "right", Somme = "sum" } }
@@ -63,6 +64,8 @@ objet! {
         video_effects: Liste<EffetImage> = "videoEffects" sauf(Liste::VIDE);
         record_input: Option<Entree> = "recordInput" sauf(None);
         record_midi_input: Option<Box<EntreeMidi>> = "recordMidiInput" sauf(None);
+        /// Sur un groupe : des sons, ou des notes (M-MID-46). Toujours là après [`crate::anciens::convertir`] ; lu par [`Objet::est_groupe_midi`].
+        group_type: Option<GenreGroupe> = "groupType" sauf(None);
         record_take_mode: Prise = "recordTakeMode" sauf(Prise::Muette);
         midi_sequence: Option<Box<RefSequence>> = "midiSequence" sauf(None);
         midi_expressions: Liste<Expression> = "midiExpressions" sauf(Liste::VIDE);
@@ -158,7 +161,8 @@ impl Objet {
     /// Un groupe neuf, fermé.
     pub fn groupe(id: Id, debut: f64, duree: f64, enfants: Vec<Arc<Objet>>) -> Self {
         let g = Groupe { mot: MotGroupe::Groupe, children: enfants.into(), is_expanded: false, reste: Default::default() };
-        Self::nouveau(id, debut, duree, Genre::Groupe(g))
+        let group_type = Some(genre_de_naissance(&g.children));
+        Self { group_type, ..Self::nouveau(id, debut, duree, Genre::Groupe(g)) }
     }
 
     pub fn enfants(&self) -> &[Arc<Objet>] {
@@ -171,6 +175,33 @@ impl Objet {
 
     pub fn est_groupe(&self) -> bool {
         matches!(self.kind, Genre::Groupe(_))
+    }
+
+    /// Un groupe qui prend des notes, jamais un son (M-MID-07). Un sous-groupe d'un groupe MIDI l'est aussi, quoi qu'il dise : c'est à
+    /// l'appelant de regarder au-dessus. Un consolidé est un son.
+    pub fn est_groupe_midi(&self) -> bool {
+        let dit = self.group_type == Some(GenreGroupe::Midi) || !self.instruments().rien();
+        self.est_groupe() && self.definition_id.is_none() && dit
+    }
+
+    /// Fait de ce groupe un groupe MIDI, et de ses sous-groupes avec lui.
+    pub fn devenir_midi(&mut self) {
+        let Genre::Groupe(g) = &mut self.kind else { return };
+        self.group_type = Some(GenreGroupe::Midi);
+        let autre = |e: &&mut Arc<Self>| e.est_groupe() && e.group_type != Some(GenreGroupe::Midi);
+        g.children.iter_mut().filter(autre).for_each(|e| Arc::make_mut(e).devenir_midi());
+    }
+
+    /// Ce qui, en lui, ne peut pas vivre dans un groupe MIDI (M-MID-07).
+    pub fn faute_sous_du_midi(&self) -> Option<&'static str> {
+        match &self.kind {
+            _ if self.definition_id.is_some() => Some("consolidatedChild"),
+            Genre::Clip(_) | Genre::Inconnu(_) => Some("audioChild"),
+            Genre::Aux(_) => Some("auxChild"),
+            _ if !self.instruments().rien() => Some("childWithInstrument"),
+            Genre::Groupe(_) if self.record_input.is_some() => Some("audioInput"),
+            _ => self.enfants().iter().find_map(|e| e.faute_sous_du_midi()),
+        }
     }
 
     pub fn est_aux(&self) -> bool {
@@ -336,6 +367,14 @@ impl Objet {
     }
 }
 
+/// Le genre d'un groupe neuf : MIDI s'il ne tient que des clips MIDI vides (M-MID-46).
+pub fn genre_de_naissance(enfants: &[Arc<Objet>]) -> GenreGroupe {
+    let mut clip = false;
+    enfants.iter().for_each(|e| e.parcourir(&mut |o| clip |= o.est_midi()));
+    let midi = clip && enfants.iter().all(|e| e.faute_sous_du_midi().is_none());
+    if midi { GenreGroupe::Midi } else { GenreGroupe::Audio }
+}
+
 /// Le tour d'un motif qui joue sous un nouveau bord : de combien il se déplace, et ses bornes depuis ce bord.
 #[derive(Clone, Copy, Debug)]
 pub struct Hublot {
@@ -406,6 +445,8 @@ objet! {
         voices: Vec<Liste<Plugin>> = "voices" requis;
         wet_db: Option<Vec<f32>> = "wetDb" sauf(None);
         voice_mutes: Option<Vec<bool>> = "voiceMutes" sauf(None);
+        /// Le bloc des instruments : chaque voie en porte-t-elle un ? Voir [`crate::branches`].
+        instrument_slots: Option<Vec<bool>> = "instrumentSlots" sauf(None);
     }
 }
 

@@ -123,7 +123,7 @@ def M(a):
     path = os.path.join(WORK, "p", "p.json"); os.makedirs(os.path.dirname(path)); a("project.save_as", path=path)
     before = a("project.tempo_map"); a("project.new"); a("project.open", path=path)
     check("M saved and reopened", a("project.tempo_map") == before and near(a.at(i), was, 1e-6), a("project.tempo_map"))
-    doc = json.load(open(path)); check("M format 61, the map in the file", "tempoMap" in doc and "61" in json.dumps(doc)[:4000])
+    doc = json.load(open(path)); check("M format 62, the map in the file", "tempoMap" in doc and "62" in json.dumps(doc)[:4000])
     del doc["tempoMap"]; doc.update(tempo=90, timeSigNumerator=6, timeSigDenominator=8)
     old = os.path.join(WORK, "p", "old.json"); json.dump(doc, open(old, "w")); a("project.open", path=old)
     r = a("project.tempo_map")
@@ -135,7 +135,7 @@ def G(a):
     for mode in ("bpm", "time"):
         a.new(mode=mode); L = "G " + mode + ": "
         i = a.midi(1, 3, [0, 1, 2.5]); s = a.tone(2, .5, lane=1)
-        inner = a.midi(4, 6, [0, 3], lane=2); g = a("group.create", ids=[inner])["id"]; a("group.expand", id=g, expanded=True)
+        inner = a.midi(4, 6, [0, 3], lane=2); g = a("group.create", ids=[inner])["id"]; a("group.set_type", id=g, type="audio"); a("group.expand", id=g, expanded=True)
         x = a("aux.create", start=2, end=4, lane=4)["id"]
         for o in (i, g, x): a("automation.set_points", id=o, param="volume", points=[{"t": 0, "v": 0}, {"t": 1, "v": -6}])
         a("object.add_marker", object=g, rel=1.0, name="m")

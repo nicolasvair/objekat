@@ -45,6 +45,7 @@
    "duration": 5,
    "fadeIn": 0,
    "fadeOut": 0,
+   "groupType": "audio",
    "id": "00000067-0000-4000-8000-000000000067",
    "isMuted": false,
    "kind": {
@@ -157,9 +158,9 @@
    "name": "Voix",
    "plugins": [
     {
-     "colorIndex": 4,
+     "colorIndex": 5,
      "formatName": "TracktionInternal",
-     "id": "FB022A72-CFAB-4A99-BDBA-B37EFDB93701",
+     "id": "1B987D2C-4CEB-4B1B-BA9B-1C0BF5E41C3F",
      "identifier": "objGainStage",
      "isEnabled": true,
      "manufacturer": "OBJEKAT",
@@ -188,9 +189,9 @@
      "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"au\" n=\"200\" nom=\"&#233; &amp; &quot;x&quot;\"/>\r\n"
     },
     {
-     "colorIndex": 3,
+     "colorIndex": 1,
      "formatName": "TracktionInternal",
-     "id": "09A3C92E-8F85-4FA0-9ED7-A39B12EB7B8F",
+     "id": "A315A715-E20E-4073-8D23-A72E055AAB37",
      "identifier": "objGainStage",
      "isEnabled": true,
      "manufacturer": "OBJEKAT",
@@ -198,9 +199,9 @@
      "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"objGainStage\" gainDb=\"-24\" pan=\"0\" muted=\"0\"/>\r\n"
     },
     {
-     "colorIndex": 1,
+     "colorIndex": 0,
      "formatName": "TracktionInternal",
-     "id": "F8E78011-FB56-4632-A844-4E0323521DFC",
+     "id": "CFA9325A-1ADC-46BD-BB5F-63CDC7AC8BF1",
      "identifier": "objGainStage",
      "isEnabled": true,
      "manufacturer": "OBJEKAT",
@@ -214,7 +215,7 @@
  "tempo": 120,
  "timeSigDenominator": 4,
  "timeSigNumerator": 4,
- "version": 61,
+ "version": 62,
  "viewport": {
   "blockHeight": 40,
   "pixelsPerSecond": 120.5,

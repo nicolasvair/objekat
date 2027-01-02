@@ -17,7 +17,7 @@ use objekat_edition::{
 use objekat_modele::courbes::{Cible, Parametre};
 use objekat_modele::document::Grille;
 use objekat_modele::montre::{self, Mots};
-use objekat_modele::objet::Plugin;
+use objekat_modele::objet::{GenreGroupe, Plugin};
 use objekat_modele::tempo::{Carte, Point};
 use objekat_modele::{Document, Id, Objet};
 use serde_json::{Value, json};
@@ -300,6 +300,33 @@ fn an_instrument_group_and_the_row_of_an_infinite_bus_take_no_sound() {
     assert_eq!(pose(Place::Montree(5)).unwrap_err(), Refus::LigneInfinie);
     assert_eq!(pose(Place::Montree(4)).unwrap().trouver(id(60)).unwrap().lane, 4);
     assert_eq!(pose(Place::Groupe(id(4), None)).unwrap_err(), Refus::GroupeInconnu(id(4)));
+}
+
+/// M-MID-07, 46, 47 : le genre d'un groupe à sa naissance, ce qu'il prend, et ce qui l'empêche de changer.
+#[test]
+fn a_group_is_audio_or_midi() {
+    let prise = json!({"recordMidiInput": {"id": "m", "name": "Clavier"}});
+    let porteur = avec(groupe(3, 1, 0.0, 8.0, json!([notes(5, 0, 0.0, 1.0, 2.0), groupe(4, 1, 0.0, 8.0, json!([]))])), prise);
+    let mut d = projet(json!([porteur, groupe(6, 2, 0.0, 8.0, json!([son(7, 0, 0.0, 1.0)])), notes(8, 3, 0.0, 1.0, 2.0)]));
+    objekat_modele::anciens::convertir(&mut d, &mut || id(250));
+    let genre = |d: &Document, n| groupes::genre(d, id(n)).map(|g| g.mot());
+    assert_eq!([3, 4, 6, 8].map(|n| genre(&d, n)), [Some("midi"), Some("midi"), Some("audio"), None]);
+
+    let change = |d: &Document, n, g| groupes::changer_de_genre(d, id(n), g);
+    assert_eq!(change(&d, 6, GenreGroupe::Midi).unwrap_err(), Refus::GroupeInstrument("audioChild"));
+    assert_eq!(change(&d, 4, GenreGroupe::Audio).unwrap_err(), Refus::GroupeInstrument("insideMIDIGroup"));
+    let audio = change(&d, 3, GenreGroupe::Audio).unwrap();
+    assert_eq!((genre(&audio, 3), audio.trouver(id(3)).unwrap().record_midi_input.is_none()), (Some("audio"), true));
+    assert_eq!(genre(&change(&audio, 3, GenreGroupe::Midi).unwrap(), 4), Some("midi"));
+
+    let clip = |n| d.trouver(id(n)).unwrap().clone();
+    let pose = |d: &Document| objets::poser(d, Objet { id: id(9), ..clip(7) }, Place::Groupe(id(3), None));
+    assert_eq!(pose(&d).unwrap_err(), Refus::GroupeInstrument("audioChild"));
+    assert!(pose(&audio).is_ok());
+    let ne =
+        |enfants: Vec<Objet>| Objet::groupe(id(9), 0.0, 1.0, enfants.into_iter().map(Arc::new).collect()).group_type.unwrap();
+    assert_eq!([ne(vec![clip(8)]), ne(vec![clip(8), clip(7)])], [GenreGroupe::Midi, GenreGroupe::Audio]);
+    assert_eq!([ne(vec![]), ne(vec![clip(3)])], [GenreGroupe::Audio, GenreGroupe::Midi]);
 }
 
 #[test]

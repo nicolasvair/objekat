@@ -11,7 +11,7 @@ use objekat_api::{Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::allure;
 use objekat_edition::objets::{Place, poser};
 use objekat_edition::{Refus, arbre, groupes, midi, recouvre, reunir, tempo};
-use objekat_modele::objet::{Midi, MotMidi};
+use objekat_modele::objet::{GenreGroupe, Midi, MotMidi};
 use objekat_modele::{Genre, Id, Objet, montre};
 use serde_json::{Value, json};
 
@@ -62,6 +62,16 @@ pub fn all() -> Vec<Command<Session>> {
             ],
             undo: Undo::None,
             run: ouvrir,
+        },
+        Command {
+            name: "group.set_type",
+            summary: "Turns a group to `audio` or `midi`. Its input of the other type is removed, its effects stay. `invalid_state` with `details.reason`: to midi, its content forbids it (a sound, an aux, a consolidated object, another instrument, at any depth); to audio, it still carries an instrument (`instrumentLeft`), several branches of them (`branchesLeft`), or sits in a MIDI group (`insideMIDIGroup`).",
+            params: &[
+                Param { name: "id", kind: "uuid", required: true, doc: "Target group." },
+                Param { name: "type", kind: "string", required: true, doc: "'audio' or 'midi'." },
+            ],
+            undo: Undo::Handled,
+            run: changer_de_genre,
         },
         Command {
             name: "group.reparent",
@@ -239,6 +249,21 @@ fn ouvrir(s: &mut Session, _: &R, p: &Params) -> Answer {
         s.project.regler(|d| groupes::ouvrir(d, id));
     }
     done(json!({"id": id.to_string(), "expanded": montre::est_deplie(objet(s, id)?)}))
+}
+
+fn changer_de_genre(s: &mut Session, _: &R, p: &Params) -> Answer {
+    let id = identifiant(p, "id")?;
+    let avant = groupes::genre(&s.project.doc, id).ok_or_else(|| refus(Refus::GroupeInconnu(id)))?;
+    let mot = p.str("type")?;
+    let voulu = GenreGroupe::TOUS.iter().copied().find(|g| g.mot() == mot);
+    let voulu = voulu.ok_or_else(|| mauvais("type: 'audio' or 'midi'"))?;
+    if voulu != avant {
+        atelier(s, |a| {
+            a.doc = groupes::changer_de_genre(&a.doc, id, voulu).map_err(refus_motive)?;
+            Ok(())
+        })?;
+    }
+    done(json!({"id": id.to_string(), "type": voulu.mot()}))
 }
 
 // Entrer, sortir

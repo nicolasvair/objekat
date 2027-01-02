@@ -1,4 +1,4 @@
-OBJEKAT session — format 61. Sound object editor (musique concrète).
+OBJEKAT session — format 62. Sound object editor (musique concrète).
 
 PROJECT FOLDER — this file lives at its root; several versions can live side by side and
 share: samples/ (imported sounds), samples/consolidate/ (baked consolidated objects plus
@@ -291,9 +291,10 @@ snapEnabled — whether the snap was on when the project was saved. It belongs t
   on, which is where the app and a fresh project start.
 timeLocked — true when time was locked (the toolbar's padlock: a move changes rows only,
   never the start). The project's setting, like the snap. Absent = off.
-pitchGrid (optional) — { mode, snap }: what the piano roll of the MPE clips draws and holds to: "semitones",
+pitchGrid (optional) — { mode, snap, just }: what the piano roll of the MPE clips draws and holds to: "semitones",
   "intervals" (the tuning kept under `extensions`), "reference" (the reference's chords) or "frequencies"; snap false = the hand is free. Purely visual.
   Absent, or without a mode = the intervals when a tuning is chosen, else the semitones; snap absent = on.
+  just: the true interval drawn round the note selected, as its ratio ("3/2"); absent = none, one no extension brings = kept, not drawn.
 
 canvasSettings — what a script's editor window keeps IN THE PROJECT, under the key it remembers by:
   { <key>: { monitorDB } }. monitorDB is the editor's LISTENING level, -20…+20 dB (absent = 0): it
@@ -373,13 +374,23 @@ recordMidiInput (format 35) — on a GROUP only: { id, name } the MIDI input thi
   as it was: a project opened where the id differs finds the input again by its name when exactly one
   present device bears it, else the input is "absent" and the assignment is kept.
 zoneInstruments (format 35, meaning changed in 36) — on a GROUP only: the virtual instrument of the group (a
-  list of at most one plugin, same shape as `instruments`; a group NEVER writes `instruments`). Since
+  list of plugins, same shape as `instruments`; a group NEVER writes `instruments`). Since
   format 36 it sits on the group's own container and plays the notes of the EMPTY `midiClip`s below it (a
   clip with no instrument of its own), at any depth, up to the first group that carries one. Before 36 it
   was heard only while a MIDI recording zone was armed and was copied into every take; a take is now an
   empty clip. Takes are ordinary `midiClip` children whose notes before the clip's start have a negative
   startBeat (the handles, like an audio take's). A build from before format 35 ignores both keys; a
   format 35 build ignores the meaning (it keeps the instrument for the armed zone only).
+groupType (format 62) — on a GROUP: "audio" or "midi". A midi group holds, at any depth, only empty midiClips and
+  groups of them (each midi as well), and has no recordInput; its `zoneInstruments` play their notes. Absent (an older
+  file): midi with an instrument or a MIDI input, its sub-groups too, audio otherwise; a MIDI input over a content that
+  is not MIDI is dropped. A build before 62 ignores it.
+instrumentSlots (format 62) — in the `rack` of the FIRST entry of `plugins`, on a midiClip or a group with several
+  instruments: one boolean per voice, true where that voice begins with an instrument. The instruments stay in
+  `instruments` / `zoneInstruments`, in the order of the true voices; every one gets all the notes, its sound goes
+  through its own voice only (plugins, wetDb, voiceMutes), the voices are summed before the entries that follow. A
+  false voice is silent and keeps its plugins. Several instruments without it (an older file): bare voices at 0 dB. A
+  build before 62 sums the instruments first, then sends the sum through every voice.
 midiSequences + midiSequence (format 37, both optional: a build that does not know them ignores them and
   reads every take as a classic clip) — a MIDI recording made THROUGH A LOOP is one continuous capture, the way
   an audio one is one file: `midiSequences` is the document's list of those captures, { id, notes, expressions? }, the

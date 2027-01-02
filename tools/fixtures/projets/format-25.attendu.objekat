@@ -119,6 +119,7 @@
     "shape": "convex"
    },
    "fadeOut": 0,
+   "groupType": "audio",
    "id": "00000067-0000-4000-8000-000000000067",
    "isMuted": false,
    "kind": {
@@ -184,9 +185,9 @@
    "name": "Main",
    "plugins": [
     {
-     "colorIndex": 5,
+     "colorIndex": 10,
      "formatName": "TracktionInternal",
-     "id": "80992295-0C6C-4CEE-9C2E-29477A02FB41",
+     "id": "FE471C16-7027-4CCF-8253-3CC44276273A",
      "identifier": "objGainStage",
      "isEnabled": true,
      "manufacturer": "OBJEKAT",
@@ -214,9 +215,9 @@
    "name": "Fort",
    "plugins": [
     {
-     "colorIndex": 5,
+     "colorIndex": 14,
      "formatName": "TracktionInternal",
-     "id": "43974B3C-4100-4160-9C8E-6FEF0811A9C9",
+     "id": "8A428FE3-B303-4A5F-9B26-B8101D1FEB2A",
      "identifier": "objGainStage",
      "isEnabled": true,
      "manufacturer": "OBJEKAT",
@@ -224,9 +225,9 @@
      "stateXML": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PLUGIN type=\"objGainStage\" gainDb=\"24\" pan=\"0\" muted=\"0\"/>\r\n"
     },
     {
-     "colorIndex": 15,
+     "colorIndex": 1,
      "formatName": "TracktionInternal",
-     "id": "9216E427-B67B-4AF5-AACB-8CB8D0ADFFB5",
+     "id": "B696F473-FBD7-4125-9400-D50455F130CA",
      "identifier": "objGainStage",
      "isEnabled": true,
      "manufacturer": "OBJEKAT",
@@ -246,7 +247,7 @@
     {
      "colorIndex": 8,
      "formatName": "TracktionInternal",
-     "id": "B29812AF-79CB-45A9-BCD2-E339E48D1494",
+     "id": "25915531-4A2A-4568-BB16-109E4E0F9182",
      "identifier": "objGainPanMute",
      "isEnabled": true,
      "manufacturer": "OBJEKAT",
@@ -260,7 +261,7 @@
  "tempo": 120,
  "timeSigDenominator": 4,
  "timeSigNumerator": 4,
- "version": 61,
+ "version": 62,
  "viewport": {
   "blockHeight": 40,
   "pixelsPerSecond": 120.5,
