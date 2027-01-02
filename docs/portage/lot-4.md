@@ -1,0 +1,111 @@
+# Lot 4 : plugins
+
+2 janvier 2027. **Proposée, pas encore acceptée** : rien n'est codé. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+
+**Fini quand** un projet avec plugins et instruments rend le même son dans les deux apps, au bit près pour les plugins qui n'ajoutent pas de hasard ;
+qu'un projet enregistré par l'app Rust rouvre dans l'app Swift avec les mêmes réglages ; que les scénarios du point 6 sont verts ; et que tu as ouvert
+et écouté tes propres plugins.
+
+Toujours sans interface egui. Les fenêtres des plugins, elles, s'ouvrent (L4-2).
+
+## 1. Garder, changer, abandonner
+
+| Règles | Sort |
+|---|---|
+| M-PLG-01 à 13 | garder ; 02 à préciser : Audio Unit sur Mac seulement (L4-4) |
+| S-PLG-01 à 08 | garder |
+| S-PLG-10 à 16, M-AUD-14 (isolation) | garder, selon le système (L4-3) ; 17 (« tout sauf le monitoring ») : lot 8 |
+| M-LIE-01 à 09, S-LIE-01 à 04 (FX link, canaux) | garder |
+| M-LIE-10 à 13, S-LIE-05 (Melodyne) | lot 10 ; d'ici là le clip joue son fichier d'origine et ses retouches restent dans le projet, comme le veut M-LIE-12 |
+| M-MIX-27 à 29, S-MIX-22 à 26 (clés) | garder ; remis du lot 3 |
+| M-MID-48, 49, S-MID-01 à 03, 10, 11 (notes, branches d'instruments) | garder le son ; écrire les notes : L4-6 |
+| M-CRB-07 à 09, M-EDI-24, 30 | garder ; remis du lot 2 |
+| Plugins d'une entrée, clavier en direct | lot 8 |
+| Synoptique, cartes, navigateur (I-PLG-01 à 12, 20 à 22) | lot 6 |
+
+Aucune règle abandonnée.
+
+Commandes : `plugin.*`, `fxlink.*`, `preset.*`, `chain.*`, `stem.latency`, `audio.set_plugin_isolation`, et les `debug.*` qui servent les scénarios.
+
+## 2. Étapes, chacune poussée et verte
+
+| Étape | Contenu |
+|---|---|
+| A | Chercher les plugins de la machine, en charger un, lire et poser ses réglages et son état ; effets intégrés ; plugin absent |
+| B | Le son : chaînes, branches, latences, interrupteur, entrée / sortie / compensation, courbes ; notes et instruments |
+| C | Éditer : insérer, déplacer, copier, retirer, annuler ; couper et coller un objet avec ses plugins ; changer un réglage pendant la lecture |
+| D | FX link : bac partagé, réglages communs, détacher, divergences ; identifiants en double |
+| E | Plugins d'un envoi, d'un stem, du Main ; sidechain ; mono et stéréo ; VU, niveau perçu |
+| F | Fenêtres et presets |
+| G | Isolation |
+
+## 3. Les points délicats
+
+- **L'instance fait foi de ses réglages.** Une main dans la fenêtre du plugin n'écrit rien dans le projet. L'état est lu à l'enregistrement, à la copie et
+  pour l'annulation, et n'est posé que sur demande. L'app Swift fait ainsi, on garde.
+- **Ne jamais recréer un plugin pour un geste sur son objet** : déplacer, rogner ou annuler garde l'instance.
+- **Fil principal.** Un Audio Unit ne se crée que là, et les fenêtres y vivent. Le lot 3 a déjà séparé le fil du modèle du fil principal, pour
+  les vraies cartes : il faut l'étendre aux plugins et à tous les lancements, sans que l'API attende. C'est aussi ce dont egui aura besoin au lot 5.
+- **Le sommeil du moteur** (lot 3) : il ne dort que si la sortie est silencieuse et qu'aucune fenêtre de plugin n'est ouverte. Un plugin qui sonne
+  encore garde le moteur éveillé.
+
+## 4. Unités
+
+| Module | Rôle | D'où il vient |
+|---|---|---|
+| `son/hote/plugins.cpp` | une instance : créer, état, réglages, calculer, fenêtre. Rien d'autre | `rack.h`, `OBJRustPlugins.h` |
+| `son/hote/effets.cpp` | effets intégrés, mêmes formules | `effects.h` |
+| `son::plugins` | qui vit, qui part, qui suit qui ; latences | `rack.h`, `loadPlan` |
+| `son::isole` | processus à part, relance, pannes | `remote.h`, `OBJRustIsolated.h` |
+| `edition::chaines`, `edition::liens` | règles pures : chaîne, branches, canaux, FX link | `SendChain`, `EditViewModel+Plugins`, `+FXLink` |
+| `objekat` | commandes, presets, questions | `Commands+Plugins`, `+FXLink`, `+Presets` |
+
+| Sujet | macOS | Windows | Linux |
+|---|---|---|---|
+| Formats | VST3, Audio Unit | VST3 | VST3 |
+| Fenêtre | native | native | X11, ou XWayland |
+| Isolation | reprise | à écrire (L4-3) | reprise, attente à adapter |
+
+## 5. Preuves
+
+| Preuve | Où |
+|---|---|
+| **Même son** que l'app Swift : effets intégrés, Audio Units d'Apple, plugin témoin, latences, clés, FX link | `meme_son.py`, Mac |
+| **Aller-retour** : réglages et états après Swift → Rust → Swift | `aller_retour.py`, Mac |
+| **Mêmes gestes** sur des objets qui ont des plugins | `memes_gestes.py`, Mac |
+| **Lecture = export**, quel que soit le bloc | carte simulée, trois systèmes |
+| **Plugin témoin** en VST3, compilé par la CI : effet, instrument, latence réglable, entrée de clé, mono seul, plantage et blocage sur demande | trois systèmes |
+| **Aucun bloc manqué** quand on insère, retire ou règle pendant la lecture | carte simulée, et Mac |
+| **Coût** : ouvrir un projet avec plugins, pas plus long que l'app Swift ; plafonds du lot 3 inchangés pour les gestes | Mac |
+| **Tes plugins, leurs fenêtres, l'écoute** | **toi** |
+
+## 6. Scénarios
+
+Relevé des commandes que chacun appelle. Ceux qui demandent un Audio Unit d'Apple restent sur Mac ; les autres tournent sur les trois systèmes.
+
+| Scénarios | Sort |
+|---|---|
+| `plugin_state_undo`, `plugin_hand`, `render_smoothing`, `render_latency_start`, `group_end_latency`, `gain_stage`, `crossings`, `undo_plugin_cache` | verts |
+| `bridge_latency`, `bridge_sends`, `aux_to_aux`, `stem_meters`, `stem_plugin_state`, `send_plugins_reopen`, `sidechain`, `parking_leftovers`, `latency_tip` | verts ; menus exclus |
+| `cable_channels`, `channel_picks`, `channel_width`, `insertion_width`, `fader_width`, `mono_fold`, `mono_parallel`, `mono_remove` | verts |
+| `fxlink`, `fxlink_drag`, `fxlink_duplicate_ids`, `fxlink_reopen`, `fxlink_state_persistence`, `fxlink_state_sync`, `manual_link_migration`, `fx_tool` | verts ; raccourcis exclus |
+| `presets`, `plugin_expert`, `plugin_meters`, `editor_locks`, `plugin_isolation` | verts ; menus exclus |
+| `midi_release_tail`, `midi_parallel_instruments`, `group_midi_proof`, `group_instrument_doors` | verts, Mac |
+| `cross_paste`, `tabs`, `tab_work`, `complex_latency`, `empty_undo`, `families`, `spec_mix` | leur part des plugins s'ajoute |
+| `plugin_selection`, `send_clipboard`, `paste_new_tab` | leur part sans clic ni raccourci ; le reste au lot 5 ou 6 |
+| autres `midi_*`, `input_*`, `record_*`, `mpe`, `reference_tuning`, `computer_keyboard`, `take_alignment` | lot 8 |
+| `consolidate_*`, `export_*`, `flac_*` | lot 7 |
+| `mapping_*` | lot 9 |
+| `ara`, `ara_sound`, `video_*` | lot 10 |
+
+## 7. Questions
+
+| N° | Question | Proposition |
+|---|---|---|
+| L4-1 | Le C++ des plugins : garder ou réécrire ? | **Garder le minimum avec JUCE** : une instance et sa fenêtre. Qui la crée, la garde, la relie ou la relance passe en Rust. Même partage qu'au lot 3. |
+| L4-2 | La fenêtre d'un plugin porte aujourd'hui des commandes d'Objekat (cadenas, preset, sidechain, entrée, sortie, égaliser). Les dessiner maintenant ? | **Non, au lot 6**, avec egui. Ce lot ouvre la fenêtre nue du plugin, à part, à sa place, et rend les touches qu'il n'utilise pas. Ces réglages marchent déjà par l'API. |
+| L4-3 | L'isolation sur les trois systèmes ? | **Mac et Linux maintenant, Windows avant sa première version publiée.** Elle est éteinte au départ, et Windows demande une autre écriture. D'ici là, l'activer y est refusé, avec la raison. |
+| L4-4 | Un projet du Mac avec des Audio Units, ouvert sous Windows ou Linux ? | Ils restent à leur place, éteints, réglages gardés (M-PLG-12), et reviennent sur le Mac. **Ne pas les remplacer par le VST3 du même nom** : leurs états ne sont pas garantis compatibles, le son changerait sans le dire. |
+| L4-5 | Puis-je charger tes vrais plugins sur ce Mac pour les essais, sur des copies de projets ? | **Oui**, sans fenêtre à l'écran quand tu es là. Aucun nom de plugin ni de projet dans le dépôt. Un plugin peut afficher sa propre fenêtre de licence : je m'arrête et je te le dis. |
+| L4-6 | Écrire des notes est au lot 8, mais les preuves des instruments en ont besoin. | Avancer seulement `midi.list_notes`, `update_note` et `delete_notes`. Le son de tout ce que le projet contient déjà (expressions, MPE, notes accordées) est fait ici. |
+| L4-7 | À quelle app Swift se comparer ? | La même qu'au lot 3 (`371f573f`, format 62). |
