@@ -396,9 +396,11 @@ try:
         # the model alone moving proves nothing about the engine).
         #
         # The project is made with REAL files, saved, then its paths are rewritten in the saved JSON
-        # to a `/Volumes/<name>` that does not exist, and reopened: there is no other honest way to
+        # to a removable drive that does not exist, and reopened: there is no other honest way to
         # get clips whose file lives on a drive that is not there.
-        OFFLINE = "/Volumes/__objekat_offline_test__"
+        # Where a removable drive sits is the system's own affair: a free letter on Windows, `/media` on Linux.
+        drive = {"darwin": "/Volumes", "win32": next((l + ":" for l in "QRSTUVWXYZ" if not os.path.exists(l + ":\\")), "Q:")}
+        OFFLINE = drive.get(sys.platform, "/media") + os.sep + "__objekat_offline_test__"
         cmd("project.new")
         d7 = tmproot("offline")
         proj7 = os.path.join(d7, "proj", "offline.objekat")
@@ -420,7 +422,8 @@ try:
         def rewrite(node):
             """Every string that names a file under the real root now names the offline volume."""
             if isinstance(node, str):
-                return OFFLINE + node[len(real_root):] if node.startswith(real_root + "/") else node
+                inside = node.replace("\\", "/").startswith(real_root.replace("\\", "/") + "/")
+                return OFFLINE + node[len(real_root):].replace("/", os.sep) if inside else node
             if isinstance(node, list):
                 return [rewrite(v) for v in node]
             if isinstance(node, dict):
@@ -432,8 +435,8 @@ try:
             doc = json.load(fh)
         with open(proj7, "w", encoding="utf-8") as fh:
             json.dump(rewrite(doc), fh)
-        off_a = OFFLINE + "/s/x/a.wav"
-        off_b = OFFLINE + "/s/x/b.wav"
+        off_a = os.path.join(OFFLINE, "s", "x", "a.wav")
+        off_b = os.path.join(OFFLINE, "s", "x", "b.wav")
         check("(the fixture's volume really is not mounted)", not os.path.exists(OFFLINE))
 
         cmd("project.open", path=proj7)
