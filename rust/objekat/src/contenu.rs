@@ -1,6 +1,7 @@
 //! Lire le contenu du projet : objets, stems, marqueurs, commentaires. Noms, textes et champs sont ceux de l'app Swift.
 
 use crate::commands::{Answer, done, identifiant};
+use crate::plugins;
 use crate::projet::Projet;
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
@@ -191,6 +192,11 @@ fn get(s: &mut Session, _: &R, p: &Params) -> Answer {
             v["midi_sequence"] = json!({"id": r.id.to_string(), "offset_beats": r.offset_beats});
         }
     }
+    let rien = Default::default();
+    for quoi in ["plugins", "instruments"] {
+        plugins::completer(s, &mut v[quoi], None, &rien);
+    }
+    v["sends"].as_array_mut().into_iter().flatten().for_each(|e| plugins::completer(s, &mut e["plugins"], None, &rien));
     done(v)
 }
 

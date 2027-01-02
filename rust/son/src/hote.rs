@@ -25,11 +25,75 @@ pub struct EtatDeCarte {
     pub marche: i32,
 }
 
+/// Ce qu'il faut pour ouvrir un plugin. `format` vide : un effet d'Objekat, réglé par `reglages`.
+#[repr(C)]
+pub struct Demande {
+    pub format: *const c_char,
+    pub identifiant: *const c_char,
+    pub nom: *const c_char,
+    pub unique: i32,
+    pub ancien: i32,
+    pub instrument: i32,
+    pub programme: i32,
+    pub hors_temps: i32,
+    pub bloc: i32,
+    pub frequence: f64,
+    pub etat: *const c_void,
+    pub largeur: *const c_void,
+    pub n_etat: i64,
+    pub n_largeur: i64,
+    pub reglages: *const f32,
+    pub n_reglages: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FicheDePlugin {
+    /// Ce qu'il sonne encore après la fin, en secondes.
+    pub queue: f64,
+    pub latence: i32,
+    pub entrees: i32,
+    pub sorties: i32,
+    pub entrees_principales: i32,
+    pub sorties_principales: i32,
+    pub programmes: i32,
+    pub programme: i32,
+    pub reglages: i32,
+}
+
+pub type Octets = extern "C" fn(*mut c_void, *const c_void, i64);
+pub type Attribut = extern "C" fn(*mut c_void, *const c_char, *const c_char);
+pub type Reglage = extern "C" fn(*mut c_void, i32, *const c_char, f32, f32, *const c_char);
+pub type Trouve = extern "C" fn(*mut c_void, *const c_char, *const c_char, *const c_char, i32);
 pub type Averti = extern "C" fn(*mut c_void);
 pub type Rappel = extern "C" fn(*mut c_void, *const *mut f32, i32, i32);
 pub type Nomme = extern "C" fn(*mut c_void, *const c_char, *const c_char, i32);
 
 unsafe extern "C" {
+    pub fn hote_fil(f: extern "C" fn(*mut c_void), quoi: *mut c_void, attendre: i32);
+    pub fn hote_audio_units(qui: *mut c_void, dire: Trouve);
+    pub fn hote_paquet(chemin: *const c_char, qui: *mut c_void, dire: Trouve);
+    pub fn hote_dossiers_vst3(qui: *mut c_void, dire: Octets);
+    pub fn hote_plugin_decrire(
+        format: *const c_char,
+        identifiant: *const c_char,
+        nom: *const c_char,
+        qui: *mut c_void,
+        dire: Attribut,
+    ) -> i32;
+    pub fn hote_plugin_ouvrir(d: *const Demande, pourquoi: *mut c_char, place: i32) -> *mut c_void;
+    pub fn hote_plugin_fermer(i: *mut c_void);
+    pub fn hote_plugin_nouvelles(i: *mut c_void) -> u32;
+    pub fn hote_plugin_fiche(i: *mut c_void, f: *mut FicheDePlugin);
+    pub fn hote_plugin_reglages(i: *mut c_void, textes: i32, qui: *mut c_void, dire: Reglage);
+    pub fn hote_plugin_lire(i: *mut c_void, k: i32) -> f32;
+    pub fn hote_plugin_poser(i: *mut c_void, k: i32, v: f32);
+    pub fn hote_plugin_etat(i: *mut c_void, qui: *mut c_void, dire: Octets);
+    pub fn hote_plugin_etat_poser(i: *mut c_void, octets: *const c_void, n: i64, avec_programme: i32, k: i32) -> i32;
+    pub fn hote_plugin_largeur(i: *mut c_void, qui: *mut c_void, dire: Octets);
+    pub fn hote_plugin_nom(i: *mut c_void, qui: *mut c_void, dire: Attribut);
+    pub fn hote_plugin_preparer(i: *mut c_void, frequence: f64, bloc: i32);
+    pub fn hote_tempo(t: f64);
     pub fn hote_boucle_preparer();
     pub fn hote_boucle();
     pub fn hote_boucle_finir();

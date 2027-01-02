@@ -171,6 +171,14 @@ pub fn poser(
     ici.map(|id| (neuf, id)).ok_or(Faute::Pleine)
 }
 
+/// Pose un plugin au bout d'une chaîne.
+pub fn ajouter(doc: &Document, h: Hote, p: Plugin) -> Option<Document> {
+    chaine(doc, h)?;
+    let mut neuf = doc.clone();
+    sur_la_chaine(&mut neuf, h, |c| c.push(p.clone()));
+    Some(neuf)
+}
+
 /// Agit sur les chaînes du projet qui portent ce que `voulu` reconnaît ; les autres ne sont pas recopiées.
 fn partout(doc: &mut Document, voulu: &dyn Fn(&Plugin) -> bool, f: &mut dyn FnMut(&mut Chaine)) {
     let porte = |c: &Chaine| {

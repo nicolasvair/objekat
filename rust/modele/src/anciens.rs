@@ -178,26 +178,9 @@ impl Gain {
         let (identifiant, nom) = if avec_pan { ("objGainPanMute", "Gain · Pan") } else { ("objGainStage", "Gain") };
         let etat = self.etat(identifiant);
         Plugin {
-            id,
-            name: nom.into(),
-            manufacturer: "OBJEKAT".into(),
-            identifier: identifiant.into(),
-            format_name: "TracktionInternal".into(),
-            is_enabled: true,
-            color_index: Some(id.0[0] as i64 % 16), // au hasard, comme tout plugin neuf
             state_xml: Some(Brut::de(&etat)),
             link_group_id: lien,
-            detached_link_group_id: None,
-            rack: None,
-            fx_block: None,
-            sidechain: None,
-            send_marker: None,
-            mono_fold: None,
-            channel_pick: None,
-            input_trim_db: 0.0,
-            output_trim_db: 0.0,
-            compensation_db: 0.0,
-            reste: Default::default(),
+            ..Plugin::nouveau(id, nom, "OBJEKAT", crate::internes::FORMAT, identifiant)
         }
     }
 

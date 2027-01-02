@@ -1,5 +1,5 @@
-//! Les étages de gain (`plugin.add_gain_stage`, `plugin.gain_stage`, `plugin.set_param`). Noms, textes et réponses sont ceux de l'app
-//! Swift (`Commands+GainStage.swift`). Les autres plugins : lot 4.
+//! Les étages de gain (`plugin.add_gain_stage`, `plugin.gain_stage`). Noms, textes et réponses sont ceux de l'app
+//! Swift (`Commands+GainStage.swift`). Les autres : `plugins.rs`.
 
 use crate::commands::{Answer, done, identifiant};
 use crate::contenu;
@@ -45,19 +45,6 @@ pub fn all() -> Vec<Command<Session>> {
             undo: Undo::None,
             run: lire,
         },
-        Command {
-            name: "plugin.set_param",
-            summary: "Writes a parameter of a live instance (by index). On a gain stage (0 gain dB, 1 pan, 2 mute) the write takes one undo point.",
-            params: const {
-                &[
-                    p("plugin", "uuid", true, "Target plugin."),
-                    p("index", "int", true, "Parameter index (see plugin.get_params)."),
-                    p("value", "number", true, "New value, within [min, max]."),
-                ]
-            },
-            undo: Undo::Handled,
-            run: regler,
-        },
     ]
 }
 
@@ -66,7 +53,7 @@ fn inconnu(message: String) -> Error {
 }
 
 /// Le nom d'une chaîne : l'objet ou le stem, ou un identifiant tiré du couple émetteur et aux, le même dans les deux apps.
-fn nom(h: Hote) -> String {
+pub fn nom(h: Hote) -> String {
     let Some(aux) = h.envoi else { return h.id.to_string() };
     let h = Sha256::digest(format!("objekat.sendchain|{}|{aux}", h.id));
     let mut b: [u8; 16] = std::array::from_fn(|i| h[i]);
@@ -75,7 +62,7 @@ fn nom(h: Hote) -> String {
 }
 
 /// L'objet, le stem, ou la chaîne d'envoi que cet identifiant nomme.
-fn hote(s: &Session, id: Id) -> Hote {
+pub fn hote(s: &Session, id: Id) -> Hote {
     let (doc, seul) = (&s.project.doc, Hote { id, envoi: None });
     if doc.trouver(id).is_some() || doc.stems.iter().any(|s| s.id == id) {
         return seul;
@@ -173,23 +160,13 @@ fn lire(s: &mut Session, _: &R, p: &Params) -> Answer {
     done(json!({"plugin": id.to_string(), "host": nom(hote), "face": visage, "gain_db": v.db, "pan": v.pan, "muted": v.muet}))
 }
 
-/// Seul un étage de gain a des réglages ici : les autres plugins sont fermés jusqu'au lot 4.
-fn regler(s: &mut Session, _: &R, p: &Params) -> Answer {
-    let (id, rang, demande) = (identifiant(p, "plugin")?, p.int("index")?, p.num("value")?);
-    let etage = etages::trouver(&s.project.doc, id).and_then(|(_, e)| Gain::lu(e));
-    let sait = if etage.is_some() { 3 } else { 0 };
-    let (Some(mut v), 0..3) = (etage, rang) else {
-        return Err(inconnu(format!("unknown parameter {rang} ({sait} available)")));
-    };
-    let (de, a) = [(-GAIN_MAX, GAIN_MAX), (-1.0, 1.0), (0.0, 1.0)][rang as usize];
-    let garde = (demande as f32).clamp(de, a);
+/// `plugin.set_param` sur un étage : un pas d'annulation, et tous ceux qui lui sont liés.
+pub fn regler_l_etage(s: &mut Session, id: Id, rang: usize, garde: f32) -> Result<(), Error> {
+    let Some(mut v) = etages::trouver(&s.project.doc, id).and_then(|(_, e)| Gain::lu(e)) else { return Ok(()) };
     match rang {
         0 => v.db = garde,
         1 => v.pan = garde,
         _ => v.muet = garde >= 0.5,
     }
-    s.project.faire(|d| Ok::<_, Error>(etages::regler(d, id, v)))?;
-    let mut reponse = json!({"plugin": id.to_string(), "index": rang, "value": garde});
-    borne(&mut reponse, "value", Some(demande), garde.into(), 1e-4);
-    done(reponse)
+    s.project.faire(|d| Ok::<_, Error>(etages::regler(d, id, v)))
 }

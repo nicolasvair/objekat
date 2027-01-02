@@ -11,31 +11,11 @@ use std::sync::Arc;
 const SORTIES: i32 = 64;
 type Averti = dyn Fn() + Send + Sync;
 
-/// Fait tourner le fil principal pendant que `f` travaille sur un autre, et rend ce qu'il a rendu.
-pub fn avec_le_fil_principal<T: Send>(f: impl FnOnce() -> T + Send) -> T {
-    struct Fin;
-    impl Drop for Fin {
-        fn drop(&mut self) {
-            unsafe { hote::hote_boucle_finir() }; // même si `f` panique : sinon l'app ne finirait jamais
-        }
-    }
-    unsafe { hote::hote_boucle_preparer() };
-    std::thread::scope(|s| {
-        let modele = std::thread::Builder::new().name("modèle".into());
-        let modele = modele.spawn_scoped(s, move || {
-            let _fin = Fin;
-            f()
-        });
-        unsafe { hote::hote_boucle() };
-        modele.expect("le système donne un fil").join().unwrap_or_else(|e| std::panic::resume_unwind(e))
-    })
-}
-
 extern "C" fn prevenir(qui: *mut c_void) {
     unsafe { (*qui.cast::<Arc<Averti>>())() }
 }
 
-/// La machine telle que le système la montre. Seulement sous [`avec_le_fil_principal`].
+/// La machine telle que le système la montre. Seulement sous [`crate::fil::avec_le_fil_principal`].
 pub struct Vraies {
     machine: NonNull<c_void>,
     /// Une adresse qui ne bouge pas, pour le C++.

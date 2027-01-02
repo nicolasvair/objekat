@@ -3,17 +3,21 @@
 //! Traduit de `host.cpp`, `session.h` et `bounce.h`, sans passer par le JSON : le document est lu tel qu'il est en mémoire.
 
 pub mod cartes;
+pub mod catalogue;
 mod effets;
 mod empreinte;
 mod etat;
 pub mod fichiers;
+pub mod fil;
 mod fils;
 mod graphe;
 mod horloge;
 mod hote;
+pub mod instance;
 pub mod lecture;
 mod metre;
 pub mod plan;
+pub mod plugins;
 mod postes;
 pub mod rendu;
 mod seance;

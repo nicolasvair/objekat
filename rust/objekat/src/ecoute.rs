@@ -72,7 +72,7 @@ pub fn entendu(mut doc: Document, solo: &Solo) -> (Document, Contexte) {
 }
 
 /// Deux états qui s'entendent pareil : mêmes objets en mémoire, mêmes bus.
-fn meme_son(a: &Document, b: &Document) -> bool {
+pub fn meme_son(a: &Document, b: &Document) -> bool {
     a.items.len() == b.items.len()
         && a.items.iter().zip(b.items.iter()).all(|(x, y)| Arc::ptr_eq(x, y))
         && a.stems == b.stems

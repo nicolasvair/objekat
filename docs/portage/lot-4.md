@@ -1,6 +1,6 @@
 # Lot 4 : plugins
 
-2 janvier 2027. **Proposée, pas encore acceptée** : rien n'est codé. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
+2 janvier 2027. **Acceptée le jour même**, L4-5 compris. Plan : [plan_portage_rust.md](../plan_portage_rust.md), points 7 et 8.
 
 **Fini quand** un projet avec plugins et instruments rend le même son dans les deux apps, au bit près pour les plugins qui n'ajoutent pas de hasard ;
 qu'un projet enregistré par l'app Rust rouvre dans l'app Swift avec les mêmes réglages ; que les scénarios du point 6 sont verts ; et que tu as ouvert
@@ -109,3 +109,19 @@ Relevé des commandes que chacun appelle. Ceux qui demandent un Audio Unit d'App
 | L4-5 | Puis-je charger tes vrais plugins sur ce Mac pour les essais, sur des copies de projets ? | **Oui**, sans fenêtre à l'écran quand tu es là. Aucun nom de plugin ni de projet dans le dépôt. Un plugin peut afficher sa propre fenêtre de licence : je m'arrête et je te le dis. |
 | L4-6 | Écrire des notes est au lot 8, mais les preuves des instruments en ont besoin. | Avancer seulement `midi.list_notes`, `update_note` et `delete_notes`. Le son de tout ce que le projet contient déjà (expressions, MPE, notes accordées) est fait ici. |
 | L4-7 | À quelle app Swift se comparer ? | La même qu'au lot 3 (`371f573f`, format 62). |
+
+## 8. Résultats
+
+### Étape A : chercher, charger, régler
+
+- **Comparé à l'app Swift** (`tools/portage/memes_plugins.py`, Mac) : catalogue identique (857 entrées, ordre compris) ; 33 plugins (effets d'Objekat et
+  Audio Units d'Apple) posés dans les deux : mêmes réglages, mêmes textes, mêmes états à l'octet, et mêmes valeurs quand chacune rouvre le fichier de
+  l'autre. Un seul écarté : il prend un port réseau, jamais deux fois le même.
+- **Plugins tiers** : 8 au hasard, VST3 et AU, mêmes réglages et mêmes états. L'un d'eux a ouvert sa propre fenêtre d'alerte, dans les deux apps : essais
+  arrêtés (L4-5), la réouverture croisée de ceux-là n'a pas été comparée.
+- **Trouvé ainsi** : un plugin qui tient le fil principal empêchait l'app de s'arrêter. Elle finit maintenant seule au bout de 5 s.
+- Sur Mac, le C++ est compilé comme celui de l'app Swift (contraction des multiplications) : un réglage de plugin en dépend au dernier bit. Le son des
+  projets sans plugin reste le même au bit près dans les deux apps.
+- **Plugin absent** : gardé à sa place, réglages intacts, dit `absent`.
+- L'app Swift range son catalogue dans les préférences de son identifiant, même avec un dossier d'utilisateur jetable. Pour ces essais, lui donner une
+  copie dont `CFBundleIdentifier` est différent, resignée (`codesign -f -s -`).

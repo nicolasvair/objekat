@@ -195,10 +195,12 @@ fn recenser(s: &mut Session, _: &R, _: &Params) -> Answer {
 }
 
 fn annuler(s: &mut Session, _: &R, _: &Params) -> Answer {
+    s.capture();
     if s.project.annuler() { remis(s) } else { Err(Error::new(Code::InvalidState, "nothing to undo")) }
 }
 
 fn refaire(s: &mut Session, _: &R, _: &Params) -> Answer {
+    s.capture();
     if s.project.refaire() { remis(s) } else { Err(Error::new(Code::InvalidState, "nothing to redo")) }
 }
 

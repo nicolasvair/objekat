@@ -23,6 +23,7 @@ mod modifies;
 mod objets;
 mod onglets;
 mod places;
+mod plugins;
 mod presse;
 mod projet;
 mod reglages;
@@ -38,7 +39,11 @@ use objekat_api::{Event, Host, Registry};
 use session::Session;
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Mutex;
 use std::sync::mpsc::channel;
+
+/// Ce que les plugins et la carte ont pour se fermer.
+const DELAI_D_ARRET: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn main() -> ExitCode {
     let arguments = Arguments::new(std::env::args().skip(1));
@@ -81,23 +86,25 @@ fn main() -> ExitCode {
         eprintln!("signals: {e}");
     }
     session.disques.suivre(events.clone());
-    let simulated = arguments.flag("virtual-audio") || arguments.value("virtual-audio").is_some();
-    let drive = move |mut session: Session| {
+    let reveil = Mutex::new(events.clone());
+    session.plugins.prevenir(move || drop(reveil.lock().map(|r| r.send(Event::Woken))));
+    // Les plugins et les vraies cartes ont besoin du fil principal : le modèle passe sur un autre.
+    objekat_son::fil::avec_le_fil_principal(move || {
+        if arguments.flag("no-audio") {
+            // Elle l'emporte sur la carte simulée.
+        } else if arguments.flag("virtual-audio") || arguments.value("virtual-audio").is_some() {
+            session.ecoute.simuler(arguments.value("virtual-audio").unwrap_or_default(), events);
+        } else {
+            session.ecoute.brancher(&reglages::audio(), events);
+        }
         session.moved_on();
         objekat_api::run(&mut session, &Registry::new(commands::all()), &inbox);
-    };
-    if arguments.flag("no-audio") {
-        drive(session);
-    } else if simulated {
-        session.ecoute.simuler(arguments.value("virtual-audio").unwrap_or_default(), events);
-        drive(session);
-    } else {
-        // Les vraies cartes ont besoin du fil principal : le modèle passe sur un autre.
-        objekat_son::vraies::avec_le_fil_principal(move || {
-            session.ecoute.brancher(&reglages::audio(), events);
-            drive(session);
+        endpoint.remove_file();
+        // Un plugin peut tenir le fil principal sans fin (une alerte à lui) : on finit quand même.
+        std::thread::spawn(|| {
+            std::thread::sleep(DELAI_D_ARRET);
+            std::process::exit(0);
         });
-    }
-    endpoint.remove_file();
+    });
     ExitCode::SUCCESS
 }

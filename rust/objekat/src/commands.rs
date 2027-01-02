@@ -6,8 +6,8 @@ use crate::language::{Text, say};
 use crate::projet::{Chargement, Echec, Projet, fichier_choisi};
 use crate::session::Session;
 use crate::{
-    clavier, commentaires, courbes, ecoute, envois, export, gestes, groupes, lacher, marques, objets, onglets, places, presse,
-    stems, temps,
+    clavier, commentaires, courbes, ecoute, envois, export, gestes, groupes, lacher, marques, objets, onglets, places, plugins,
+    presse, stems, temps,
 };
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Step, Undo};
 use objekat_modele::document::{FORMAT, Grille};
@@ -188,6 +188,7 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(crate::cartes::all());
     all.extend(crate::solo::all());
     all.extend(crate::etages::all());
+    all.extend(plugins::all());
     all.extend(lacher::all());
     all.extend(presse::all());
     all.extend(marques::all());
@@ -305,7 +306,7 @@ fn open(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
     }
     answer["name"] = s.project.nom.as_str().into();
     answer["object_count"] = montre::lignes(&s.project.doc).len().into();
-    done(answer)
+    plugins::quand_ils_sont_la(s, answer)
 }
 
 fn load_status(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
@@ -361,6 +362,7 @@ fn save(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
     let Some(path) = s.project.chemin.clone() else {
         return refuse("project never saved — use project.save_as {path}".into());
     };
+    s.capture();
     match s.project.enregistrer() {
         Ok(()) => done(json!({"path": s.project.chemin})), // où il est vraiment : il suit son dossier
         Err(why) => not_written(&path, &why),
@@ -373,6 +375,7 @@ fn save_as(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
     if s.tab_of(&path).is_some_and(|i| i != s.active) {
         return refuse(format!("already open in another tab: {given}"));
     }
+    s.capture();
     match s.project.enregistrer_sous(&path) {
         Ok(()) => done(json!({"path": path, "name": s.project.nom})),
         Err(why) => not_written(&path, &why),
@@ -381,6 +384,7 @@ fn save_as(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
 
 /// Le menu, lui, annonce son échec (M-PRJ-19).
 fn save_menu(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
+    s.capture();
     let saved = match p.opt_str("path")? {
         Some(given) => {
             let path = fichier_choisi(&absolute(given)?);
@@ -404,6 +408,7 @@ fn save_menu(s: &mut Session, _: &Registry<Session>, p: &Params) -> Answer {
 
 fn get_state(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
     // Un projet peut être plus profond que ce que `serde_json` accepte d'office ; `valider` a déjà borné la profondeur.
+    s.capture();
     let text = s.project.etat();
     let mut reader = serde_json::Deserializer::from_str(&text);
     reader.disable_recursion_limit();

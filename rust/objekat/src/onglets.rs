@@ -173,7 +173,7 @@ fn ouvrir(s: &mut Session, _: &R, p: &Params) -> Answer {
     s.adopt(lu).map_err(|e| impossible(&e))?;
     let mut reponse = decrire(s, s.active);
     (reponse["already_open"], reponse["reloaded"]) = (deja.is_some().into(), deja.is_some().into());
-    done(reponse)
+    crate::plugins::quand_ils_sont_la(s, reponse)
 }
 
 #[cfg(test)]

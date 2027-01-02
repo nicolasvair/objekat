@@ -1,4 +1,5 @@
 use crate::courbes::Wheel;
+use crate::ecoute::meme_son;
 use crate::language::{Text, say};
 use crate::projet::{Chargement, Projet, charger, id};
 use objekat_api::{Error, Event, Host, Jobs, Params};
@@ -8,6 +9,7 @@ use objekat_edition::presse::Presse;
 use objekat_edition::solo::Solo;
 use objekat_modele::montre::Mots;
 use objekat_modele::{Document, Id};
+use objekat_son::plugins::Registre;
 use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
@@ -83,6 +85,11 @@ pub struct Session {
     pub ecoute: crate::ecoute::Ecoute,
     pub disques: crate::disques::Disques,
     pub modifies: crate::modifies::Modifies,
+    /// Les instances du projet montré.
+    pub plugins: Registre,
+    /// Le document qu'elles suivent.
+    suivi: Option<Document>,
+    pub catalogue: crate::plugins::Catalogue,
     pub solo: Solo,
     /// Un export n'entend pas le solo ; pour les essais, si.
     pub exports_keep_solo: bool,
@@ -93,11 +100,17 @@ impl Host for Session {
         let jobs = self.jobs.running();
         let busy = (!jobs.is_empty()).then(|| format!("jobs running: {}", jobs.join(", ")));
         let silent = (!self.ecoute.a_jour()).then(|| "the last change is not heard yet".to_owned());
-        busy.into_iter().chain(silent).collect()
+        let opening = match self.plugins.a_ouvrir() {
+            0 => None,
+            n => Some(format!("plugins opening: {n}")),
+        };
+        busy.into_iter().chain(opening).chain(silent).collect()
     }
 
     fn woken(&mut self) {
         crate::export::finish(self);
+        crate::plugins::finir(self);
+        self.plugins.avancer();
         self.cards_moved();
         crate::disques::entendre(self);
         crate::modifies::reprendre(self);
@@ -110,6 +123,7 @@ impl Host for Session {
     }
 
     fn batch_begins(&mut self) {
+        self.capture();
         self.in_batch = true;
         self.project.historique.ouvrir(&self.project.doc);
     }
@@ -120,6 +134,7 @@ impl Host for Session {
     }
 
     fn edit_begins(&mut self, p: &Params) {
+        self.capture();
         if !self.in_batch {
             self.project.historique.commencer();
             let cut_routes = p.0.get("cut_routes").and_then(Value::as_bool);
@@ -136,9 +151,27 @@ impl Host for Session {
 impl Session {
     /// Ce qui a changé s'entend.
     pub fn moved_on_here(&mut self) {
+        self.suivre_les_plugins();
         self.ecoute.montrer(self.project.doc.audio_locks.as_ref());
         let r = &self.project.reperes;
         self.ecoute.suivre(&self.project.doc, &self.solo, r.boucle.filter(|_| r.en_boucle));
+    }
+
+    /// Les instances suivent le projet, si quelque chose a pu changer pour elles.
+    pub fn suivre_les_plugins(&mut self) {
+        if let Some(o) = &self.ecoute.ouverte {
+            self.plugins.regler(o.lecteur.reglage.frequence, o.lecteur.bloc_de_seance);
+        }
+        let doc = &self.project.doc;
+        if !self.suivi.as_ref().is_some_and(|d| meme_son(d, doc)) || self.plugins.a_redemander() {
+            self.plugins.suivre(doc);
+            self.suivi = Some(doc.clone());
+        }
+    }
+
+    /// Le document prend l'état des plugins qui en ont changé : avant un geste, une copie, une annulation ou un enregistrement.
+    pub fn capture(&mut self) {
+        self.project.modifie |= self.plugins.capturer(&mut self.project.doc);
     }
 
     pub fn each_project(&mut self, mut f: impl FnMut(&mut Projet)) {
@@ -183,6 +216,9 @@ impl Session {
             ecoute: Default::default(),
             disques: Default::default(),
             modifies: Default::default(),
+            plugins: Registre::default(),
+            suivi: None,
+            catalogue: Default::default(),
             solo: Solo::default(),
             exports_keep_solo: false,
         }
@@ -235,6 +271,7 @@ impl Session {
 
     pub fn select_tab(&mut self, i: usize) {
         let Some(mut shown) = self.tabs[i].parked.take() else { return };
+        self.capture();
         self.leaves_project();
         // Un lot qui change d'onglet laisse un pas dans chacun.
         if self.in_batch {

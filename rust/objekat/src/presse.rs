@@ -76,6 +76,7 @@ fn garder(s: &mut Session, presse: Option<Presse>) -> (usize, usize) {
 }
 
 pub fn copier(s: &mut Session) -> Result<(usize, usize), Error> {
+    s.capture();
     let (doc, sel) = (&s.project.doc, &s.project.selection);
     let (ids, notes) = (sel.effectifs(doc), sel.commentaires(doc));
     if ids.is_empty() && notes.is_empty() {
@@ -86,6 +87,7 @@ pub fn copier(s: &mut Session) -> Result<(usize, usize), Error> {
 }
 
 pub fn copier_la_zone(s: &mut Session) -> Result<(usize, usize), Error> {
+    s.capture();
     let presse = Presse::copier_la_zone(&s.project.doc, &la_zone(s)?, &mut id, &s.words);
     Ok(garder(s, presse))
 }

@@ -394,7 +394,7 @@ fn nom_montre(path: &Path) -> String {
 }
 
 /// Jamais à moitié écrit (M-PRJ-10) : un brouillon à côté, puis l'échange.
-fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut name = OsString::from(".");
     name.push(path.file_name().ok_or(io::ErrorKind::IsADirectory)?);
     name.push(format!(".{}.tmp", std::process::id()));

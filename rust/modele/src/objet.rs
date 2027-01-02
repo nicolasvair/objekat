@@ -474,6 +474,32 @@ objet! {
 
 impl Plugin {
     /// Une entrée qui n'est pas un plugin à charger.
+    /// Un plugin allumé, sans état : à ses réglages de départ.
+    pub fn nouveau(id: Id, nom: &str, fabricant: &str, format: &str, identifiant: &str) -> Self {
+        Self {
+            id,
+            name: nom.into(),
+            manufacturer: fabricant.into(),
+            identifier: identifiant.into(),
+            format_name: format.into(),
+            is_enabled: true,
+            color_index: Some(id.0[0] as i64 % 16), // au hasard, comme tout plugin neuf
+            state_xml: None,
+            link_group_id: None,
+            detached_link_group_id: None,
+            rack: None,
+            fx_block: None,
+            sidechain: None,
+            send_marker: None,
+            mono_fold: None,
+            channel_pick: None,
+            input_trim_db: 0.0,
+            output_trim_db: 0.0,
+            compensation_db: 0.0,
+            reste: Default::default(),
+        }
+    }
+
     pub fn est_contenant(&self) -> bool {
         self.rack.is_some() || self.fx_block.is_some() || self.send_marker.is_some() || self.channel_pick.is_some()
     }

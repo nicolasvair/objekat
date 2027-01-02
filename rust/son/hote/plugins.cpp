@@ -1,0 +1,234 @@
+// Une instance de plugin : la créer, lire et poser ses réglages, son état, sa largeur, la fermer. Rien d'autre : qui vit, qui part et qui suit qui
+// est en Rust (src/plugins.rs). Tout se passe sur le fil principal (`hote_fil`), sauf `hote_plugin_nouvelles`.
+#include <juce_data_structures/juce_data_structures.h>
+#include <juce_audio_processors_headless/juce_audio_processors_headless.h>
+#include <set>
+#include "fil.h"
+#include "effets.h"
+#if JUCE_MAC
+ #include <AudioToolbox/AudioToolbox.h>
+ #include <CoreFoundation/CoreFoundation.h>
+#endif
+
+namespace {
+using Octets = void (*) (void*, const void*, int64_t);
+using Attribut = void (*) (void*, const char* cle, const char* valeur);
+using Reglage = void (*) (void*, int32_t rang, const char* nom, float valeur, float defaut, const char* texte);
+using Trouve = void (*) (void*, const char* nom, const char* fabricant, const char* identifiant, int32_t instrument);
+
+enum Nouvelle : uint32_t { Etat = 1, Regle = 2, Forme = 4, Main = 8 };
+
+struct Demande {
+    const char *format, *identifiant, *nom;
+    int32_t unique, ancien, instrument, programme, horsTemps, bloc;
+    double frequence;
+    const void *etat, *largeur; int64_t nEtat, nLargeur;
+    const float* reglages; int32_t nReglages;
+};
+struct Fiche { double queue; int32_t latence, entrees, sorties, entreesPrincipales, sortiesPrincipales, programmes, programme, reglages; };
+
+/// Le tempo et la tête, tels qu'un plugin les demande : ceux du bloc en cours sur ce fil, sinon à l'arrêt.
+struct Moment { double frequence = 48000, tempo = 120; int32_t temps = 4, unite = 4; int64_t image = 0; int32_t joue = 0; };
+thread_local const Moment* ici = nullptr;
+std::atomic<double> auRepos { 120 };
+
+struct Tete : juce::AudioPlayHead {
+    juce::Optional<PositionInfo> getPosition() const override {
+        Moment repos; if (! ici) repos.tempo = auRepos.load(); const auto& m = ici ? *ici : repos;
+        const double t = (double) m.image / m.frequence, q = t * m.tempo / 60.0, mesure = 4.0 * m.temps / m.unite; PositionInfo r;
+        r.setIsPlaying (m.joue != 0); r.setIsRecording (false); r.setIsLooping (false); r.setTimeInSeconds (t); r.setTimeInSamples (m.image); r.setBpm (m.tempo);
+        r.setTimeSignature (TimeSignature { m.temps, m.unite }); r.setPpqPosition (q); r.setPpqPositionOfLastBarStart (std::floor (q / mesure) * mesure); r.setFrameRate (juce::AudioPlayHead::fps25);
+        return r;
+    }
+};
+Tete tete;
+
+struct Instance : juce::AudioProcessorListener {
+    std::unique_ptr<juce::AudioPluginInstance> p; std::unique_ptr<Effet> e;
+    std::atomic<uint32_t> nouvelles { 0 }; std::atomic<int32_t> saisi { -1 };
+    ~Instance() override { if (p) p->removeListener (this); }
+    void dire (uint32_t n) { nouvelles.fetch_or (n, std::memory_order_acq_rel); }
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { saisi.store (i); dire (Etat | Regle); }
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override { dire (Etat | Forme); }
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int i) override { saisi.store (i); dire (Main); }
+};
+
+juce::AudioPluginFormatManager& formats() {
+    static auto* f = [] { auto* m = new juce::AudioPluginFormatManager(); juce::addHeadlessDefaultFormatsToManager (*m); return m; }();
+    return *f;
+}
+void programme (juce::AudioPluginInstance& p, int k) { if (const int n = p.getNumPrograms(); n > 1) { k = juce::jlimit (0, n - 1, k); if (k != p.getCurrentProgram()) p.setCurrentProgram (k); } }
+
+// Les entrées et les sorties, telles que les projets les gardent depuis toujours : un arbre de JUCE en binaire.
+juce::MemoryBlock largeur (const juce::AudioProcessor::BusesLayout& l) {
+    juce::ValueTree v ("LAYOUT");
+    for (bool entree : { true, false }) {
+        juce::ValueTree s (entree ? "INPUTS" : "OUTPUTS"); const auto& b = entree ? l.inputBuses : l.outputBuses;
+        for (int i = 0; i < b.size(); ++i) {
+            juce::ValueTree un ("BUS"); const auto& c = b.getReference (i);
+            un.setProperty ("index", i, nullptr); un.setProperty ("layout", c.isDisabled() ? juce::String ("disabled") : c.getSpeakerArrangementAsString(), nullptr); s.addChild (un, -1, nullptr);
+        }
+        if (s.getNumChildren() > 0) v.addChild (s, -1, nullptr);
+    }
+    juce::MemoryBlock m; if (v.getNumChildren() > 0) { juce::MemoryOutputStream o (m, false); v.writeToStream (o); } return m;
+}
+juce::AudioProcessor::BusesLayout relire (juce::AudioPluginInstance& p, const void* octets, size_t n) {
+    auto l = p.getBusesLayout(); const auto v = juce::ValueTree::readFromData (octets, n);
+    for (bool entree : { true, false }) {
+        const auto voulus = v.getChildWithName (entree ? "INPUTS" : "OUTPUTS"); auto& vers = entree ? l.inputBuses : l.outputBuses; int plus = 0;
+        for (auto b : voulus) {
+            const int k = b["index"]; while (p.getBusCount (entree) <= k && p.addBus (entree)) {}
+            if (k < 0 || k >= p.getBusCount (entree)) continue;
+            plus = std::max (plus, k + 1); while (vers.size() <= k) vers.add (p.getChannelLayoutOfBus (entree, vers.size()));
+            if (const auto s = b["layout"].toString(); s.isNotEmpty()) vers.getReference (k) = juce::AudioChannelSet::fromAbbreviatedString (s);
+        }
+        while (p.getBusCount (entree) > plus && p.removeBus (entree)) {}
+        while (vers.size() > p.getBusCount (entree)) vers.removeLast();
+        while (vers.size() < p.getBusCount (entree)) vers.add (p.getChannelLayoutOfBus (entree, vers.size()));
+    }
+    return l;
+}
+
+// Ceux qui réécrivent leur état à leur façon, et glissent si on le leur redonne : on ne le refait plus.
+std::set<juce::String> reticents;
+
+std::unique_ptr<juce::AudioPluginInstance> ouvrir (const Demande& d, juce::String& faute) {
+    const auto format = juce::String::fromUTF8 (d.format), identifiant = juce::String::fromUTF8 (d.identifiant);
+    juce::PluginDescription quoi; quoi.pluginFormatName = format; quoi.uniqueId = d.unique; quoi.deprecatedUid = d.ancien; quoi.name = juce::String::fromUTF8 (d.nom);
+    quoi.fileOrIdentifier = format != "AudioUnit" || identifiant.startsWith ("AudioUnit:") ? identifiant : "AudioUnit:Effects/" + identifiant;      // les vieux projets n'ont que « aumf,FQ4p,FabF »
+    auto& f = formats(); auto p = f.createPluginInstance (quoi, d.frequence, d.bloc, faute);
+   #if JUCE_MAC
+    if (! p && faute.containsIgnoreCase ("synchronously")) {      // certains ne s'ouvrent qu'en rendant la main au fil principal
+        struct Attente { bool fini = false; std::unique_ptr<juce::AudioPluginInstance> p; juce::String faute; }; auto a = std::make_shared<Attente>();
+        f.createPluginInstanceAsync (quoi, d.frequence, d.bloc, [a] (std::unique_ptr<juce::AudioPluginInstance> x, const juce::String& e) { a->p = std::move (x); a->faute = e; a->fini = true; });
+        for (const auto t = juce::Time::getMillisecondCounter(); ! a->fini && juce::Time::getMillisecondCounter() - t < 20000;) CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.005, true);
+        p = std::move (a->p); faute = a->fini ? a->faute : juce::String ("the plugin does not open");
+    }
+   #endif
+    if (! p) return {};
+    p->enableAllBuses(); p->setPlayHead (&tete); p->setNonRealtime (d.horsTemps != 0); p->setPlayConfigDetails (d.instrument ? 0 : 2, 2, d.frequence, d.bloc);
+    const int n = (int) d.nEtat; auto poser = [&] { programme (*p, d.programme); p->setStateInformation (d.etat, n); };
+    if (n > 0) poser();
+    if (d.nLargeur > 0 && ! d.instrument) p->setBusesLayout (relire (*p, d.largeur, (size_t) d.nLargeur));
+    p->prepareToPlay (d.frequence, d.bloc);
+    // Certains n'acceptent leur état qu'une fois préparés : relu, et redonné s'il n'a pas pris. S'il n'est toujours pas pris tel quel, c'est qu'ils
+    // l'écrivent autrement : on rouvre à neuf.
+    if (n > 0 && ! reticents.count (identifiant)) {
+        const juce::MemoryBlock voulu (d.etat, (size_t) n); juce::MemoryBlock lu; p->getStateInformation (lu);
+        if (lu != voulu) {
+            poser(); juce::MemoryBlock encore; p->getStateInformation (encore);
+            if (encore != voulu) { reticents.insert (identifiant); p.reset(); return ouvrir (d, faute); }
+            p->releaseResources(); p->prepareToPlay (d.frequence, d.bloc);
+        }
+    }
+    p->refreshParameterList();      // la plage d'un réglage peut dépendre de la fréquence
+    return p;
+}
+Instance& de (void* i) { return *static_cast<Instance*> (i); }
+}
+
+extern "C" {
+/// Les Audio Units de la machine, sans en ouvrir une seule.
+void hote_audio_units (void* qui, Trouve dire) {
+   #if JUCE_MAC
+    AudioComponentDescription tout {}; AudioComponent c = nullptr;
+    while ((c = AudioComponentFindNext (c, &tout)) != nullptr) {
+        AudioComponentDescription d; CFStringRef nom = nullptr; if (AudioComponentGetDescription (c, &d) != noErr) continue;
+        const auto t = d.componentType; if (t != kAudioUnitType_Effect && t != kAudioUnitType_MusicEffect && t != kAudioUnitType_MusicDevice && t != kAudioUnitType_MIDIProcessor) continue;
+        if (AudioComponentCopyName (c, &nom) != noErr || nom == nullptr) continue;
+        const auto entier = juce::String::fromCFString (nom); CFRelease (nom);
+        juce::String id; for (auto x : { d.componentType, d.componentSubType, d.componentManufacturer }) { const char s[5] = { (char) (x >> 24), (char) (x >> 16), (char) (x >> 8), (char) x, 0 }; id << (id.isEmpty() ? "" : ",") << s; }
+        const bool deux = entier.contains (": "); const auto court = deux ? entier.fromFirstOccurrenceOf (": ", false, false).upToFirstOccurrenceOf (": ", false, false) : entier, maison = deux ? entier.upToFirstOccurrenceOf (": ", false, false) : juce::String();
+        dire (qui, court.toRawUTF8(), maison.toRawUTF8(), id.toRawUTF8(), t == kAudioUnitType_MusicDevice);
+    }
+   #else
+    juce::ignoreUnused (qui, dire);
+   #endif
+}
+/// Ce que dit le `Info.plist` d'un paquet : son nom, puis son identifiant. Ailleurs que sur Mac, rien.
+void hote_paquet (const char* chemin, void* qui, Trouve dire) {
+   #if JUCE_MAC
+    const auto c = juce::String::fromUTF8 (chemin).toCFString(); auto u = CFURLCreateWithFileSystemPath (nullptr, c, kCFURLPOSIXPathStyle, true); CFRelease (c); if (! u) return;
+    auto info = CFBundleCopyInfoDictionaryInDirectory (u); CFRelease (u); if (! info) return;
+    auto mot = [&] (CFStringRef k) { auto v = (CFStringRef) CFDictionaryGetValue (info, k); return v && CFGetTypeID (v) == CFStringGetTypeID() ? juce::String::fromCFString (v) : juce::String(); };
+    const auto nom = mot (kCFBundleNameKey), id = mot (kCFBundleIdentifierKey); CFRelease (info);
+    dire (qui, nom.toRawUTF8(), id.toRawUTF8(), "", 0);
+   #else
+    juce::ignoreUnused (chemin, qui, dire);
+   #endif
+}
+/// Les dossiers où les VST3 s'installent, un par appel.
+void hote_dossiers_vst3 (void* qui, Octets dire) {
+    juce::VST3PluginFormatHeadless f; const auto l = f.getDefaultLocationsToSearch();
+    for (int i = 0; i < l.getNumPaths(); ++i) { const auto c = l[i].getFullPathName(); dire (qui, c.toRawUTF8(), (int64_t) c.getNumBytesAsUTF8()); }
+}
+/// La description exacte d'un plugin qu'on pose pour la première fois, sans l'ouvrir. Un format inconnu ici, ou un fichier absent : 0.
+int32_t hote_plugin_decrire (const char* format, const char* identifiant, const char* nom, void* qui, Attribut dire) {
+    const auto f = juce::String::fromUTF8 (format), id = juce::String::fromUTF8 (identifiant), n = juce::String::fromUTF8 (nom);
+    if (f == "VST3" && ! juce::File (id).exists()) return 0;
+    juce::PluginDescription d; d.name = n; d.fileOrIdentifier = id; d.pluginFormatName = f; bool la = false;
+    for (auto* x : formats().getFormats()) if (x->getName() == f) {
+        la = true; juce::OwnedArray<juce::PluginDescription> types; x->findAllTypesForFile (types, f == "AudioUnit" && ! id.startsWith ("AudioUnit:") ? "AudioUnit:" + id : id);
+        if (! types.isEmpty()) { d = *types[0]; for (auto* t : types) if (t->name == n) { d = *t; break; } }
+    }
+    if (! la) return 0;
+    const juce::String unique = juce::String::toHexString (d.uniqueId), ancien = juce::String::toHexString (d.deprecatedUid);
+    dire (qui, "type", "vst"); dire (qui, "uniqueId", unique.toRawUTF8()); dire (qui, "uid", ancien.toRawUTF8()); dire (qui, "filename", d.fileOrIdentifier.toRawUTF8()); dire (qui, "name", d.name.toRawUTF8()); dire (qui, "manufacturer", d.manufacturerName.toRawUTF8());
+    return 1;
+}
+/// Le même plugin, sans format : un effet d'Objekat. Rien : `pourquoi` le dit.
+void* hote_plugin_ouvrir (const Demande* d, char* pourquoi, int32_t place) {
+    auto i = std::make_unique<Instance>();
+    if (d->format[0] == 0) {
+        i->e = std::make_unique<Effet> (juce::String::fromUTF8 (d->identifiant));
+        for (int k = 0; k < d->nReglages; ++k) i->e->poser (k, d->reglages[k]);
+        i->e->preparer (d->frequence); return i.release();
+    }
+    juce::String faute; i->p = ouvrir (*d, faute);
+    if (! i->p) { if (faute.isEmpty()) faute = "ERROR! - This plugin couldn't be loaded!"; faute.copyToUTF8 (pourquoi, (size_t) place); return nullptr; }
+    i->p->addListener (i.get()); return i.release();
+}
+void hote_plugin_fermer (void* i) { delete &de (i); }
+/// Ce qui est arrivé depuis la dernière fois. De n'importe quel fil.
+uint32_t hote_plugin_nouvelles (void* i) { return de (i).nouvelles.exchange (0, std::memory_order_acq_rel); }
+
+void hote_plugin_fiche (void* i, Fiche* f) {
+    if (auto* e = de (i).e.get()) { *f = { 0, e->latence, 2, 2, 2, 2, 0, 0, Effet::kReglages }; return; }
+    auto& p = *de (i).p;
+    *f = { p.getTailLengthSeconds(), p.getLatencySamples(), p.getTotalNumInputChannels(), p.getTotalNumOutputChannels(), p.getMainBusNumInputChannels(), p.getMainBusNumOutputChannels(), p.getNumPrograms(), p.getCurrentProgram(), p.getParameters().size() };
+}
+/// Ses réglages pilotables, avec leur texte ou non.
+void hote_plugin_reglages (void* i, int32_t textes, void* qui, Reglage dire) {
+    if (! de (i).p) return; const auto& q = de (i).p->getParameters();
+    for (int k = 0; k < q.size(); ++k) if (q[k]->isAutomatable()) {
+        const auto nom = q[k]->getName (1024), texte = textes ? q[k]->getCurrentValueAsText() : juce::String();
+        dire (qui, k, nom.toRawUTF8(), q[k]->getValue(), q[k]->getDefaultValue(), texte.toRawUTF8());
+    }
+}
+/// De 0 à 1 ; d'un effet d'Objekat, sa vraie valeur.
+float hote_plugin_lire (void* i, int32_t k) {
+    if (auto* e = de (i).e.get()) return e->at (juce::jlimit (0, Effet::kReglages - 1, k));
+    auto* q = de (i).p->getParameters()[k]; return q ? q->getValue() : 0.0f;
+}
+void hote_plugin_poser (void* i, int32_t k, float v) {
+    if (auto* e = de (i).e.get()) { e->poser (k, v); e->room(); return; }
+    if (auto* q = de (i).p->getParameters()[k]; q && q->getValue() != v) q->setValue (v);
+    de (i).dire (Etat | Regle);
+}
+void hote_plugin_etat (void* i, void* qui, Octets dire) { if (auto* p = de (i).p.get()) { juce::MemoryBlock m; p->getStateInformation (m); dire (qui, m.getData(), (int64_t) m.getSize()); } }
+/// Vrai s'il en a changé : un état qu'il a déjà n'est pas reposé.
+int32_t hote_plugin_etat_poser (void* i, const void* octets, int64_t n, int32_t avecProgramme, int32_t k) {
+    auto* p = de (i).p.get(); if (! p || n <= 0) return 0;
+    juce::MemoryBlock m; p->getStateInformation (m); if (m == juce::MemoryBlock (octets, (size_t) n)) return 0;
+    if (avecProgramme) programme (*p, k); p->setStateInformation (octets, (int) n); de (i).dire (Etat | Regle); return 1;
+}
+void hote_plugin_largeur (void* i, void* qui, Octets dire) { if (auto* p = de (i).p.get()) { const auto m = largeur (p->getBusesLayout()); dire (qui, m.getData(), (int64_t) m.getSize()); } }
+/// Le nom et la maison qu'il se donne.
+void hote_plugin_nom (void* i, void* qui, Attribut dire) { if (auto* p = de (i).p.get()) { const auto d = p->getPluginDescription(); dire (qui, d.name.toRawUTF8(), d.manufacturerName.toRawUTF8()); } }
+/// Une autre carte : la même instance, à une autre fréquence ou un autre bloc. Plus personne ne la joue à cet instant.
+void hote_plugin_preparer (void* i, double frequence, int32_t bloc) {
+    if (auto* e = de (i).e.get()) { e->preparer (frequence); return; }
+    auto& p = *de (i).p; p.releaseResources(); p.setRateAndBufferSizeDetails (frequence, bloc); p.prepareToPlay (frequence, bloc); p.reset();
+}
+void hote_tempo (double t) { auRepos.store (t); }
+}

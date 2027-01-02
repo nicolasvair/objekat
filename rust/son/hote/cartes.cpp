@@ -1,10 +1,13 @@
 // Les vraies cartes son, avec JUCE. Rien d'autre : ce qui décide est en Rust (src/vraies.rs).
 // JUCE veut un fil de messages, qui est le fil principal : `hote_boucle` l'occupe, et chaque appel d'ailleurs y passe.
 #include <juce_audio_devices/juce_audio_devices.h>
+#include "fil.h"
 #if JUCE_MAC
  #include <CoreAudio/CoreAudio.h>
  #include <CoreFoundation/CoreFoundation.h>
 #endif
+
+std::atomic<bool> hote::enBoucle { false };
 
 namespace {
 using Averti = void (*) (void*);
@@ -13,10 +16,6 @@ using Nomme = void (*) (void*, const char* nom, const char* uid, int32_t canaux)
 constexpr int kCanaux = 64;
 std::atomic<bool> fini { false };
 
-template <typename F> void sur_le_fil (F f) {
-    auto* m = juce::MessageManager::getInstance();
-    if (m->isThisTheMessageThread()) f(); else m->callSync (f);
-}
 // JUCE ne sait pas créer un objet dont la destruction viendrait du mauvais fil : tout naît et meurt sur le fil principal.
 struct Machine : juce::AudioIODeviceType::Listener {
     std::unique_ptr<juce::AudioIODeviceType> type; Averti averti; void* qui;
@@ -69,14 +68,14 @@ int canaux (AudioObjectID d, AudioObjectPropertyScope ou) {
 
 extern "C" {
 // À appeler sur le fil principal, avant que quoi que ce soit d'autre ne serve ici.
-void hote_boucle_preparer (void) { juce::MessageManager::getInstance(); }
+void hote_boucle_preparer (void) { juce::MessageManager::getInstance(); hote::enBoucle = true; }
 void hote_boucle (void) {
    #if JUCE_MAC
     while (! fini.load()) if (CFRunLoopRunInMode (kCFRunLoopDefaultMode, 1e9, false) == kCFRunLoopRunFinished) juce::Thread::sleep (20);
    #else
     juce::MessageManager::getInstance()->runDispatchLoop();
    #endif
-    juce::DeletedAtShutdown::deleteAll(); juce::MessageManager::deleteInstance();
+    hote::enBoucle = false; juce::DeletedAtShutdown::deleteAll(); juce::MessageManager::deleteInstance();
 }
 void hote_boucle_finir (void) {
    #if JUCE_MAC
@@ -86,9 +85,15 @@ void hote_boucle_finir (void) {
    #endif
 }
 
+/// Fait `f` sur le fil principal. `attendre` : et ne rend la main qu'après.
+void hote_fil (void (*f) (void*), void* quoi, int32_t attendre) {
+    if (attendre || ! hote::enBoucle.load()) hote::surLeFil ([&] { f (quoi); });
+    else juce::MessageManager::callAsync ([f, quoi] { f (quoi); });
+}
+
 void* hote_machine_ouvrir (Averti averti, void* qui) {
     Machine* m = nullptr;
-    sur_le_fil ([&] {
+    hote::surLeFil ([&] {
         std::unique_ptr<juce::AudioIODeviceType> t;
        #if JUCE_MAC
         t.reset (juce::AudioIODeviceType::createAudioIODeviceType_CoreAudio());
@@ -103,12 +108,12 @@ void* hote_machine_ouvrir (Averti averti, void* qui) {
     });
     return m;
 }
-void hote_machine_fermer (void* p) { sur_le_fil ([&] { auto* m = static_cast<Machine*> (p); m->type->removeListener (m); delete m; }); }
+void hote_machine_fermer (void* p) { hote::surLeFil ([&] { auto* m = static_cast<Machine*> (p); m->type->removeListener (m); delete m; }); }
 
 /// Ses sorties ; rend le rang de celle que le système prendrait, -1 sans aucune.
 int32_t hote_sorties (void* p, void* qui, Nomme dire) {
     int32_t d = -1;
-    sur_le_fil ([&] {
+    hote::surLeFil ([&] {
         auto& t = *static_cast<Machine*> (p)->type; t.scanForDevices();
         const auto noms = t.getDeviceNames (false);
         for (const auto& n : noms) dire (qui, n.toRawUTF8(), n.toRawUTF8(), 0);
@@ -133,7 +138,7 @@ int32_t hote_entrees (void* p, const char* sortie, void* qui, Nomme dire) {
         dire (qui, nom.toRawUTF8(), uid.toRawUTF8(), c); ++k;
     }
    #else
-    sur_le_fil ([&] { for (const auto& nom : static_cast<Machine*> (p)->type->getDeviceNames (true)) { if (nom == voulue) meme = k; dire (qui, nom.toRawUTF8(), nom.toRawUTF8(), 0); ++k; } });
+    hote::surLeFil ([&] { for (const auto& nom : static_cast<Machine*> (p)->type->getDeviceNames (true)) { if (nom == voulue) meme = k; dire (qui, nom.toRawUTF8(), nom.toRawUTF8(), 0); ++k; } });
    #endif
     return meme;
 }
@@ -141,7 +146,7 @@ int32_t hote_entrees (void* p, const char* sortie, void* qui, Nomme dire) {
 /// Ouvre ses `canaux` premières sorties, sans rien jouer encore. 0 : la fréquence, ou le bloc, qu'elle a déjà. Rien : `pourquoi` le dit.
 void* hote_carte_ouvrir (void* p, const char* nom, int32_t sorties, double frequence, int32_t bloc, Averti averti, void* qui, char* pourquoi, int32_t place) {
     Carte* c = nullptr;
-    sur_le_fil ([&] {
+    hote::surLeFil ([&] {
         juce::String faute; auto x = std::make_unique<Carte>(); const auto n = juce::String::fromUTF8 (nom);
         auto& t = *static_cast<Machine*> (p)->type; t.scanForDevices();
         if (t.getDeviceNames (false).contains (n)) x->d.reset (t.createDevice (n, {}));
@@ -162,18 +167,18 @@ void* hote_carte_ouvrir (void* p, const char* nom, int32_t sorties, double frequ
     return c;
 }
 void hote_carte_jouer (void* p, Rappel rappel, void* sortie) {
-    sur_le_fil ([&] { auto& c = *static_cast<Carte*> (p); c.rappel = rappel; c.sortie = sortie; c.d->start (&c); });
+    hote::surLeFil ([&] { auto& c = *static_cast<Carte*> (p); c.rappel = rappel; c.sortie = sortie; c.d->start (&c); });
 }
 /// Plus aucun appel n'est en cours quand ceci rend la main.
 void hote_carte_fermer (void* p) {
-    sur_le_fil ([&] { auto* c = static_cast<Carte*> (p); c->rappel = nullptr; c->d->stop(); c->d->close(); delete c; });
+    hote::surLeFil ([&] { auto* c = static_cast<Carte*> (p); c->rappel = nullptr; c->d->stop(); c->d->close(); delete c; });
 }
 void hote_carte_etat (void* p, Etat* e) {
-    sur_le_fil ([&] { auto& d = *static_cast<Carte*> (p)->d; *e = { d.getCurrentSampleRate(), d.getCurrentBufferSizeSamples(), d.getActiveOutputChannels().countNumberOfSetBits(), d.getOutputLatencyInSamples(), d.isOpen() && d.isPlaying() }; });
+    hote::surLeFil ([&] { auto& d = *static_cast<Carte*> (p)->d; *e = { d.getCurrentSampleRate(), d.getCurrentBufferSizeSamples(), d.getActiveOutputChannels().countNumberOfSetBits(), d.getOutputLatencyInSamples(), d.isOpen() && d.isPlaying() }; });
 }
 /// Ce qu'elle offre : le nom de chaque canal (`dire`), puis les fréquences et les blocs, `place` au plus.
 void hote_carte_offre (void* p, void* qui, Nomme dire, double* frequences, int32_t* nf, int32_t* blocs, int32_t* nb, int32_t place) {
-    sur_le_fil ([&] {
+    hote::surLeFil ([&] {
         auto& d = *static_cast<Carte*> (p)->d; *nf = *nb = 0;
         for (const auto& n : d.getOutputChannelNames()) dire (qui, n.toRawUTF8(), "", 0);
         for (double f : d.getAvailableSampleRates()) if (*nf < place) frequences[(*nf)++] = f;

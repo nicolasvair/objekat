@@ -277,6 +277,42 @@ impl Document {
         self.items.iter().for_each(|o| o.parcourir(f));
     }
 
+    /// Chaque plugin du projet, conteneurs compris : des objets (effets, instruments, envois), puis des stems ; vrai pour un instrument. Pas les
+    /// définitions des FX links, qui n'ont pas d'instance.
+    pub fn parcourir_les_plugins<'a>(&'a self, f: &mut impl FnMut(&'a Plugin, bool)) {
+        self.parcourir(&mut |o| {
+            Plugin::parcourir(&o.plugins, &mut |p| f(p, false));
+            Plugin::parcourir(o.instruments(), &mut |p| f(p, true));
+            o.sends.iter().for_each(|e| Plugin::parcourir(&e.plugins, &mut |p| f(p, false)));
+        });
+        self.stems.iter().for_each(|s| Plugin::parcourir(&s.plugins, &mut |p| f(p, false)));
+    }
+
+    /// Change les plugins que `vise` reconnaît, dans le même ordre. Un objet qui n'en porte pas n'est pas recopié.
+    pub fn changer_les_plugins(&mut self, vise: &dyn Fn(&Plugin) -> bool, f: &mut dyn FnMut(&mut Plugin)) {
+        fn dans(c: &mut Liste<Plugin>, vise: &dyn Fn(&Plugin) -> bool, f: &mut dyn FnMut(&mut Plugin)) {
+            for p in c.iter_mut() {
+                if vise(p) {
+                    f(p);
+                }
+                p.series_mut().iter_mut().for_each(|s| dans(s, vise, f));
+            }
+        }
+        let porte = |c: &[Plugin]| {
+            let mut la = false;
+            Plugin::parcourir(c, &mut |p| la |= vise(p));
+            la
+        };
+        let objet = |o: &Objet| porte(&o.plugins) || porte(o.instruments()) || o.sends.iter().any(|e| porte(&e.plugins));
+        for o in self.items.iter_mut() {
+            Objet::changer(o, &objet, &mut |o| {
+                o.chaines_mut().for_each(|c| dans(c, vise, f));
+                o.sends.iter_mut().for_each(|e| dans(&mut e.plugins, vise, f));
+            });
+        }
+        self.stems.iter_mut().filter(|s| porte(&s.plugins)).for_each(|s| dans(&mut s.plugins, vise, f));
+    }
+
     pub fn trouver(&self, id: Id) -> Option<&Objet> {
         fn dans(liste: &[Arc<Objet>], id: Id) -> Option<&Objet> {
             liste.iter().find_map(|o| if o.id == id { Some(&**o) } else { dans(o.enfants(), id) })

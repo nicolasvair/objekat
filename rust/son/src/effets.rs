@@ -1,9 +1,11 @@
-//! Une chaîne du projet, telle que le moteur la joue. Un plugin n'a pas encore de son (lot 4) : il laisse passer.
+//! Une chaîne du projet, telle que le moteur la joue. Un plugin qui a une instance n'a pas encore de son (étape B du lot 4) : il laisse passer.
 
 use crate::plan::{Construction, Courbe, courbe};
+use objekat_modele::Id;
 use objekat_modele::courbes::Parametre;
+use objekat_modele::etat::Etat;
+use objekat_modele::internes::{self, Interne, Reglage};
 use objekat_modele::objet::{Plugin, Somme};
-use objekat_modele::{Id, json};
 
 #[derive(Clone, PartialEq)]
 pub enum Sorte {
@@ -43,54 +45,11 @@ fn rang(s: Somme) -> i32 {
     }
 }
 
-/// Un nombre de l'état enregistré d'un effet interne : un attribut de sa première balise.
-struct Etat(String);
-
-impl Etat {
-    fn de(p: &Plugin) -> Self {
-        Self(p.state_xml.as_ref().and_then(|b| json::lire::<String>(&b.0)).unwrap_or_default())
-    }
-
-    fn nombre(&self, nom: &str, defaut: f32) -> f32 {
-        let balise = self
-            .0
-            .split_once('<')
-            .and_then(|(_, s)| if s.starts_with('?') { s.split_once('<').map(|(_, s)| s) } else { Some(s) });
-        let Some(balise) = balise else { return defaut };
-        let mut reste = balise.trim_start_matches(|c: char| !c.is_whitespace() && c != '>' && c != '/');
-        loop {
-            reste = reste.trim_start();
-            let Some((cle, suite)) = reste.split_once('=').filter(|(c, _)| !c.contains(['>', '/'])) else { return defaut };
-            let suite = suite.trim_start();
-            let Some(guillemet) = suite.chars().next().filter(|c| matches!(c, '"' | '\'')) else { return defaut };
-            let Some((valeur, suite)) = suite[1..].split_once(guillemet) else { return defaut };
-            if cle.trim_end() == nom {
-                return valeur.trim().parse::<f64>().map_or(0.0, |v| v as f32);
-            }
-            reste = suite;
-        }
-    }
+fn courbes(c: &Construction, id: Id, i: &Interne) -> Vec<Courbe> {
+    let une =
+        |(rang, r): (usize, &Reglage)| courbe(c, |p| p == Parametre::Plugin(id, r.id), (0.0, 1.0), (r.bas, r.haut), rang as i32);
+    i.montres().enumerate().filter_map(une).collect()
 }
-
-/// Un réglage pilotable : son nom dans une courbe, sa plage, son rang pour le moteur.
-type Bouton = (&'static str, f32, f32, i32);
-const DU_GAIN: [Bouton; 3] = [("gain", -24.0, 24.0, 0), ("pan", -1.0, 1.0, 1), ("mute", 0.0, 1.0, 2)];
-const DU_COMPRESSEUR: [Bouton; 6] = [
-    ("threshold", 0.01, 1.0, 0),
-    ("ratio", 0.0, 0.95, 1),
-    ("attack", 0.3, 200.0, 2),
-    ("release", 10.0, 300.0, 3),
-    ("output gain", -10.0, 24.0, 4),
-    ("input gain", -24.0, 24.0, 5),
-];
-
-fn courbes(c: &Construction, id: Id, boutons: &[Bouton]) -> Vec<Courbe> {
-    let une = |&(nom, de, a, rang): &Bouton| courbe(c, |p| p == Parametre::Plugin(id, nom), (0.0, 1.0), (de, a), rang);
-    boutons.iter().filter_map(une).collect()
-}
-
-/// −6 dB, le seuil d'un compresseur neuf.
-const SEUIL: f32 = 0.501_187_2;
 
 /// Pose une série à la suite de `vers`. Un bac est déplié à sa place, éteint d'un coup par son propre interrupteur.
 pub(crate) fn poser(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugin]) {
@@ -125,44 +84,16 @@ pub(crate) fn poser(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugi
 }
 
 fn simple(c: &mut Construction, vers: &mut Vec<Effet>, p: &Plugin) {
-    match p.identifier.as_str() {
-        _ if matches!(p.format_name.as_str(), "AudioUnit" | "VST3") => c.laisses.push(p.id),
-        "objGainStage" | "objGainPanMute" => {
-            let e = Etat::de(p);
-            let muet = f32::from(e.nombre("muted", 0.0) != 0.0);
-            let sorte = Sorte::Gain([e.nombre("gainDb", 0.0), e.nombre("pan", 0.0), muet]);
-            vers.push(Effet { sorte, courbes: courbes(c, p.id, &DU_GAIN) });
-        }
-        "compressor" => {
-            let e = Etat::de(p);
-            let (avant, apres) = (p.input_trim_db, p.output_trim_db + p.compensation_db);
-            let n = |nom, defaut| e.nombre(nom, defaut);
-            let reglages = [
-                n("threshold", SEUIL),
-                n("ratio", 0.5),
-                n("attack", 100.0),
-                n("release", 100.0),
-                n("outputDb", 0.0),
-                n("inputDb", 0.0),
-            ];
-            vers.extend((avant != 0.0).then(|| gain(avant)));
-            vers.push(Effet { sorte: Sorte::Compresseur(reglages), courbes: courbes(c, p.id, &DU_COMPRESSEUR) });
-            vers.extend((apres != 0.0).then(|| gain(apres)));
-        }
-        _ => c.laisses.push(p.id),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Etat;
-
-    #[test]
-    fn a_state_attribute_is_read() {
-        let e =
-            Etat("<?xml version=\"1.0\"?>\n<PLUGIN type=\"objGainStage\" name='a=b > c' gainDb=\"-6.5\" muted=\"1\"/>".into());
-        assert_eq!((e.nombre("gainDb", 0.0), e.nombre("muted", 0.0), e.nombre("pan", 0.25)), (-6.5, 1.0, 0.25));
-        assert_eq!(Etat("<P/>".into()).nombre("gainDb", 3.0), 3.0);
-        assert_eq!(Etat(String::new()).nombre("gainDb", 3.0), 3.0);
+    let Some(i) = internes::de(p).filter(|i| i.dans_le_graphe) else { return c.laisses.push(p.id) };
+    let v = i.valeurs(Etat::de(p).as_ref());
+    let courbes = courbes(c, p.id, i);
+    if let Ok(reglages) = <[f32; 6]>::try_from(&v[..]) {
+        let (avant, apres) = (p.input_trim_db, p.output_trim_db + p.compensation_db);
+        vers.extend((avant != 0.0).then(|| gain(avant)));
+        vers.push(Effet { sorte: Sorte::Compresseur(reglages), courbes });
+        vers.extend((apres != 0.0).then(|| gain(apres)));
+    } else {
+        let muet = f32::from(v[2] != 0.0);
+        vers.push(Effet { sorte: Sorte::Gain([v[0], v[1], muet]), courbes });
     }
 }
