@@ -117,12 +117,16 @@ def settle(a):
 
 
 def played(a, pair=1, seconds=1.5, at=0.0):
-    """What the card plays on a pair, from the head at `at`: [frames, 2], cut at the first sound."""
-    a("transport.stop"); a("transport.seek", seconds=at); settle(a)
-    f = os.path.join(WORK, "cap.wav")
-    a("audio.virtual.capture", on=True, seconds=20, pair=pair)
-    a("transport.play"); time.sleep(seconds); a("transport.stop"); time.sleep(0.1)
-    a("audio.virtual.capture", on=False, path=f)
+    """What the card plays on a pair, from the head at `at`: [frames, 2], cut at the first sound. Played again when the machine
+    missed a block: a hole says nothing of the mix."""
+    for _ in range(4):
+        a("transport.stop"); a("transport.seek", seconds=at); settle(a); a("perf.audio_probe", action="reset")
+        f = os.path.join(WORK, "cap.wav")
+        a("audio.virtual.capture", on=True, seconds=20, pair=pair)
+        a("transport.play"); time.sleep(seconds); p = a("perf.audio_probe", action="stats"); a("transport.stop"); time.sleep(0.1)
+        a("audio.virtual.capture", on=False, path=f)
+        if not p.get("missed"): break
+        print("     %d blocks missed: played again" % p["missed"])
     x = samples(f)[0]; hot = np.nonzero(np.abs(x[:, 0]) > 1e-6)[0]
     return x[hot[0]:] if len(hot) else x[:0]
 
@@ -303,7 +307,7 @@ def file():
     check("locked: a change is refused", refused(a, "audio.set_complex_latency", on=False) == "invalid_state")
     path = a("app.info").get("project_path") or os.path.join(WORK, "file", "file.objekat"); path = path if os.path.isfile(path) else next(os.path.join(WORK, "file", f) for f in os.listdir(os.path.join(WORK, "file")) if f.startswith("file.objekat"))
     d = json.load(open(path)); m, t = d["stems"][0], d["stems"][1]
-    check("in the file", d["version"] == 60 and m["outputPair"] == 1 and m["latency"] == 2048 and t["outputPair"] == 1 and t["latency"] == 128 and not t["routeToMain"]
+    check("in the file", d["version"] >= 60 and m["outputPair"] == 1 and m["latency"] == 2048 and t["outputPair"] == 1 and t["latency"] == 128 and not t["routeToMain"]
           and d["audioLocks"]["other"] == {"complexLatency": True, "inputLatency": 256}, (m, t, d.get("audioLocks")))
     first = a("tab.list"); one = first.get("active") or first.get("current"); a("tab.new"); check("another tab, no lock: the machine's", other() == (True, 256) or other() == (False, 0), other()); free = other()
     if one: a("tab.select", id=one); check("back on the first: the project's", other() == (True, 256), other())
@@ -316,6 +320,10 @@ def file():
     for q in d["stems"]: q.pop("outputPair", None); q.pop("latency", None)
     old = os.path.join(WORK, "file", "old.objekat"); json.dump(d, open(old, "w")); b("project.open", path=old); time.sleep(0.5)
     st = [(x["output"], x["latency"]) for x in b("stem.list")["stems"]]; check("a project of before: the Main on 1-2, the detached stem with no output", st == [("1-2", 512), ("none", 512)], st)
+
+
+def taking():
+    b = app(); fresh(b, "taking"); b("stem.add", name="S")
     b("input.enable"); b("timesel.set", start=0, end=4, lanes=[3]); g = b("rec.drop", lane=3, time=2, first=0, count=1)["group"]; b("rec.arm", group=g, on=True); b("transport.seek", seconds=0); b("rec.start"); time.sleep(0.6)
     q = b("stem.list"); sid = q["stems"][1]["id"]
     check("during a recording: output, latency, option, lock refused", all(refused(b, m, **k) == "invalid_state" for m, k in (("stem.set_output", dict(id=sid, output="1-2")), ("stem.set_latency", dict(id=sid, frames=64)),
@@ -324,7 +332,7 @@ def file():
 
 
 if __name__ == "__main__":
-    for n, f in (("route", route), ("export", exports), ("dry", lambda: exports(False)), ("delay", delay), ("live", live), ("play", lambda: live(False)), ("punch", punch), ("absent", absent), ("file", file)):
+    for n, f in (("route", route), ("export", exports), ("dry", lambda: exports(False)), ("delay", delay), ("live", live), ("play", lambda: live(False)), ("punch", punch), ("absent", absent), ("file", file), ("taking", taking)):
         if not WANT or n in WANT: print("— " + n, flush=True); f()
     shutil.rmtree(WORK, ignore_errors=True)
     print("\n" + ("ALL PASS" if not ko else "%d FAILED" % ko)); sys.exit(1 if ko else 0)

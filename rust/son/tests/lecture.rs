@@ -126,7 +126,8 @@ impl Banc {
     }
 
     fn sur(bloc: usize, paires: usize, complexe: bool, doc: &Document) -> Self {
-        let (l, sortie) = Lecteur::nouveau(Reglage { frequence: SR, bloc, paires, fin: true }, Sons::default(), || {});
+        let (l, sortie) =
+            Lecteur::nouveau(Reglage { frequence: SR, bloc, paires, fin: true }, Sons::default(), Arc::default(), || {});
         let mut b = Self { l, sortie, bloc, canaux: vec![vec![0.0; bloc]; 2 * paires], complexe };
         b.suivre(doc);
         b.finir();

@@ -23,7 +23,9 @@ would look for it. So this scenario is as much about what the virtual card does 
 Settings.xml is backed up first and restored byte for byte at the end (phase D's normal launch
 rewrites it, as any launch of the app does).
 
-    ./scenario_virtual_audio.py /path/to/objekat.app
+    ./scenario_virtual_audio.py /path/to/objekat.app [outputs]
+
+`outputs`: without the inputs nor phase D, whose normal launch opens the real card.
 
 Exit: 0 if every assertion passes, 1 if one fails, 2 on bad usage.
 """
@@ -34,7 +36,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from objekat_cli import ObjekatClient, ObjekatError
 
-if len(sys.argv) != 2:
+OUTPUTS = sys.argv[2:] == ["outputs"]
+if len(sys.argv) != 2 and not OUTPUTS:
     print(__doc__)
     sys.exit(2)
 
@@ -144,14 +147,15 @@ try:
         check("configured latencies 64 / 96", vs["input_latency"] == 64 and vs["output_latency"] == 96, vs)
         check("inputs closed at launch: the card announces no input latency, output = configured + one buffer (352)",
               vs["announced_input_latency"] == 0 and vs["announced_output_latency"] == 96 + 256, vs)
-        c.send("input.enable")                             # open the card's inputs: it now announces them too
-        vs = c.send("audio.virtual.status")
-        check("ANNOUNCED latencies = configured + one buffer (320 / 352), like CoreAudio",
-              vs["announced_input_latency"] == 64 + 256 and vs["announced_output_latency"] == 96 + 256, vs)
-        check("announced in + out = loopback_delay",
-              vs["announced_input_latency"] + vs["announced_output_latency"] == vs["loopback_delay"], vs)
+        if not OUTPUTS:
+            c.send("input.enable")                             # open the card's inputs: it now announces them too
+            vs = c.send("audio.virtual.status")
+            check("ANNOUNCED latencies = configured + one buffer (320 / 352), like CoreAudio",
+                  vs["announced_input_latency"] == 64 + 256 and vs["announced_output_latency"] == 96 + 256, vs)
+            check("announced in + out = loopback_delay",
+                  vs["announced_input_latency"] + vs["announced_output_latency"] == vs["loopback_delay"], vs)
         check("loopback_delay = 2*256 + 64 + 96 = 672", vs["loopback_delay"] == 672, vs["loopback_delay"])
-        check("every input starts on silence", all(s["signal"] == "silence" for s in vs["signals"]), vs["signals"])
+        if not OUTPUTS: check("every input starts on silence", all(s["signal"] == "silence" for s in vs["signals"]), vs["signals"])
 
         # -- the enumeration offers the virtual card and ONLY it ------------------------------
         devs = c.send("audio.devices")
@@ -176,18 +180,19 @@ try:
         c.send("transport.stop")
 
         # -- set_input: validated, and read back --------------------------------------------
-        check("channel out of range refused", refused(c, "audio.virtual.set_input", channel=4, signal="sine") == "bad_params")
-        check("negative channel refused", refused(c, "audio.virtual.set_input", channel=-1, signal="sine") == "bad_params")
-        check("unknown signal refused", refused(c, "audio.virtual.set_input", channel=0, signal="noise") == "bad_params")
-        check("zero frequency refused", refused(c, "audio.virtual.set_input", channel=0, signal="sine", frequency=0) == "bad_params")
-        check("amplitude over 4 refused", refused(c, "audio.virtual.set_input", channel=0, signal="sine", amplitude=9) == "bad_params")
-        check("period under 1 ms refused", refused(c, "audio.virtual.set_input", channel=0, signal="impulse", period=0) == "bad_params")
-        r = c.send("audio.virtual.set_input", {"channel": 2, "signal": "sine", "frequency": 1000, "amplitude": 0.25})
-        s2 = r["signals"][2]
-        check("set_input read back (sine 1 kHz 0.25 on channel 2)",
-              s2["signal"] == "sine" and s2["frequency"] == 1000 and s2["amplitude"] == 0.25, s2)
-        check("the other channels are untouched", all(r["signals"][i]["signal"] == "silence" for i in (0, 1, 3)), r["signals"])
-        c.send("audio.virtual.set_input", {"channel": 2, "signal": "silence"})
+        if not OUTPUTS:
+            check("channel out of range refused", refused(c, "audio.virtual.set_input", channel=4, signal="sine") == "bad_params")
+            check("negative channel refused", refused(c, "audio.virtual.set_input", channel=-1, signal="sine") == "bad_params")
+            check("unknown signal refused", refused(c, "audio.virtual.set_input", channel=0, signal="noise") == "bad_params")
+            check("zero frequency refused", refused(c, "audio.virtual.set_input", channel=0, signal="sine", frequency=0) == "bad_params")
+            check("amplitude over 4 refused", refused(c, "audio.virtual.set_input", channel=0, signal="sine", amplitude=9) == "bad_params")
+            check("period under 1 ms refused", refused(c, "audio.virtual.set_input", channel=0, signal="impulse", period=0) == "bad_params")
+            r = c.send("audio.virtual.set_input", {"channel": 2, "signal": "sine", "frequency": 1000, "amplitude": 0.25})
+            s2 = r["signals"][2]
+            check("set_input read back (sine 1 kHz 0.25 on channel 2)",
+                  s2["signal"] == "sine" and s2["frequency"] == 1000 and s2["amplitude"] == 0.25, s2)
+            check("the other channels are untouched", all(r["signals"][i]["signal"] == "silence" for i in (0, 1, 3)), r["signals"])
+            c.send("audio.virtual.set_input", {"channel": 2, "signal": "silence"})
 
         # -- a rate and a buffer change on the virtual card ---------------------------------
         a = c.send("audio.set_sample_rate", {"hz": 44100})
@@ -200,7 +205,7 @@ try:
         vs3 = c.send("audio.virtual.status")
         check("loopback_delay follows the new block (2*128 + 160 = 416)", vs3["loopback_delay"] == 416, vs3["loopback_delay"])
         check("the announced latencies follow the block too (192 / 224)",
-              vs3["announced_input_latency"] == 64 + 128 and vs3["announced_output_latency"] == 96 + 128, vs3)
+              vs3["announced_input_latency"] == (0 if OUTPUTS else 64 + 128) and vs3["announced_output_latency"] == 96 + 128, vs3)
         c.send("audio.set_buffer_size", {"frames": 256})
         c.send("audio.set_sample_rate", {"hz": 48000})
 
@@ -222,14 +227,14 @@ try:
         check("device is the virtual card", st["device"] == CARD, st["device"])
         check("44100 Hz", st["sample_rate"] == 44100, st["sample_rate"])
         check("128 frames", st["buffer_size"] == 128, st["buffer_size"])
-        c.send("input.enable")
+        if not OUTPUTS: c.send("input.enable")
         vs = c.send("audio.virtual.status")
         check("2 inputs", vs["inputs"] == 2, vs)
         check("latencies 10 / 20", vs["input_latency"] == 10 and vs["output_latency"] == 20, vs)
         check("loopback_delay = 2*128 + 10 + 20 = 286", vs["loopback_delay"] == 286, vs["loopback_delay"])
         check("announced latencies 138 / 148 (sum = loopback_delay)",
-              vs["announced_input_latency"] == 138 and vs["announced_output_latency"] == 148, vs)
-        check("channel 2 does not exist", refused(c, "audio.virtual.set_input", channel=2, signal="sine") == "bad_params")
+              vs["announced_input_latency"] == (0 if OUTPUTS else 138) and vs["announced_output_latency"] == 148, vs)
+        if not OUTPUTS: check("channel 2 does not exist", refused(c, "audio.virtual.set_input", channel=2, signal="sine") == "bad_params")
     stop(proc, SOCK)
     proc = None
 
@@ -250,20 +255,21 @@ try:
         check("the virtual card is dropped (active false)", vs["active"] is False, vs)
         st = c.send("audio.status")
         check("audio.status is not the virtual card", st["device"] != CARD, st["device"])
-        check("set_input is refused", refused(c, "audio.virtual.set_input", channel=0, signal="sine") == "invalid_state")
+        if not OUTPUTS: check("set_input is refused", refused(c, "audio.virtual.set_input", channel=0, signal="sine") == "invalid_state")
     stop(proc, SOCK)
     proc = None
 
     # ════════════════════════════════════════════════════════════════════════════════════════
     section("PHASE D — a normal launch afterwards")
-    proc = launch(SOCK, [])
-    with ObjekatClient(SOCK) as c:
-        st = c.send("audio.status")
-        check("the device is not the virtual card", st["device"] != CARD, st["device"])
-        check("virtual.status says inactive", c.send("audio.virtual.status")["active"] is False)
-        print("  ..   the normal launch opened: %s (%s)" % (st["device"], st["type"]))
-    stop(proc, SOCK)
-    proc = None
+    if not OUTPUTS:
+        proc = launch(SOCK, [])
+        with ObjekatClient(SOCK) as c:
+            st = c.send("audio.status")
+            check("the device is not the virtual card", st["device"] != CARD, st["device"])
+            check("virtual.status says inactive", c.send("audio.virtual.status")["active"] is False)
+            print("  ..   the normal launch opened: %s (%s)" % (st["device"], st["type"]))
+        stop(proc, SOCK)
+        proc = None
     final = settings_bytes()
     check("Settings.xml still never mentions the virtual card",
           final is None or CARD.encode() not in final)

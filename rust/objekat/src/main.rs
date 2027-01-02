@@ -2,6 +2,7 @@
 
 mod arguments;
 mod cables;
+mod cartes;
 mod clavier;
 mod commands;
 mod commentaires;
@@ -21,11 +22,13 @@ mod onglets;
 mod places;
 mod presse;
 mod projet;
+mod reglages;
 mod server;
 mod session;
 mod solo;
 mod stems;
 mod temps;
+mod verrous;
 
 use arguments::Arguments;
 use objekat_api::{Event, Host, Registry};
@@ -69,17 +72,28 @@ fn main() -> ExitCode {
         Err(why) => return refuse(format!("[API] could not start: {why}")),
     };
     session.events = Some(events.clone());
-    let simulated = arguments.flag("virtual-audio") || arguments.value("virtual-audio").is_some();
-    if simulated && !arguments.flag("no-audio") {
-        let wanted = arguments.value("virtual-audio").unwrap_or_default();
-        session.ecoute.simuler(objekat_son::simulee::Reglage::lire(wanted), Some(events.clone()));
-        session.moved_on();
-    }
     session.address = endpoint.path().display().to_string();
-    if let Err(e) = objekat_systeme::on_stop(move || drop(events.send(Event::Stop))) {
+    let stop = events.clone();
+    if let Err(e) = objekat_systeme::on_stop(move || drop(stop.send(Event::Stop))) {
         eprintln!("signals: {e}");
     }
-    objekat_api::run(&mut session, &Registry::new(commands::all()), &inbox);
+    let simulated = arguments.flag("virtual-audio") || arguments.value("virtual-audio").is_some();
+    let drive = move |mut session: Session| {
+        session.moved_on();
+        objekat_api::run(&mut session, &Registry::new(commands::all()), &inbox);
+    };
+    if arguments.flag("no-audio") {
+        drive(session);
+    } else if simulated {
+        session.ecoute.simuler(arguments.value("virtual-audio").unwrap_or_default(), events);
+        drive(session);
+    } else {
+        // Les vraies cartes ont besoin du fil principal : le modèle passe sur un autre.
+        objekat_son::vraies::avec_le_fil_principal(move || {
+            session.ecoute.brancher(&reglages::audio(), events);
+            drive(session);
+        });
+    }
     endpoint.remove_file();
     ExitCode::SUCCESS
 }

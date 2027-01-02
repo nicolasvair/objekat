@@ -96,9 +96,11 @@ impl Host for Session {
 
     fn woken(&mut self) {
         crate::export::finish(self);
+        self.cards_moved();
     }
 
     fn moved_on(&mut self) {
+        self.ecoute.montrer(self.project.doc.audio_locks.as_ref());
         let r = &self.project.reperes;
         self.ecoute.suivre(&self.project.doc, &self.solo, r.boucle.filter(|_| r.en_boucle));
     }
@@ -128,6 +130,14 @@ impl Host for Session {
 }
 
 impl Session {
+    /// Une carte est partie, revenue, ou a changé : la lecture suit, et le lecteur neuf reçoit le projet.
+    pub fn cards_moved(&mut self) {
+        if let Some(lost) = self.ecoute.bouge() {
+            self.notify(Text::CardLostTitle, say(self.language, Text::CardLostInfo, &[&lost]));
+        }
+        self.moved_on();
+    }
+
     /// La lecture s'arrête, et le solo avec elle.
     pub fn leaves_project(&mut self) {
         self.ecoute.arreter();

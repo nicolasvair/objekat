@@ -1,4 +1,4 @@
-//! Compile la part de JUCE qui lit et écrit les fichiers son (L3-2), et les tables de sinc.
+//! Compile la part de JUCE des fichiers son et des cartes (L3-2), et les tables de sinc.
 use std::path::Path;
 
 fn main() {
@@ -14,6 +14,7 @@ fn main() {
         ("JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED", "1"),
         ("JUCE_STANDALONE_APPLICATION", "1"),
         ("JUCE_USE_CURL", "0"),
+        ("JUCE_DIRECTSOUND", "0"),
         ("JUCE_WEB_BROWSER", "0"),
         ("JUCE_USE_MP3AUDIOFORMAT", "1"),
         ("NDEBUG", "1"),
@@ -25,10 +26,10 @@ fn main() {
     } else {
         c.flag("-ffp-contract=off");
     }
-    for module in ["juce_core", "juce_audio_basics", "juce_audio_formats"] {
+    for module in ["juce_core", "juce_events", "juce_audio_basics", "juce_audio_formats", "juce_audio_devices"] {
         c.file(modules.join(module).join(format!("{module}.{}", if mac { "mm" } else { "cpp" })));
     }
-    c.file(modules.join("juce_core/juce_core_CompilationTime.cpp")).file("hote/fichiers.cpp");
+    c.file(modules.join("juce_core/juce_core_CompilationTime.cpp")).file("hote/fichiers.cpp").file("hote/cartes.cpp");
     c.compile("hote");
 
     cc::Build::new().include(sinc).file("hote/sinc.c").warnings(false).compile("sinc");
@@ -41,8 +42,8 @@ fn main() {
     };
     cadres.iter().for_each(|f| println!("cargo:rustc-link-lib=framework={f}"));
     let autres: &[&str] = match systeme.as_str() {
-        "linux" => &["dl", "pthread", "rt"],
-        "windows" => &["ole32", "shell32"],
+        "linux" => &["asound", "dl", "pthread", "rt"],
+        "windows" => &["ole32", "oleaut32", "shell32", "user32", "winmm", "avrt"],
         _ => &[],
     };
     autres.iter().for_each(|l| println!("cargo:rustc-link-lib={l}"));

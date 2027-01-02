@@ -109,6 +109,29 @@ Plusieurs de ces scénarios calculent avec numpy : la CI l'installera, pour les 
 
 ## 8. Résultats
 
+### Étape E, 2 janvier 2027
+
+| Quoi | Résultat |
+|---|---|
+| Vraie carte, Mac (`tools/portage/essai_vraie_carte.py`, sous `audio_state_guard.py`) | cinq cartes, blocs de 64 à 1 024, 44,1 et 96 kHz : la lecture reprend à sa place et avance à l'heure ; tout est rendu comme avant |
+| Carte réellement retirée, puis revenue (une carte groupée, créée puis enlevée) | sans verrou, une autre prend la suite ; verrouillée, la lecture s'arrête, la carte est attendue, puis reprise |
+| Fréquence changée par une autre application | suivie, la lecture continue |
+| Verrous du projet (M-AUD-08, 09, 12) | `audio_locks` vert : fichier, onglets, carte absente, gestes au hasard |
+| Surcharge, pastille, carte qui refuse (S-AUD-06, I-AUD-08) | `output_cards`, nouveau, vert sur les deux apps |
+| Lancement jusqu'à la première réponse, carte ouverte | 125 ms environ ; au repos, carte ouverte, 0,3 % d'un cœur |
+| Poids de l'exécutable | 6,8 Mo |
+| Scénarios ajoutés à la CI (Mac, Linux) | `audio_locks`, `output_cards`, `virtual_audio outputs`, `complex_latency absent file` |
+
+Avec de vraies cartes, le fil principal est à JUCE et le modèle passe sur un autre ; avec une carte simulée ou `--no-audio`, rien ne change.
+
+À savoir :
+- les choix du menu audio se lisent au lancement (`reglages.json`, dossier de l'app) ; les écrire vient avec le menu, au lot 5. Un script n'y écrit jamais ;
+- sous Linux, compiler demande `libasound2-dev`, et ALSA ne prévient pas d'un débranchement ;
+- le sursis d'un casque Bluetooth et `audio.virtual.set_input` viennent avec les entrées, au lot 8 ;
+- jamais essayé : une vraie carte sous Windows et Linux, et un câble débranché à la main. À faire à l'écoute.
+
+Deux essais étaient trop stricts pour une machine lente : `transport_loop_ableton` refusait un retour de boucle lu en retard, `complex_latency` comparait un son où la machine avait manqué un bloc (il le rejoue maintenant, et le dit).
+
 ### Étape D, 2 janvier 2027
 
 | Quoi | Résultat |

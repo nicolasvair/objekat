@@ -27,6 +27,7 @@ jobs:
       - name: JUCE, et de quoi faire tourner les scénarios
         run: |
           git submodule update --init --depth 1 JUCE
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -q && sudo apt-get install -qy libasound2-dev; fi
           python3 -m venv "$RUNNER_TEMP/py"; bin="$RUNNER_TEMP/py/bin"; [ -d "$bin" ] || bin="$RUNNER_TEMP/py/Scripts"
           "$bin/python" -m pip install -q numpy scipy imageio-ffmpeg
           "$bin/python" -c "import imageio_ffmpeg, shutil, sys; f = imageio_ffmpeg.get_ffmpeg_exe(); shutil.copy(f, sys.argv[1] + '/ffmpeg' + ('.exe' if f.endswith('.exe') else ''))" "$bin"

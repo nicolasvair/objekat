@@ -182,6 +182,7 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(groupes::all());
     all.extend(temps::all());
     all.extend(ecoute::all());
+    all.extend(crate::cartes::all());
     all.extend(crate::solo::all());
     all.extend(crate::etages::all());
     all.extend(lacher::all());
@@ -214,7 +215,7 @@ fn info(s: &mut Session, _: &Registry<Session>, _: &Params) -> Answer {
         "object_count": montre::lignes(&s.project.doc).len(),
     });
     let sound = s.ecoute.etat_de_la_carte();
-    answer.as_object_mut().unwrap().extend(sound);
+    answer.as_object_mut().unwrap().extend(sound.as_object().cloned().unwrap_or_default());
     done(answer)
 }
 

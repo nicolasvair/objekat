@@ -68,11 +68,41 @@ pub enum Text {
     ExportMissingInfo,
     ExportFolderTitle,
     ExportFolderInfo,
+    CardAbsent,
+    CardStopped,
+    NoCard,
+    NothingToLock,
+    PlayRefused,
+    CardLostTitle,
+    CardLostInfo,
 }
 
 /// Le texte, ses `%1`, `%2`… remplacés.
 pub fn say(language: &str, text: Text, values: &[&str]) -> String {
     let [fr, en, es] = match text {
+        Text::CardAbsent => [
+            "%1 — absente, le projet l’attend",
+            "%1 — not there, the project waits for it",
+            "%1 — ausente, el proyecto la espera",
+        ],
+        Text::CardStopped => ["arrêtée", "stopped", "detenida"],
+        Text::NoCard => ["Aucune carte son", "No audio device", "Ninguna tarjeta de sonido"],
+        Text::NothingToLock => [
+            "Aucune carte son n’est ouverte : rien à verrouiller.",
+            "No audio device is open: nothing to lock.",
+            "No hay ninguna tarjeta de sonido abierta: nada que bloquear.",
+        ],
+        Text::PlayRefused => [
+            "La carte verrouillée au projet, « %1 », n’est pas là. Branchez-la, ou déverrouillez-la dans le menu audio.",
+            "The card locked to the project, “%1”, is not there. Plug it in, or unlock it in the audio menu.",
+            "La tarjeta bloqueada en el proyecto, «%1», no está. Conéctala o desbloquéala en el menú de audio.",
+        ],
+        Text::CardLostTitle => ["La carte son a disparu", "The audio device is gone", "La tarjeta de sonido ha desaparecido"],
+        Text::CardLostInfo => [
+            "« %1 » est verrouillée au projet : la lecture s’est arrêtée, et aucune autre carte n’est prise. Elle sera reprise dès son retour.",
+            "“%1” is locked to the project: playback has stopped, and no other card is taken. It is taken again as soon as it is back.",
+            "«%1» está bloqueada en el proyecto: la reproducción se ha detenido y no se usa ninguna otra tarjeta. Se retoma en cuanto vuelve.",
+        ],
         Text::ExportName => ["Export", "Export", "Exportación"],
         Text::ExportReplaceTitle => ["« %1 » existe déjà", "“%1” already exists", "«%1» ya existe"],
         Text::ExportReplaceInfo => [

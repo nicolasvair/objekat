@@ -1,22 +1,26 @@
 //! Entendre le projet montré : le transport, et la carte. Noms, textes et réponses sont ceux de l'app Swift.
-//! Les vraies cartes viennent à l'étape E du lot 3 : sans carte simulée, le transport avance comme un texte qu'on lit sans voix.
+//! Sans carte, le transport avance comme un texte qu'on lit sans voix. Les choisir et les perdre : `cartes.rs`.
 
+use crate::cartes::{Garde, libre};
 use crate::commands::{Answer, done};
 use crate::gestes::mauvais;
+use crate::language::{Text, say};
 use crate::objets::impossible;
 use crate::session::Session;
+use crate::verrous::{self, Autre};
 use objekat_api::{Code, Command, Error, Event, Param, Params, Registry, Undo};
 use objekat_edition::bus::{self, Sortie};
 use objekat_edition::solo::{self, Solo};
 use objekat_edition::{Boucle, routes};
 use objekat_modele::objet::Genre;
 use objekat_modele::{Document, Id};
+use objekat_son::cartes::{Carte, Fiche, Machine};
 use objekat_son::fichiers::{Ecrivain, Format};
-use objekat_son::lecture::{Lecteur, Reglage, latence_jouee};
+use objekat_son::lecture::{Charge, Lecteur, latence_jouee};
 use objekat_son::plan::{Contexte, Nom, Plan};
-use objekat_son::simulee::{self, Carte};
+use objekat_son::simulee::Simulees;
 use objekat_son::sons::Sons;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -25,34 +29,35 @@ use std::sync::mpsc::Sender;
 type R = Registry<Session>;
 
 /// La carte, et ce qui la nourrit. Elle part la première : plus personne n'appelle le lecteur quand il s'en va.
-struct Ouverte {
-    carte: Carte,
-    lecteur: Lecteur,
+pub struct Ouverte {
+    pub carte: Box<dyn Carte>,
+    /// Telle qu'elle s'est ouverte.
+    pub fiche: Fiche,
+    pub lecteur: Lecteur,
 }
 
 /// Une lecture pour toute l'app : celle de l'onglet montré.
 #[derive(Default)]
 pub struct Ecoute {
-    sons: Sons,
-    ouverte: Option<Ouverte>,
-    simulee: Option<simulee::Reglage>,
-    joue: bool,
+    pub sons: Sons,
+    /// Aucune : `--no-audio`.
+    pub machine: Option<Box<dyn Machine>>,
+    /// La même, quand elle est simulée.
+    pub simulee: Option<Simulees>,
+    pub ouverte: Option<Ouverte>,
+    pub garde: Garde,
+    pub charge: Arc<Charge>,
+    /// Où dire que quelque chose s'est passé sur un autre fil.
+    pub reveil: Option<Sender<Event>>,
+    pub joue: bool,
     /// Où la tête a été mise, quand aucune carte ne la fait avancer.
-    tete: f64,
+    pub tete: f64,
     /// Où la lecture s'est mise en pause.
     pause: Option<f64>,
     /// Le projet que le lecteur a reçu, avec « Latence complexe » ou sans, et la boucle.
-    donne: Option<(Document, Solo, bool)>,
-    boucle: Boucle,
-    autre: Autre,
-}
-
-/// La catégorie « Autre » du menu audio : celle de la machine, tant que le projet ne la verrouille pas (M-AUD-12).
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Autre {
-    complexe: bool,
-    /// Celle de ce qui s'écoute en direct ; 0 : celle de la carte. Sans effet avant les entrées (lot 8).
-    entrees: i64,
+    pub donne: Option<(Document, Solo, bool)>,
+    pub boucle: Boucle,
+    pub autre: Autre,
 }
 
 /// Le document tel qu'on l'entend : un solo est posé sur la copie, jamais dans le projet.
@@ -75,15 +80,6 @@ fn meme_son(a: &Document, b: &Document) -> bool {
 }
 
 impl Ecoute {
-    /// Ouvre la carte simulée. `reveil` : où dire que le dernier geste s'entend.
-    pub fn simuler(&mut self, reglage: simulee::Reglage, reveil: Option<Sender<Event>>) {
-        let voulu = Reglage { frequence: reglage.frequence, bloc: reglage.bloc, paires: reglage.sorties.div_ceil(2), fin: false };
-        let averti = move || _ = reveil.as_ref().map(|e| e.send(Event::Woken));
-        let (lecteur, sortie) = Lecteur::nouveau(voulu, self.sons.clone(), averti);
-        self.simulee = Some(reglage.clone());
-        self.ouverte = Some(Ouverte { carte: Carte::ouvrir(reglage, sortie), lecteur });
-    }
-
     /// Le dernier état du projet s'entend.
     pub fn a_jour(&self) -> bool {
         self.ouverte.as_ref().is_none_or(|o| o.lecteur.a_jour())
@@ -113,7 +109,7 @@ impl Ecoute {
         }
     }
 
-    fn position(&self) -> f64 {
+    pub fn position(&self) -> f64 {
         self.ouverte.as_ref().map_or(self.tete, |o| o.lecteur.position())
     }
 
@@ -165,7 +161,7 @@ impl Ecoute {
     /// La carte n'a pas la paire choisie (S-AUD-09). Sans carte, rien ne manque.
     pub fn paire_absente(&self, sortie: Sortie) -> bool {
         let Sortie::Paire(k) = sortie else { return false };
-        k > 0 && self.ouverte.as_ref().is_some_and(|o| k >= (o.carte.reglage.sorties / 2) as i64)
+        k > 0 && self.ouverte.as_ref().is_some_and(|o| k >= (o.fiche.sorties / 2) as i64)
     }
 
     /// Ce que devient une latence choisie, jamais moins que celle de la carte (M-AUD-13).
@@ -177,14 +173,6 @@ impl Ecoute {
     pub fn niveau(&self, bus: Id) -> f64 {
         let crete = self.ouverte.as_ref().map_or(0.0, |o| o.lecteur.crete(bus));
         ((20.0 * f64::from(crete).log10() + 60.0) / 60.0).clamp(0.0, 1.0)
-    }
-
-    /// Ce que `app.info` dit du son.
-    pub fn etat_de_la_carte(&self) -> Map<String, Value> {
-        let r = self.ouverte.as_ref().map(|o| &o.carte.reglage);
-        let etat = json!({"engine_ready": true, "playing": self.joue, "sample_rate": r.map_or(0.0, |r| r.frequence),
-            "buffer_size": r.map_or(0, |r| r.bloc), "output_device": r.map(|_| "OBJ Virtual"), "audio_running": r.is_some()});
-        etat.as_object().cloned().unwrap_or_default()
     }
 
     /// L'état de la boucle chez le lecteur, pour les essais.
@@ -334,6 +322,10 @@ fn jouer(s: &mut Session, _: &R, p: &Params) -> Answer {
     if let Some(t) = p.opt_num("seconds")? {
         mener(s, t);
     }
+    // La carte verrouillée au projet n'est pas là : rien ne joue, et on dit pourquoi (M-AUD-08).
+    if let Some(nom) = &s.ecoute.garde.attendue {
+        return Err(impossible(&say(s.language, Text::PlayRefused, &[nom])));
+    }
     let (t, voulue) = (s.project.reperes.curseur, voulue(s));
     s.ecoute.partir(t, voulue);
     done(json!({"playing": true, "position": t}))
@@ -441,7 +433,7 @@ fn sonder(s: &mut Session, _: &R, p: &Params) -> Answer {
 }
 
 fn latence_complexe(s: &mut Session, _: &R, p: &Params) -> Answer {
-    let mut a = s.ecoute.autre;
+    let mut a = s.ecoute.autre.clone();
     a.complexe = p.opt_bool("on")?.unwrap_or(a.complexe);
     if let Some(n) = p.opt_int("input_latency")? {
         if !bus::est_une_latence(n) {
@@ -449,16 +441,19 @@ fn latence_complexe(s: &mut Session, _: &R, p: &Params) -> Answer {
         }
         a.entrees = n;
     }
-    s.ecoute.autre = a;
-    let jouee = s.ecoute.latence_jouee(if a.complexe { a.entrees } else { 0 });
-    done(
-        json!({"complex_latency": a.complexe, "input_latency": a.entrees, "input_latency_played": jouee, "isolation": "off", "isolated": []}),
-    )
+    if a != s.ecoute.autre {
+        libre(s, verrous::Reglage::Autre)?;
+        s.ecoute.autre = a.clone();
+    }
+    let mut reponse = a.dire();
+    reponse["input_latency_played"] = s.ecoute.latence_jouee(if a.complexe { a.entrees } else { 0 }).into();
+    done(reponse)
 }
 
 fn paires(s: &mut Session, _: &R, _: &Params) -> Answer {
-    let n = s.ecoute.ouverte.as_ref().map_or(0, |o| o.carte.reglage.sorties / 2);
-    let la = |k: usize| json!({"pair": Sortie::Paire(k as i64).mot(), "names": [format!("Out {}", 2 * k + 1), format!("Out {}", 2 * k + 2)], "present": true});
+    let canaux = s.ecoute.ouverte.as_ref().map_or(&[][..], |o| &o.fiche.canaux);
+    let n = s.ecoute.ouverte.as_ref().map_or(0, |o| o.fiche.sorties / 2);
+    let la = |k: usize| json!({"pair": Sortie::Paire(k as i64).mot(), "names": canaux.get(2 * k..2 * k + 2), "present": true});
     let sorties = s.project.doc.stems.iter().enumerate().map(|(i, b)| Sortie::de(b, i == 0));
     let absentes: BTreeSet<i64> = sorties
         .filter(|q| s.ecoute.paire_absente(*q))
@@ -468,33 +463,35 @@ fn paires(s: &mut Session, _: &R, _: &Params) -> Answer {
     done(json!({"pairs": (0..n).map(la).chain(absentes).collect::<Vec<_>>(), "open": n}))
 }
 
-fn etat_simule(s: &Session) -> Value {
-    let Some(r) = &s.ecoute.simulee else { return json!({"active": false}) };
+pub fn etat_simule(s: &Session) -> Value {
+    let Some(r) = s.ecoute.simulee.as_ref().map(Simulees::reglage) else { return json!({"active": false}) };
+    // Comme une vraie, la carte annonce un bloc de plus que ce qu'elle retient.
+    let (frequence, bloc) = s.ecoute.ouverte.as_ref().map_or((r.frequence, r.bloc), |o| (o.fiche.frequence, o.fiche.bloc));
     json!({"active": true, "open": s.ecoute.ouverte.is_some(), "inputs": r.entrees, "outputs": r.sorties,
-        "second_card_inputs": r.entrees2, "sample_rate": r.frequence, "block_size": r.bloc, "input_latency": r.latence_entree,
+        "second_card_inputs": r.entrees2, "sample_rate": frequence, "block_size": bloc, "input_latency": r.latence_entree,
         "output_latency": r.latence_sortie, "split_inputs": r.entrees_a_part, "hfp": r.hfp,
-        "announced_input_latency": r.latence_entree + r.bloc, "announced_output_latency": r.latence_sortie + r.bloc,
-        "loopback_delay": r.aller_retour()})
+        "announced_input_latency": 0, "announced_output_latency": r.latence_sortie + bloc,
+        "loopback_delay": 2 * bloc + r.latence_entree + r.latence_sortie})
 }
 
 fn capturer(s: &mut Session, _: &R, p: &Params) -> Answer {
     let commencer = p.bool("on")?;
     let chemin = if commencer { None } else { Some(p.str("path")?) };
-    if s.ecoute.simulee.is_none() {
+    let Some(salle) = &s.ecoute.simulee else {
         return Err(impossible("the virtual card is not active (launch with --virtual-audio)"));
-    }
-    let carte = &ouverte(s)?.carte;
+    };
+    let frequence = ouverte(s)?.fiche.frequence;
     match chemin {
         None => {
             let paire = p.opt_int("pair")?.unwrap_or(1).max(1) as usize - 1;
-            if !carte.capturer(paire, p.opt_num("seconds")?.unwrap_or(30.0).clamp(1.0, 120.0)) {
+            if !salle.capturer(paire, p.opt_num("seconds")?.unwrap_or(30.0).clamp(1.0, 120.0)) {
                 return Err(impossible("already capturing"));
             }
         }
         Some(chemin) => {
-            let [mut g, mut d] = carte.relire().ok_or_else(|| impossible("nothing is being captured"))?;
+            let [mut g, mut d] = salle.relire().ok_or_else(|| impossible("nothing is being captured"))?;
             let _ = std::fs::remove_file(chemin);
-            let fichier = Ecrivain::ouvrir(Path::new(chemin), Format::Wav, carte.reglage.frequence, 32, 0);
+            let fichier = Ecrivain::ouvrir(Path::new(chemin), Format::Wav, frequence, 32, 0);
             if !fichier.is_some_and(|mut f| f.ecrire(&mut g, &mut d)) {
                 return Err(impossible("the file cannot be written"));
             }

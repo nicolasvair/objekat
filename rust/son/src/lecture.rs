@@ -75,6 +75,31 @@ struct Partage {
     blocs: AtomicU64,
     retards: AtomicU64,
     travers: AtomicU64,
+    charge: Arc<Charge>,
+}
+
+/// La machine suit-elle ? Au-delà de la limite, le son est coupé le temps d'un bloc (S-AUD-06). La même d'une carte à l'autre.
+pub struct Charge {
+    /// La part d'un bloc que le fil de la carte peut prendre, en f64.
+    limite: AtomicU64,
+    coupes: AtomicU64,
+}
+
+impl Default for Charge {
+    fn default() -> Self {
+        Self { limite: AtomicU64::new(0.98f64.to_bits()), coupes: AtomicU64::new(0) }
+    }
+}
+
+impl Charge {
+    pub fn limiter(&self, part: f64) {
+        self.limite.store(part.to_bits(), Relaxed);
+    }
+
+    /// Les blocs coupés depuis le lancement.
+    pub fn coupes(&self) -> u64 {
+        self.coupes.load(Relaxed)
+    }
 }
 
 impl Partage {
@@ -108,7 +133,12 @@ pub struct Lecteur {
 impl Lecteur {
     /// Le lecteur, et ce que la carte doit appeler.
     /// `averti` : le dernier état donné s'entend.
-    pub fn nouveau(reglage: Reglage, sons: Sons, averti: impl Fn() + Send + Sync + 'static) -> (Self, Sortie) {
+    pub fn nouveau(
+        reglage: Reglage,
+        sons: Sons,
+        charge: Arc<Charge>,
+        averti: impl Fn() + Send + Sync + 'static,
+    ) -> (Self, Sortie) {
         let bloc = (1..).map(|k| reglage.bloc / k).find(|b| *b <= BLOC_MAXIMAL && reglage.bloc.is_multiple_of(*b));
         let bloc = bloc.expect("un bloc d'une image convient toujours");
         let bloc_de_seance = if bloc >= BLOC_DE_SEANCE { bloc } else { BLOC_DE_SEANCE.div_ceil(bloc) * bloc };
@@ -139,6 +169,7 @@ impl Lecteur {
             blocs: AtomicU64::new(0),
             retards: AtomicU64::new(0),
             travers: AtomicU64::new(0),
+            charge,
         });
         let lancer = |nom: &str, f: Box<dyn FnOnce() + Send>| {
             std::thread::Builder::new().name(nom.into()).spawn(f).expect("le système donne un fil")
@@ -155,6 +186,7 @@ impl Lecteur {
             frequence: reglage.frequence,
             entre: false,
             dernier: None,
+            usage: 0.0,
         };
         let moi = Self {
             p,
@@ -222,6 +254,17 @@ impl Lecteur {
             self.voulu = self.tete();
             self.joue = false;
             self.poster(Geste::Arreter);
+        }
+    }
+
+    /// S'arrête, et rend la main quand plus rien ne s'entend : la carte peut partir sans claquer. Un peu plus si elle ne répond plus.
+    pub fn se_taire(&mut self) {
+        let fin = Instant::now() + Duration::from_millis(300);
+        self.arreter();
+        let (p, reste) = (&self.p, self.images(0.01));
+        let tu = || p.faits.load(Acquire) == self.postes && p.echange.maintenant.load(Acquire) >= p.atterri.load(Relaxed) + reste;
+        while !tu() && Instant::now() < fin {
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -444,6 +487,8 @@ pub struct Sortie {
     frequence: f64,
     entre: bool,
     dernier: Option<Instant>,
+    /// La part d'un bloc que prend celui-ci, lissée.
+    usage: f64,
 }
 
 impl Sortie {
@@ -471,6 +516,11 @@ impl Sortie {
         if !juste {
             return silence(0);
         }
+        if self.usage > f64::from_bits(p.charge.limite.load(Relaxed)) {
+            p.charge.coupes.fetch_add(1, Relaxed);
+            self.usage = (self.usage * 0.99).min(0.9); // le suivant est essayé
+            return silence(0);
+        }
         canaux[m..].iter().for_each(|c| unsafe { c.write_bytes(0, n) });
         let mut la = [std::ptr::null_mut(); CANAUX];
         for k in (0..n).step_by(self.bloc) {
@@ -484,6 +534,8 @@ impl Sortie {
                 self.seance.unpark();
             }
         }
+        let part = debut.elapsed().as_secs_f64() * self.frequence / n as f64;
+        self.usage += 0.2 * (part - self.usage);
     }
 
     /// Hors du temps, pour les essais : attend que la séance ait fini tout ce qu'elle peut faire d'ici au prochain bloc. Faux : rien n'est

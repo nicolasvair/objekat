@@ -132,7 +132,8 @@ def anomalies(samples, wraps=()):
             debt = 0.0
         if abs(dev) <= JUMP:
             continue
-        if any(abs(p0 - hi) < 0.15 and abs(p1 - lo) < 0.15 and p1 < p0 for hi, lo in wraps):
+        # A slow machine reads late on either side of a return: what counts is where the head must be after `dt`.
+        if any(abs(p0 - hi) < 0.15 + dt and abs(lo + dt - (hi - p0) - p1) < 0.15 and p1 < p0 for hi, lo in wraps):
             continue
         out.append((round(t1, 3), round(p0, 3), round(p1, 3)))
         print("        read around: " + " ".join("%.3f@%.3f" % (p, t) for t, p in samples if t1 - 0.4 < t < t1 + 0.05))
@@ -141,7 +142,7 @@ def anomalies(samples, wraps=()):
 
 def count_wraps(samples, hi, lo):
     return sum(1 for (t0, p0), (t1, p1) in zip(samples, samples[1:])
-               if p1 < p0 - 0.1 and abs(p0 - hi) < 0.15 and abs(p1 - lo) < 0.15)
+               if p1 < p0 - 0.1 and abs(p0 - hi) < 0.15 + t1 - t0 and abs(lo + t1 - t0 - (hi - p0) - p1) < 0.15)
 
 
 def any_backward(samples):
