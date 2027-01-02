@@ -33,7 +33,7 @@ use wait::{now_ticks, relax, Waiter};
 
 /// Ce que prend l'app Rust, qui compile ce moteur comme une bibliothèque (rust/moteur). L'app Swift passe par les symboles C (objproto.h).
 pub mod api {
-    pub use crate::auto::{OPCurve, OPPoint, OPTick};
+    pub use crate::auto::{op_curve_value, OPCurve, OPPoint, OPTick};
     pub use crate::clip::{op_warp_source, OPKnot};
     pub use crate::disk::{op_stream_create, op_stream_failed, op_stream_release};
     pub use crate::disk::op_stream_stats;

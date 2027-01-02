@@ -3,12 +3,15 @@
 //! jamais ses plugins.
 
 use crate::fil;
-use crate::instance::{Demande, ETAT, Instance, Lu, REGLE};
+use crate::hote::FicheDePlugin;
+use crate::instance::{self, Demande, ETAT, FORME, Instance, Lu, Ouverte, REGLE};
+use crate::plan::Instances;
 use objekat_modele::etat::Etat;
 use objekat_modele::internes;
 use objekat_modele::json::Brut;
 use objekat_modele::objet::Plugin;
 use objekat_modele::{Document, Id};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -19,6 +22,9 @@ pub const RESERVE: Duration = Duration::from_secs(20);
 
 struct Tenu {
     quoi: Arc<Instance>,
+    /// Ce qu'elle dit d'elle-même : relue quand sa latence change.
+    fiche: FicheDePlugin,
+    forme: bool,
     format: String,
     identifiant: String,
     /// L'état que le document et l'instance ont en commun.
@@ -39,6 +45,14 @@ impl Tenu {
         let n = self.quoi.nouvelles();
         self.sale |= n & ETAT != 0;
         self.main |= n & REGLE != 0;
+        self.forme |= n & FORME != 0;
+    }
+
+    /// Vrai si sa latence, sa largeur ou sa queue ne sont plus les mêmes.
+    fn relire(&mut self) -> bool {
+        self.forme = false;
+        let avant = std::mem::replace(&mut self.fiche, self.quoi.fiche());
+        avant != self.fiche
     }
 }
 
@@ -47,7 +61,7 @@ struct Ouvert {
     demande: Demande,
     /// Ce qu'on lui a donné.
     etat: Option<Brut>,
-    resultat: Result<(Instance, Etat), String>,
+    resultat: Result<(Instance, FicheDePlugin, Etat), String>,
 }
 
 pub struct Registre {
@@ -64,7 +78,12 @@ pub struct Registre {
     bloc: usize,
     boite: (Sender<Ouvert>, Receiver<Ouvert>),
     reveil: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Ce que la lecture joue, tant que rien n'a changé.
+    jouees: Option<Arc<Jouees>>,
 }
+
+/// Les instances ouvertes, telles que la lecture les prend.
+pub type Jouees = HashMap<Id, Ouverte>;
 
 impl Default for Registre {
     fn default() -> Self {
@@ -79,6 +98,7 @@ impl Default for Registre {
             bloc: 512,
             boite: channel(),
             reveil: None,
+            jouees: None,
         }
     }
 }
@@ -90,7 +110,9 @@ fn externe(p: &Plugin) -> bool {
 impl Registre {
     /// `f` : quelque chose s'est ouvert ou doit se fermer. Appelé d'un autre fil ; y répondre par [`Self::avancer`].
     pub fn prevenir(&mut self, f: impl Fn() + Send + Sync + 'static) {
-        self.reveil = Some(Arc::new(f));
+        let f: Arc<dyn Fn() + Send + Sync> = Arc::new(f);
+        instance::ecouter_les_formes(f.clone());
+        self.reveil = Some(f);
     }
 
     /// À quoi jouer. Plus personne ne joue les instances à cet instant.
@@ -99,8 +121,12 @@ impl Registre {
             return;
         }
         (self.frequence, self.bloc) = (frequence, bloc);
-        let reserve = self.reserve.iter().map(|(_, _, t)| t);
-        self.tenus.values().chain(reserve).for_each(|t| t.quoi.preparer(frequence, bloc));
+        let reserve = self.reserve.iter_mut().map(|(_, _, t)| t);
+        for t in self.tenus.values_mut().chain(reserve) {
+            t.quoi.preparer(frequence, bloc);
+            t.relire();
+        }
+        self.jouees = None;
         self.attente.iter_mut().for_each(|(_, d, _)| (d.frequence, d.bloc) = (frequence, bloc));
     }
 
@@ -109,6 +135,7 @@ impl Registre {
     pub fn suivre(&mut self, doc: &Document) {
         crate::instance::tempo(doc.carte().points()[0].bpm);
         self.redemander = false;
+        let mut formes = false;
         let mut voulus: HashSet<Id> = HashSet::new();
         let mut neufs: Vec<(&Plugin, bool)> = vec![];
         doc.parcourir_les_plugins(&mut |p, instrument| {
@@ -128,10 +155,14 @@ impl Registre {
                         None => _ = Etat::de(p).map(|e| t.quoi.reprendre(&e)),
                     }
                     t.quoi.nouvelles();
+                    formes |= t.relire();
                 }
             }
         });
         let partis: Vec<Id> = self.tenus.keys().filter(|id| !voulus.contains(id)).copied().collect();
+        if formes || !partis.is_empty() {
+            self.jouees = None;
+        }
         let fin = Instant::now() + RESERVE;
         let externes = partis.iter().filter_map(|id| Some((fin, *id, self.tenus.remove(id)?)));
         let avant = self.reserve.len();
@@ -170,7 +201,9 @@ impl Registre {
                 let _ = Etat::de(p).map(|e| t.quoi.reprendre(&e));
                 t.etat = etat;
             }
+            t.forme = true;
             self.tenus.insert(p.id, t);
+            self.jouees = None;
             return;
         }
         let demande = Demande {
@@ -188,7 +221,10 @@ impl Registre {
 
     fn tenir(&mut self, id: Id, p: &Plugin, quoi: Arc<Instance>, etat: Option<Brut>) {
         let (format, identifiant) = (p.format_name.clone(), p.identifier.clone());
-        self.tenus.insert(id, Tenu { quoi, format, identifiant, etat, sale: false, main: false, neuf: None });
+        let fiche = quoi.fiche();
+        self.tenus
+            .insert(id, Tenu { quoi, fiche, forme: false, format, identifiant, etat, sale: false, main: false, neuf: None });
+        self.jouees = None;
     }
 
     /// Range ce qui s'est ouvert, ouvre le suivant, ferme ce qui a assez attendu.
@@ -199,6 +235,12 @@ impl Registre {
             }
             if self.en_cours.is_some() || !self.lancer() {
                 break;
+            }
+        }
+        for t in self.tenus.values_mut().filter(|t| t.quoi.interne.is_none()) {
+            t.ecouter();
+            if t.forme && t.relire() {
+                self.jouees = None;
             }
         }
         let ici = Instant::now();
@@ -222,7 +264,8 @@ impl Registre {
         fil::poster(move || {
             let resultat = Instance::externe(&demande).map(|(i, e)| {
                 i.nouvelles(); // ce qu'il dit en s'ouvrant n'est un geste de personne
-                (i, e)
+                let fiche = i.fiche();
+                (i, fiche, e)
             });
             let _ = vers.send(Ouvert { id, demande, etat, resultat });
             reveil.iter().for_each(|f| f());
@@ -235,14 +278,17 @@ impl Registre {
         match o.resultat {
             Err(pourquoi) if attendu => _ = self.absents.insert(o.id, pourquoi),
             Err(_) => {}
-            Ok((i, e)) if attendu => {
+            Ok((i, mut fiche, e)) if attendu => {
                 let quoi = Arc::new(i);
                 let Demande { format, identifiant, frequence, bloc, .. } = o.demande;
                 if (frequence, bloc) != (self.frequence, self.bloc) {
                     quoi.preparer(self.frequence, self.bloc);
+                    fiche = quoi.fiche();
                 }
                 let (sale, neuf) = (o.etat.is_none(), o.etat.is_none().then_some(e));
-                self.tenus.insert(o.id, Tenu { quoi, format, identifiant, etat: o.etat, sale, main: false, neuf });
+                let t = Tenu { quoi, fiche, forme: false, format, identifiant, etat: o.etat, sale, main: false, neuf };
+                self.tenus.insert(o.id, t);
+                self.jouees = None;
             }
             Ok(_) => {} // plus personne ne le veut
         }
@@ -287,6 +333,12 @@ impl Registre {
         self.tenus.get(&id).map(|t| &t.quoi)
     }
 
+    /// Ce que la lecture peut jouer. La même adresse tant que rien ne s'est ouvert, fermé, ni n'a changé de latence.
+    pub fn jouees(&mut self) -> Arc<Jouees> {
+        let un = |(id, t): (&Id, &Tenu)| (*id, Ouverte { quoi: t.quoi.clone(), fiche: t.fiche });
+        self.jouees.get_or_insert_with(|| Arc::new(self.tenus.iter().map(un).collect())).clone()
+    }
+
     /// Met dans le document l'état de ceux qui en ont changé. Rend vrai si quelqu'un y a touché depuis la dernière fois.
     pub fn capturer(&mut self, doc: &mut Document) -> bool {
         let (mut a_lire, mut touche) = (vec![], false);
@@ -316,4 +368,32 @@ impl Registre {
         self.tenus.values_mut().for_each(|t| t.neuf = None);
         touche
     }
+}
+
+/// Un rendu a ses propres instances, dans l'état que dit le document : il ne prend rien à la lecture, et ne s'entend pas d'elle.
+pub fn a_un_rendu(frequence: f64, bloc: usize) -> Instances {
+    let ouvertes: RefCell<HashMap<Id, Option<Ouverte>>> = RefCell::default();
+    Box::new(move |p, instrument| {
+        let ouvrir = || {
+            let etat = Etat::de(p);
+            let i = match internes::de(p) {
+                Some(i) => Instance::interne(i, etat.as_ref(), frequence)?,
+                None => {
+                    let demande = Demande {
+                        format: p.format_name.clone(),
+                        identifiant: p.identifier.clone(),
+                        nom: p.name.clone(),
+                        instrument,
+                        etat,
+                        frequence,
+                        bloc,
+                        hors_temps: true,
+                    };
+                    fil::sur(|| Instance::externe(&demande)).ok()?.0
+                }
+            };
+            Some(Ouverte::de(Arc::new(i)))
+        };
+        ouvertes.borrow_mut().entry(p.id).or_insert_with(ouvrir).clone()
+    })
 }

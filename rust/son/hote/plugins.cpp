@@ -1,5 +1,8 @@
 // Une instance de plugin : la créer, lire et poser ses réglages, son état, sa largeur, la fermer. Rien d'autre : qui vit, qui part et qui suit qui
 // est en Rust (src/plugins.rs). Tout se passe sur le fil principal (`hote_fil`), sauf `hote_plugin_nouvelles`.
+#ifdef __clang__
+#pragma STDC FP_CONTRACT OFF      // les effets se calculent comme dans l'app Swift, au bit près ; le reste de JUCE garde ses fusions, comme là-bas
+#endif
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
 #include <set>
@@ -27,29 +30,39 @@ struct Demande {
 };
 struct Fiche { double queue; int32_t latence, entrees, sorties, entreesPrincipales, sortiesPrincipales, programmes, programme, reglages; };
 
-/// Le tempo et la tête, tels qu'un plugin les demande : ceux du bloc en cours sur ce fil, sinon à l'arrêt.
-struct Moment { double frequence = 48000, tempo = 120; int32_t temps = 4, unite = 4; int64_t image = 0; int32_t joue = 0; };
+/// Le tempo et la tête, tels qu'un plugin les demande : ceux du bloc en cours sur ce fil, sinon à l'arrêt. `noire`, `mesure` : où il en est, et où sa
+/// mesure a commencé, en noires (src/graphe.rs).
+struct Moment { double tempo = 120, secondes = 0, noire = 0, mesure = 0; int64_t image = 0; int32_t temps = 4, unite = 4, joue = 0, rien = 0; };
 thread_local const Moment* ici = nullptr;
 std::atomic<double> auRepos { 120 };
 
 struct Tete : juce::AudioPlayHead {
     juce::Optional<PositionInfo> getPosition() const override {
         Moment repos; if (! ici) repos.tempo = auRepos.load(); const auto& m = ici ? *ici : repos;
-        const double t = (double) m.image / m.frequence, q = t * m.tempo / 60.0, mesure = 4.0 * m.temps / m.unite; PositionInfo r;
-        r.setIsPlaying (m.joue != 0); r.setIsRecording (false); r.setIsLooping (false); r.setTimeInSeconds (t); r.setTimeInSamples (m.image); r.setBpm (m.tempo);
-        r.setTimeSignature (TimeSignature { m.temps, m.unite }); r.setPpqPosition (q); r.setPpqPositionOfLastBarStart (std::floor (q / mesure) * mesure); r.setFrameRate (juce::AudioPlayHead::fps25);
+        PositionInfo r;
+        r.setIsPlaying (m.joue != 0); r.setIsRecording (false); r.setIsLooping (false); r.setTimeInSeconds (m.secondes); r.setTimeInSamples (m.image); r.setBpm (m.tempo);
+        r.setTimeSignature (TimeSignature { m.temps, m.unite }); r.setPpqPosition (m.noire); r.setPpqPositionOfLastBarStart (m.mesure); r.setFrameRate (juce::AudioPlayHead::fps25);
         return r;
     }
 };
 Tete tete;
 
-struct Instance : juce::AudioProcessorListener {
+using Appel = void (*) ();
+std::atomic<Appel> formeChangee { nullptr };
+
+struct Instance : juce::AudioProcessorListener, juce::AsyncUpdater {
     std::unique_ptr<juce::AudioPluginInstance> p; std::unique_ptr<Effet> e;
     std::atomic<uint32_t> nouvelles { 0 }; std::atomic<int32_t> saisi { -1 };
-    ~Instance() override { if (p) p->removeListener (this); }
+    /// Le plus gros bloc qu'il sait prendre d'un coup, et les gains d'entrée, de sortie, sec et mouillé du bloc d'avant, d'où glisser.
+    int bloc = 512; std::array<float, 4> avant { NAN, NAN, NAN, NAN };
+    /// Combien de courbes mènent chaque réglage : ce qu'elles changent n'est un geste de personne.
+    static constexpr int kMenes = 4096; std::array<std::atomic<uint8_t>, kMenes> menes {}; std::array<std::atomic<float>, Effet::kReglages> voulu {};
+    ~Instance() override { cancelPendingUpdate(); if (p) p->removeListener (this); }
     void dire (uint32_t n) { nouvelles.fetch_or (n, std::memory_order_acq_rel); }
-    void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { saisi.store (i); dire (Etat | Regle); }
-    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override { dire (Etat | Forme); }
+    bool mene (int i) const { return i >= 0 && i < kMenes && menes[(size_t) i].load (std::memory_order_relaxed) > 0; }
+    void handleAsyncUpdate() override { if (auto f = formeChangee.load()) f(); }
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int i, float) override { if (mene (i)) return; saisi.store (i); dire (Etat | Regle); }
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override { dire (d.latencyChanged ? Etat | Forme : Etat); if (d.latencyChanged) triggerAsyncUpdate(); }
     void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int i) override { saisi.store (i); dire (Main); }
 };
 
@@ -125,6 +138,87 @@ std::unique_ptr<juce::AudioPluginInstance> ouvrir (const Demande& d, juce::Strin
     return p;
 }
 Instance& de (void* i) { return *static_cast<Instance*> (i); }
+
+// ---- le calcul, sur les fils audio. Mêmes opérations, dans le même ordre, que l'app Swift (tools/moteur-rust-proto/host.cpp).
+// Ce que le moteur donne (objproto.h).
+struct Pas { int64_t t; int32_t off, len, turn, run, into, playing; };
+struct Message { int64_t at; uint8_t b[3], live; uint32_t src; };
+struct Courbe { int32_t rang, n; const void* points; };
+using Valeur = float (*) (const void* points, int32_t n, double t);
+
+constexpr int kCanaux = 16, kImages = 4096;
+struct Tampons {
+    juce::MidiBuffer notes, tranche, morceau; float plus[kCanaux - 2][kImages], sec[2][kImages];
+    Tampons() { for (auto* m : { &notes, &tranche, &morceau }) m->ensureSize (32768); }
+};
+Tampons& tampons() { static thread_local std::unique_ptr<Tampons> t; if (! t) t = std::make_unique<Tampons>(); return *t; }
+
+struct ReglageDeVoie { float entreeDb, sortieDb, sec, mouille; int32_t instrument, repli, courbes, rien; const Courbe* suite; Valeur valeur; double frequence; };
+/// Un plugin à sa place dans une chaîne : ce qui l'entoure, et les courbes qui le mènent.
+struct Voie {
+    Instance& i; float in, out, dry, wet; int foldIn = 0; bool foldOut = false; double sr; Valeur valeur;
+    struct Mene { juce::AudioProcessorParameter* q; int rang; const void* points; int n; float last; }; std::vector<Mene> autos;
+
+    Voie (Instance& x, const ReglageDeVoie& r) : i (x), in (juce::Decibels::decibelsToGain (r.entreeDb)), out (juce::Decibels::decibelsToGain (r.sortieDb)), dry (r.sec), wet (r.mouille), sr (r.frequence), valeur (r.valeur) {
+        if (i.p && ! r.instrument && i.p->getMainBusNumInputChannels() == 1) { foldIn = r.repli > 1 ? r.repli : 0; foldOut = i.p->getMainBusNumOutputChannels() <= 1; }
+        for (int k = 0; k < r.courbes; ++k) {
+            const auto& c = r.suite[k]; juce::AudioProcessorParameter* q = nullptr;
+            if (i.p && c.rang >= 0) { const auto& tous = i.p->getParameters(); if (c.rang >= tous.size()) continue; q = tous[c.rang]; }
+            autos.push_back ({ q, c.rang, c.points, c.n, NAN }); if (c.rang >= 0 && c.rang < Instance::kMenes) ++i.menes[(size_t) c.rang];
+        }
+    }
+    // Sans sa courbe, un effet d'Objekat reprend la valeur du projet ; un plugin externe reste où elle l'a laissé.
+    ~Voie() { for (auto& a : autos) if (a.rang >= 0 && a.rang < Instance::kMenes && --i.menes[(size_t) a.rang] == 0 && i.e) i.e->poser (a.rang, i.voulu[(size_t) a.rang]); }
+
+    void traiter (juce::AudioBuffer<float>& b, juce::MidiBuffer& m) {
+        if (i.e) { i.e->calculer (b); return; }
+        const int n = b.getNumSamples(); if (n <= i.bloc) { i.p->processBlock (b, m); return; }
+        auto& un = tampons().morceau;      // « Latence complexe » a de plus gros blocs que ce qu'on lui a annoncé
+        for (int k = 0; k < n; k += i.bloc) { const int l = std::min (i.bloc, n - k); juce::AudioBuffer<float> part (b.getArrayOfWritePointers(), b.getNumChannels(), k, l); un.clear(); un.addEvents (m, k, l, -k); i.p->processBlock (part, un); }
+    }
+    // Un plugin à clé garde ce bus ouvert et lit au-delà de la stéréo : il y trouve sa clé, ou du silence. Une entrée de clé mono reçoit la somme des deux côtés.
+    void instance (juce::AudioBuffer<float>& b, juce::MidiBuffer& m, const float* const* key) {
+        const bool sonde = i.e && i.e->is ("objKeyProbe"); const int n = b.getNumSamples(), in_ = i.p ? i.p->getTotalNumInputChannels() : sonde ? 4 : 2, c = i.p ? std::max (in_, i.p->getTotalNumOutputChannels()) : in_;
+        auto somme = [&] (float* d) { for (int k = 0; k < n; ++k) d[k] = key[0][k] + key[1][k]; };
+        if (key && in_ == 2 && i.p && i.p->getMainBusNumInputChannels() == 1) somme (b.getWritePointer (1));
+        if (c == 2) { traiter (b, m); return; }
+        if (c > kCanaux) return;      // il a changé de largeur entre-temps
+        if (c < 2) { float* un[1] = { b.getWritePointer (0) }; juce::AudioBuffer<float> w (un, 1, n); traiter (w, m); return; }
+        float* ch[kCanaux] = { b.getWritePointer (0), b.getWritePointer (1) };
+        for (int k = 2; k < c; ++k) memset (ch[k] = tampons().plus[k - 2], 0, sizeof (float) * (size_t) n);
+        if (key && in_ == 3) somme (ch[2]); else if (key && in_ > 3) for (int k = 0; k < 2; ++k) memcpy (ch[2 + k], key[k], sizeof (float) * (size_t) n);
+        juce::AudioBuffer<float> w (ch, c, n); traiter (w, m);
+    }
+    void glisser (juce::AudioBuffer<float>& b, int k, float vers) { const float de = std::exchange (i.avant[(size_t) k], vers); if (std::isnan (de) || de == vers) { if (vers != 1) b.applyGain (vers); } else b.applyGainRamp (0, b.getNumSamples(), de, vers); }
+    void mele (juce::AudioBuffer<float>& b, juce::MidiBuffer& m, const float* const* key) {
+        const size_t octets = sizeof (float) * (size_t) b.getNumSamples(); const float dry0 = std::exchange (i.avant[2], dry), dry1 = std::isnan (dry0) ? dry : dry0; const bool sec = dry > 0.00004f || dry1 > 0.00004f; auto& t = tampons();
+        if (sec) for (int c = 0; c < 2; ++c) memcpy (t.sec[c], b.getReadPointer (c), octets);
+        instance (b, m, key);
+        glisser (b, 3, wet < 0.999f ? wet : 1.0f);
+        if (sec) for (int c = 0; c < 2; ++c) { if (dry1 == dry) b.addFrom (c, 0, t.sec[c], b.getNumSamples(), dry); else b.addFromWithRamp (c, 0, t.sec[c], b.getNumSamples(), dry1, dry); }
+    }
+    // Un plugin mené par des courbes tourne par tranches : ses réglages ne changent qu'entre deux.
+    void jouer (juce::AudioBuffer<float>& b, juce::MidiBuffer& m, const Pas* pas, int nPas, const float* const* key) {
+        float *l = b.getWritePointer (0), *r = b.getWritePointer (1); const int n = b.getNumSamples();
+        if (foldIn == 2) memcpy (l, r, sizeof (float) * (size_t) n); else if (foldIn == 3) for (int k = 0; k < n; ++k) l[k] = 0.5f * (l[k] + r[k]);
+        glisser (b, 0, in);
+        if (autos.empty() || nPas == 0) mele (b, m, key);
+        else for (int k = 0; k < nPas; ++k) {
+            for (auto& a : autos) {
+                const float v = valeur (a.points, a.n, (double) pas[k].t / sr);
+                if (a.rang == -1) dry = v; else if (a.rang == -2) wet = v; else if (v != a.last) { if (a.q) a.q->setValue (v); else i.e->poser (a.rang, v); }
+                a.last = v;
+            }
+            float* ch[2] = { l + pas[k].off, r + pas[k].off }; juce::AudioBuffer<float> part (ch, 2, pas[k].len);
+            const float* cote[2] = { key ? key[0] + pas[k].off : nullptr, key ? key[1] + pas[k].off : nullptr }; const auto de = key ? cote : nullptr;
+            if (nPas == 1) { mele (part, m, de); break; }
+            auto& tranche = tampons().tranche; tranche.clear(); if (! m.isEmpty()) tranche.addEvents (m, pas[k].off, pas[k].len, -pas[k].off);
+            mele (part, tranche, de);
+        }
+        glisser (b, 1, out);
+        if (foldOut) memcpy (r, l, sizeof (float) * (size_t) n);
+    }
+};
 }
 
 extern "C" {
@@ -181,12 +275,12 @@ void* hote_plugin_ouvrir (const Demande* d, char* pourquoi, int32_t place) {
     auto i = std::make_unique<Instance>();
     if (d->format[0] == 0) {
         i->e = std::make_unique<Effet> (juce::String::fromUTF8 (d->identifiant));
-        for (int k = 0; k < d->nReglages; ++k) i->e->poser (k, d->reglages[k]);
+        for (int k = 0; k < std::min (d->nReglages, Effet::kReglages); ++k) { i->e->poser (k, d->reglages[k]); i->voulu[(size_t) k] = d->reglages[k]; }
         i->e->preparer (d->frequence); return i.release();
     }
     juce::String faute; i->p = ouvrir (*d, faute);
     if (! i->p) { if (faute.isEmpty()) faute = "ERROR! - This plugin couldn't be loaded!"; faute.copyToUTF8 (pourquoi, (size_t) place); return nullptr; }
-    i->p->addListener (i.get()); return i.release();
+    i->bloc = d->bloc; i->p->addListener (i.get()); return i.release();
 }
 void hote_plugin_fermer (void* i) { delete &de (i); }
 /// Ce qui est arrivé depuis la dernière fois. De n'importe quel fil.
@@ -207,11 +301,11 @@ void hote_plugin_reglages (void* i, int32_t textes, void* qui, Reglage dire) {
 }
 /// De 0 à 1 ; d'un effet d'Objekat, sa vraie valeur.
 float hote_plugin_lire (void* i, int32_t k) {
-    if (auto* e = de (i).e.get()) return e->at (juce::jlimit (0, Effet::kReglages - 1, k));
+    if (de (i).e) return de (i).voulu[(size_t) juce::jlimit (0, Effet::kReglages - 1, k)];
     auto* q = de (i).p->getParameters()[k]; return q ? q->getValue() : 0.0f;
 }
 void hote_plugin_poser (void* i, int32_t k, float v) {
-    if (auto* e = de (i).e.get()) { e->poser (k, v); e->room(); return; }
+    if (auto* e = de (i).e.get()) { if (k < 0 || k >= Effet::kReglages) return; de (i).voulu[(size_t) k] = v; if (! de (i).mene (k)) { e->poser (k, v); e->room(); } return; }
     if (auto* q = de (i).p->getParameters()[k]; q && q->getValue() != v) q->setValue (v);
     de (i).dire (Etat | Regle);
 }
@@ -228,7 +322,19 @@ void hote_plugin_nom (void* i, void* qui, Attribut dire) { if (auto* p = de (i).
 /// Une autre carte : la même instance, à une autre fréquence ou un autre bloc. Plus personne ne la joue à cet instant.
 void hote_plugin_preparer (void* i, double frequence, int32_t bloc) {
     if (auto* e = de (i).e.get()) { e->preparer (frequence); return; }
-    auto& p = *de (i).p; p.releaseResources(); p.setRateAndBufferSizeDetails (frequence, bloc); p.prepareToPlay (frequence, bloc); p.reset();
+    auto& p = *de (i).p; p.releaseResources(); p.setRateAndBufferSizeDetails (frequence, bloc); p.prepareToPlay (frequence, bloc); p.reset(); de (i).bloc = bloc; de (i).avant.fill (NAN);
 }
 void hote_tempo (double t) { auRepos.store (t); }
+/// `f` : la latence d'un plugin a changé. Appelé sur le fil principal.
+void hote_forme (Appel f) { formeChangee.store (f); }
+
+/// Une place dans une chaîne. L'instance et les points vivent plus longtemps qu'elle.
+void* hote_voie (void* i, const ReglageDeVoie* r) { return new Voie (de (i), *r); }
+void hote_voie_fermer (void* v) { delete static_cast<Voie*> (v); }
+/// Un bloc, sur un fil audio.
+void hote_voie_jouer (void* v, const Moment* quand, float* const* ch, const float* const* key, int32_t n, const Message* notes, int32_t nNotes, const Pas* pas, int32_t nPas) {
+    auto& m = tampons().notes; m.clear(); ici = quand;
+    for (int k = 0; k < nNotes; ++k) { const auto* b = notes[k].b; const int haut = b[0] & 0xf0; m.addEvent (b, haut == 0xc0 || haut == 0xd0 ? 2 : 3, (int) notes[k].at); }
+    juce::AudioBuffer<float> b (const_cast<float**> (ch), 2, n); static_cast<Voie*> (v)->jouer (b, m, pas, nPas, key); ici = nullptr;
+}
 }

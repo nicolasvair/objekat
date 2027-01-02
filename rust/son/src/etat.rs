@@ -1,9 +1,10 @@
 //! Un état du projet, monté pour être joué : des étages calculés en avance, et le trajet qui va jusqu'à la carte. Les uns déposent dans des
 //! anneaux, l'autre les relit sans jamais attendre.
 
+use crate::effets::Sorte;
 use crate::graphe::{Anneau, Graphe, Montage, Reglages};
 use crate::horloge::Horloge;
-use crate::plan::{GROUPE, MAIN, Nom, Plan, op_vide};
+use crate::plan::{GROUPE, MAIN, NOTES, Nom, Plan, op_vide};
 use moteur::api::OPNode;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -89,6 +90,23 @@ pub struct Etat {
     pub saute: bool,
 }
 
+/// Ce qui donne des messages à celui du dessus : des notes, et chaque groupe sans instrument qui en contient.
+fn donnent_des_notes(plan: &Plan) -> Vec<bool> {
+    let mut v = vec![false; plan.noeuds.len()];
+    for (i, x) in plan.noeuds.iter().enumerate().filter(|(_, x)| x.op.kind == NOTES) {
+        v[i] = true;
+        let mut g = usize::try_from(x.op.parent).ok();
+        while let Some(i) = g.filter(|i| !v[*i] && plan.noeuds[*i].op.kind == GROUPE) {
+            if matches!(plan.noeuds[i].effets.first().map(|e| &e.sorte), Some(Sorte::Plugin(b)) if b.instrument) {
+                break;
+            }
+            v[i] = true;
+            g = usize::try_from(plan.noeuds[i].op.parent).ok();
+        }
+    }
+    v
+}
+
 /// Les blocs des étages, et celui de chaque nœud : le plus grand de ceux qui le reçoivent, donc prêt à temps pour tous.
 fn ranger(plan: &Plan, c: &Cadre, complexe: bool) -> (Vec<usize>, Vec<usize>) {
     let n = plan.noeuds.len();
@@ -104,6 +122,8 @@ fn ranger(plan: &Plan, c: &Cadre, complexe: bool) -> (Vec<usize>, Vec<usize>) {
         rangs[r.noeud] = blocs.iter().position(|b| *b == du_bus(r.latence)).expect("pris dans la même liste");
     }
     let mut encore = blocs.len() > 1;
+    // Un message ne passe pas d'un étage à l'autre : des notes et leur instrument restent ensemble.
+    let notes = if encore { donnent_des_notes(plan) } else { vec![] };
     while encore {
         encore = false;
         let mut suivre = |i: usize, k: usize| {
@@ -115,6 +135,9 @@ fn ranger(plan: &Plan, c: &Cadre, complexe: bool) -> (Vec<usize>, Vec<usize>) {
         for (i, x) in plan.noeuds.iter().enumerate().rev() {
             if let Ok(parent) = usize::try_from(x.op.parent) {
                 suivre(i, parent);
+                if notes[i] {
+                    suivre(parent, i);
+                }
             }
         }
         plan.envois.iter().for_each(|e| suivre(e.de, e.vers));

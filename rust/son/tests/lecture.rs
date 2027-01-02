@@ -4,7 +4,8 @@ use objekat_modele::Document;
 use objekat_son::fichiers::{Ecrivain, Format};
 use objekat_son::lecture::{Lecteur, Reglage, Sortie};
 use objekat_son::plan::{Contexte, Plan};
-use objekat_son::rendu::jouer;
+use objekat_son::plugins::{Registre, a_un_rendu};
+use objekat_son::rendu::{BLOC, jouer};
 use objekat_son::sons::Sons;
 use serde_json::{Value, json};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -99,8 +100,9 @@ fn projet(d: &Dossier) -> Document {
 }
 
 fn exporte(doc: &Document, de: i64, n: usize) -> [Vec<f32>; 2] {
-    let plan = Plan::de(doc, &Sons::default(), &Contexte::default()).unwrap();
-    assert!(plan.illisibles.is_empty(), "{:?}", plan.illisibles);
+    let contexte = Contexte { instances: Some(a_un_rendu(SR, BLOC)), ..Default::default() };
+    let plan = Plan::de(doc, &Sons::default(), &contexte).unwrap();
+    assert!(plan.laisses.is_empty() && plan.illisibles.is_empty(), "{:?}", plan.illisibles);
     let mut son = [vec![], vec![]];
     let rendre = |_: i64, g: &mut [f32], d: &mut [f32]| {
         son[0].extend_from_slice(g);
@@ -113,6 +115,8 @@ fn exporte(doc: &Document, de: i64, n: usize) -> [Vec<f32>; 2] {
 
 /// Une carte qui n'attend que la séance.
 struct Banc {
+    /// Comme dans l'app : ses instances durent d'un état du projet à l'autre.
+    plugins: Registre,
     l: Lecteur,
     sortie: Sortie,
     bloc: usize,
@@ -128,15 +132,18 @@ impl Banc {
     fn sur(bloc: usize, paires: usize, complexe: bool, doc: &Document) -> Self {
         let (l, sortie) =
             Lecteur::nouveau(Reglage { frequence: SR, bloc, paires, fin: true }, Sons::default(), Arc::default(), || {});
-        let mut b = Self { l, sortie, bloc, canaux: vec![vec![0.0; bloc]; 2 * paires], complexe };
+        let mut b = Self { plugins: Registre::default(), l, sortie, bloc, canaux: vec![vec![0.0; bloc]; 2 * paires], complexe };
         b.suivre(doc);
         b.finir();
         b
     }
 
     fn suivre(&mut self, doc: &Document) {
-        let (doc, complexe) = (doc.clone(), self.complexe);
-        self.l.suivre(move || (doc, Contexte { complexe, ..Default::default() }));
+        self.plugins.regler(SR, self.l.bloc_de_seance);
+        self.plugins.suivre(doc);
+        let (doc, complexe, jouees) = (doc.clone(), self.complexe, self.plugins.jouees());
+        let instances: objekat_son::plan::Instances = Box::new(move |p, _| jouees.get(&p.id).cloned());
+        self.l.suivre(move || (doc, Contexte { complexe, instances: Some(instances), ..Default::default() }));
     }
 
     fn tourner(&mut self, n: usize) {
@@ -399,4 +406,112 @@ fn a_silent_stop_sleeps_and_any_gesture_wakes_it() {
         b.suivre(&doc);
         b.finir();
     }
+}
+
+/// Un effet d'Objekat ; `etat` : ses attributs.
+fn effet(i: u32, quoi: &str, etat: &str) -> Value {
+    json!({"id": nom(i), "name": quoi, "manufacturer": "", "identifier": quoi, "formatName": "TracktionInternal", "isEnabled": true,
+        "stateXML": format!("<PLUGIN type=\"{quoi}\" {etat}/>")})
+}
+
+fn courbe(plugin: u32, reglage: &str, points: &[(f64, f64)]) -> Value {
+    let points: Vec<Value> = points.iter().map(|(t, v)| json!({"t": t, "v": v, "c": 0.3})).collect();
+    json!({"param": {"type": "plugin", "pluginKey": nom(plugin), "paramID": reglage}, "points": points})
+}
+
+/// Des plugins partout où il peut y en avoir, des retards et des courbes compris.
+fn garni(d: &Dossier) -> Document {
+    let mut items: Vec<Value> = (1..6).map(|i| clip(d, i, 0.17 * f64::from(i), 1.1)).collect();
+    items[0]["plugins"] =
+        json!([effet(1001, "4bandEq", "loFreq=\"200\" loGain=\"9\""), effet(1002, "latencyTester", "time=\"0.0213\"")]);
+    items[1]["plugins"] = json!([effet(1003, "latencyTester", "time=\"0.01\""), effet(1004, "lowpass", "frequency=\"900\"")]);
+    items[1]["automation"] = json!([courbe(1004, "frequency", &[(0.0, 300.0), (1.0, 9000.0)])]);
+    items[2]["stemID"] = json!(nom(STEM));
+    items[3]["sends"] = json!([{"auxID": nom(40), "levelDb": -3.0, "enabled": true, "plugins": [effet(1005, "lowpass", "")]}]);
+    let voies =
+        json!({"voices": [[effet(1007, "latencyTester", "time=\"0.003\"")], [effet(1008, "4bandEq", "midGain1=\"-9\"")]]});
+    items[4]["plugins"] =
+        json!([{"id": nom(1006), "name": "//", "manufacturer": "", "identifier": "", "formatName": "", "rack": voies}]);
+    items
+        .push(json!({"id": nom(40), "startTime": 0, "duration": 3, "lane": 9, "volume": -2, "pan": 0.1, "kind": {"type": "aux"},
+        "plugins": [effet(1009, "delay", "length=\"60\"")]}));
+    items.push(json!({"id": nom(50), "startTime": 1.0, "duration": 1.5, "lane": 8, "volume": 0, "pan": 0, "loopEnabled": true,
+        "loopRangeStart": 0.0, "loopRangeEnd": 0.4, "plugins": [effet(1010, "lowpass", "")],
+        "automation": [courbe(1010, "frequency", &[(0.0, 8000.0), (1.4, 200.0)])],
+        "kind": {"type": "group", "children": [clip(d, 51, 1.0, 0.3), clip(d, 52, 1.1, 0.3)]}}));
+    document(items)
+}
+
+#[test]
+fn plugins_play_like_in_an_export() {
+    let d = Dossier::neuf("plugins");
+    let (doc, n) = (garni(&d), 130_000);
+    let voulu = exporte(&doc, 0, n);
+    assert!(voulu[0].iter().any(|x| x.abs() > 0.1));
+    for bloc in [64, 480, 1024] {
+        let mut b = Banc::neuf(bloc, &doc);
+        pareils(&b.jouer(0.0, n), &voulu, &format!("block {bloc}"));
+        assert_eq!(b.l.mesures().manques, 0);
+    }
+    // Chaque bus à son bloc, plus gros que celui de la carte ou plus petit : des images bougent d'un cheveu, aucune ne se déplace.
+    let mut b = Banc::sur(64, 1, true, &doc);
+    assert!(ecart(&b.jouer(0.0, n), &voulu) < 1e-5);
+}
+
+#[test]
+fn plugins_edited_while_they_play() {
+    let d = Dossier::neuf("plugins-gestes");
+    let mut graine = 11u32;
+    let mut hasard = |n: u32| {
+        graine = graine.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (graine >> 8) % n
+    };
+    let mut items: Vec<Value> = (1..6).map(|i| clip(&d, i, 0.2 * f64::from(i), 1.1)).collect();
+    items.iter_mut().for_each(|o| (o["plugins"], o["automation"]) = (json!([]), json!([])));
+    let mut b = Banc::neuf(64, &document(items.clone()));
+    b.l.aller(0.0);
+    b.l.jouer();
+    b.l.boucler(Some((0.0, 2.0)));
+    for k in 0..600 {
+        let (o, f) = (&mut items[hasard(5) as usize], f64::from(200 + hasard(5000)));
+        let la = o["plugins"].as_array().unwrap().len() as u32;
+        match hasard(7) {
+            0 if la < 4 => {
+                let (quoi, etat) = match hasard(4) {
+                    0 => ("latencyTester", format!("time=\"{}\"", f / 400_000.0)),
+                    1 => ("4bandEq", format!("midFreq1=\"{f}\" midGain1=\"-9\"")),
+                    _ => ("lowpass", format!("frequency=\"{f}\"")),
+                };
+                o["plugins"].as_array_mut().unwrap().push(effet(2000 + k, quoi, &etat));
+            }
+            1 if la > 0 => _ = o["plugins"].as_array_mut().unwrap().remove(hasard(la) as usize),
+            2 if la > 0 => {
+                let p = &mut o["plugins"][hasard(la) as usize];
+                p["isEnabled"] = json!(p["isEnabled"] == false);
+            }
+            // Un autre réglage, et pour un retard une autre latence.
+            3 if la > 0 => {
+                let p = &mut o["plugins"][hasard(la) as usize];
+                let quoi = p["identifier"].as_str().unwrap().to_owned();
+                p["stateXML"] =
+                    json!(format!("<PLUGIN type=\"{quoi}\" frequency=\"{f}\" time=\"{}\" loGain=\"5\"/>", f / 400_000.0));
+            }
+            4 if la > 0 => {
+                let id = o["plugins"][hasard(la) as usize]["id"].as_str().unwrap().to_owned();
+                let i = u32::from_str_radix(&id[..8], 16).unwrap();
+                o["automation"] = json!([courbe(i, "frequency", &[(0.0, f), (0.8, 5000.0)])]);
+            }
+            5 => o["automation"] = json!([]),
+            _ => o["startTime"] = json!(f / 4000.0),
+        }
+        b.suivre(&document(items.clone()));
+        b.tourner(hasard(1000) as usize);
+    }
+    b.finir();
+    assert!(b.l.joue() && b.l.mesures().editions > 50, "{:?}", b.l.mesures());
+    b.l.boucler(None);
+    b.l.arreter();
+    b.tourner(16384);
+    pareils(&b.jouer(0.0, 100_000), &exporte(&document(items), 0, 100_000), "after the edits");
+    assert_eq!(DEMANDES.load(Relaxed), 0, "the card's thread asked for memory");
 }

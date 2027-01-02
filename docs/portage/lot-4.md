@@ -125,3 +125,20 @@ Relevé des commandes que chacun appelle. Ceux qui demandent un Audio Unit d'App
 - **Plugin absent** : gardé à sa place, réglages intacts, dit `absent`.
 - L'app Swift range son catalogue dans les préférences de son identifiant, même avec un dossier d'utilisateur jetable. Pour ces essais, lui donner une
   copie dont `CFBundleIdentifier` est différent, resignée (`codesign -f -s -`).
+
+### Étape B : le son
+
+- **Même son que l'app Swift, au bit près** (`tools/portage/meme_son.py`, Mac) : 14 cas écrits pour ce lot (effets d'Objekat, Audio Units d'Apple, gains
+  d'entrée et de sortie, interrupteur, branches, canaux, latences, courbes, envois, stems, Main, notes seules, en boucle, de groupe, MPE, accordées) et
+  300 projets tirés au hasard, dont la moitié garnis de plugins, de courbes et de clips de notes.
+- **Lecture = export** : au bit près en carte simulée à 64, 480 et 1024 images, effets d'Objekat ; encore après 600 gestes sur des
+  plugins pendant la lecture, sans une demande de mémoire sur le fil de la carte. Dans l'app (`tools/portage/lecture_plugins.py`, Mac), avec les Audio
+  Units et les instruments : moins de 1 % d'écart, dû au filtre de sons plus rapide de la lecture ; aucun écart pour les notes.
+- **Trouvé ainsi** : l'app Swift calcule ses propres effets sans fusionner les multiplications, et le reste de JUCE en les fusionnant. Sans cela, un
+  chorus s'écarte peu à peu jusqu'à s'entendre. Repris à l'identique.
+- **Scénarios du point 6** : aucun ne passe encore en entier. Ils s'arrêtent sur des commandes des étapes C à F, ou sur `--virtual-midi`, que l'app
+  Rust refuse encore. À avancer du lot 8 pour `midi_release_tail`, `midi_parallel_instruments`, `group_midi_proof` et `group_instrument_doors`.
+- **Coût** : un geste parmi 2 501 objets en lecture coûte pareil avant et après cette étape, mesuré tour à tour avec les binaires du lot 3 et de
+  l'étape A. Les trois sont ce jour-là plus lents que les chiffres de la fiche du lot 3 (58 ms jusqu'à ce qu'il s'entende, contre 47) : cause non
+  cherchée, elle n'est pas dans le code.
+- **Jamais écouté.**

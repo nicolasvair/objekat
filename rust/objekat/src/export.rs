@@ -317,6 +317,7 @@ fn run(s: &mut Session, _: &R, p: &Params) -> Answer {
         demander(s, p, "overwrite", titre, info)?;
     }
 
+    s.capture();
     let demande = Demande { de, a, frequence, format, bits: bits as i32, tramage, queues };
     let job = s.jobs.begin("export.run");
     let (arret, fini) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
@@ -350,7 +351,8 @@ impl Drop for Fini {
 /// Dans un fichier provisoire à côté, mis en place une fois fini : un export raté n'abîme pas celui qu'il remplaçait.
 fn rendre(doc: Document, solo: &Solo, vers: &Path, demande: &Demande, arret: &AtomicBool, mut fiche: Value) -> Value {
     let sons = Sons::default();
-    let (doc, contexte) = entendu(doc, solo);
+    let (doc, mut contexte) = entendu(doc, solo);
+    contexte.instances = Some(objekat_son::plugins::a_un_rendu(demande.frequence, rendu::BLOC));
     let plan = Plan::de(&doc, &sons, &contexte);
     let provisoire = vers.with_file_name(format!(".objekat-export-{}", id()));
     let bilan = match plan {

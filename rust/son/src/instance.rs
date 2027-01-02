@@ -6,8 +6,8 @@ use objekat_modele::etat::Etat;
 use objekat_modele::internes::{self, Interne};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::NonNull;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 
 /// Ce que `nouvelles` dit.
 pub const ETAT: u32 = 1;
@@ -55,6 +55,39 @@ pub struct Instance {
     /// Jamais deux fois le même.
     pub serie: u64,
     pub interne: Option<&'static Interne>,
+}
+
+/// Une instance prête à jouer, et ce qu'elle dit d'elle-même. La même tant que sa latence ne change pas.
+#[derive(Clone, Debug)]
+pub struct Ouverte {
+    pub quoi: Arc<Instance>,
+    pub fiche: FicheDePlugin,
+}
+
+impl PartialEq for Ouverte {
+    fn eq(&self, b: &Self) -> bool {
+        self.quoi.serie == b.quoi.serie && self.fiche == b.fiche
+    }
+}
+
+/// Plus large, un plugin n'a pas de place dans la chaîne.
+const CANAUX: i32 = 16;
+
+impl Ouverte {
+    pub fn de(quoi: Arc<Instance>) -> Self {
+        let fiche = quoi.fiche();
+        Self { quoi, fiche }
+    }
+
+    pub fn a_sa_place(&self) -> bool {
+        self.fiche.entrees <= CANAUX && self.fiche.sorties <= CANAUX
+    }
+}
+
+impl std::fmt::Debug for Instance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "instance {}", self.serie)
+    }
 }
 
 // Ce qui n'est pas permis de partout se fait sur le fil principal.
@@ -160,7 +193,7 @@ impl Instance {
         Ok((Self::de(&demande, None)?, etat))
     }
 
-    fn ici(&self) -> *mut c_void {
+    pub(crate) fn ici(&self) -> *mut c_void {
         self.la.as_ptr()
     }
 
@@ -171,7 +204,12 @@ impl Instance {
 
     pub fn fiche(&self) -> FicheDePlugin {
         let mut f = FicheDePlugin::default();
-        fil::sur(|| unsafe { hote::hote_plugin_fiche(self.ici(), &mut f) });
+        let mut lire = || unsafe { hote::hote_plugin_fiche(self.ici(), &mut f) };
+        if self.interne.is_some() {
+            lire()
+        } else {
+            fil::sur(lire)
+        };
         f
     }
 
@@ -271,6 +309,17 @@ impl Lu {
 /// Celui qu'un plugin lit quand rien ne joue.
 pub(crate) fn tempo(bpm: f64) {
     unsafe { hote::hote_tempo(bpm) };
+}
+
+/// `f` : la latence d'un plugin a changé. Appelé sur le fil principal.
+pub(crate) fn ecouter_les_formes(f: Arc<dyn Fn() + Send + Sync>) {
+    static QUI: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
+    extern "C" fn dire() {
+        let f = QUI.lock().unwrap().clone();
+        f.iter().for_each(|f| f());
+    }
+    *QUI.lock().unwrap() = Some(f);
+    unsafe { hote::hote_forme(dire) };
 }
 
 /// Un effet d'Objekat de ce nom, pour les essais et les chaînes.

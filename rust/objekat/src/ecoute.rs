@@ -18,6 +18,7 @@ use objekat_son::cartes::{Carte, Fiche, Machine};
 use objekat_son::fichiers::{Ecrivain, Format};
 use objekat_son::lecture::{Charge, Lecteur, latence_jouee};
 use objekat_son::plan::{Contexte, Nom, Plan};
+use objekat_son::plugins::Jouees;
 use objekat_son::simulee::Simulees;
 use objekat_son::sons::Sons;
 use serde_json::{Value, json};
@@ -54,8 +55,8 @@ pub struct Ecoute {
     pub tete: f64,
     /// Où la lecture s'est mise en pause.
     pause: Option<f64>,
-    /// Le projet que le lecteur a reçu, avec « Latence complexe » ou sans, et la boucle.
-    pub donne: Option<(Document, Solo, bool)>,
+    /// Le projet que le lecteur a reçu, avec « Latence complexe » ou sans, et les plugins ouverts à ce moment-là.
+    pub donne: Option<(Document, Solo, bool, Arc<Jouees>)>,
     pub boucle: Boucle,
     pub autre: Autre,
 }
@@ -71,12 +72,13 @@ pub fn entendu(mut doc: Document, solo: &Solo) -> (Document, Contexte) {
     (doc, c)
 }
 
-/// Deux états qui s'entendent pareil : mêmes objets en mémoire, mêmes bus.
+/// Deux états qui s'entendent pareil : mêmes objets en mémoire, mêmes bus, même carte de tempo.
 pub fn meme_son(a: &Document, b: &Document) -> bool {
     a.items.len() == b.items.len()
         && a.items.iter().zip(b.items.iter()).all(|(x, y)| Arc::ptr_eq(x, y))
         && a.stems == b.stems
         && a.fx_links == b.fx_links
+        && a.carte() == b.carte()
 }
 
 impl Ecoute {
@@ -86,14 +88,18 @@ impl Ecoute {
     }
 
     /// Donne au lecteur ce qui a changé, si quelque chose a changé.
-    pub fn suivre(&mut self, doc: &Document, solo: &Solo, voulue: Boucle) {
+    pub fn suivre(&mut self, doc: &Document, solo: &Solo, jouees: &Arc<Jouees>, voulue: Boucle) {
         let Some(o) = &mut self.ouverte else { return };
-        if !self.donne.as_ref().is_some_and(|(d, s, c)| s == solo && *c == self.autre.complexe && meme_son(d, doc)) {
+        let pareil = |(d, s, c, j): &(Document, Solo, bool, Arc<Jouees>)| {
+            s == solo && *c == self.autre.complexe && Arc::ptr_eq(j, jouees) && meme_son(d, doc)
+        };
+        if !self.donne.as_ref().is_some_and(pareil) {
+            let jouees = jouees.clone();
             let (doc, solo, complexe) = (doc.clone(), solo.clone(), self.autre.complexe);
-            self.donne = Some((doc.clone(), solo.clone(), complexe));
+            self.donne = Some((doc.clone(), solo.clone(), complexe, jouees.clone()));
             o.lecteur.suivre(move || {
                 let (doc, contexte) = entendu(doc, &solo);
-                (doc, Contexte { complexe, ..contexte })
+                (doc, Contexte { complexe, instances: Some(Box::new(move |p, _| jouees.get(&p.id).cloned())), ..contexte })
             });
         }
         if self.joue && self.boucle != voulue {

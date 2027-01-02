@@ -1,5 +1,7 @@
-//! Une chaîne du projet, telle que le moteur la joue. Un plugin qui a une instance n'a pas encore de son (étape B du lot 4) : il laisse passer.
+//! Une chaîne du projet, telle que le moteur la joue. Un plugin sans instance (absent, pas encore ouvert) laisse passer le son.
 
+use crate::instance::Ouverte;
+use crate::lieu::Lieu;
 use crate::plan::{Construction, Courbe, courbe};
 use objekat_modele::Id;
 use objekat_modele::courbes::Parametre;
@@ -19,7 +21,25 @@ pub enum Sorte {
     Repere(i32),
     /// Chaque voie finit par son gain.
     Parallele(Vec<Vec<Effet>>),
+    Plugin(Box<Branche>),
 }
+
+/// Un plugin à sa place : ce qui l'entoure. Ses courbes vont de 0 à 1 par le rang du réglage ; [`SEC`] et [`MOUILLE`] sont les siens.
+#[derive(Clone, PartialEq)]
+pub struct Branche {
+    pub quoi: Ouverte,
+    pub instrument: bool,
+    pub entree_db: f32,
+    pub sortie_db: f32,
+    pub sec: f32,
+    pub mouille: f32,
+    /// Ce que lit un plugin mono : 1 gauche, 2 droite, 3 la somme.
+    pub repli: i32,
+    pub lieu: Lieu,
+}
+
+pub const SEC: i32 = -1;
+pub const MOUILLE: i32 = -2;
 
 #[derive(Clone, PartialEq)]
 pub struct Effet {
@@ -45,6 +65,24 @@ fn rang(s: Somme) -> i32 {
     }
 }
 
+/// Celles d'un plugin externe : le nom d'un réglage est son rang.
+fn courbes_externes(c: &Construction, id: Id) -> Vec<Courbe> {
+    let Some(o) = c.objet else { return vec![] };
+    let siennes = o.automation.iter().filter_map(|q| match q.param.parametre() {
+        Parametre::Plugin(p, nom) if p == id => Some(nom),
+        _ => None,
+    });
+    let une = |nom: &str| {
+        let rang = match nom {
+            "dry level" => SEC,
+            "wet level" => MOUILLE,
+            _ => nom.parse().unwrap_or(0),
+        };
+        courbe(c, |p| p == Parametre::Plugin(id, nom), (0.0, 1.0), (0.0, 1.0), rang)
+    };
+    siennes.filter_map(une).collect()
+}
+
 fn courbes(c: &Construction, id: Id, i: &Interne) -> Vec<Courbe> {
     let une =
         |(rang, r): (usize, &Reglage)| courbe(c, |p| p == Parametre::Plugin(id, r.id), (0.0, 1.0), (r.bas, r.haut), rang as i32);
@@ -52,19 +90,27 @@ fn courbes(c: &Construction, id: Id, i: &Interne) -> Vec<Courbe> {
 }
 
 /// Pose une série à la suite de `vers`. Un bac est déplié à sa place, éteint d'un coup par son propre interrupteur.
-pub(crate) fn poser(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugin]) {
+pub(crate) fn poser(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugin], instrument: bool) {
+    // Un canal vient d'être choisi : le plugin qui suit n'a rien à replier.
+    let mut choisi = false;
     for p in chaine {
         if let Some(choix) = &p.channel_pick {
             if p.is_enabled {
                 vers.push(Sorte::Canal(rang(choix.mode)).into());
+                choisi = true;
             }
-        } else if let Some(r) = &p.send_marker {
+            continue;
+        }
+        if let Some(r) = &p.send_marker {
             let rang = c.repere(r.aux_id);
             vers.push(Sorte::Repere(rang).into());
-        } else if let Some(r) = &p.rack {
+            continue;
+        }
+        let choisi = std::mem::take(&mut choisi);
+        if let Some(r) = &p.rack {
             let voies = r.voices.iter().enumerate().map(|(i, voie)| {
                 let mut v = vec![];
-                poser(c, &mut v, voie);
+                poser(c, &mut v, voie, instrument);
                 let muette = r.voice_mutes.as_ref().is_some_and(|m| m.get(i) == Some(&true));
                 let niveau = r.wet_db.as_ref().and_then(|w| w.get(i)).copied().unwrap_or(0.0);
                 v.push(gain(if muette { -96.0 } else { niveau }));
@@ -75,16 +121,33 @@ pub(crate) fn poser(c: &mut Construction, vers: &mut Vec<Effet>, chaine: &[Plugi
         } else if let Some(b) = &p.fx_block {
             let allume = if b.is_detached { b.local.as_ref().is_none_or(|l| l.is_enabled) } else { c.bac_allume(b.link_id) };
             if allume {
-                poser(c, vers, &b.plugins);
+                poser(c, vers, &b.plugins, instrument);
             }
         } else if c.a_jouer(p.id) && p.is_enabled {
-            simple(c, vers, p);
+            simple(c, vers, p, instrument, choisi);
         }
     }
 }
 
-fn simple(c: &mut Construction, vers: &mut Vec<Effet>, p: &Plugin) {
-    let Some(i) = internes::de(p).filter(|i| i.dans_le_graphe) else { return c.laisses.push(p.id) };
+fn simple(c: &mut Construction, vers: &mut Vec<Effet>, p: &Plugin, instrument: bool, choisi: bool) {
+    let interne = internes::de(p);
+    let Some(i) = interne.filter(|i| i.dans_le_graphe) else {
+        let Some(quoi) = c.ouverte(p, instrument) else { return c.laisses.push(p.id) };
+        let etat = if interne.is_some() { None } else { Etat::de(p) };
+        let nombre = |cle, defaut: f32| etat.as_ref().and_then(|e| e.nombre(cle)).unwrap_or(defaut);
+        let branche = Branche {
+            quoi,
+            instrument,
+            entree_db: p.input_trim_db,
+            sortie_db: p.output_trim_db + p.compensation_db,
+            sec: nombre("dry", 0.0),
+            mouille: nombre("wet", 1.0),
+            repli: if choisi { 1 } else { p.mono_fold.map_or(3, rang) },
+            lieu: c.lieu.clone(),
+        };
+        let courbes = interne.map_or_else(|| courbes_externes(c, p.id), |i| courbes(c, p.id, i));
+        return vers.push(Effet { sorte: Sorte::Plugin(Box::new(branche)), courbes });
+    };
     let v = i.valeurs(Etat::de(p).as_ref());
     let courbes = courbes(c, p.id, i);
     if let Ok(reglages) = <[f32; 6]>::try_from(&v[..]) {

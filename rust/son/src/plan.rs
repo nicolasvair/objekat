@@ -2,13 +2,17 @@
 
 use crate::effets::{self, Effet, Sorte};
 use crate::empreinte;
+use crate::instance::Ouverte;
+use crate::lieu::Lieu;
 use crate::metre::Metre;
+use crate::notes::{Accords, Partition};
 use crate::sons::{Son, Sons};
 use moteur::api::{OPFold, OPKnot, OPNode, OPPoint};
 use objekat_modele::Id;
 use objekat_modele::courbes::{Forme, FormeFondu, Parametre, Point};
 use objekat_modele::document::{Document, Stem};
 use objekat_modele::objet::{Canaux, Clip, Depart, Envoi, Genre, Objet, Plugin};
+use objekat_modele::tempo::Cadre;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -17,6 +21,7 @@ pub(crate) const GROUPE: i32 = 1;
 pub(crate) const AUX: i32 = 2;
 pub(crate) const STEM: i32 = 3;
 pub(crate) const MAIN: i32 = 4;
+pub(crate) const NOTES: i32 = 7;
 pub(crate) const ENVOI: i32 = 9;
 
 /// D'où part un envoi.
@@ -36,6 +41,8 @@ const SILENCE: f32 = -60.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Nom {
     Objet(Id),
+    /// Ce que joue un clip MIDI.
+    Notes(Id),
     Stem(Id),
     /// Un envoi, de qui vers quel aux.
     Envoi(Id, Id),
@@ -67,6 +74,8 @@ pub struct Noeud {
     /// Les groupes bornés qui le contiennent, du plus grand au plus petit.
     pub replis: Arc<[OPFold]>,
     pub effets: Vec<Effet>,
+    /// D'un clip MIDI.
+    pub partition: Option<Partition>,
     /// Sa crête, pour un bus : posé par qui fait jouer le plan.
     pub metre: Option<Arc<Metre>>,
 }
@@ -98,10 +107,13 @@ pub struct Plan {
     pub racines: Vec<Racine>,
     pub envois: Vec<EnvoiPose>,
     pub sons: Vec<Arc<Son>>,
-    /// Les plugins qui laissent passer le son, faute de lot 4.
+    /// Les plugins qui laissent passer le son : absents, ou pas encore ouverts.
     pub laisses: Vec<Id>,
     pub illisibles: Vec<String>,
 }
+
+/// Ce qui donne l'instance d'un plugin, instrument ou non. Rien : le son passe sans lui.
+pub type Instances = Box<dyn Fn(&Plugin, bool) -> Option<Ouverte> + Send>;
 
 /// Ce que le document ne dit pas lui-même.
 #[derive(Default)]
@@ -116,6 +128,7 @@ pub struct Contexte {
     pub paires: Option<usize>,
     /// « Latence complexe » est allumée.
     pub complexe: bool,
+    pub instances: Option<Instances>,
 }
 
 struct Attente {
@@ -139,8 +152,12 @@ pub(crate) struct Construction<'a> {
     objets: HashMap<Id, usize>,
     attente: Vec<Attente>,
     /// L'objet en cours, et d'où comptent ses courbes.
-    objet: Option<&'a Objet>,
+    pub(crate) objet: Option<&'a Objet>,
     origine: f64,
+    pub(crate) lieu: Lieu,
+    accords: Option<Accords>,
+    /// Les clips dont l'instrument sonne encore après la fin.
+    queues: Vec<usize>,
     pub(crate) laisses: Vec<Id>,
 }
 
@@ -191,7 +208,16 @@ fn courbes_du_fader(c: &Construction) -> Vec<Courbe> {
 
 impl Noeud {
     fn nouveau(nom: Nom, op: OPNode) -> Self {
-        Self { nom, op, courbes: vec![], vitesse: Arc::new([]), replis: Arc::new([]), effets: vec![], metre: None }
+        Self {
+            nom,
+            op,
+            courbes: vec![],
+            vitesse: Arc::new([]),
+            replis: Arc::new([]),
+            effets: vec![],
+            partition: None,
+            metre: None,
+        }
     }
 
     /// Un maillon d'un envoi : la fenêtre et les fondus de ce nœud, objet ou groupe ; son volume et son pan si l'envoi les suit.
@@ -212,6 +238,16 @@ impl Noeud {
         (self.op.source, self.op.gain_db, self.op.pan) = (0, db, 0.0);
         self.courbes = courbe.into_iter().collect();
         self
+    }
+
+    /// Les groupes bornés qui contiennent ce qu'il contient.
+    fn replis_dedans(&self) -> Arc<[OPFold]> {
+        if !self.est_borne() {
+            return self.replis.clone();
+        }
+        let o = &self.op;
+        let bords = OPFold { start: o.start, end: o.start + o.duration, loop_in: o.loop_in, loop_out: o.loop_out };
+        self.replis.iter().copied().chain([bords]).collect()
     }
 
     fn est_borne(&self) -> bool {
@@ -242,6 +278,7 @@ fn sans_doubles(liste: &[Arc<Objet>]) -> impl Iterator<Item = &Arc<Objet>> {
 impl Plan {
     /// Nul si le projet n'a pas de Main.
     pub fn de(doc: &Document, sons: &Sons, contexte: &Contexte) -> Option<Self> {
+        let projet = Arc::new(Cadre::new(doc.carte(), 0.0));
         let mut c = Construction {
             plan: Self::default(),
             sons,
@@ -255,6 +292,9 @@ impl Plan {
             attente: vec![],
             objet: None,
             origine: 0.0,
+            accords: Accords::de(doc, &projet),
+            lieu: Lieu { cadre: projet, tours: Arc::new([]) },
+            queues: vec![],
             laisses: vec![],
         };
         if doc.stems.iter().any(|s| !s.plugins.rien()) {
@@ -277,16 +317,31 @@ impl Plan {
         for o in sans_doubles(&doc.items) {
             let stem = o.stem_id.and_then(|s| stems.get(&s)).copied().unwrap_or(main);
             let moi = c.plan.noeuds.len();
-            c.objet(o, stem);
+            c.objet(o, stem, false);
             // Le muet d'un stem est celui de chacun de ses objets.
             if stem != main && c.plan.noeuds[stem].op.muted == 1 && moi < c.plan.noeuds.len() {
                 c.plan.noeuds[moi].op.muted = 1;
             }
         }
         c.poser_les_envois();
+        c.laisser_sonner();
         c.plan.laisses = c.laisses;
         empreinte::poser(&mut c.plan);
         Some(c.plan)
+    }
+}
+
+impl Plan {
+    /// Des plugins de la machine, et pas seulement ceux d'Objekat.
+    pub fn a_des_plugins_externes(&self) -> bool {
+        fn un(e: &Effet) -> bool {
+            match &e.sorte {
+                Sorte::Plugin(b) => b.quoi.quoi.interne.is_none(),
+                Sorte::Parallele(voies) => voies.iter().flatten().any(un),
+                _ => false,
+            }
+        }
+        self.noeuds.iter().flat_map(|n| &n.effets).any(un)
     }
 }
 
@@ -304,17 +359,15 @@ impl<'a> Construction<'a> {
         !self.sur_des_objets.contains(&plugin) && self.joues.insert(plugin)
     }
 
+    pub(crate) fn ouverte(&self, p: &Plugin, instrument: bool) -> Option<Ouverte> {
+        self.contexte.instances.as_ref().and_then(|f| f(p, instrument)).filter(Ouverte::a_sa_place)
+    }
+
     fn ajouter(&mut self, mut n: Noeud) -> usize {
         if let Ok(p) = usize::try_from(n.op.parent)
             && n.op.kind != ENVOI
         {
-            let g = &self.plan.noeuds[p];
-            n.replis = g.replis.clone();
-            if g.est_borne() {
-                let o = &g.op;
-                let bords = OPFold { start: o.start, end: o.start + o.duration, loop_in: o.loop_in, loop_out: o.loop_out };
-                n.replis = g.replis.iter().copied().chain([bords]).collect();
-            }
+            n.replis = self.plan.noeuds[p].replis_dedans();
         }
         self.plan.noeuds.push(n);
         self.plan.noeuds.len() - 1
@@ -322,7 +375,7 @@ impl<'a> Construction<'a> {
 
     fn chaine(&mut self, chaine: &[Plugin]) -> Vec<Effet> {
         let mut v = vec![];
-        effets::poser(self, &mut v, chaine);
+        effets::poser(self, &mut v, chaine, false);
         v
     }
 
@@ -407,7 +460,51 @@ impl<'a> Construction<'a> {
         true
     }
 
-    fn objet(&mut self, o: &'a Objet, parent: usize) {
+    /// Le lieu de ce qui est dans ce groupe, et de ses propres plugins.
+    fn lieu_de(&self, o: &Objet, moi: usize) -> Lieu {
+        let g = &self.plan.noeuds[moi];
+        match &o.own_tempo {
+            None if self.lieu.tours.is_empty() => self.lieu.clone(),
+            propre => Lieu { cadre: propre.as_ref().unwrap_or(&self.lieu.cadre).clone(), tours: g.replis_dedans() },
+        }
+    }
+
+    fn notes(&mut self, o: &Objet, n: &Noeud, parent: usize) {
+        let p = Partition::de(o, &self.lieu.cadre, self.accords.as_ref());
+        let mut m = Noeud::nouveau(Nom::Notes(o.id), fenetre(NOTES, parent as i32, (n.op.start, n.op.duration)));
+        m.op.muted = i32::from(n.op.muted == 1);
+        if let Some((periode, phase)) = p.boucle {
+            (m.op.loop_out, m.op.offset) = (periode, phase);
+        }
+        if o.mpe {
+            // Ce qui distingue ce clip des autres : leurs canaux ne se mélangent pas.
+            m.op.source = o.id.0.as_chunks::<4>().0.iter().fold(0, |h, q| h ^ i32::from_le_bytes(*q)) | 1;
+        }
+        m.partition = Some(p);
+        self.ajouter(m);
+    }
+
+    /// Le synthé sonne encore après la fin de son clip : 3 s s'il n'annonce rien, 10 au plus, et 50 ms pour fermer. La fenêtre de l'objet
+    /// s'allonge, celle de ses notes non.
+    fn laisser_sonner(&mut self) {
+        for i in std::mem::take(&mut self.queues) {
+            let instrument = self.plan.noeuds[i].effets.iter().find_map(|e| match &e.sorte {
+                Sorte::Plugin(b) if b.instrument => Some(b.quoi.fiche.queue),
+                _ => None,
+            });
+            let dite = instrument.unwrap_or(0.0);
+            let queue = if dite > 0.0 && dite.is_finite() { dite.min(10.0) } else { 3.0 };
+            let envois = self.plan.envois.iter().filter(|e| e.de == i && e.nu).map(|e| e.vers);
+            for k in envois.chain([i]).collect::<Vec<_>>() {
+                let op = &mut self.plan.noeuds[k].op;
+                op.duration += queue;
+                (op.fade_out, op.curve_out) = (queue.min(0.05), 0);
+            }
+        }
+    }
+
+    /// `joue` : un instrument au-dessus joue ses notes.
+    fn objet(&mut self, o: &'a Objet, parent: usize, joue: bool) {
         if o.est_image() {
             return; // son fichier porte aussi du son, que l'import a déjà extrait à côté
         }
@@ -436,13 +533,18 @@ impl<'a> Construction<'a> {
                 }
             }
             Genre::Aux(_) => n.op.kind = AUX,
-            // Ses notes attendent le lot 4. Sans instrument à lui, il n'est qu'elles.
-            Genre::Midi(_) if instruments(o).is_empty() => return,
+            // Sans instrument à lui, il n'est que ses notes : elles vont à celui du dessus.
+            Genre::Midi(_) if instruments(o).is_empty() => return self.notes(o, &n, parent),
             Genre::Midi(_) => {}
             Genre::Inconnu(_) => return,
         }
+        let dehors = self.lieu.clone();
+        let ferme = n.op.fade_out > 0.0;
         let moi = self.ajouter(n);
         self.objets.insert(o.id, moi);
+        if o.est_groupe() {
+            self.lieu = self.lieu_de(o, moi);
+        }
         let canal = match o.channel_mode {
             Canaux::Stereo => 0,
             Canaux::Gauche => 1,
@@ -450,11 +552,23 @@ impl<'a> Construction<'a> {
             Canaux::Centre => 3,
         };
         let mut effets: Vec<Effet> = (canal > 0).then(|| Sorte::Canal(canal).into()).into_iter().collect();
-        effets::poser(self, &mut effets, instruments(o));
-        effets::poser(self, &mut effets, &o.plugins);
+        let a_lui = !instruments(o).is_empty();
+        effets::poser(self, &mut effets, instruments(o), true);
+        // Un groupe sous un instrument ne porte que des notes : ses effets dorment.
+        if !o.est_groupe() || a_lui || !joue {
+            effets::poser(self, &mut effets, &o.plugins, false);
+        }
         self.plan.noeuds[moi].effets = effets;
+        if o.est_midi() {
+            let n = Noeud::nouveau(Nom::Notes(o.id), self.plan.noeuds[moi].op);
+            self.notes(o, &n, moi);
+            if !ferme {
+                self.queues.push(moi);
+            }
+        }
         o.sends.iter().for_each(|e| self.envoi(o.id, moi, e));
-        sans_doubles(o.enfants()).for_each(|e| self.objet(e, moi));
+        sans_doubles(o.enfants()).for_each(|e| self.objet(e, moi, joue || a_lui));
+        self.lieu = dehors;
     }
 
     fn envoi(&mut self, de: Id, moi: usize, e: &Envoi) {

@@ -4,6 +4,7 @@ use std::ffi::c_void;
 
 /// Ce qu'est un fil : sa période, en millisecondes, s'il doit tenir le temps réel.
 #[derive(Default)]
+#[repr(C)]
 pub struct Fil {
     pub periode: Option<f64>,
 }

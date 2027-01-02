@@ -1,5 +1,6 @@
 //! Ce qui est en C++ : JUCE pour les fichiers (`hote/fichiers.cpp`) et les cartes (`hote/cartes.cpp`), et les tables de sinc.
 
+use moteur::api::{OPMidi, OPPoint, OPTick};
 use std::ffi::{c_char, c_void};
 
 #[repr(C)]
@@ -61,6 +62,44 @@ pub struct FicheDePlugin {
     pub reglages: i32,
 }
 
+/// Où en est la tête, pour le plugin qui joue. `noire`, `mesure` : sa place, et celle où sa mesure a commencé.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Moment {
+    pub tempo: f64,
+    pub secondes: f64,
+    pub noire: f64,
+    pub mesure: f64,
+    pub image: i64,
+    pub temps: i32,
+    pub unite: i32,
+    pub joue: i32,
+    pub _rien: i32,
+}
+
+#[repr(C)]
+pub struct CourbeDeVoie {
+    pub rang: i32,
+    pub n: i32,
+    pub points: *const OPPoint,
+}
+
+/// Un plugin à sa place dans une chaîne. Le moteur donne `valeur` : le C++ ne connaît pas ses noms.
+#[repr(C)]
+pub struct ReglageDeVoie {
+    pub entree_db: f32,
+    pub sortie_db: f32,
+    pub sec: f32,
+    pub mouille: f32,
+    pub instrument: i32,
+    pub repli: i32,
+    pub courbes: i32,
+    pub _rien: i32,
+    pub suite: *const CourbeDeVoie,
+    pub valeur: unsafe extern "C" fn(*const OPPoint, i32, f64) -> f32,
+    pub frequence: f64,
+}
+
 pub type Octets = extern "C" fn(*mut c_void, *const c_void, i64);
 pub type Attribut = extern "C" fn(*mut c_void, *const c_char, *const c_char);
 pub type Reglage = extern "C" fn(*mut c_void, i32, *const c_char, f32, f32, *const c_char);
@@ -94,6 +133,20 @@ unsafe extern "C" {
     pub fn hote_plugin_nom(i: *mut c_void, qui: *mut c_void, dire: Attribut);
     pub fn hote_plugin_preparer(i: *mut c_void, frequence: f64, bloc: i32);
     pub fn hote_tempo(t: f64);
+    pub fn hote_forme(f: extern "C" fn());
+    pub fn hote_voie(i: *mut c_void, r: *const ReglageDeVoie) -> *mut c_void;
+    pub fn hote_voie_fermer(v: *mut c_void);
+    pub fn hote_voie_jouer(
+        v: *mut c_void,
+        quand: *const Moment,
+        ch: *const *mut f32,
+        key: *const *const f32,
+        n: i32,
+        notes: *const OPMidi,
+        n_notes: i32,
+        pas: *const OPTick,
+        n_pas: i32,
+    );
     pub fn hote_boucle_preparer();
     pub fn hote_boucle();
     pub fn hote_boucle_finir();

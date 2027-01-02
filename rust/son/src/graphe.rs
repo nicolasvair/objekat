@@ -1,17 +1,20 @@
 //! Un plan monté dans le moteur : ses listes mises bout à bout, avec les adresses que le moteur attend.
 
-use crate::effets::{Effet, Sorte};
+use crate::effets::{Branche, Effet, Sorte};
 use crate::empreinte;
 use crate::fils::{Fil, entrer, sortir};
 use crate::horloge::Horloge;
-use crate::hote::op_sinc_table;
+use crate::hote::{self, CourbeDeVoie, ReglageDeVoie, op_sinc_table};
+use crate::lieu::Lieu;
 use crate::plan::{Courbe, MAIN, Plan};
-use moteur::api::{Engine, OPConfig, OPCurve, OPFx, OPMidi, OPNode, OPSend, OPSource, OPTick, Ring};
+use moteur::api::{Engine, OPConfig, OPCurve, OPFx, OPMidi, OPNode, OPPass, OPSend, OPSource, OPTick, Ring, op_curve_value};
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::Arc;
 
+const EFFET_PLUGIN: i32 = 0;
 const EFFET_COMPRESSEUR: i32 = 1;
+const EFFET_INSTRUMENT: i32 = 2;
 const EFFET_GAIN: i32 = 3;
 const EFFET_CANAL: i32 = 4;
 const EFFET_PARALLELE: i32 = 5;
@@ -63,11 +66,54 @@ pub struct Graphe {
     bloc: usize,
     _plan: Arc<Plan>,
     _listes: Listes,
-    _fil: Box<Fil>,
+    _regie: Box<Regie>,
     _horloge: Arc<Horloge>,
 }
 
 unsafe impl Send for Graphe {}
+
+/// Ce que le moteur rend à chacun de ses appels. Le fil d'abord : [`entrer`] ne lit que lui.
+#[repr(C)]
+struct Regie {
+    fil: Fil,
+    frequence: f64,
+    voies: Vec<Voie>,
+}
+
+/// Un plugin à sa place (`hote/plugins.cpp`) ; le plan tient son instance et ses points. Le moteur ne l'appelle que d'un fil à la fois.
+struct Voie {
+    la: *mut c_void,
+    lieu: Lieu,
+}
+
+impl Voie {
+    fn de(b: &Branche, courbes: &[Courbe], frequence: f64) -> Self {
+        let suite: Vec<CourbeDeVoie> = courbes
+            .iter()
+            .map(|c| CourbeDeVoie { rang: c.reglage, n: c.points.len() as i32, points: c.points.as_ptr() })
+            .collect();
+        let r = ReglageDeVoie {
+            entree_db: b.entree_db,
+            sortie_db: b.sortie_db,
+            sec: b.sec,
+            mouille: b.mouille,
+            instrument: i32::from(b.instrument),
+            repli: b.repli,
+            courbes: suite.len() as i32,
+            _rien: 0,
+            suite: suite.as_ptr(),
+            valeur: op_curve_value,
+            frequence,
+        };
+        Self { la: unsafe { hote::hote_voie(b.quoi.quoi.ici(), &r) }, lieu: b.lieu.clone() }
+    }
+}
+
+impl Drop for Voie {
+    fn drop(&mut self) {
+        unsafe { hote::hote_voie_fermer(self.la) };
+    }
+}
 
 #[derive(Default)]
 struct Listes {
@@ -77,6 +123,9 @@ struct Listes {
     courbes: Vec<Box<[OPCurve]>>,
     effets: Vec<Box<[OPFx]>>,
     comptes: Vec<Box<[i32]>>,
+    passes: Vec<Box<[OPPass]>>,
+    voies: Vec<Voie>,
+    frequence: f64,
 }
 
 fn adresse<T>(v: &[T]) -> *const T {
@@ -102,7 +151,9 @@ impl Listes {
     fn effet(&mut self, e: &Effet) -> OPFx {
         // Des nombres et des adresses : zéro est une valeur pour chacun.
         let mut f = OPFx { host: -1, ..unsafe { std::mem::zeroed() } };
-        (f.curves, f.num_curves) = self.courbes(&e.courbes);
+        if !matches!(e.sorte, Sorte::Plugin(_)) {
+            (f.curves, f.num_curves) = self.courbes(&e.courbes);
+        }
         match &e.sorte {
             Sorte::Gain(p) => {
                 f.kind = EFFET_GAIN;
@@ -111,6 +162,17 @@ impl Listes {
             Sorte::Compresseur(p) => (f.kind, f.p) = (EFFET_COMPRESSEUR, *p),
             Sorte::Canal(k) => (f.kind, f.id) = (EFFET_CANAL, *k),
             Sorte::Repere(r) => (f.kind, f.id) = (EFFET_REPERE, *r),
+            Sorte::Plugin(b) => {
+                (f.kind, f.id) = (if b.instrument { EFFET_INSTRUMENT } else { EFFET_PLUGIN }, self.voies.len() as i32);
+                f.latency = b.quoi.fiche.latence;
+                self.voies.push(Voie::de(b, &e.courbes, self.frequence));
+                // Ses courbes sont à lui ; le moteur n'en sait que l'instant où elles se lisent : à la sortie.
+                if !e.courbes.is_empty() {
+                    let retard: Box<[i32]> = Box::new([f.latency]);
+                    (f.lags, f.num_lags) = (retard.as_ptr(), 1);
+                    self.comptes.push(retard);
+                }
+            }
             Sorte::Parallele(voies) => {
                 // Les voies bout à bout, chacune de la longueur dite dans `counts`.
                 let bout: Box<[OPFx]> = voies.iter().flatten().map(|e| self.effet(e)).collect();
@@ -131,13 +193,23 @@ impl Listes {
         (op.fx, op.num_fx) = self.effets(&n.effets);
         (op.warp, op.num_warp) = (adresse(&n.vitesse), n.vitesse.len() as i32);
         (op.folds, op.num_folds) = (adresse(&n.replis), n.replis.len() as i32);
+        if let Some(p) = &n.partition {
+            let premier = p.tours.first().map_or(&[][..], |t| &t.1);
+            (op.midi, op.num_midi) = (adresse(premier), premier.len() as i32);
+            if p.tours.len() > 1 {
+                let un = |(de, m): &(f64, Arc<[_]>)| OPPass { at: *de, midi: m.as_ptr(), num: m.len() as i32, pad: 0 };
+                let tours: Box<[OPPass]> = p.tours.iter().map(un).collect();
+                (op.passes, op.num_passes) = (tours.as_ptr(), tours.len() as i32);
+                self.passes.push(tours);
+            }
+        }
         // Le Main se lit avant son fader, un stem après le sien.
         (op.meter, op.meter_pre) = (n.metre.as_ref().map_or(ptr::null(), |m| m.adresse()), i32::from(op.kind == MAIN));
         op
     }
 
-    fn de(plan: &Plan, m: &Montage) -> Self {
-        let mut l = Self::default();
+    fn de(plan: &Plan, m: &Montage, frequence: f64) -> Self {
+        let mut l = Self { frequence, ..Self::default() };
         l.noeuds = m.noeuds.iter().map(|&(op, rang)| l.noeud(plan, op, rang)).collect();
         for &(rang, de, vers) in &m.envois {
             let e = &plan.envois[rang];
@@ -163,10 +235,11 @@ impl Listes {
 
 impl Graphe {
     pub fn monter(plan: &Arc<Plan>, m: &Montage, r: Reglages, horloge: &Arc<Horloge>) -> Self {
-        let l = Listes::de(plan, m);
+        let mut l = Listes::de(plan, m, r.frequence);
         let (mut sinc_len, mut sinc_inc) = (0, 0);
         let sinc = unsafe { op_sinc_table(i32::from(r.fin), &mut sinc_len, &mut sinc_inc) };
-        let mut fil = Box::new(Fil { periode: (!r.hors_temps).then_some(1000.0 * r.bloc as f64 / r.frequence) });
+        let fil = Fil { periode: (!r.hors_temps).then_some(1000.0 * r.bloc as f64 / r.frequence) };
+        let mut regie = Box::new(Regie { fil, frequence: r.frequence, voies: std::mem::take(&mut l.voies) });
         let c = OPConfig {
             sr: r.frequence,
             block: r.bloc as i32,
@@ -185,8 +258,8 @@ impl Graphe {
             sinc,
             sinc_len,
             sinc_inc,
-            ctx: (&raw mut *fil).cast(),
-            process: sans_plugin,
+            ctx: (&raw mut *regie).cast(),
+            process: jouer,
             thread_start: entrer,
             thread_stop: sortir,
             ear: None,
@@ -196,7 +269,7 @@ impl Graphe {
             moteur::api::op_set_map(m, horloge.adresse());
             m
         };
-        Self { moteur, bloc: r.bloc, _plan: plan.clone(), _listes: l, _fil: fil, _horloge: horloge.clone() }
+        Self { moteur, bloc: r.bloc, _plan: plan.clone(), _listes: l, _regie: regie, _horloge: horloge.clone() }
     }
 
     /// Les blocs à faire tourner avant le premier utile.
@@ -306,18 +379,23 @@ impl Drop for Anneau {
     }
 }
 
+/// Un bloc d'un plugin, sur un fil audio. `tete` : celle de ce qui entre en lui.
 #[allow(clippy::too_many_arguments)]
-extern "C" fn sans_plugin(
-    _: *mut c_void,
-    _: i32,
-    _: *const *mut f32,
-    _: *const *const f32,
-    _: i32,
-    _: *const OPMidi,
-    _: i32,
-    _: *const OPTick,
-    _: i32,
-    _: i64,
-    _: i32,
+extern "C" fn jouer(
+    regie: *mut c_void,
+    k: i32,
+    ch: *const *mut f32,
+    cle: *const *const f32,
+    n: i32,
+    notes: *const OPMidi,
+    n_notes: i32,
+    pas: *const OPTick,
+    n_pas: i32,
+    tete: i64,
+    joue: i32,
 ) {
+    let regie = unsafe { &*regie.cast::<Regie>() };
+    let v = &regie.voies[k as usize];
+    let quand = v.lieu.moment(tete, regie.frequence, joue != 0);
+    unsafe { hote::hote_voie_jouer(v.la, &quand, ch, cle, n, notes, n_notes, pas, n_pas) };
 }

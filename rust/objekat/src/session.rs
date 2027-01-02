@@ -154,7 +154,8 @@ impl Session {
         self.suivre_les_plugins();
         self.ecoute.montrer(self.project.doc.audio_locks.as_ref());
         let r = &self.project.reperes;
-        self.ecoute.suivre(&self.project.doc, &self.solo, r.boucle.filter(|_| r.en_boucle));
+        let jouees = self.plugins.jouees();
+        self.ecoute.suivre(&self.project.doc, &self.solo, &jouees, r.boucle.filter(|_| r.en_boucle));
     }
 
     /// Les instances suivent le projet, si quelque chose a pu changer pour elles.

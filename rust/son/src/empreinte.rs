@@ -36,8 +36,11 @@ impl Empreinte {
     }
 }
 
-/// Un compresseur réglé autrement en est un autre ; un parallèle vaut ce que valent ses voies. `f` : lui, tel que le moteur le reçoit.
+/// Un plugin est son instance, quels que soient ses réglages ; un compresseur réglé autrement en est un autre ; un parallèle vaut ce que valent ses voies. `f` : lui, tel que le moteur le reçoit.
 pub fn effet(e: &Effet, f: &OPFx) -> u64 {
+    if let Sorte::Plugin(b) = &e.sorte {
+        return 1 + b.quoi.quoi.serie;
+    }
     let mut h = Empreinte::default();
     h.mettre(f.kind);
     match &e.sorte {
@@ -70,6 +73,11 @@ fn noeud(plan: &Plan, i: usize) -> u64 {
     h.mettre((op.kind, op.muted, op.channels, op.reversed, op.curve_in, op.curve_out));
     h.nombres([op.start, op.duration, op.offset, op.speed, op.loop_in, op.loop_out, op.fade_in, op.fade_out]);
     h.nombres([op.bend_in.into(), op.bend_out.into()]);
+    let messages = n.partition.iter().flat_map(|p| &p.tours);
+    for (k, (de, m)) in messages.enumerate() {
+        h.mettre((k, if k == 0 { 0 } else { de.to_bits() }, m.len()));
+        m.iter().for_each(|m| _ = h.mettre((m.t.to_bits(), m.b)));
+    }
     h.mettre((n.vitesse.len(), n.courbes.len()));
     n.vitesse.iter().for_each(|k| _ = h.nombres([k.t, k.st]));
     // Un groupe qui ne le coupe ni ne le boucle ne change rien à ce qu'il joue.

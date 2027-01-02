@@ -9,8 +9,11 @@ use moteur::api::Seg;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::Duration;
 
-const BLOC: usize = 512;
+pub const BLOC: usize = 512;
+/// Ce qu'un plugin peut encore avoir à charger après son ouverture.
+const INSTALLER: Duration = Duration::from_millis(300);
 /// Le pas des demandes au disque, et l'avance qu'elles prennent.
 const PAS: i64 = 4096;
 const AVANCE: f64 = 8.0;
@@ -103,6 +106,9 @@ pub fn jouer(
     mut vers: impl FnMut(i64, &mut [f32], &mut [f32]) -> bool,
 ) -> bool {
     let fils = crate::fils::aides();
+    if plan.a_des_plugins_externes() {
+        std::thread::sleep(INSTALLER);
+    }
     // Arrêtée au départ pendant que le graphe s'amorce, puis en marche.
     let horloge = Arc::new(Horloge::de(Seg { time: de, ..Seg::default() }));
     horloge.poser(&Seg { time: de, playing: 1, ..Seg::default() });
