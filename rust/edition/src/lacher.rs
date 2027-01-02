@@ -63,10 +63,10 @@ pub struct Lache {
 }
 
 /// Le projet tel que la main le voyait.
-struct Vue<'d> {
-    doc: &'d Document,
-    lignes: Vec<Ligne<'d>>,
-    source: Option<Id>,
+pub(crate) struct Vue<'d> {
+    pub doc: &'d Document,
+    pub lignes: Vec<Ligne<'d>>,
+    pub source: Option<Id>,
 }
 
 impl<'d> Vue<'d> {
@@ -111,7 +111,13 @@ impl<'d> Vue<'d> {
     /// Insérer avant la ligne affichée `montree` ; rien s'il n'y a personne à pousser, ou si ce n'est pas le haut d'une ligne.
     fn insertion(&self, montree: i64, p: &Porte) -> Option<Insertion> {
         let portees = self.portees(p);
-        if montree < 0 || portees.is_empty() {
+        let nombre = portees.values().collect::<BTreeSet<_>>().len() as i64;
+        self.inserer(montree, p, &portees, nombre)
+    }
+
+    /// La même chose pour `nombre` lignes ; ce qui vient d'ailleurs que du projet n'a personne dans `portees`.
+    pub(crate) fn inserer(&self, montree: i64, p: &Porte, portees: &HashMap<Id, i64>, nombre: i64) -> Option<Insertion> {
+        if montree < 0 || nombre == 0 {
             return None;
         }
         let groupes = self.groupes(montree, p);
@@ -119,7 +125,7 @@ impl<'d> Vue<'d> {
             return None;
         }
         let cible = groupes.last().map(|(g, _)| (g.objet.id, g.affichee + 1));
-        if cible.is_some() && p.copier && self.source.is_none() {
+        if cible.is_some() && p.copier && self.source.is_none() && !portees.is_empty() {
             return None;
         }
         let (dans, haut) = cible.map_or((None, 0), |(g, haut)| (Some(g), haut));
@@ -145,7 +151,6 @@ impl<'d> Vue<'d> {
         let fermee = |ligne: i64| ligne - vides.iter().filter(|v| **v < ligne).count() as i64;
         let meme = !p.copier && self.source == dans;
         let ligne = if meme { fermee(dessous) } else { dessous };
-        let nombre = portees.values().collect::<BTreeSet<_>>().len() as i64;
         let pousser = |l: i64| if l >= ligne { l + nombre } else { l };
         let mut changements = vec![];
         let mut changer = |id: Id, de: i64, a: i64| changements.extend((de != a).then_some((id, a)));
@@ -262,7 +267,7 @@ pub fn lacher(a: &mut Atelier, p: &Porte) -> Result<Lache, Refus> {
 }
 
 /// D'un seul passage par liste : tout ce qui est dessous peut bouger.
-fn faire_la_place(a: &mut Atelier, source: Option<Id>, insertion: Option<&Insertion>) {
+pub(crate) fn faire_la_place(a: &mut Atelier, source: Option<Id>, insertion: Option<&Insertion>) {
     let Some(i) = insertion else { return };
     let lignes: HashMap<Id, i64> = i.changements.iter().copied().collect();
     let pousser = |items: &mut Liste<Arc<Objet>>, notes: &mut Liste<Commentaire>| {

@@ -14,7 +14,6 @@ use objekat_edition::croises::{self, Approche, Blocage, Demande, Tenu, Zone};
 use objekat_edition::eclate::{self, Rangement};
 use objekat_edition::{Atelier, arbre, objets, place};
 use objekat_modele::{Id, Objet};
-use objekat_systeme::son::Entete;
 use serde_json::{Value, json};
 
 type R = Registry<Session>;
@@ -265,7 +264,7 @@ fn eclater(s: &mut Session, _: &R, p: &Params) -> Answer {
     if absent(&s.project, o).is_some() {
         return Err(impossible("the object's file is missing"));
     }
-    let frequence = Entete::lire(std::path::Path::new(&clip.file_path)).ok().map(|e| e.frequence);
+    let frequence = objekat_son::fichiers::fiche(std::path::Path::new(&clip.file_path)).ok().map(|f| f.frequence);
     let rangement = Rangement { lignes, noms, nom, par_ligne, fondu: fondu / 1000.0 };
     let r = atelier(s, |a| eclate::eclater(a, id, &coupes, &rangement, frequence).map_err(refus))?;
     s.project.selection.prendre(&[r.groupe]);

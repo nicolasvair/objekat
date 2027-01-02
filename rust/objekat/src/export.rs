@@ -133,6 +133,7 @@ impl Task<Session> for Wait {
 pub struct Export {
     job: u64,
     arret: Arc<AtomicBool>,
+    fini: Arc<AtomicBool>,
     fil: Option<JoinHandle<Value>>,
 }
 
@@ -143,9 +144,9 @@ impl Drop for Export {
     }
 }
 
-/// Le rendu a dit qu'il finissait : son résultat.
+/// Si le rendu a dit qu'il finissait, son résultat. Autre chose peut nous avoir réveillés : on ne l'attend pas.
 pub fn finish(s: &mut Session) {
-    let Some(mut export) = s.export.take() else { return };
+    let Some(mut export) = s.export.take_if(|e| e.fini.load(Relaxed)) else { return };
     let rendu = export.fil.take().map(JoinHandle::join);
     let echec = Err(Error::new(Code::EngineError, "the render stopped unexpectedly"));
     s.jobs.finish(export.job, rendu.and_then(Result::ok).map_or(echec, Ok));
@@ -318,28 +319,30 @@ fn run(s: &mut Session, _: &R, p: &Params) -> Answer {
 
     let demande = Demande { de, a, frequence, format, bits: bits as i32, tramage, queues };
     let job = s.jobs.begin("export.run");
-    let arret = Arc::new(AtomicBool::new(false));
+    let (arret, fini) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let fil = {
         let (doc, vers, arret, events) = (s.project.doc.clone(), vers.clone(), arret.clone(), s.events.clone());
+        let dit = fini.clone();
         let solo = if s.exports_keep_solo { s.solo.clone() } else { Solo::default() };
         let fiche = json!({"running": false, "destination": vers, "format": mot, "sample_rate": frequence as i64,
             "project_name": s.project.nom, "background": a_part});
         std::thread::spawn(move || {
-            let fin = Fini(events);
+            let fin = Fini(events, dit);
             let rendu = rendre(doc, &solo, &vers, &demande, &arret, fiche);
             drop(fin);
             rendu
         })
     };
-    s.export = Some(Export { job, arret, fil: Some(fil) });
+    s.export = Some(Export { job, arret, fini, fil: Some(fil) });
     done(json!({"job_id": format!("job-{job}"), "destination": vers}))
 }
 
 /// Réveille le fil du modèle, même si le rendu s'est arrêté sur une faute.
-struct Fini(Option<std::sync::mpsc::Sender<Event>>);
+struct Fini(Option<std::sync::mpsc::Sender<Event>>, Arc<AtomicBool>);
 
 impl Drop for Fini {
     fn drop(&mut self) {
+        self.1.store(true, Relaxed);
         self.0.take().map(|e| e.send(Event::Woken));
     }
 }

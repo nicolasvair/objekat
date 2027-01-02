@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 moteur = { path = "../moteur" }
 objekat-modele = { path = "../modele" }
+objekat-systeme = { path = "../systeme" }
 
 [build-dependencies]
 cc = { version = "1.2", features = ["parallel"] }

@@ -166,6 +166,7 @@ dependencies = [
  "cc",
  "moteur",
  "objekat-modele",
+ "objekat-systeme",
  "serde_json",
 ]
 

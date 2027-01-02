@@ -178,6 +178,9 @@ pub fn all() -> Vec<Command<Session>> {
     all.extend(contenu::all());
     all.extend(gestes::all());
     all.extend(objets::all());
+    all.extend(crate::fichiers::all());
+    all.extend(crate::disques::all());
+    all.extend(crate::modifies::all());
     all.extend(places::all());
     all.extend(groupes::all());
     all.extend(temps::all());
@@ -607,7 +610,7 @@ mod tests {
 
         // Ce qui ne se lit pas encore est refusé, et dit pourquoi.
         let e = ask(s, "object.add", json!({"path": concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")}));
-        assert_eq!(e.unwrap_err().message, "cannot read Cargo.toml (not a WAV, AIFF or FLAC file): WAV, AIFF or FLAC");
+        assert!(e.unwrap_err().message.starts_with("cannot read Cargo.toml: empty, damaged, or not a sound this system reads: "));
         let e = ask(s, "object.add", json!({"path": "/nulle/part.wav"})).unwrap_err();
         assert_eq!((e.code, e.message.as_str()), (Code::NotFound, "file not found: /nulle/part.wav"));
     }

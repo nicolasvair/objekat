@@ -218,7 +218,11 @@ impl Lecteur {
 
     fn poster(&mut self, g: Geste) {
         self.postes += u64::from(!matches!(g, Geste::Boucler(..)));
-        self.p.gestes.lock().unwrap().push_back(g);
+        {
+            let mut gestes = self.p.gestes.lock().unwrap();
+            gestes.push_back(g);
+            self.p.echange.dort.store(false, Release);
+        }
         self.seance.unpark();
     }
 
@@ -403,6 +407,10 @@ fn seance(p: &Partage, cadre: &Cadre) {
         }
         s.raconter();
         p.echange.presse.store(s.presse(), Release);
+        if s.sommeille() {
+            let (gestes, neuf) = (p.gestes.lock().unwrap(), p.neuf.lock().unwrap());
+            p.echange.dort.store(gestes.is_empty() && neuf.is_none(), Release);
+        }
         if s.au_calme() && (s.presse() || p.gestes.lock().unwrap().is_empty()) {
             std::thread::park();
         }
@@ -471,7 +479,11 @@ fn atelier(p: &Partage, cadre: &Cadre, sons: &Sons, seance: &Thread) {
         }
         p.prepare.store(debut.elapsed().as_micros() as u64, Relaxed);
         en_place = &raw const *neuf;
-        *p.neuf.lock().unwrap() = Some((numero, neuf));
+        {
+            let mut place = p.neuf.lock().unwrap();
+            *place = Some((numero, neuf));
+            p.echange.dort.store(false, Release);
+        }
         seance.unpark();
     }
 }
@@ -513,7 +525,7 @@ impl Sortie {
             p.travers.fetch_add(1, Relaxed);
         }
         let silence = |de: usize| canaux.iter().for_each(|c| unsafe { c.add(de).write_bytes(0, n - de) });
-        if !juste {
+        if !juste || p.echange.dort.load(Acquire) {
             return silence(0);
         }
         if self.usage > f64::from_bits(p.charge.limite.load(Relaxed)) {

@@ -4,14 +4,14 @@
 //! Aucune dépendance : les quelques fonctions du système que `std` n'offre pas sont déclarées dans `os.rs`.
 
 mod address;
+pub mod disques;
 mod folder;
 mod os;
 mod signal;
-pub mod son;
 mod suivi;
 
 pub use address::{Endpoint, Stream};
 pub use folder::app_folder;
 pub use os::{random, ui_languages};
 pub use signal::on_stop;
-pub use suivi::{Ancre, Ou, disque_absent, meme_fichier};
+pub use suivi::{Ancre, Ou, disque_absent, disque_de, meme_fichier};

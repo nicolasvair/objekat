@@ -8,15 +8,18 @@ mod commands;
 mod commentaires;
 mod contenu;
 mod courbes;
+mod disques;
 mod ecoute;
 mod envois;
 mod etages;
 mod export;
+mod fichiers;
 mod gestes;
 mod groupes;
 mod lacher;
 mod language;
 mod marques;
+mod modifies;
 mod objets;
 mod onglets;
 mod places;
@@ -77,6 +80,7 @@ fn main() -> ExitCode {
     if let Err(e) = objekat_systeme::on_stop(move || drop(stop.send(Event::Stop))) {
         eprintln!("signals: {e}");
     }
+    session.disques.suivre(events.clone());
     let simulated = arguments.flag("virtual-audio") || arguments.value("virtual-audio").is_some();
     let drive = move |mut session: Session| {
         session.moved_on();

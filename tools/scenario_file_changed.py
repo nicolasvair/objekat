@@ -13,7 +13,9 @@ identifier an earlier command returned, and everything here does.
     objekat.app/Contents/MacOS/objekat --headless --api --no-audio --no-recent --socket=/tmp/o.sock
 
     # 2. replay
-    ./scenario_file_changed.py /tmp/o.sock
+    ./scenario_file_changed.py /tmp/o.sock [no_mp3]
+
+`no_mp3`: for an app that exports no MP3 yet.
 
 It makes its own audio files in a temporary folder and REWRITES them under the app's feet — the only
 honest way to test this: a changed file is a fact of the file system, not a flag one can set. The
@@ -48,11 +50,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from objekat_cli import ObjekatClient, ObjekatError
 
-if len(sys.argv) != 2:
+if len(sys.argv) < 2:
     print(__doc__)
     sys.exit(2)
 
 SOCK = sys.argv[1]
+MP3 = "no_mp3" not in sys.argv[2:]
 RATE = 48000
 
 fails = []
@@ -352,7 +355,7 @@ try:
         # The MP3s are made by the app itself (it carries an encoder; macOS has none).
         mp3_a = os.path.join(d, "fx", "A.mp3")
         mp3_b = os.path.join(d, "fx", "B.mp3")
-        for s, t in ((src_a, mp3_a), (src_b, mp3_b)):
+        for s, t in ((src_a, mp3_a), (src_b, mp3_b)) if MP3 else ():
             cmd("project.new")
             cmd("object.add", path=s, lane=0, start=0.0)
             settle()
@@ -407,8 +410,9 @@ try:
         case("wav-reversed", src_a, src_b, os.path.join(d, "play", "r.wav"), True)
         case("flac-forward", flac_a, flac_b, os.path.join(d, "play", "f.flac"), False)
         case("flac-reversed", flac_a, flac_b, os.path.join(d, "play", "fr.flac"), True)
-        case("mp3-forward", mp3_a, mp3_b, os.path.join(d, "play", "m.mp3"), False)
-        case("mp3-reversed", mp3_a, mp3_b, os.path.join(d, "play", "mr.mp3"), True)
+        if MP3:
+            case("mp3-forward", mp3_a, mp3_b, os.path.join(d, "play", "m.mp3"), False)
+            case("mp3-reversed", mp3_a, mp3_b, os.path.join(d, "play", "mr.mp3"), True)
 
         # ── D. nothing changed: no reload, one stat per DISTINCT path, a quick scan ──
         cmd("project.new")

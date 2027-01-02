@@ -14,6 +14,7 @@ pub mod croises;
 pub mod eclate;
 pub mod envois;
 pub mod etages;
+pub mod fichiers;
 pub mod groupes;
 pub mod historique;
 pub mod lacher;

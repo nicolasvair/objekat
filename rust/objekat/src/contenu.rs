@@ -10,6 +10,7 @@ use objekat_modele::montre::{self, Ligne};
 use objekat_modele::{Genre, Id, Objet, Plugin, Stem};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::path::Path;
 
 pub fn all() -> Vec<Command<Session>> {
     vec![
@@ -134,6 +135,7 @@ fn get(s: &mut Session, _: &R, p: &Params) -> Answer {
     let o = ligne.objet;
     let mut v = objet(s, ligne);
     let clip = o.clip();
+    let son = clip.filter(|_| !o.est_image()).and_then(|c| objekat_son::fichiers::fiche(Path::new(&c.file_path)).ok());
     let mut dessous = false;
     o.enfants().iter().for_each(|e| e.parcourir(&mut |e| dessous |= absent(&s.project, e).is_some()));
     let envois = o.sends.iter().map(
@@ -153,11 +155,10 @@ fn get(s: &mut Session, _: &R, p: &Params) -> Answer {
         "loop_end": o.loop_range_end,
         "missing_descendant": dessous,
         "channel_mode": o.channel_mode.mot(),
-        // Lire un son arrive au lot 3 : les champs y sont, et le disent.
-        "channels": null,
-        "source_sample_rate": null,
-        "source_bit_depth": null,
-        "source_format": null,
+        "channels": son.map(|f| f.canaux),
+        "source_sample_rate": son.map(|f| f.frequence),
+        "source_bit_depth": son.map(|f| f.bits).filter(|b| *b > 0),
+        "source_format": son.map(|f| if f.bits == 0 { "compressed" } else if f.flottant != 0 { "pcm_float" } else { "pcm_int" }),
         "source_offset": clip.map_or(0.0, |c| c.source_offset),
         "file_duration": clip.map_or(0.0, |c| c.file_duration),
         "speed": clip.map_or(1.0, |c| c.speed_ratio),

@@ -74,6 +74,7 @@ pub enum Text {
     NothingToLock,
     PlayRefused,
     CardLostTitle,
+    EjectExport,
     CardLostInfo,
 }
 
@@ -97,6 +98,7 @@ pub fn say(language: &str, text: Text, values: &[&str]) -> String {
             "The card locked to the project, “%1”, is not there. Plug it in, or unlock it in the audio menu.",
             "La tarjeta bloqueada en el proyecto, «%1», no está. Conéctala o desbloquéala en el menú de audio.",
         ],
+        Text::EjectExport => ["export en cours", "an export is running", "exportación en curso"],
         Text::CardLostTitle => ["La carte son a disparu", "The audio device is gone", "La tarjeta de sonido ha desaparecido"],
         Text::CardLostInfo => [
             "« %1 » est verrouillée au projet : la lecture s’est arrêtée, et aucune autre carte n’est prise. Elle sera reprise dès son retour.",

@@ -569,7 +569,7 @@ fn inserer(s: &mut Session, _: &R, p: &Params) -> Answer {
         return Err(impossible("nothing to insert time into"));
     }
     s.project.selection.prendre(&[]);
-    s.project.reperes.curseur = zone.debut;
+    crate::ecoute::amener(s, zone.debut);
     let bilan = bilan.unwrap_or_default();
     done(json!({
         "inserted": zone.longueur(),
@@ -627,7 +627,7 @@ fn dupliquer_le_temps(s: &mut Session, _: &R, p: &Params) -> Answer {
         return Err(rien());
     }
     prendre_la_copie(s, pose.unwrap_or_default());
-    s.project.reperes.curseur = zone.fin;
+    crate::ecoute::amener(s, zone.fin);
     let longueur = zone.longueur();
     avancer_la_zone(s, zone);
     done(json!({"duplicated": longueur}))

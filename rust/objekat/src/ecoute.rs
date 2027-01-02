@@ -311,6 +311,14 @@ fn voulue(s: &Session) -> Boucle {
     r.boucle.filter(|_| r.en_boucle)
 }
 
+/// Un geste pose le curseur ; la tête l'y suit, sauf si elle joue.
+pub fn amener(s: &mut Session, t: f64) {
+    s.project.reperes.curseur = t;
+    if !s.ecoute.joue {
+        s.ecoute.aller(t, None);
+    }
+}
+
 fn mener(s: &mut Session, t: f64) -> f64 {
     let (t, voulue) = (t.max(0.0), voulue(s));
     s.project.reperes.curseur = t;

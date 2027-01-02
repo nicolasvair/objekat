@@ -4,7 +4,9 @@
 through `debug.file_drop` (DEBUG build only), the very function the timeline's drop calls once the files are
 read. Whatever carries the files (the Finder, the library tab) arrives at the same `handleDrop`.
 
-    ./scenario_file_drop_insert.py /path/to/objekat.app
+    ./scenario_file_drop_insert.py /path/to/objekat.app [plain]
+
+`plain` leaves out F7 and F9 (an app with no instrument nor consolidated object yet).
 
 The hover's line, ghost and HUD are drawn from the same plan (`fileDropInsertionPlan`); they need a screen
 and are not covered here — what is covered is what the RELEASE does.
@@ -35,6 +37,7 @@ if len(sys.argv) < 2:
     sys.exit(2)
 
 APP = sys.argv[1]
+PLAIN = "plain" in sys.argv[2:]
 BIN = os.path.join(APP, "Contents", "MacOS", "objekat")
 if not os.path.exists(BIN):
     print("not an app bundle: %s" % APP)
@@ -74,8 +77,8 @@ class App:
             os.remove(self.sock)
         self.err = os.path.join(WORK, "app.err")
         self.proc = subprocess.Popen(
-            [BIN, "--headless", "--api", "--no-recent", "--language=en", "--virtual-audio", "--virtual-midi",
-             "--socket=" + self.sock],
+            [BIN, "--headless", "--api", "--no-recent", "--language=en", "--virtual-audio",
+             "--socket=" + self.sock] + ([] if PLAIN else ["--virtual-midi"]),
             stdout=subprocess.DEVNULL, stderr=open(self.err, "w"), env=dict(os.environ, OBJ_SKIP_REAL_CARD="1"))
         for _ in range(240):
             if os.path.exists(self.sock):
@@ -265,48 +268,49 @@ def main():
         check("F10 the file on row 0, everything goes down", app.rows(placed + [a, b, c]) == [0, 1, 2, 3],
               str(app.rows(placed + [a, b, c])))
 
-        # ── F7 an instrument group refuses ────────────────────────────────────────────────────
-        print("\n── F7 an instrument group takes no audio ──")
-        app.fresh()
-        insts = app.send("plugin.list_available", {"instruments_only": True})["plugins"]
-        dls = next(p for p in insts if p["name"] == "DLSMusicDevice")
-        m0 = app.send("midi.create_clip", {"start": 0, "end": 4, "lane": 0})["id"]
-        m1 = app.send("midi.create_clip", {"start": 0, "end": 4, "lane": 1})["id"]
-        h = app.send("group.create", {"ids": [m0, m1]})["id"]
-        app.send("instrument.set", {"id": h, "identifier": dls["identifier"], "format": dls["format"]})
-        app.send("group.expand", {"id": h, "expanded": True}); app.settle()
-        before, depth0, dlg0 = app.state(), app.depth(), len(app.dialogs())
-        code = reason = None
-        try:
-            drop(app, [w1], insert_row=2)      # between the host's two children
-        except ObjekatError as e:
-            code = e.code
-            reason = e.details.get("reason") if isinstance(e.details, dict) else None
-        check("F7 refused: invalid_state, reason audioChild (the command bus turns the refusal into an error)",
-              code == "invalid_state" and reason == "audioChild", "%r %r" % (code, reason))
-        check("F7 model unchanged", app.state() == before)
-        check("F7 undo stack unchanged", app.depth() == depth0, "%s -> %s" % (depth0, app.depth()))
-        check("F7 the refusal is journalled", len(app.dialogs()) == dlg0 + 1, "%d -> %d" % (dlg0, len(app.dialogs())))
+        if not PLAIN:
+            # ── F7 an instrument group refuses ────────────────────────────────────────────────────
+            print("\n── F7 an instrument group takes no audio ──")
+            app.fresh()
+            insts = app.send("plugin.list_available", {"instruments_only": True})["plugins"]
+            dls = next(p for p in insts if p["name"] == "DLSMusicDevice")
+            m0 = app.send("midi.create_clip", {"start": 0, "end": 4, "lane": 0})["id"]
+            m1 = app.send("midi.create_clip", {"start": 0, "end": 4, "lane": 1})["id"]
+            h = app.send("group.create", {"ids": [m0, m1]})["id"]
+            app.send("instrument.set", {"id": h, "identifier": dls["identifier"], "format": dls["format"]})
+            app.send("group.expand", {"id": h, "expanded": True}); app.settle()
+            before, depth0, dlg0 = app.state(), app.depth(), len(app.dialogs())
+            code = reason = None
+            try:
+                drop(app, [w1], insert_row=2)      # between the host's two children
+            except ObjekatError as e:
+                code = e.code
+                reason = e.details.get("reason") if isinstance(e.details, dict) else None
+            check("F7 refused: invalid_state, reason audioChild (the command bus turns the refusal into an error)",
+                  code == "invalid_state" and reason == "audioChild", "%r %r" % (code, reason))
+            check("F7 model unchanged", app.state() == before)
+            check("F7 undo stack unchanged", app.depth() == depth0, "%s -> %s" % (depth0, app.depth()))
+            check("F7 the refusal is journalled", len(app.dialogs()) == dlg0 + 1, "%d -> %d" % (dlg0, len(app.dialogs())))
 
-        # ── F9 an open consolidated object ────────────────────────────────────────────────────
-        print("\n── F9 a consolidated object open: the normal drop ──")
-        app.fresh()
-        x0 = app.send("object.add", {"path": w1, "lane": 0, "start": 0.0})["id"]
-        x1 = app.send("object.add", {"path": w1, "lane": 1, "start": 0.0})["id"]
-        gg = app.send("group.create", {"ids": [x0, x1]})["id"]
-        app.send("project.save_as", {"path": os.path.join(WORK, "cons", "p.objekat")}); app.settle()
-        mk = app.send("consolidate.make", {"id": gg})
-        app.send("job.wait", {"id": mk["job_id"], "timeout_ms": 60000}); app.settle()
-        defs = app.send("consolidate.list")["definitions"]
-        placement = defs[0]["placements"][0]
-        t1 = app.send("object.add", {"path": w1, "lane": 3, "start": 0.0})["id"]
-        app.settle()
-        app.send("consolidate.edit_begin", {"placement": placement}); app.settle()
-        r = drop(app, [w2], insert_row=1, lane=7)
-        check("F9 insert is null while a consolidated object is open", r["insert"] is None, str(r["insert"]))
-        app.send("consolidate.edit_commit", {"mode": "propagate"}); app.settle()
-        r = drop(app, [w2], insert_row=1, lane=7)
-        check("F9 control: the same drop, the session closed, INSERTS", r["insert"] is not None, str(r["insert"]))
+            # ── F9 an open consolidated object ────────────────────────────────────────────────────
+            print("\n── F9 a consolidated object open: the normal drop ──")
+            app.fresh()
+            x0 = app.send("object.add", {"path": w1, "lane": 0, "start": 0.0})["id"]
+            x1 = app.send("object.add", {"path": w1, "lane": 1, "start": 0.0})["id"]
+            gg = app.send("group.create", {"ids": [x0, x1]})["id"]
+            app.send("project.save_as", {"path": os.path.join(WORK, "cons", "p.objekat")}); app.settle()
+            mk = app.send("consolidate.make", {"id": gg})
+            app.send("job.wait", {"id": mk["job_id"], "timeout_ms": 60000}); app.settle()
+            defs = app.send("consolidate.list")["definitions"]
+            placement = defs[0]["placements"][0]
+            t1 = app.send("object.add", {"path": w1, "lane": 3, "start": 0.0})["id"]
+            app.settle()
+            app.send("consolidate.edit_begin", {"placement": placement}); app.settle()
+            r = drop(app, [w2], insert_row=1, lane=7)
+            check("F9 insert is null while a consolidated object is open", r["insert"] is None, str(r["insert"]))
+            app.send("consolidate.edit_commit", {"mode": "propagate"}); app.settle()
+            r = drop(app, [w2], insert_row=1, lane=7)
+            check("F9 control: the same drop, the session closed, INSERTS", r["insert"] is not None, str(r["insert"]))
 
         print("\n%d/%d OK" % (TOTAL[0] - len(FAILS), TOTAL[0]))
     except Exception:

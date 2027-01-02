@@ -1,12 +1,37 @@
 //! Un fichier son ouvert, en lecture ou en écriture.
 
-use crate::hote::{self, Fiche};
-use std::ffi::{CString, c_void};
+use crate::hote;
+pub use crate::hote::Fiche;
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
 use std::ptr::NonNull;
 
 fn en_c(chemin: &Path) -> Option<CString> {
     CString::new(chemin.to_str()?).ok()
+}
+
+/// Lus aussi, mais ce sont des films : on n'en parle pas comme de sons.
+const FILMS: [&str; 8] = ["3g2", "3gp", "3gp2", "3gpp", "asf", "mov", "mp4", "wmv"];
+
+/// Les extensions de ce que cette machine sait lire, en minuscules. Le contenu d'un fichier compte, pas son nom : elles servent à le dire.
+pub fn formats() -> String {
+    let mut texte = [0 as c_char; 2048];
+    unsafe { hote::hote_formats(texte.as_mut_ptr(), texte.len() as i32) };
+    unsafe { CStr::from_ptr(texte.as_ptr()) }.to_string_lossy().into_owned()
+}
+
+/// Ce qu'un fichier dit de lui, sans lire le son. Une erreur dit pourquoi il ne se lit pas.
+pub fn fiche(chemin: &Path) -> Result<Fiche, String> {
+    if let Err(e) = std::fs::File::open(chemin) {
+        return Err(e.to_string());
+    }
+    Lecteur::ouvrir(chemin).map(|l| l.fiche).ok_or_else(|| {
+        let fins = formats();
+        let mut fins: Vec<&str> = fins.split_whitespace().filter(|f| !FILMS.contains(f)).collect();
+        fins.sort_unstable();
+        fins.dedup();
+        format!("empty, damaged, or not a sound this system reads: {}", fins.join(", "))
+    })
 }
 
 pub struct Lecteur {
@@ -77,5 +102,30 @@ impl Ecrivain {
 impl Drop for Ecrivain {
     fn drop(&mut self) {
         unsafe { hote::hote_ecrire_fermer(self.0.as_ptr()) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_system_reads_the_usual_formats() {
+        let lus = formats();
+        let lus: Vec<&str> = lus.split_whitespace().collect();
+        let partout = ["wav", "aif", "aiff", "flac", "ogg", "mp3"];
+        let ici: &[&str] = if cfg!(target_os = "macos") {
+            &["m4a", "aac", "caf"]
+        } else if cfg!(windows) {
+            &["wma"]
+        } else {
+            &[]
+        };
+        assert!(partout.iter().chain(ici).all(|f| lus.contains(f)), "{lus:?}");
+        let e = fiche(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))).err().unwrap();
+        assert!(
+            e.starts_with("empty, damaged, or not a sound this system reads: ") && e.contains("wav") && !e.contains("mp4"),
+            "{e}"
+        );
     }
 }

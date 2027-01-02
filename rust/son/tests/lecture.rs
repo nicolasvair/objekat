@@ -378,3 +378,25 @@ fn outputs_and_latencies_changed_while_it_plays() {
     }
     assert_eq!(DEMANDES.load(Relaxed), 0, "the card's thread asked for memory");
 }
+
+#[test]
+fn a_silent_stop_sleeps_and_any_gesture_wakes_it() {
+    let d = Dossier::neuf("sommeil");
+    let doc = projet(&d);
+    let voulu = exporte(&doc, 0, 60_000);
+    let mut b = Banc::neuf(128, &doc);
+    for _ in 0..3 {
+        b.tourner(2 * SR as usize + 8192);
+        // La carte va ici bien plus vite que le temps : la séance s'endort un peu après.
+        let (debut, mut avant) = (std::time::Instant::now(), -1);
+        while std::mem::replace(&mut avant, b.l.mesures().horloge) != avant {
+            b.tourner(8192);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(debut.elapsed().as_secs() < 5, "never sleeps");
+        }
+        pareils(&b.jouer(0.0, 60_000), &voulu, "after a sleep");
+        b.tourner(2 * SR as usize + 8192);
+        b.suivre(&doc);
+        b.finir();
+    }
+}

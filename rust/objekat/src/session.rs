@@ -81,6 +81,8 @@ pub struct Session {
     pub curves: Option<Passage>,
     pub wheel: Option<Wheel>,
     pub ecoute: crate::ecoute::Ecoute,
+    pub disques: crate::disques::Disques,
+    pub modifies: crate::modifies::Modifies,
     pub solo: Solo,
     /// Un export n'entend pas le solo ; pour les essais, si.
     pub exports_keep_solo: bool,
@@ -97,12 +99,14 @@ impl Host for Session {
     fn woken(&mut self) {
         crate::export::finish(self);
         self.cards_moved();
+        crate::disques::entendre(self);
+        crate::modifies::reprendre(self);
     }
 
     fn moved_on(&mut self) {
-        self.ecoute.montrer(self.project.doc.audio_locks.as_ref());
-        let r = &self.project.reperes;
-        self.ecoute.suivre(&self.project.doc, &self.solo, r.boucle.filter(|_| r.en_boucle));
+        crate::disques::rendre(self);
+        crate::modifies::reprendre(self);
+        self.moved_on_here();
     }
 
     fn batch_begins(&mut self) {
@@ -130,6 +134,17 @@ impl Host for Session {
 }
 
 impl Session {
+    /// Ce qui a changé s'entend.
+    pub fn moved_on_here(&mut self) {
+        self.ecoute.montrer(self.project.doc.audio_locks.as_ref());
+        let r = &self.project.reperes;
+        self.ecoute.suivre(&self.project.doc, &self.solo, r.boucle.filter(|_| r.en_boucle));
+    }
+
+    pub fn each_project(&mut self, mut f: impl FnMut(&mut Projet)) {
+        self.tabs.iter_mut().filter_map(|t| t.parked.as_mut()).chain([&mut self.project]).for_each(&mut f);
+    }
+
     /// Une carte est partie, revenue, ou a changé : la lecture suit, et le lecteur neuf reçoit le projet.
     pub fn cards_moved(&mut self) {
         if let Some(lost) = self.ecoute.bouge() {
@@ -166,6 +181,8 @@ impl Session {
             curves: None,
             wheel: None,
             ecoute: Default::default(),
+            disques: Default::default(),
+            modifies: Default::default(),
             solo: Solo::default(),
             exports_keep_solo: false,
         }
@@ -228,6 +245,7 @@ impl Session {
         self.tabs[self.active].parked = Some(left);
         self.sends.clear();
         self.active = i;
+        crate::modifies::regarder(self, "tabReturn");
     }
 
     pub fn move_tab(&mut self, from: usize, to: usize) {
@@ -263,6 +281,8 @@ impl Session {
         let sends = result?;
         self.leaves_project();
         self.project = project.expect("an opening that succeeds gives a project");
+        self.disques.oublier();
+        crate::modifies::regarder(self, "open");
         if self.in_batch {
             self.project.historique.ouvrir(&self.project.doc);
         }

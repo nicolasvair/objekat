@@ -7,7 +7,7 @@ use crate::places::{atelier, textes};
 use crate::session::Session;
 use objekat_api::{Code, Command, Error, Param, Params, Registry, Undo};
 use objekat_edition::aimant::Aimant;
-use objekat_edition::lacher::{self, Ou, Porte};
+use objekat_edition::lacher::{self, Insertion, Ou, Porte};
 use objekat_edition::notes::{Montre, montres};
 use objekat_edition::place::{Cibles, aimanter};
 use objekat_edition::tempo;
@@ -183,9 +183,7 @@ fn lacher(s: &mut Session, _: &R, p: &Params) -> Answer {
     }
     let mut v = json!({"row": r.montree});
     if insere {
-        v["insert"] = r.insertion.map_or(Value::Null, |i| {
-            json!({"group": i.dans.map(|g| g.to_string()), "lane": i.ligne, "lane_before": i.dessous, "count": i.nombre, "boundary": i.montree})
-        });
+        v["insert"] = r.insertion.as_ref().map_or(Value::Null, insertion);
     }
     if !notes.is_empty() {
         v["comment_ids"] = textes(&r.notes).into();
@@ -206,6 +204,10 @@ fn lacher(s: &mut Session, _: &R, p: &Params) -> Answer {
         v["group"] = g.to_string().into();
     }
     done(v)
+}
+
+pub fn insertion(i: &Insertion) -> Value {
+    json!({"group": i.dans.map(|g| g.to_string()), "lane": i.ligne, "lane_before": i.dessous, "count": i.nombre, "boundary": i.montree})
 }
 
 fn porter_un_bloc(s: &mut Session, _: &R, p: &Params) -> Answer {

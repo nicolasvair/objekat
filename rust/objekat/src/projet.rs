@@ -7,6 +7,7 @@ use objekat_edition::{Boucle, Historique, Selection, Suivie, tempo};
 use objekat_modele::document::{FORMAT, Grille, Refus};
 use objekat_modele::montre::Mots;
 use objekat_modele::{Document, Id, anciens, chemins, doublons};
+use objekat_systeme::disques::est_ferme;
 use objekat_systeme::{Ancre, Ou, disque_absent, meme_fichier};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
@@ -25,6 +26,8 @@ pub struct Projet {
     pub plus_recent: Option<i64>,
     /// Les sons absents au dernier regard : chemin, et si c'est le disque entier qui manque (M-PRJ-11).
     pub absents: BTreeMap<String, bool>,
+    /// Ses fichiers tels qu'il les a lus.
+    pub connus: crate::modifies::Connus,
     ancre: Option<Ancre>,
     pub historique: Historique,
     pub selection: Selection,
@@ -121,6 +124,7 @@ impl Projet {
             modifie: false,
             plus_recent: None,
             absents: BTreeMap::new(),
+            connus: Default::default(),
             ancre: None,
             historique: Historique::default(),
             selection: Selection::default(),
@@ -137,6 +141,7 @@ impl Projet {
             modifie: false,
             plus_recent,
             absents: BTreeMap::new(),
+            connus: Default::default(),
             ancre: Ancre::nouvelle(dossier(fichier)).ok(),
             historique: Historique::default(),
             selection: Selection::default(),
@@ -328,8 +333,10 @@ impl Projet {
         for chemin in self.sons().into_keys() {
             // Un chemin d'un autre système n'est nulle part ici ; le prendre pour un chemin relatif serait pire.
             let p = Path::new(chemin);
-            if !(p.is_absolute() && p.exists()) {
-                absents.insert(chemin.to_owned(), p.is_absolute() && disque_absent(p));
+            // Sur un disque qu'on vient de lâcher, il est déjà parti.
+            let ferme = est_ferme(p);
+            if ferme || !(p.is_absolute() && p.exists()) {
+                absents.insert(chemin.to_owned(), ferme || (p.is_absolute() && disque_absent(p)));
             }
         }
         self.absents = absents;

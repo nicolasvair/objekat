@@ -520,7 +520,7 @@ def main():
                     if ("coller" in nom or "courbes" in nom) and isinstance(r.get("caret"), dict): r["caret"].pop("time", None)          # le même retard
                     r.pop("engine_loop", None)
                     if "envois" in nom: touche_deux_fois(fait)
-                    if cmd == "automation.rows" and "hasard" in nom: r.pop("selected_points")                     # elle lâche les points de la zone après un geste, la zone restant
+                    if cmd == "automation.rows" and "hasard" in nom: r.pop("selected_points"); r.pop("caret")     # elle lâche les points de la zone après un geste, la zone restant ; et le curseur, en retard, peut être hors d'une rangée
                     if r.get("selected_points"): r["selected_points"].sort(key=str)                             # un ensemble : sans ordre
                     if cmd == "app.dialogs": r = {"dialogs": [{k: v for k, v in x.items() if k != "at"} for x in r["dialogs"] if i > 1]}      # ce que l'ouverture a dit
                     if cmd == "debug.selection_send_scope": [r.pop(k, None) for k in ("new_ms", "reference_ms", "parents_checked")]

@@ -50,25 +50,30 @@ fn a_la_corbeille(p: &Path) -> bool {
 
 /// Le disque qui devrait porter ce fichier n'est pas là ; sinon c'est le fichier seul qui manque.
 pub fn disque_absent(fichier: &Path) -> bool {
+    disque_de(fichier).is_some_and(|d| !d.is_dir())
+}
+
+/// Où se monte le disque amovible qui porte ce fichier, présent ou non. Aucun : celui du système.
+pub fn disque_de(fichier: &Path) -> Option<PathBuf> {
     let morceaux: Vec<Component> = fichier.components().collect();
-    let existe = |n: usize| morceaux[..n].iter().collect::<PathBuf>().is_dir();
+    let debut = |n: usize| morceaux[..n].iter().collect::<PathBuf>();
     let nom = |i: usize| morceaux.get(i).map_or("", |c| c.as_os_str().to_str().unwrap_or(""));
     if cfg!(windows) {
-        return matches!(morceaux.first(), Some(Component::Prefix(_))) && !existe(morceaux.len().min(2));
+        return matches!(morceaux.first(), Some(Component::Prefix(_))).then(|| debut(morceaux.len().min(2)));
     }
     // ["/", "Volumes", "<disque>", …]
     let montages: &[&[&str]] =
         if cfg!(target_os = "macos") { &[&["Volumes"]] } else { &[&["run", "media"], &["media"], &["mnt"]] };
-    let Some(sous) = montages.iter().find(|m| m.iter().enumerate().all(|(i, n)| nom(i + 1) == *n)) else { return false };
+    let sous = montages.iter().find(|m| m.iter().enumerate().all(|(i, n)| nom(i + 1) == *n))?;
     let disque = sous.len() + 2;
     if morceaux.len() <= disque {
-        return false;
+        return None;
     }
     // Linux range les disques par compte : /media/<compte>/<disque>.
     let par_compte = sous.last() == Some(&"media")
         && morceaux.len() > disque + 1
         && nom(disque - 1) == std::env::var("USER").unwrap_or_default();
-    !existe(disque + par_compte as usize)
+    Some(debut(disque + par_compte as usize))
 }
 
 #[cfg(unix)]

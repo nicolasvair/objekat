@@ -10,6 +10,9 @@ pub struct Fiche {
     pub canaux: i32,
     /// Il se lit par morceaux à l'image près (WAV, AIFF).
     pub par_morceaux: i32,
+    /// Par échantillon ; 0 : compressé.
+    pub bits: i32,
+    pub flottant: i32,
 }
 
 #[repr(C)]
@@ -61,6 +64,7 @@ unsafe extern "C" {
         place: i32,
     );
     pub fn hote_lire_ouvrir(chemin: *const c_char, fiche: *mut Fiche) -> *mut c_void;
+    pub fn hote_formats(vers: *mut c_char, place: i32);
     pub fn hote_lire(l: *mut c_void, de: i64, n: i32, vers: *const *mut f32, canaux: i32) -> i32;
     pub fn hote_lire_fermer(l: *mut c_void);
     pub fn hote_ecrire_ouvrir(chemin: *const c_char, flac: i32, frequence: f64, bits: i32, depart: i64) -> *mut c_void;

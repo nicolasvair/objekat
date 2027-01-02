@@ -1,6 +1,7 @@
 //! Ajouter, enlever, sélectionner et régler les objets. Noms, textes et réponses sont ceux de l'app Swift.
 
 use crate::commands::{Answer, done, identifiant, opt_identifiant};
+use crate::fichiers::mesurer;
 use crate::gestes::{mauvais, refus};
 use crate::places::atelier;
 use crate::projet::id;
@@ -11,9 +12,8 @@ use objekat_edition::objets::{self, Place};
 use objekat_edition::reglages::{self, GAIN, Teinte};
 use objekat_edition::{Atelier, recouvre, reperes};
 use objekat_modele::courbes::{Forme, FormeFondu};
-use objekat_modele::objet::{Canaux, Clip, Couleur, MotClip};
-use objekat_modele::{Document, Genre, Id, Objet, montre};
-use objekat_systeme::son::Entete;
+use objekat_modele::objet::{Canaux, Couleur};
+use objekat_modele::{Document, Id, Objet, montre};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -344,18 +344,16 @@ fn selectionner(s: &mut Session, r: &R, p: &Params) -> Answer {
 fn ajouter(s: &mut Session, _: &R, p: &Params) -> Answer {
     let texte = p.str("path")?;
     let chemin = Path::new(texte);
-    let Ok(disque) = chemin.metadata() else {
+    if !chemin.exists() {
         return Err(Error::new(Code::NotFound, format!("file not found: {texte}")));
-    };
+    }
     let fin = chemin.extension().unwrap_or_default().to_string_lossy().to_lowercase();
     if VIDEOS.contains(&&*fin) {
         return Err(mauvais(format!("{} is a video: use video.import", montre::nom_de_fichier(texte))));
     }
-    // Les autres formats demandent un décodeur : lot 3.
-    let entete = Entete::lire(chemin)
-        .map_err(|e| mauvais(format!("cannot read {} ({e}): WAV, AIFF or FLAC", montre::nom_de_fichier(texte))))?;
-    let duree = p.opt_num("duration")?.unwrap_or(entete.duree());
-    if duree <= 0.0 {
+    let source = mesurer(texte).map_err(|e| mauvais(format!("cannot read {}: {e}", montre::nom_de_fichier(texte))))?;
+    let duree = p.opt_num("duration")?;
+    if duree.is_some_and(|d| d <= 0.0) {
         return Err(mauvais("length is zero or negative"));
     }
     let debut = p.opt_num("start")?.unwrap_or(0.0);
@@ -364,18 +362,9 @@ fn ajouter(s: &mut Session, _: &R, p: &Params) -> Answer {
         Some(g) => (Place::Groupe(g, ligne), debut),
         None => (Place::Montree(ligne.unwrap_or(0)), debut.max(0.0)),
     };
-    let clip = Clip {
-        mot: MotClip::Clip,
-        file_path: texte.into(),
-        source_offset: 0.0,
-        file_duration: entete.duree(),
-        speed_ratio: 1.0,
-        is_reversed: false,
-        reste: Default::default(),
-    };
     let neuf = id();
-    let mut o = Objet::nouveau(neuf, debut, duree, Genre::Clip(clip));
-    o.file_size = i64::try_from(disque.len()).ok();
+    let mut o = objekat_edition::fichiers::clip(&source, neuf, debut);
+    o.duration = duree.unwrap_or(o.duration);
     o.label = p.opt_str("name")?.filter(|n| !n.is_empty()).map(str::to_owned);
     let (mots, mut ids, solo) = (&s.words, id, &mut s.solo);
     s.project.faire(|d| {
@@ -644,7 +633,7 @@ fn canaux(s: &mut Session, _: &R, p: &Params) -> Answer {
         None => Some("not an audio clip".to_owned()),
         Some(_) if voulu == Canaux::Stereo => None,
         Some(_) if o.definition_id.is_some() => Some("a consolidated instance has no channel choice of its own".into()),
-        Some(c) => match Entete::lire(Path::new(&c.file_path)) {
+        Some(c) => match objekat_son::fichiers::fiche(Path::new(&c.file_path)) {
             Err(_) => Some("the source file cannot be read".into()),
             Ok(e) if e.canaux == 2 => None,
             Ok(e) => Some(format!("not a stereo clip ({} channel{})", e.canaux, if e.canaux == 1 { "" } else { "s" })),

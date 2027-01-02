@@ -20,6 +20,8 @@ const MARGE: i64 = 256;
 const AMORCE: i32 = 16;
 /// Sous 5 ms, une boucle relancerait chaque son des dizaines de fois par bloc.
 const BOUCLE_MINIMALE: f64 = 0.005;
+/// Le silence qu'il faut, à l'arrêt, pour s'endormir, en secondes : plus que la mémoire d'un vu-mètre.
+const SOMMEIL: f64 = 1.5;
 /// Le temps que met le rideau à tomber, ou à se lever, en secondes.
 const RIDEAU: f64 = 0.005;
 
@@ -52,6 +54,11 @@ pub struct Echange {
     pub attendu: AtomicBool,
     pub fini: AtomicBool,
 
+    /// Arrêté, et plus rien ne sonne : la carte rend du silence sans rien calculer, et l'horloge attend.
+    pub dort: AtomicBool,
+    /// Ce qui est sorti de la carte pour la dernière fois sans être du silence.
+    bruit: AtomicI64,
+
     /// Le rideau : ce qui sort se tait (`tombe`), plus rien ne tourne sur le fil de la carte (`tombe_fait`), puis le son remonte à
     /// l'horloge `leve`.
     tombe: AtomicBool,
@@ -81,6 +88,8 @@ impl Echange {
             joue: AtomicBool::new(false),
             attendu: AtomicBool::new(false),
             fini: AtomicBool::new(false),
+            dort: AtomicBool::new(false),
+            bruit: AtomicI64::new(0),
             tombe: AtomicBool::new(false),
             tombe_fait: AtomicBool::new(false),
             leve: AtomicI64::new(NULLE_PART),
@@ -117,6 +126,11 @@ impl Echange {
                 (*t).sortie_vers(k, paire[0], paire[1]);
             }
             self.rideau(c, n, sorties);
+        }
+        if !self.joue.load(Relaxed)
+            && sorties.iter().any(|s| unsafe { std::slice::from_raw_parts(*s, n) }.iter().any(|x| *x != 0.0))
+        {
+            self.bruit.store(c, Relaxed);
         }
         self.maintenant.store(c + n as i64, Release);
         true
@@ -186,6 +200,8 @@ pub struct Seance {
     froid: Option<Instant>,
     /// Ceux des états déjà partis.
     manques: u64,
+    /// Le dernier moment où l'on avait quelque chose à faire.
+    eveil: i64,
 }
 
 impl Seance {
@@ -202,6 +218,7 @@ impl Seance {
             segment: Seg::default(),
             froid: None,
             manques: 0,
+            eveil: 0,
         };
         s.installer(0);
         s.manque_en(s.segment.time);
@@ -256,6 +273,16 @@ impl Seance {
     /// Un raccord est en cours : les gestes de transport attendent qu'il soit fini.
     pub fn occupee(&self) -> bool {
         self.etape != Etape::Repos
+    }
+
+    /// Rien ne joue, rien n'attend, et le silence dure : dormir. La moindre demande réveille.
+    pub fn sommeille(&mut self) -> bool {
+        let ici = self.ici();
+        if self.joue() || self.presse() {
+            self.eveil = ici;
+        }
+        let depuis = self.eveil.max(self.segment.clock).max(self.e.bruit.load(Relaxed));
+        ici > depuis + (SOMMEIL * self.e.frequence) as i64
     }
 
     /// Plus rien à calculer sur ce fil.

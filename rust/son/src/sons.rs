@@ -130,6 +130,9 @@ pub struct Sons(Arc<Mutex<HashMap<String, Arc<Son>>>>);
 
 impl Sons {
     pub fn prendre(&self, chemin: &str) -> Option<Arc<Son>> {
+        if objekat_systeme::disques::est_ferme(Path::new(chemin)) {
+            return None;
+        }
         if let Some(s) = self.0.lock().unwrap().get(chemin) {
             return Some(s.clone());
         }

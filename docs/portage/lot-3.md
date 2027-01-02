@@ -26,7 +26,7 @@ Toujours sans écran. Les plugins restent fermés (lot 4) : un effet laisse pass
 Aucune règle abandonnée.
 
 Commandes : `transport.*`, `audio.*`, `solo.*`, `stem.latency`, `set_latency`, `level`, `job.*`, `export.run` réduit (L3-1), étage de gain
-(`plugin.add_gain_stage`, `gain_stage`, et `set_param` pour lui), `object.replace_source`, `import_folder`, `project.relink_*`, `save_copy`,
+(`plugin.add_gain_stage`, `gain_stage`, et `set_param` pour lui), `object.replace_source`, `import_folder`, `project.relink_*` (`save_copy` : lot 7, comme le dit la fiche du lot 1),
 `perf.audio_probe`, `perf.census`, et les `debug.*` du moteur et de la carte simulée. Aussi `--virtual-audio` et `--no-audio`, aujourd'hui sans effet.
 
 ## 2. Étapes, chacune poussée et verte
@@ -38,7 +38,7 @@ Commandes : `transport.*`, `audio.*`, `solo.*`, `stem.latency`, `set_latency`, `
 | C | Carte simulée, transport, boucle, éditer pendant la lecture |
 | D | Mute, solo, envois, étage de gain, vu-mètres, sorties par paire, latence complexe |
 | E | Vraies cartes : choisir, débrancher, verrouiller |
-| F | Fichiers : remplacer, retrouver, dossier importé, disque éjecté, autres formats |
+| F | Fichiers : remplacer, retrouver, dossier importé, disque éjecté, autres formats. **Fait** : point 8 |
 
 ## 3. Le point central : du document au moteur, sans détour
 
@@ -108,6 +108,42 @@ Plusieurs de ces scénarios calculent avec numpy : la CI l'installera, pour les 
 | L3-7 | Ouvrir ta vraie carte pendant le développement ? | **Oui** quand tu n'es pas sur l'ordinateur (réponse du 2 janvier), sous `tools/audio_state_guard.py`, qui remet les réglages. L'écoute te revient. |
 
 ## 8. Résultats
+
+### Étape F, 2 janvier 2027
+
+| Quoi | Résultat |
+|---|---|
+| Importer un dossier, lâcher des fichiers, remplacer, retrouver | `import_folder`, `relink`, `move_snap_start_priority` verts, trois systèmes ; `file_drop_insert plain` vert, Mac et Linux (28 vérifications) |
+| Disque éjecté (M-PRJ-13), Mac | `tools/portage/essai_disque.py`, nouveau, sur une image disque jetable : au repos, en lecture, arraché, revenu, refusé par un autre programme, refusé pendant un export, absent à l'ouverture. Vert sur les deux apps |
+| Fichier modifié par une autre app (M-PRJ-12) | `file_changed no_mp3` vert, Mac : WAV et FLAC, à l'endroit et inversés, pendant la lecture, deux onglets, projet fermé |
+| Autres formats | 23 fichiers d'essai lus dans les deux apps sur Mac : 19 exports pareils au bit près, les quatre autres ci-dessous |
+| Mêmes gestes que l'app Swift | 26 projets rendus : même son, au bit près. `memes_gestes.py` : tout pareil, hors écarts déjà connus ; il a montré que la tête ne suivait pas le curseur après un temps inséré ou dupliqué à l'arrêt : corrigé |
+| `object.get` | canaux, fréquence, profondeur et genre du fichier, comme l'app Swift |
+| **Processeur au repos** | l'app vide passait le plafond de 1 % (1,3 % sur ce Mac, 2 % en CI), et 2 501 objets prenaient 8,7 % : le moteur calculait du silence. À l'arrêt, après 1,5 s de silence, il dort : **0,5 % dans les deux cas** |
+
+Formats lus (L3-4), par le contenu du fichier et non par son nom :
+
+| Système | Formats |
+|---|---|
+| tous | WAV (et RF64), AIFF, FLAC, OGG Vorbis, MP3 |
+| Mac, en plus | ce que Core Audio lit : M4A (AAC, ALAC), AAC, CAF, AU, W64, AC-3, AMR, Opus… |
+| Windows, en plus | WMA |
+
+Le reste est refusé par `object.add`, avec la raison et la liste. Un dossier importé garde les mêmes fichiers partout (`wav aif aiff mp3 m4a flac caf ogg`) : celui qu'un système ne lit pas reste à sa place, muet.
+
+Écarts avec l'app Swift :
+- la durée d'un FLAC, d'un MP3, d'un OGG ou d'un Opus est la vraie ; l'app Swift compte jusqu'à 45 ms de silence en plus. Seule la fin de l'objet change. Un projet existant garde la durée qu'il a notée ;
+- un OGG diffère au plus de 2 unités sur 24 bits (arrondi du décodeur) ;
+- un MP4 sans image est refusé comme une vidéo, jusqu'au lot de la vidéo.
+
+À savoir :
+- **Windows** : rien ne prévient d'une éjection. Un long fichier ouvert empêche le disque de partir tant que le projet est ouvert ;
+- **Linux** : l'app sait après coup qu'un disque est parti ou revenu, mais ne peut pas le lâcher d'avance : même limite. Jamais essayé avec un vrai disque ;
+- le retour dans l'app (M-PRJ-12) viendra avec la fenêtre, au lot 5 ; l'ouverture et l'onglet marchent déjà ;
+- le sommeil du moteur est à revoir au lot 4 : un plugin peut sonner longtemps après l'arrêt ;
+- mémoire de 2 501 objets : 167 Mo, pour 150 visés (indicatif ; app Swift : 195). Ce sont les sons courts, gardés décodés ;
+- un fichier MIDI lâché est refusé jusqu'au lot 4 ;
+- `scenario_volume_eject.py` et `scenario_volume_return.py` attendent les plugins, les consolidés et la vidéo.
 
 ### Étape E, 2 janvier 2027
 
