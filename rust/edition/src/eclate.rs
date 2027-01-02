@@ -3,7 +3,7 @@
 use crate::bords::face_neuve;
 use crate::copie::Atelier;
 use crate::coupe::couper_un;
-use crate::{Refus, arbre, objets};
+use crate::{Refus, arbre, croises, objets, recouvre};
 use objekat_modele::{Document, Id, Objet};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -79,6 +79,7 @@ pub fn eclater(a: &mut Atelier, id: Id, coupes: &[f64], r: &Rangement, frequence
     let Some(avant) = a.doc.trouver(id).cloned() else { return Err(Refus::ObjetInconnu(id)) };
     let parent = arbre::chemin(&a.doc, id).iter().rev().nth(1).map(|g| g.id);
     let (debut, fin) = (avant.start_time, avant.start_time + avant.duration);
+    let paires = croises::autour(&a.doc, &[id]);
     let mut ids = vec![id];
     let mut passe = debut;
     for c in coupes {
@@ -133,6 +134,11 @@ pub fn eclater(a: &mut Atelier, id: Id, coupes: &[f64], r: &Rangement, frequence
     (g.lane, g.stem_id, g.label) = (avant.lane, avant.stem_id, r.nom.clone());
     let groupe = g.id;
     objets::ranger(&mut a.doc, parent, g);
+    // Un crossfade ne traverse pas le bord d'un groupe : il se referme, comme quand on groupe un seul de ses côtés (M-CRB-16).
+    for (g, d) in &paires {
+        croises::refaire(&mut a.doc, if *g == id { ids[ids.len() - 1] } else { *g }, *d);
+        recouvre::regler(a, groupe);
+    }
     Ok(Eclat { groupe, morceaux, lignes })
 }
 

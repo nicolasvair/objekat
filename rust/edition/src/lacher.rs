@@ -335,8 +335,9 @@ fn porter_les_notes<'n>(
             lane,
             ..m.note.clone()
         };
-        if !copier && parent != m.parent {
-            notes::dans_la_liste(&mut a.doc, m.parent, |l| l.garder(|c| c.id != Some(avant)));
+        // Son groupe, recouvert au milieu, a pu le laisser à son morceau droit : il part d'où il est maintenant.
+        if !copier && let Some(ici) = notes::trouver(&a.doc, avant).map(|t| t.0).filter(|ici| *ici != parent) {
+            notes::dans_la_liste(&mut a.doc, ici, |l| l.garder(|c| c.id != Some(avant)));
         }
         notes::dans_la_liste(&mut a.doc, parent, |l| match l.iter_mut().find(|c| c.id == Some(id)) {
             Some(c) => *c = neuve,
@@ -382,6 +383,7 @@ pub fn porter_un_bloc(a: &mut Atelier, tenu: Id, pris: &[Id], commentaires: &[Id
         groupes::transporter(a, &places, None, 0.0);
         r.objets = places.iter().map(|(id, _)| *id).collect();
     }
+    recouvre::demeler(a, &doc);
     let libres = doc.comments.iter().filter(|c| c.id.is_some_and(|id| commentaires.contains(&id)));
     let libres: Vec<Montre> = libres.map(|c| Montre { note: c.clone(), parent: None, profondeur: 0, affichee: 0 }).collect();
     let places: Vec<_> = libres.iter().map(|m| (None, (m.note.lane + lignes).max(0))).collect();
@@ -413,12 +415,14 @@ pub fn lacher_un_bord(a: &mut Atelier, ids: &[Id], commentaires: &[Id], gauche: 
     if d.abs() < 1e-9 {
         return 0.0;
     }
+    let avant = a.doc.clone();
     croises::en_suivant(a, ids, |a| {
         for (id, debut, duree) in &objets {
             if gauche { a.rogner(*id, debut + d, duree - d) } else { a.finir_a(*id, duree + d) }
         }
     });
     objets.iter().for_each(|(id, ..)| recouvre::regler(a, *id));
+    recouvre::demeler(a, &avant);
     let mut poses = vec![];
     for (parent, id, debut, duree) in notes {
         notes::dans_la_liste(&mut a.doc, parent, |l| {

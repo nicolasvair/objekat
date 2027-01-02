@@ -240,9 +240,15 @@ Trouvés par les mille gestes, sur quatre-vingts autres tirages, et présents da
 - **Un commentaire écrit tout entier avant zéro** naissait avec une durée négative : refusé, comme un commentaire vide.
 - **Un groupe percé au bord d'un enfant** gardait un morceau d'une fraction de microseconde (M-EDI-10), ou un fondu plus long que lui (M-CRB-14).
 
-À trancher plus tard, pareil dans les deux apps : trois gestes peuvent encore laisser deux objets l'un sur l'autre, dans 8 tirages sur 80 de
-mille gestes. **Insérer, refermer ou dupliquer du temps** là où le tempo varie : un aux ou un groupe garde ses mesures, donc s'allonge.
-**Refermer des lignes d'un groupe ouvert** : le groupe glisse sur son voisin. **Glisser une zone** dont un bord tombe dans un crossfade.
+Corrigé le 2 janvier dans l'app Rust seulement (l'app Swift garde ces défauts jusqu'à son remplacement, décision de l'utilisateur) ; 590 tirages de
+mille gestes ne laissent plus rien l'un sur l'autre, et `cargo test` rejoue les huit tirages qui ont servi :
+
+- **Insérer, refermer ou dupliquer du temps** là où le tempo varie : un aux ou un groupe garde ses mesures, donc s'allonge. Il s'arrête au suivant.
+- **Refermer des lignes d'un groupe ouvert** : ramené sur son voisin, le groupe gagne.
+- **Glisser une zone ou un bord** dans un crossfade, ou porter un bloc hors d'un : le crossfade se referme, celui de droite gagne.
+- **Éclater un côté d'un crossfade** : il se referme (M-CRB-16).
+- **Un clip MIDI, un aux ou un groupe** posé là où le tempo est plus rapide ne garde pas un fondu plus long que lui (M-CRB-14).
+- **Un commentaire porté** hors d'un groupe coupé par le même geste n'existe plus deux fois.
 
 `selection_send_scope` était plus vieux que deux règles, et rouge aussi sur l'app Swift : il évite maintenant la ligne d'un infini, et dit le
 stem d'un groupe fait d'objets de plusieurs stems.
@@ -303,8 +309,8 @@ Coût, API comprise, 2 501 objets (L2-6) :
 | Changer d'onglet | 0,13 ms | |
 | Lâcher : ailleurs dans le temps, sur une autre ligne, en copie | 0,20 à 0,37 ms | 1,0 Mo au plus |
 | Insérer une ligne tout en haut | 0,57 ms | 41 Mo (tout descend) |
-| Zone d'une ligne : effacer, répéter, glisser | 0,6 à 0,9 ms | 1,5 Mo au plus |
-| Zone d'une ligne : refermer, insérer, dupliquer | 1,5 à 1,9 ms | 1,2 Mo au plus |
+| Zone d'une ligne : effacer, répéter, glisser | 0,6 à 1,3 ms | 1,5 Mo au plus |
+| Zone d'une ligne : refermer, insérer, dupliquer | 1,6 à 2,2 ms | 1,2 Mo au plus |
 | Zone de toutes les lignes | 8 à 30 ms | 60 Mo au plus (refermer : tout se déplace) |
 
 Changer le tempo déplace tout : 0,75 ms et 2 Mo par pas pour 1 043 objets, soit 104 Mo pour 50 pas. Un infini neuf aussi, quand

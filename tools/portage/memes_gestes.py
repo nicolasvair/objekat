@@ -403,6 +403,16 @@ def automations():
         yield "courbes au hasard %d" % graine, "complet", gestes + [rangs] + [liste(i) for i in objets] + annuler
 
 
+def superposes(items):
+    """Combien de fois deux objets d'une ligne sont l'un sur l'autre, crossfades et infinis à part."""
+    n, fin = 0, lambda o: o["startTime"] + o["duration"]; vus = [o for o in items if not o.get("isInfinite")]
+    for i, o in enumerate(vus):
+        for q in vus[i + 1:]:
+            g, d = sorted((o, q), key=lambda o: o["startTime"]); commun = min(fin(g), fin(d)) - d["startTime"]
+            n += o["lane"] == q["lane"] and commun >= 1e-6 and not (fin(d) > fin(g) and abs(g["fadeOut"] - commun) <= 1e-4 and abs(d["fadeIn"] - commun) <= 1e-4)
+    return n + sum(superposes(o["kind"].get("children", [])) for o in items)
+
+
 def plat(points, rang):
     """Le passage que ce point ouvre n'a pas de pente."""
     apres = [q for q in points if q["t"] > points[rang]["t"]]
@@ -531,6 +541,7 @@ def main():
                 # ligne ; le reste d'un objet recouvert garde un fondu plus long que lui (M-CRB-14).
                 if cmd == "timesel.duplicate_time" and "nothing to duplicate" in b[0].get("error", "") and a[0].get("ids") and all(x.strip().startswith("/0/") for x in d): d = []      # rien ne s'est copié : elle répond l'original
                 if cmd in ("send.set_level", "send.adjust_level") and b[1] == avant: rien = True        # un niveau déjà au plus bas : elle pose un pas vide (M-EDI-26)
+                if d and re.match("timesel|object.ripple|debug", cmd) and superposes(a[1]["items"]) > superposes(b[1]["items"]): rien = True   # l'app Swift laisse deux objets l'un sur l'autre (M-EDI-09)
                 if d and cmd == "automation.wheel_curvature" and plat(b[0]["points"], p["index"]): rien = True       # un passage plat ne se courbe pas (I-CRB-04)
                 if cmd in MAINS and "error" not in b[0] and b[1] == avant:                   # une main qui ne change rien y laisse un pas vide (M-EDI-26) : on l'ôte, pour que les deux apps annulent ensemble
                     vrai = swift.ask("project.get_state")

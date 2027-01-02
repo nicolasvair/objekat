@@ -7,7 +7,7 @@ use crate::coupe::couper_un;
 use crate::croises::ARRONDI;
 use crate::{bords, croises, midi, tempo};
 use objekat_modele::tempo::Cadre;
-use objekat_modele::{Genre, Id, Objet};
+use objekat_modele::{Document, Genre, Id, Objet};
 use std::sync::Arc;
 
 /// Un reste plus court disparaît.
@@ -111,6 +111,56 @@ pub(crate) fn recroiser(a: &mut Atelier, paires: Vec<(Id, Id)>, coupes: &[(Id, I
         croises::refaire(&mut a.doc, droit(g).unwrap_or(g), d);
         regler(a, d);
         droit(d).into_iter().for_each(|d| regler(a, d));
+    }
+}
+
+/// Après un geste qui déplace ou allonge plus que ce qu'on pose : rien ne recouvre plus rien (M-EDI-09). Celui que le geste a changé gagne ;
+/// s'il a changé les deux, c'est celui de droite. Ce qui se recouvrait déjà reste comme il était.
+pub(crate) fn demeler(a: &mut Atelier, avant: &Document) {
+    // Un objet gagnant peut en découvrir un autre ; trois tours suffisent, le dernier ne trouve rien.
+    for _ in 0..3 {
+        let mut paires = vec![];
+        superposes(&a.doc.items, &avant.items, &mut paires);
+        if paires.is_empty() {
+            return;
+        }
+        for (g, d) in paires {
+            let fenetre = |doc: &Document, id: Id| doc.trouver(id).map(|o| (o.start_time, o.duration, o.lane));
+            let Some((x, y)) = a.doc.trouver(g).zip(a.doc.trouver(d)) else { continue };
+            if croises::se_croisent(x, y) {
+                continue;
+            }
+            let deja = avant.trouver(g).zip(avant.trouver(d));
+            if deja.is_some_and(|(x, y)| croises::se_croisent(x, y)) {
+                croises::refaire(&mut a.doc, g, d);
+            } else if deja.is_some_and(|(x, y)| croises::se_croisent(y, x)) {
+                croises::refaire(&mut a.doc, d, g); // l'un a sauté par-dessus l'autre
+            } else if deja.is_some_and(|(x, y)| commun(x, y) >= MIETTE && x.lane == y.lane) {
+                continue;
+            }
+            let change = |id: Id| fenetre(&a.doc, id) != fenetre(avant, id);
+            regler(a, if change(g) && !change(d) { g } else { d });
+        }
+    }
+}
+
+fn commun(x: &Objet, y: &Objet) -> f64 {
+    (x.start_time + x.duration).min(y.start_time + y.duration) - x.start_time.max(y.start_time)
+}
+
+/// Les objets l'un sur l'autre, à toute profondeur, dans les listes qui ne sont plus celles d'`avant`.
+fn superposes(liste: &[Arc<Objet>], avant: &[Arc<Objet>], out: &mut Vec<(Id, Id)>) {
+    let mut rangee: Vec<&Arc<Objet>> = liste.iter().filter(|o| !o.est_bus_infini()).collect();
+    rangee.sort_by(|a, b| a.lane.cmp(&b.lane).then(a.start_time.total_cmp(&b.start_time)));
+    for (i, g) in rangee.iter().enumerate() {
+        let suite = rangee[i + 1..].iter().take_while(|d| d.lane == g.lane && g.start_time + g.duration - d.start_time >= MIETTE);
+        out.extend(suite.filter(|d| commun(g, d) >= MIETTE && !croises::se_croisent(g, d)).map(|d| (g.id, d.id)));
+    }
+    for g in liste.iter().filter(|o| !o.enfants().is_empty()) {
+        let ancien = avant.iter().find(|a| a.id == g.id);
+        if ancien.is_none_or(|a| !Arc::ptr_eq(a, g)) {
+            superposes(g.enfants(), ancien.map_or(&[], |a| a.enfants()), out);
+        }
     }
 }
 

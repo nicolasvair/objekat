@@ -7,7 +7,7 @@ use crate::notes::{self, Montre};
 use crate::recouvre::{self, MIETTE, creuser};
 use crate::trous::*;
 use crate::zone::{self, Morceau, Portee, Zone, contenu, copier, morceaux, parts_des_notes, poser};
-use crate::{Refus, coupe, place, tempo};
+use crate::{Refus, coupe, croises, place, tempo};
 use objekat_modele::courbes::Commentaire;
 use objekat_modele::montre::montre_ses_enfants;
 use objekat_modele::{Document, Id, Objet, tempo::Cadre};
@@ -296,6 +296,8 @@ impl Geste<'_, '_> {
         } else {
             vec![]
         };
+        let recales: Vec<Id> = avant.iter().map(|a| a.0).collect();
+        let paires = croises::autour(&self.a.doc, &recales);
         let pris: HashSet<Id> = ids.iter().copied().collect();
         for o in self.a.doc.items.iter_mut() {
             Objet::changer(o, &|o| pris.contains(&o.id), &mut |o| {
@@ -306,6 +308,7 @@ impl Geste<'_, '_> {
         for (id, cadre, debut) in avant {
             place::reposer(self.a, id, &cadre, debut);
         }
+        paires.into_iter().for_each(|(g, d)| croises::refaire(&mut self.a.doc, g, d));
     }
 
     fn en_suivant<R>(&mut self, qui: Option<Id>, f: impl FnOnce(&mut Self) -> R) -> R {
@@ -497,8 +500,9 @@ pub fn refermer(a: &mut Atelier, zone: &Zone, reunir: bool) -> Result<bool, Refu
     let portee = Portee::des_lignes(&a.doc, &zone.lignes);
     permis(&a.doc, &portee)?;
     let (trou, regle) = (zone.temps(), zone.regle && portee.dans.is_none());
-    let suivent = if regle { vec![None] } else { vec![] };
+    let (suivent, avant) = (if regle { vec![None] } else { vec![] }, a.doc.clone());
     let change = Geste { a, suivent }.refermer(&portee, &trou, reunir, regle);
+    recouvre::demeler(a, &avant);
     let suivi = regle
         && zone.longueur() > COURT
         && suivre_la_regle(&mut a.doc, |doc| {
@@ -512,8 +516,9 @@ pub fn refermer(a: &mut Atelier, zone: &Zone, reunir: bool) -> Result<bool, Refu
 
 fn ouvrir(a: &mut Atelier, portee: &Portee, zone: &Zone, options: Options) -> Bilan {
     let (t, longueur, regle) = (zone.debut, zone.longueur(), zone.regle && portee.dans.is_none());
-    let suivent = if regle { vec![None] } else { vec![] };
+    let (suivent, avant) = (if regle { vec![None] } else { vec![] }, a.doc.clone());
     let mut bilan = Geste { a, suivent }.inserer(portee, t, longueur, options, regle);
+    recouvre::demeler(a, &avant);
     bilan.change |= regle
         && longueur > COURT
         && suivre_la_regle(&mut a.doc, |doc| {
@@ -616,10 +621,12 @@ pub fn dupliquer_la_zone(a: &mut Atelier, zone: &Zone, reunir: bool) -> Result<O
     let reunis = &bilan.reunis;
     let doc = &a.doc;
     let hauts: Vec<Id> = zone::sans_descendants(doc, reunis);
+    let avant = doc.clone();
     let mut pose = copier_la_zone(a, &portee, zone, &hauts);
     for g in hauts {
         pose.objets.extend(copier_dedans(a, g, &zone.temps(), reunis, &[], false));
     }
+    recouvre::demeler(a, &avant);
     let vide = !bilan.change && pose.objets.is_empty() && pose.notes.is_empty();
     Ok((!vide).then_some(pose))
 }
@@ -718,7 +725,9 @@ pub fn couper_et_refermer(a: &mut Atelier, id: Id, t: f64, garder: coupe::Cote) 
         return Ok(None);
     }
     let portee = Portee::des_lignes(&a.doc, &zone::sur_sa_ligne(&a.doc, &[id]));
+    let avant = a.doc.clone();
     Geste { a, suivent: vec![] }.refermer(&portee, &trou, false, false);
+    recouvre::demeler(a, &avant);
     Ok(Some(trou))
 }
 
@@ -729,7 +738,7 @@ pub fn enlever_et_refermer(a: &mut Atelier, ids: &[Id], notes: &[Id]) -> Option<
     let objets = lot.modeles.iter().filter(|m| !m.objet.est_bus_infini());
     let mut reste: Vec<(Option<Id>, Option<Id>)> = objets.map(|m| (Some(m.objet.id), None)).collect();
     reste.extend(lot.notes.iter().map(|m| (None, m.note.id)));
-    let mut change = false;
+    let (mut change, avant) = (false, a.doc.clone());
     loop {
         // Chacun a pu glisser, ou partir avec un autre.
         let toutes = objekat_modele::montre::commentaires(&a.doc);
@@ -743,5 +752,6 @@ pub fn enlever_et_refermer(a: &mut Atelier, ids: &[Id], notes: &[Id]) -> Option<
         reste.remove(i);
         change |= Geste { a: &mut *a, suivent: vec![] }.refermer(&portee, &(debut..fin), false, false);
     }
+    recouvre::demeler(a, &avant);
     change.then_some(portee.dans)
 }

@@ -5,7 +5,7 @@
 //! - grille en secondes, les noires suivent les secondes : [`recompter`].
 
 use crate::arbre::{chemin, decaler_le_contenu, modifier, refaire};
-use crate::bords::{DUREE_MIN, finir_a};
+use crate::bords::{DUREE_MIN, finir_a, serrer_les_fondus};
 use crate::midi::{changer_les_noires, quitter_la_sequence};
 use crate::{Ids, Refus};
 use objekat_modele::courbes::Commentaire;
@@ -212,6 +212,7 @@ pub fn replacer(o: &Objet, place: &dyn Fn(f64) -> f64) -> Objet {
         }
         m.time = depuis - debut;
     }
+    serrer_les_fondus(&mut r); // plus court, il peut ne plus les contenir (M-CRB-14)
     r
 }
 

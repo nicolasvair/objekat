@@ -453,8 +453,9 @@ pub(crate) fn voyage(debuts: impl Iterator<Item = f64>, dt: f64) -> f64 {
 /// Porte le contenu de la zone `dt` plus loin et `dl` lignes plus bas ; `copier` : l'original reste. Rien si elle est vide.
 pub fn glisser(a: &mut Atelier, zone: &Zone, dt: f64, dl: i64, copier: bool) -> Result<Option<Glisse>, Refus> {
     let dt = if a.doc.time_locked { 0.0 } else { dt };
-    let portee = Portee::des_lignes(&a.doc, &zone.lignes);
+    let (portee, avant) = (Portee::des_lignes(&a.doc, &zone.lignes), a.doc.clone());
     let pose = if copier { copier_ailleurs(a, &portee, zone, dt, dl)? } else { porter_ailleurs(a, &portee, zone, dt, dl)? };
+    recouvre::demeler(a, &avant);
     Ok(pose.map(|(objets, notes, dt, dl)| {
         let lignes = zone.lignes.iter().map(|l| l + dl).collect();
         Glisse { objets, notes, zone: Zone { debut: zone.debut + dt, fin: zone.fin + dt, lignes, regle: false } }

@@ -691,12 +691,18 @@ fn verifier(d: &Document, geste: &str) {
     d.parcourir(&mut |o| Plugin::parcourir(&o.plugins, &mut |p| assert!(connu(p), "{geste} : un bac que le projet n'a pas")));
 }
 
-/// Mille gestes au hasard, graine fixe : toujours vrai après chacun, et tout annuler rend le départ.
+/// Mille gestes au hasard : toujours vrai après chacun, et tout annuler rend le départ. Les graines sont celles qui ont trouvé un défaut ;
+/// `GRAINE=12` en essaie une autre.
 #[test]
 fn a_thousand_gestures_keep_the_project_sound() {
+    let graines = std::env::var("GRAINE").map_or(vec![11, 19, 32, 69, 99, 132, 232, 431], |g| vec![g.parse().unwrap()]);
+    std::thread::scope(|s| graines.into_iter().for_each(|g| _ = s.spawn(move || mille_gestes(g))));
+}
+
+fn mille_gestes(mut graine: u64) {
     let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/fixtures/projets/complet.objekat");
     let depart = Document::lire(&std::fs::read(f).unwrap()).unwrap();
-    let (mots, mut graine, mut n) = (Mots::de("en"), 11u64, 0u32);
+    let (mots, mut n) = (Mots::de("en"), 0u32);
     let mut ids = || {
         n += 1;
         let [a, b, c, d] = n.to_be_bytes();
@@ -708,7 +714,7 @@ fn a_thousand_gestures_keep_the_project_sound() {
     };
     let modele = lu(0, 0.0, 1.0, 1.0);
     // Le presse-papiers passe d'un tour à l'autre, donc d'un projet à l'autre.
-    let (mut copie, mut debordes): (Option<presse::Presse>, _) = (None, 0);
+    let mut copie: Option<presse::Presse> = None;
     for _ in 0..25 {
         let (mut d, mut h) = (depart.clone(), Historique::default());
         for _ in 0..40 {
@@ -909,11 +915,6 @@ fn a_thousand_gestures_keep_the_project_sound() {
             let mut neuf = a.finir();
             let coupes = routes::juger(Some(&d), &neuf).coupes;
             routes::couper(&mut neuf, &coupes);
-            // Un temps inséré où le tempo ralentit allonge un aux, qui déborde sur son voisin : à trancher (lot-2.md, point 8).
-            if geste == 14 && chevauche(&neuf.items).is_some() {
-                debordes += 1;
-                continue;
-            }
             h.faire(&mut d, neuf);
             verifier(&d, &format!("geste {geste} à {t}"));
         }
@@ -923,7 +924,6 @@ fn a_thousand_gestures_keep_the_project_sound() {
         while h.refaire(&mut d, &mut None) {}
         assert_eq!((d.texte(), h.profondeur()), (arrivee, pas));
     }
-    assert!(debordes < 3, "{debordes}");
 }
 
 #[test]
@@ -969,4 +969,46 @@ fn a_comment_before_zero_is_not_written() {
     let (d, mut ids) = (projet(json!([])), neuf());
     let mut ecrire = |de, a| notes::ecrire(&d, None, (de, a), 0, String::new(), &mut ids).map(|(d, _)| d.comments[0].duration);
     assert_eq!([ecrire(-2.0, -1.0), ecrire(-1.0, 0.0), ecrire(-1.0, 1.0)], [None, None, Some(1.0)]);
+}
+
+#[test]
+fn a_gesture_on_time_leaves_nothing_on_top_of_anything() {
+    let zone = |debut: f64, fin: f64, ligne: i64| Zone { debut, fin, lignes: [ligne].into(), regle: false };
+    let aux = |n: u8, debut: f64, duree: f64| objet(n, 0, debut, duree, json!({"type": "aux"}));
+
+    // Le tempo tombe de moitié à huit secondes : le premier aux y joue deux fois plus longtemps, jusqu'au second.
+    let carte = json!({"points": [{"at": 0, "bpm": 120}, {"at": 16, "bpm": 120}, {"at": 16, "bpm": 60}], "signatures": []});
+    let items = json!([aux(1, 4.0, 2.0), aux(2, 6.0, 2.0)]);
+    let d = json!({"version": 61, "tempo": 120, "tempoMap": carte, "gridMode": "BPM", "items": items});
+    let d = Document::lire(d.to_string().as_bytes()).unwrap();
+    let apres = atelier(&d, |a| _ = temps::inserer(a, &zone(0.0, 4.0, 0), false).unwrap());
+    assert_eq!((voir(&apres, 1), voir(&apres, 2)), ((8.0, 2.0), (10.0, 4.0)));
+
+    // Un groupe ramené par ses lignes sur son voisin : il gagne, comme tout ce qui bouge.
+    let g = avec(groupe(2, 0, 4.0, 4.0, json!([son(3, 0, 5.0, 2.0)])), json!({}));
+    let mut d = projet(json!([son(1, 0, 0.0, 3.5), g]));
+    arbre::modifier(&mut d, id(2), |o| {
+        if let objekat_modele::Genre::Groupe(g) = &mut o.kind {
+            g.is_expanded = true;
+        }
+    });
+    let apres = atelier(&d, |a| _ = temps::refermer(a, &zone(3.0, 4.5, 1), false).unwrap());
+    assert_eq!((voir(&apres, 1), voir(&apres, 2), voir(&apres, 3)), ((0.0, 3.0), (3.0, 3.5), (3.5, 2.0)));
+
+    // Une zone dont un bord tombe dans un crossfade.
+    let d = projet(json!(croises(0)));
+    for (de, a_) in [(3.5, 5.0), (1.0, 3.5)] {
+        let apres = atelier(&d, |a| _ = zone::glisser(a, &zone(de, a_, 0), 10.0, 0, false).unwrap());
+        verifier(&apres, "glisser");
+    }
+
+    // Éclater un côté d'un crossfade : il se referme.
+    let rangement = Rangement { lignes: vec![0, 1], ..Default::default() };
+    let d = projet(json!(croises(0)));
+    for (qui, t, voisin) in [(1, 2.0, (4.0, 3.0)), (2, 5.0, (0.0, 3.0))] {
+        let apres = atelier(&d, |a| _ = eclate::eclater(a, id(qui), &[t], &rangement, None).unwrap());
+        verifier(&apres, "éclater");
+        let v = apres.trouver(id(3 - qui)).unwrap();
+        assert_eq!(((v.start_time, v.duration), if qui == 1 { v.fade_in } else { v.fade_out }), (voisin, 0.0));
+    }
 }
