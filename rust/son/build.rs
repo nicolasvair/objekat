@@ -40,7 +40,10 @@ fn main() {
         _ => &[],
     };
     cadres.iter().for_each(|f| println!("cargo:rustc-link-lib=framework={f}"));
-    if systeme == "linux" {
-        ["dl", "pthread", "rt"].iter().for_each(|l| println!("cargo:rustc-link-lib={l}"));
-    }
+    let autres: &[&str] = match systeme.as_str() {
+        "linux" => &["dl", "pthread", "rt"],
+        "windows" => &["ole32", "shell32"],
+        _ => &[],
+    };
+    autres.iter().for_each(|l| println!("cargo:rustc-link-lib={l}"));
 }
